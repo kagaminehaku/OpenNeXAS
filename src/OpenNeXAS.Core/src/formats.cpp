@@ -24,6 +24,7 @@ std::unique_ptr<DatTable> DatTable::parse(const uint8_t* data, size_t size) {
 
     auto table = std::unique_ptr<DatTable>(new DatTable());
     table->columns_ = columns;
+    table->types_ = types;
     size_t pos = 4 + static_cast<size_t>(columns) * 4;
     while (pos < size) {
         std::vector<Cell> row(columns);

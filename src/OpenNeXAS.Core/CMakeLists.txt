@@ -49,6 +49,14 @@ if(NOT ANDROID)
         target_compile_options(nexas_run PRIVATE /utf-8)
     endif()
 
+    # Game folder checks: nexas_tools arccheck|datcheck <game> | dat <game> <file.dat>
+    add_executable(nexas_tools tools/nexas_tools.cpp $<TARGET_OBJECTS:nexas_core_obj>)
+    target_include_directories(nexas_tools PRIVATE include)
+    target_link_libraries(nexas_tools PRIVATE ZLIB::ZLIB)
+    if(MSVC)
+        target_compile_options(nexas_tools PRIVATE /utf-8)
+    endif()
+
     # C API smoke test: nexas_api_test <game folder> <save folder> [max waits]
     add_executable(nexas_api_test tools/nexas_api_test.cpp)
     target_link_libraries(nexas_api_test PRIVATE nexas_core)

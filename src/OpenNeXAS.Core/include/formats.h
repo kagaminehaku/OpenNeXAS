@@ -17,12 +17,14 @@ public:
 
     int count() const { return static_cast<int>(rows_.size()); }
     int columns() const { return columns_; }
+    bool is_string(int col) const { return col >= 0 && col < columns_ && types_[col] == 1; }
     int32_t get_int(int row, int col) const;
     const std::string& get_str(int row, int col) const;
 
 private:
     using Cell = std::variant<int32_t, std::string>;
     int columns_ = 0;
+    std::vector<int> types_;
     std::vector<std::vector<Cell>> rows_;
 };
 
