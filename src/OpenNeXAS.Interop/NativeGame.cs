@@ -1,0 +1,101 @@
+using System.Runtime.InteropServices;
+
+namespace OpenNeXAS.Interop;
+
+/// <summary>One thing to draw, as nexas_core's NexasDrawItem (see draw.h for the fields).</summary>
+[StructLayout(LayoutKind.Sequential, Pack = 4)]
+public struct DrawItem
+{
+    public int Kind, Texture, Length, Flags;
+    public float Sx, Sy, Sw, Sh;
+    public float X, Y, W, H;
+    public float Opacity, Angle, Ox, Oy;
+    public uint Color, Color2, Color3;
+    public float Outline;
+    public float ClipX, ClipY, ClipW, ClipH;
+    public int Aux, Aux2;
+}
+
+public static class DrawKinds
+{
+    public const int Sprite = 0, Fill = 1, Text = 2, GroupBegin = 3, GroupEnd = 4;
+    public const int FlagWorld = 1, FlagBold = 2, FlagNoOutline = 4, FlagGradient = 8;
+}
+
+/// <summary>A frame's draw items and its UTF-8 string blob (valid until the next call into the game).</summary>
+public readonly ref struct DrawFrame(ReadOnlySpan<DrawItem> items, ReadOnlySpan<byte> strings)
+{
+    public ReadOnlySpan<DrawItem> Items { get; } = items;
+    public ReadOnlySpan<byte> Strings { get; } = strings;
+
+    public void Deconstruct(out ReadOnlySpan<DrawItem> items, out ReadOnlySpan<byte> strings)
+    {
+        items = Items;
+        strings = Strings;
+    }
+}
+
+/// <summary>
+/// The C++ player (nexas_game_*): it runs the game, animates it and draws its screens; this side
+/// steps it every frame, draws its items, plays its audio requests and forwards input.
+/// </summary>
+public sealed class NativeGame : IDisposable
+{
+    private nint _handle;
+
+    public NativeGame()
+    {
+        _handle = NativeApi.nexas_game_create();
+        if (_handle == nint.Zero) throw new InvalidOperationException("nexas_game_create failed: " + NativeApi.GetLastError());
+    }
+
+    public bool Open(string gameDir, string saveDir, string settingsPath) =>
+        NativeApi.nexas_game_open(_handle, gameDir, saveDir, settingsPath) == 0;
+
+    public void Step(int dtMs, bool voicePlaying, bool bgmPlaying) =>
+        NativeApi.nexas_game_step(_handle, dtMs, voicePlaying ? 1 : 0, bgmPlaying ? 1 : 0);
+
+    public void Pointer(int type, double x, double y, int button) =>
+        NativeApi.nexas_game_pointer(_handle, type, (float)x, (float)y, button);
+
+    public void Wheel(double dy) => NativeApi.nexas_game_wheel(_handle, (float)dy);
+
+    public void Key(string name, bool down) => NativeApi.nexas_game_key(_handle, name, down ? 1 : 0);
+
+    /// <summary>The frame's items and its UTF-8 string blob; valid until the next call into the game.</summary>
+    public unsafe DrawFrame Draw()
+    {
+        DrawItem* items;
+        byte* strings;
+        int size;
+        int count = NativeApi.nexas_game_draw(_handle, &items, &strings, &size);
+        return new DrawFrame(new ReadOnlySpan<DrawItem>(items, count), new ReadOnlySpan<byte>(strings, size));
+    }
+
+    public string Events() => Str(NativeApi.nexas_game_events(_handle));
+    public string Texture(int id) => Str(NativeApi.nexas_game_texture(_handle, id));
+    public string Call(string requestJson) => Str(NativeApi.nexas_game_call(_handle, requestJson));
+
+    public unsafe byte[]? ReadFile(string archive, string name)
+    {
+        byte* data;
+        uint size;
+        return NativeApi.nexas_game_read_file(_handle, archive, name, &data, &size) == 0 ? NativeApi.TakeBuffer(data, size) : null;
+    }
+
+    public unsafe void RuleBlend(int rule, int cut, ReadOnlySpan<byte> src, Span<byte> dst)
+    {
+        fixed (byte* s = src)
+        fixed (byte* d = dst)
+            NativeApi.nexas_game_rule_blend(_handle, rule, cut, s, d, Math.Min(src.Length, dst.Length) / 4);
+    }
+
+    private static string Str(nint ptr) => ptr == nint.Zero ? "null" : Marshal.PtrToStringUTF8(ptr) ?? "null";
+
+    public void Dispose()
+    {
+        if (_handle == nint.Zero) return;
+        NativeApi.nexas_game_destroy(_handle);
+        _handle = nint.Zero;
+    }
+}

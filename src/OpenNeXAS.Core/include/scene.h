@@ -1,0 +1,166 @@
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace nexas {
+
+// What happens once a message is fully shown. まじこい.exe keeps this in its global mode
+// (0x57eeec): 0x159/0x15a set 4 (click wait) and the text codes override it.
+enum class MessageEnd {
+    Click,      // wait for a click (mode 4)
+    Continue,   // @k — mode 2: the script keeps running while the text is shown
+    Auto,       // @a — mode 0x10: advance by itself after the auto-mode delay
+    AfterVoice, // @e — mode 0x20: advance once the text and the voice are done
+};
+
+// Character box from @sWWHH (px); 0 × 0 = the window's default.
+struct CharSize {
+    int width = 0, height = 0;
+    bool is_default() const { return width == 0 && height == 0; }
+};
+
+// A message string with its inline codes resolved (switch at 0x469d80 in まじこい.exe):
+//   @vB00010001 / @v00250001  voice file id (route letter included when present)
+//   @n  line break            @sWWHH  character size from here on
+//   @wNNNN  pause             @HNAME / @hNAME  face graphic F_NAME.png
+//   @k  no click wait, the script continues    @a  auto-advance    @e  advance after the voice
+// Other codes the exe knows (@p @i @m @f @c @o @t @r @g @d @l) are not used by マジこい！.
+class MessageText {
+public:
+    static MessageText parse(const std::string& utf8);
+
+    // 0x15a: more text in the same window. Sizes carry on; end mode, voice and face come from
+    // the new part only; the characters already shown are not typed again.
+    MessageText append(const std::string& more) const;
+
+    // Time in ms at which each character appears, for a per-character delay.
+    std::vector<int> schedule(int delay_ms) const;
+
+    std::u32string text;       // one entry per character the UI draws
+    std::string source;        // the raw script string, with codes (kept for saves)
+    std::vector<int> pause;    // per character: extra pause before it (from @w), ms
+    std::vector<CharSize> sizes; // per character, empty when the message has no @s
+    std::string voice;         // empty = none
+    std::string face;          // F_*.png, empty = none
+    MessageEnd end = MessageEnd::Click;
+    int shown_before = 0;
+};
+
+// Colour effect of a background (0x0ae), stand (0x120/0x121) or image layer (0x044): the exe's
+// effect switch at 0x422847. The low word picks the effect, with v1..v3 as its parameters:
+//   1 darken to v1 %          2 whiten by v1 %          3 sepia (grey × #FFF0C8)
+//   5/6/7 grey × red/green/blue   8 grey × (v1,v2,v3)   9 multiply by (v1,v2,v3)
+//   10 add (v1,v2,v3)          11 greyscale
+// Bits 0x10000 / 0x20000 flip horizontally / vertically (they swap the quad's texture coordinates).
+// Bit 0x40000 on the background makes stands without an effect of their own take its effect.
+struct ImageEffect {
+    static constexpr int FlipXFlag = 0x10000, FlipYFlag = 0x20000, InheritFlag = 0x40000;
+    int flags = 0, v1 = 100, v2 = 100, v3 = 100;
+
+    int kind() const { return flags & 0xffff; }
+    bool flip_x() const { return (flags & FlipXFlag) != 0; }
+    bool flip_y() const { return (flags & FlipYFlag) != 0; }
+    bool is_none() const { return kind() == 0 && !flip_x() && !flip_y(); }
+    bool operator==(const ImageEffect& o) const {
+        return flags == o.flags && v1 == o.v1 && v2 == o.v2 && v3 == o.v3;
+    }
+};
+
+// A stand in a slot. fade_ms: fade-in / crossfade time of the last change; opacity 0..1.
+struct StandState {
+    int row = -1, slot = 0, fade_ms = 0;
+    double opacity = 1;
+    ImageEffect effect;
+};
+
+// Per-slot stand offset from builtin 0x127 (the exe's table at 0x6286ac).
+// easing: 0 linear, 1 accelerate, 2 decelerate.
+struct StandOffset {
+    int x = 0, y = 0, move_ms = 0, easing = 0;
+};
+
+// An image (0x044) or SPM sprite (0x045) layer. fade_ms / move_ms / scale_ms are the
+// durations over which the UI animates to the current values.
+struct ImageLayer {
+    std::string file;
+    int x = 0, y = 0, frame = 0;
+    double opacity = 1;
+    int fade_ms = 0, move_ms = 0, easing = 0;
+    double scale_x = 1, scale_y = 1;
+    int scale_ms = 0;
+    ImageEffect effect;
+
+    bool is_spm() const;
+};
+
+struct Choice {
+    int value = 0;
+    std::string text;
+};
+
+struct HistoryEntry {
+    std::string speaker, text, voice;
+};
+
+enum class AudioKind { Bgm, Se, Voice };
+
+// has_name false means stop. BGM uses channel for the Bgm.dat row. Volume is 0..100.
+struct AudioRequest {
+    AudioKind kind = AudioKind::Se;
+    int channel = 0;
+    bool has_name = false;
+    std::string name;
+    int volume = 100;
+    bool loop = false;
+    int fade_ms = 0;
+};
+
+struct StandShake {
+    int slot = 0, ms = 0, amp_x = 0, amp_y = 0, period_ms = 16; // ms 0 = until stopped
+};
+
+struct ScreenShake {
+    int ms = 0, amp_x = 0, amp_y = 0, period_ms = 16;
+};
+
+// What the script has put on screen, independent of any UI toolkit.
+class SceneState {
+public:
+    int background_row = -1;
+    ImageEffect background_effect;
+    std::map<int, StandState> stands;          // slot → stand
+    std::map<int, StandOffset> stand_offsets;  // slot → offset from StandPos.dat (0x127)
+    int stand_hide_ms = 0;                     // fade-out for stands removed since the last render
+    std::map<int, std::pair<double, int>> stand_rotations; // slot → (angle°, ms)
+    std::vector<StandShake> stand_shakes;      // started since the last render
+    std::map<int, ImageLayer> images;          // layer → image
+
+    bool window_visible = false;
+    std::string speaker;
+    MessageText message;
+    int face_row = -1;          // Stand.dat row whose face goes in the window (-1 = none)
+    std::string face_file;      // Face.pac file from an inline @H code; overrides face_row
+    bool message_was_read = false;
+    int message_serial = 0;     // bumped whenever message is replaced (the UI restarts typing)
+
+    std::vector<Choice> choices;
+    std::set<int> buttons;      // image layers registered as clickable (0x06c) for 0x0ab
+    std::vector<HistoryEntry> history;
+    std::vector<AudioRequest> pending_audio; // issued since the UI last drained them
+
+    int transition_ms = 0;      // crossfade from the previous screen (0 = none); the UI resets it
+    int transition_rule = 0;    // RuleNN.fil for that transition, 0 = plain fade
+    std::optional<ScreenShake> screen_shake;
+    bool curtain_closed = false; // closed to black (0x0d7) until a transition opens it
+
+    void clear_message();
+    void reset();
+};
+
+} // namespace nexas

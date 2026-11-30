@@ -1,0 +1,255 @@
+#pragma once
+
+#include "draw.h"
+#include "engine.h"
+#include "settings.h"
+#include "text_layout.h"
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace nexas {
+
+// A value animated over time: from → to between start and start + ms.
+struct Tween {
+    double from = 0, to = 0;
+    int64_t start = 0;
+    int ms = 0;
+    int easing = 0; // 0 linear, 1 accelerate (quadratic in), 2 decelerate (quadratic out)
+
+    double at(int64_t now) const;
+    void set(double v) { from = to = v; ms = 0; }
+    void go(double target, int64_t now, int duration, int ease = 0);
+    bool done(int64_t now) const { return ms <= 0 || now >= start + ms; }
+};
+
+class GameScreen; // engine screens: save/load, config, extras (game_ui.cpp)
+
+// The player: drives the VM in real time, animates the scene, lays out the message window, bars,
+// choices, backlog and the engine's own screens, handles input, and hands the frontend a list of
+// things to draw each frame plus requests (audio, window, cursor). The frontend only decodes
+// images, draws, forwards input and plays sound.
+class Game {
+public:
+    static constexpr int ScreenWidth = Engine::ScreenWidth;
+    static constexpr int ScreenHeight = Engine::ScreenHeight;
+
+    Game();
+    ~Game();
+
+    bool open(const std::string& game_dir, const std::string& save_dir, const std::string& settings_path);
+    Engine& engine() { return engine_; }
+    Settings& settings() { return settings_; }
+
+    // --- Frontend loop ---
+    void step(int dt_ms, bool voice_playing, bool bgm_playing);
+    void pointer(int type, double x, double y, int button); // type 0 move, 1 press, 2 release; button 0 L, 1 R, 2 M
+    void wheel(double dy);
+    void key(const std::string& name, bool down);
+    const DrawList& draw();
+    Json take_events();
+    Json texture_info(int id) const;
+    Json call(const Json& request); // menu commands (see game_call in game.cpp)
+    void rule_blend(int rule, int cut, const uint8_t* src, uint8_t* dst, int pixels);
+
+    // --- Used by the screens ---
+    int64_t now() const { return now_; }
+    int texture(const TextureKey& key);
+    void draw_frame(DrawList& list, int frame, double x, double y, double opacity = 1, int32_t flags = 0,
+                    const ImageEffect& effect = {});
+    void draw_frame_stretched(DrawList& list, int frame, double x, double y, double w, double h, double opacity = 1);
+    void draw_texture(DrawList& list, const TextureKey& key, double x, double y, double w, double h,
+                      double opacity = 1, int32_t flags = 0);
+    void fill(DrawList& list, double x, double y, double w, double h, uint32_t argb, int32_t flags = 0);
+    const std::vector<Engine::Piece>& frame_pieces(int frame);
+    Json button_def(int row) const { return engine_.button(row); }
+    void show_help(const std::string& text, double x, double y);
+    void hide_help() { help_text_.clear(); }
+    void status(const std::string& text);
+    void apply_settings();
+    void save_settings();
+    void request(Json event) { events_.push_back(std::move(event)); }
+    void close_screen();
+    void start_script(const std::string& file, int function);
+    void return_to_title();
+    void save_slot(int slot);
+    void load_slot(int slot);
+    bool can_save() const;
+    void play_voice(const std::string& voice);
+    std::string thumbnail_path(int slot) const;
+    void continue_vm(std::optional<int> result = std::nullopt);
+    void set_playing_extra(bool on) { playing_extra_ = on; }
+
+    // Bar layout (System.dat / Button.dat): control bar at (195,570), system bar at (505,570).
+    enum class BarAction { Pin, HideWindow, Voice, PrevChoice, Backlog, Auto, Skip, NextChoice, Save, Load, Config,
+                           Title, Exit, CloseMenu };
+    struct BarButton {
+        BarAction action;
+        double x, width;
+        int frame;
+        int help_row;
+    };
+    static const std::vector<BarButton>& control_buttons();
+    static const std::vector<BarButton>& system_buttons();
+    static constexpr double ControlBarX = 195, SystemBarX = 505, BarY = 570, BarHeight = 30;
+    void draw_bar(DrawList& list, double x, int background, const std::vector<BarButton>& buttons, int hover);
+    static int bar_button_at(double px, double py, double bar_x, const std::vector<BarButton>& buttons);
+    void run_bar_action(BarAction action);
+
+private:
+    struct LayerView {
+        ImageLayer layer;
+        Tween opacity, x, y, scale_x, scale_y, angle;
+        int64_t shake_start = -1;
+        int shake_ms = 0, shake_ax = 0, shake_ay = 0, shake_period = 16;
+    };
+    struct Ghost {
+        ImageLayer layer;
+        double x, y, angle;
+        Tween opacity;
+    };
+    struct ChoiceView {
+        double x, y, w, h;
+        int value;
+        std::string text;
+    };
+    struct Transition {
+        int id = 0;
+        int64_t start = 0;
+        int ms = 0;
+        int rule = 0;
+        std::vector<DrawItem> items;
+        std::string strings;
+    };
+    struct BacklogEntry {
+        double y, height;
+        std::string speaker, text, voice;
+    };
+
+    void present();                 // after the VM stops: update views from the scene
+    void update_stands();
+    void update_images();
+    void begin_transition(int ms, int rule);
+    void start_typing();
+    void finish_typing();
+    void on_typing_done();
+    void schedule(int ms) { timer_at_ = now_ + std::max(1, ms); }
+    void advance();
+    void set_click_wait(bool on);
+    bool waits_for_voice() const;
+    bool in_story() const;
+    void toggle_auto();
+    void toggle_skip();
+    void run_input_function(int row, bool released = false);
+    void hide_message_window();
+    bool handle_bound_key(const std::string& name);
+    void show_choices();
+    void pick_choice(double x, double y);
+    void go_to_previous_choice();
+    void show_restored(bool at_choice);
+    void open_system_menu(int id);
+    void open_backlog();
+    void close_backlog();
+    void backlog_pointer(int type, double x, double y, int button);
+    void update_control_bar(double x, double y);
+    bool handle_bar_click(double x, double y);
+    bool handle_mode_bar_click(double x, double y);
+    void update_cursor();
+
+    void draw_world(DrawList& list);
+    void draw_layer(DrawList& list, const ImageLayer& layer, double x, double y, double opacity, double angle,
+                    double scale_x, double scale_y, bool hovered);
+    void draw_message(DrawList& list);
+    void draw_bars(DrawList& list);
+    void draw_choices(DrawList& list);
+    void draw_backlog(DrawList& list);
+    void draw_overlay(DrawList& list);
+
+    Engine engine_;
+    Settings settings_;
+    std::string settings_path_;
+    int64_t now_ = 0;
+    bool voice_playing_ = false, bgm_playing_ = false;
+
+    std::optional<WaitKind> waiting_;
+    int64_t timer_at_ = -1;
+    bool auto_ = false, skip_ = false, skip_all_ = false;
+    bool window_hidden_ = false, bar_pinned_ = false, system_bar_ = false, control_bar_ = false;
+    int bar_hover_ = -1, system_hover_ = -1;
+    bool playing_extra_ = false;
+    std::vector<Json> choice_points_;
+    std::string last_voice_;
+    std::map<std::string, bool> held_;
+
+    // typewriter
+    int typed_serial_ = -1;
+    bool typing_ = false;
+    int64_t type_start_ = 0;
+    std::vector<int> char_times_;
+    int shown_chars_ = 0;
+    bool click_wait_ = false;
+    int64_t click_wait_since_ = 0;
+
+    // scene views
+    std::map<int, LayerView> stand_views_, layer_views_;
+    std::vector<Ghost> ghosts_;
+    std::optional<Engine::BackgroundDraw> background_;
+    std::optional<Transition> transition_;
+    int transition_serial_ = 0;
+    int64_t shake_start_ = -1;
+    int shake_ms_ = 0, shake_ax_ = 0, shake_ay_ = 0, shake_period_ = 16;
+    bool curtain_ = false;
+    int hovered_button_ = -1;
+    std::vector<ChoiceView> choices_;
+    int hovered_choice_ = -1;
+
+    // backlog
+    bool backlog_open_ = false;
+    std::vector<BacklogEntry> backlog_;
+    double backlog_scroll_ = 0, backlog_height_ = 0;
+
+    std::unique_ptr<GameScreen> screen_;
+
+    std::string help_text_;
+    double help_x_ = 0, help_y_ = 0;
+    std::string status_text_;
+    int64_t status_until_ = 0;
+    int cursor_type_ = -1;
+    double pointer_x_ = 0, pointer_y_ = 0;
+
+    std::map<TextureKey, int> texture_ids_;
+    std::vector<TextureKey> textures_;
+    std::map<int, std::vector<Engine::Piece>> frame_pieces_;
+    std::vector<Json> events_;
+    DrawList list_;
+
+    friend class GameScreen;
+};
+
+// An engine screen drawn over the game (save/load, config, extras lists, CG gallery).
+class GameScreen {
+public:
+    explicit GameScreen(Game& game) : game_(game) {}
+    virtual ~GameScreen() = default;
+    virtual void draw(DrawList& list) = 0;
+    virtual void pointer(int type, double x, double y, int button) = 0;
+    virtual void wheel(double dy) { (void)dy; }
+    virtual bool key(const std::string& name) { (void)name; return false; }
+    std::function<void()> on_close;
+
+protected:
+    void close();
+    Game& game_;
+};
+
+std::unique_ptr<GameScreen> make_save_screen(Game& game, bool save);
+std::unique_ptr<GameScreen> make_config_screen(Game& game);
+std::unique_ptr<GameScreen> make_list_screen(Game& game, const std::string& title,
+                                             std::vector<std::tuple<std::string, bool, std::function<void()>>> items);
+std::unique_ptr<GameScreen> make_cg_screen(Game& game);
+
+} // namespace nexas

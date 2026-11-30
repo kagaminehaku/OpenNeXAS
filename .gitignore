@@ -1,0 +1,17 @@
+# Build outputs
+build/
+bin/
+obj/
+out/
+*.apk
+*.aab
+
+# IDE / tools
+.vs/
+.vscode/
+*.user
+*.suo
+
+# Test output
+newgame-*/
+sweep-*/

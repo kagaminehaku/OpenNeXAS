@@ -1,0 +1,49 @@
+#pragma once
+
+#include "draw.h"
+#include "scene.h"
+
+#include <string>
+#include <vector>
+
+namespace nexas {
+
+// How a block of text is drawn: the engine's message font (MS Gothic asked 26 high and 22 wide,
+// so glyphs are condensed), bold, a dark outline, and a vertical gradient per run.
+struct TextStyle {
+    double font_size = 26;
+    double char_width = 22;
+    double row_pitch = 46;
+    double max_row_width = 616;
+    uint32_t top = 0xFFFCFEFC;
+    uint32_t bottom = 0xFF93C993;
+    uint32_t outline_color = 0xFF000000;
+    double outline = 2;
+    bool bold = true;
+    bool gradient = true;
+};
+
+// A run of characters on one row with one box size; start indexes the text.
+struct TextRun {
+    int start = 0;
+    std::u32string text;
+    double x = 0, y = 0, w = 0, h = 0;
+    int row = 0;
+};
+
+// Lays text out like the exe (0x469ca0 / newline 0x46b8d0): a newline returns to the left edge and
+// moves down by the box height plus the line spacing; a size change in mid-row moves the row by the
+// height difference so the characters share their bottom edge; a character that would pass
+// max_row_width starts a new row. Half-width characters take half a box.
+std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<CharSize>& sizes, const TextStyle& style);
+
+int text_rows(const std::u32string& text, const std::vector<CharSize>& sizes, const TextStyle& style);
+double text_width(const std::u32string& text, const TextStyle& style);
+
+// Adds the first `visible` characters of the text at (x, y).
+void draw_text(DrawList& list, const std::u32string& text, const std::vector<CharSize>& sizes, const TextStyle& style,
+               double x, double y, int visible = 1 << 30, double opacity = 1, int32_t flags = 0);
+void draw_text(DrawList& list, const std::string& utf8, const TextStyle& style, double x, double y,
+               double opacity = 1, int32_t flags = 0);
+
+} // namespace nexas

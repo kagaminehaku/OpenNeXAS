@@ -1,0 +1,306 @@
+﻿using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using OpenNeXAS.Interop;
+
+namespace OpenNeXAS.Player.Views;
+
+/// <summary>
+/// Draws the C++ game's draw list (nexas_game_draw): sprites from a texture cache (files decoded
+/// once, with their image effect applied by nexas_core), fills, laid-out text runs, and picture
+/// groups for screen transitions (a fade, or a rule wipe blended by nexas_core). It does no layout
+/// or animation of its own: every position and opacity comes from the game.
+/// </summary>
+public sealed class GameCanvas : Control
+{
+    public const int ScreenWidth = 800, ScreenHeight = 600;
+
+    // MS Gothic on Windows; common Japanese-capable fallbacks on Linux / Android.
+    private static readonly FontFamily MessageFont =
+        new("MS Gothic, Yu Gothic UI, Noto Sans CJK JP, Noto Sans JP, IPAGothic, Droid Sans Fallback, sans-serif");
+
+    private NativeGame? _game;
+    private readonly Dictionary<int, Bitmap?> _textures = new();
+    private readonly Dictionary<(string Text, double Size, bool Bold), Geometry?> _glyphs = new();
+    private readonly Dictionary<int, Group> _groups = new();
+
+    private sealed class Group
+    {
+        public required RenderTargetBitmap Picture;
+        public byte[]? Pixels;          // premultiplied BGRA of Picture, for rule wipes
+        public WriteableBitmap? Wiped;  // Picture with the rule applied for the current cut
+        public byte[]? Scratch;
+        public int Cut = -1;
+    }
+
+    public GameCanvas()
+    {
+        Width = ScreenWidth;
+        Height = ScreenHeight;
+        ClipToBounds = true;
+    }
+
+    public NativeGame? Game
+    {
+        get => _game;
+        set
+        {
+            _game = value;
+            ClearCaches();
+        }
+    }
+
+    public void ClearCaches()
+    {
+        _textures.Clear();
+        _glyphs.Clear();
+        _groups.Clear();
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        context.FillRectangle(Brushes.Black, new Rect(0, 0, ScreenWidth, ScreenHeight));
+        if (_game == null) return;
+        var (items, strings) = _game.Draw();
+        var seen = new HashSet<int>();
+        DrawItems(context, items, strings, worldOnly: false, seen);
+        foreach (int stale in _groups.Keys.Where(k => !seen.Contains(k)).ToList()) _groups.Remove(stale);
+    }
+
+    /// <summary>The game world only (no window or menus), for save thumbnails and screenshots.</summary>
+    public RenderTargetBitmap? RenderWorld()
+    {
+        if (_game == null) return null;
+        var bitmap = new RenderTargetBitmap(new PixelSize(ScreenWidth, ScreenHeight));
+        using (var ctx = bitmap.CreateDrawingContext())
+        {
+            ctx.FillRectangle(Brushes.Black, new Rect(0, 0, ScreenWidth, ScreenHeight));
+            var (items, strings) = _game.Draw();
+            DrawItems(ctx, items, strings, worldOnly: true, null);
+        }
+        return bitmap;
+    }
+
+    private void DrawItems(DrawingContext ctx, ReadOnlySpan<DrawItem> items, ReadOnlySpan<byte> strings, bool worldOnly, HashSet<int>? seen)
+    {
+        for (int i = 0; i < items.Length; i++)
+        {
+            ref readonly var item = ref items[i];
+            if (worldOnly && (item.Flags & DrawKinds.FlagWorld) == 0) continue;
+            switch (item.Kind)
+            {
+                case DrawKinds.Sprite: DrawSprite(ctx, item); break;
+                case DrawKinds.Fill: DrawFill(ctx, item); break;
+                case DrawKinds.Text: DrawText(ctx, item, strings); break;
+                case DrawKinds.GroupBegin:
+                {
+                    int end = i + 1, depth = 1;
+                    for (; end < items.Length; end++)
+                    {
+                        if (items[end].Kind == DrawKinds.GroupBegin) depth++;
+                        else if (items[end].Kind == DrawKinds.GroupEnd && --depth == 0) break;
+                    }
+                    seen?.Add(item.Texture);
+                    DrawGroup(ctx, item, items[(i + 1)..Math.Min(end, items.Length)], strings);
+                    i = end;
+                    break;
+                }
+            }
+        }
+    }
+
+    private static IDisposable? PushItemClip(DrawingContext ctx, in DrawItem item) =>
+        item.ClipW > 0 ? ctx.PushClip(new Rect(item.ClipX, item.ClipY, item.ClipW, item.ClipH)) : null;
+
+    private static IDisposable? Rotate(DrawingContext ctx, in DrawItem item) =>
+        item.Angle != 0
+            ? ctx.PushTransform(Matrix.CreateTranslation(-item.Ox, -item.Oy) *
+                                Matrix.CreateRotation(item.Angle * Math.PI / 180) *
+                                Matrix.CreateTranslation(item.Ox, item.Oy))
+            : null;
+
+    private void DrawSprite(DrawingContext ctx, in DrawItem item)
+    {
+        if (item.Opacity <= 0 || item.W <= 0 || item.H <= 0) return;
+        var bitmap = Texture(item.Texture);
+        if (bitmap == null) return;
+        var size = bitmap.PixelSize;
+        var src = item.Sw < 0
+            ? new Rect(0, 0, size.Width, size.Height)
+            : new Rect(item.Sx, item.Sy, item.Sw, item.Sh).Intersect(new Rect(0, 0, size.Width, size.Height));
+        if (src.Width <= 0 || src.Height <= 0) return;
+        using var clip = PushItemClip(ctx, item);
+        using var rotate = Rotate(ctx, item);
+        using var opacity = item.Opacity < 1 ? ctx.PushOpacity(item.Opacity) : (IDisposable?)null;
+        ctx.DrawImage(bitmap, src, new Rect(item.X, item.Y, item.W, item.H));
+    }
+
+    private static void DrawFill(DrawingContext ctx, in DrawItem item)
+    {
+        using var clip = PushItemClip(ctx, item);
+        ctx.FillRectangle(new SolidColorBrush(Argb(item.Color), item.Opacity), new Rect(item.X, item.Y, item.W, item.H));
+    }
+
+    private static Color Argb(uint v) => Color.FromArgb((byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v);
+
+    // A text run as the engine draws it: glyphs Sy high condensed to Sx wide, a dark outline, and
+    // a vertical gradient over the run.
+    private void DrawText(DrawingContext ctx, in DrawItem item, ReadOnlySpan<byte> strings)
+    {
+        if (item.Length <= 0 || item.Texture < 0 || item.Texture + item.Length > strings.Length) return;
+        string text = Encoding.UTF8.GetString(strings.Slice(item.Texture, item.Length));
+        bool bold = (item.Flags & DrawKinds.FlagBold) != 0;
+        var key = (text, (double)item.Sy, bold);
+        if (!_glyphs.TryGetValue(key, out var geometry))
+        {
+            if (_glyphs.Count > 2048) _glyphs.Clear();
+            var formatted = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+                new Typeface(MessageFont, FontStyle.Normal, bold ? FontWeight.Bold : FontWeight.Normal), item.Sy, Brushes.White);
+            _glyphs[key] = geometry = formatted.BuildGeometry(new Point(0, 0));
+        }
+        if (geometry == null) return;
+
+        IBrush fill = (item.Flags & DrawKinds.FlagGradient) != 0
+            ? new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                GradientStops = { new GradientStop(Argb(item.Color), 0.1), new GradientStop(Argb(item.Color2), 0.9) }
+            }
+            : new SolidColorBrush(Argb(item.Color));
+        using var clip = PushItemClip(ctx, item);
+        using var opacity = item.Opacity < 1 ? ctx.PushOpacity(item.Opacity) : (IDisposable?)null;
+        using (ctx.PushTransform(Matrix.CreateScale(item.Sx / item.Sy, 1) * Matrix.CreateTranslation(item.X, item.Y)))
+        {
+            if ((item.Flags & DrawKinds.FlagNoOutline) == 0 && item.Outline > 0)
+                ctx.DrawGeometry(null, new Pen(new SolidColorBrush(Argb(item.Color3)), item.Outline * 2, lineJoin: PenLineJoin.Round), geometry);
+            ctx.DrawGeometry(fill, null, geometry);
+        }
+    }
+
+    // A transition: the old picture (the group's items) drawn once into a bitmap, then faded or
+    // wiped away with a RuleNN.fil mask over the new picture below it.
+    private void DrawGroup(DrawingContext ctx, in DrawItem begin, ReadOnlySpan<DrawItem> items, ReadOnlySpan<byte> strings)
+    {
+        if (!_groups.TryGetValue(begin.Texture, out var group))
+        {
+            var picture = new RenderTargetBitmap(new PixelSize(ScreenWidth, ScreenHeight));
+            using (var pctx = picture.CreateDrawingContext())
+                DrawItems(pctx, items, strings, worldOnly: false, null);
+            _groups[begin.Texture] = group = new Group { Picture = picture };
+        }
+        if (begin.Aux <= 0 || _game == null)
+        {
+            using (ctx.PushOpacity(Math.Clamp(begin.Opacity, 0, 1)))
+                ctx.DrawImage(group.Picture, new Rect(0, 0, ScreenWidth, ScreenHeight));
+            return;
+        }
+        if (group.Pixels == null)
+        {
+            group.Pixels = new byte[ScreenWidth * ScreenHeight * 4];
+            group.Scratch = new byte[group.Pixels.Length];
+            unsafe
+            {
+                fixed (byte* p = group.Pixels)
+                    group.Picture.CopyPixels(new PixelRect(0, 0, ScreenWidth, ScreenHeight), (nint)p, group.Pixels.Length, ScreenWidth * 4);
+            }
+            group.Wiped = new WriteableBitmap(new PixelSize(ScreenWidth, ScreenHeight), new Vector(96, 96),
+                PixelFormat.Bgra8888, AlphaFormat.Premul);
+        }
+        if (group.Cut != begin.Aux2)
+        {
+            group.Cut = begin.Aux2;
+            _game.RuleBlend(begin.Aux, begin.Aux2, group.Pixels, group.Scratch);
+            using var buf = group.Wiped!.Lock();
+            Marshal.Copy(group.Scratch!, 0, buf.Address, group.Scratch!.Length);
+        }
+        ctx.DrawImage(group.Wiped!, new Rect(0, 0, ScreenWidth, ScreenHeight));
+    }
+
+    // --- Textures ---
+
+    private Bitmap? Texture(int id)
+    {
+        if (_textures.TryGetValue(id, out var cached)) return cached;
+        Bitmap? bitmap = null;
+        try
+        {
+            bitmap = LoadTexture(id);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[texture {id}] {ex.Message}");
+        }
+        _textures[id] = bitmap;
+        return bitmap;
+    }
+
+    private Bitmap? LoadTexture(int id)
+    {
+        if (_game == null) return null;
+        using var doc = JsonDocument.Parse(_game.Texture(id));
+        var info = doc.RootElement;
+        if (info.ValueKind != JsonValueKind.Object) return null;
+        bool keyed = info.TryGetProperty("Keyed", out var k) && k.ValueKind == JsonValueKind.True;
+        byte[]? data;
+        if (info.TryGetProperty("Path", out var path))
+        {
+            // Files on disk (save thumbnails) carry "|version" so a rewritten file is reloaded.
+            string p = path.GetString() ?? "";
+            int bar = p.LastIndexOf('|');
+            if (bar >= 0) p = p[..bar];
+            data = File.Exists(p) ? File.ReadAllBytes(p) : null;
+        }
+        else
+        {
+            data = _game.ReadFile(info.GetProperty("Archive").GetString() ?? "", info.GetProperty("File").GetString() ?? "");
+        }
+        if (data == null) return null;
+        var bitmap = Decode(data, keyed);
+        if (bitmap == null) return null;
+
+        var e = info.GetProperty("Effect");
+        int flags = e.GetProperty("Flags").GetInt32() & ~0x40000;
+        if (flags == 0) return bitmap;
+        var size = bitmap.PixelSize;
+        var result = new WriteableBitmap(size, bitmap.Dpi, PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using (var fb = result.Lock())
+        {
+            bitmap.CopyPixels(fb, AlphaFormat.Premul);
+            NativeImage.ApplyEffect(fb.Address, size.Width, size.Height, fb.RowBytes, flags,
+                e.GetProperty("V1").GetInt32(), e.GetProperty("V2").GetInt32(), e.GetProperty("V3").GetInt32());
+        }
+        bitmap.Dispose();
+        return result;
+    }
+
+    /// <summary>PNG / BMP through the UI toolkit; GRP and keyed BMP patches through nexas_core.</summary>
+    public static Bitmap? Decode(byte[] data, bool blackIsTransparent)
+    {
+        var native = NativeImage.Decode(data, blackIsTransparent);
+        if (native == null)
+        {
+            try
+            {
+                using var ms = new MemoryStream(data);
+                return new Bitmap(ms);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+        var (bgra, w, h) = native.Value;
+        var result = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using (var buf = result.Lock())
+            for (int y = 0; y < h; y++)
+                Marshal.Copy(bgra, y * w * 4, buf.Address + y * buf.RowBytes, w * 4);
+        return result;
+    }
+}

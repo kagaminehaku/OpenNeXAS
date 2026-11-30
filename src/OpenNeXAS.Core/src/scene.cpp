@@ -1,0 +1,173 @@
+#include "scene.h"
+#include "text.h"
+
+#include <algorithm>
+#include <cctype>
+
+namespace nexas {
+
+// --- MessageText ---
+
+static bool digits(const std::u32string& s, size_t start, size_t count) {
+    if (start + count > s.size()) return false;
+    for (size_t i = start; i < start + count; ++i)
+        if (s[i] < U'0' || s[i] > U'9') return false;
+    return true;
+}
+
+static int number(const std::u32string& s, size_t start, size_t count) {
+    int v = 0;
+    for (size_t i = start; i < start + count; ++i) v = v * 10 + static_cast<int>(s[i] - U'0');
+    return v;
+}
+
+static bool ascii_upper(char32_t c) { return c >= U'A' && c <= U'Z'; }
+static bool ascii_digit(char32_t c) { return c >= U'0' && c <= U'9'; }
+static bool ascii_alnum(char32_t c) { return ascii_upper(c) || ascii_digit(c) || (c >= U'a' && c <= U'z'); }
+
+static std::string ascii(const std::u32string& s, size_t from, size_t to) {
+    std::string out;
+    for (size_t i = from; i < to; ++i) out += static_cast<char>(s[i]);
+    return out;
+}
+
+MessageText MessageText::parse(const std::string& utf8) {
+    MessageText m;
+    m.source = utf8;
+    const std::u32string s = utf8_to_utf32(utf8);
+    m.text.reserve(s.size());
+    m.pause.reserve(s.size());
+    bool has_sizes = false;
+    CharSize size;
+    int pending_pause = 0;
+
+    auto add = [&](char32_t c) {
+        m.text += c;
+        m.pause.push_back(pending_pause);
+        pending_pause = 0;
+        if (has_sizes) m.sizes.push_back(size);
+    };
+
+    for (size_t i = 0; i < s.size(); ++i) {
+        char32_t c = s[i];
+        if (c != U'@' || i + 1 >= s.size()) {
+            add(c);
+            continue;
+        }
+        switch (s[i + 1]) {
+        case U'v': {
+            size_t start = i + 2, stop = start;
+            if (stop < s.size() && ascii_upper(s[stop])) ++stop;
+            while (stop < s.size() && ascii_digit(s[stop]) && stop - start < 9) ++stop;
+            m.voice = ascii(s, start, stop);
+            i = stop - 1;
+            break;
+        }
+        case U'n':
+            add(U'\n');
+            ++i;
+            break;
+        case U's':
+            if (digits(s, i + 2, 4)) {
+                // WW == 0 selects a preset from the exe's table; マジこい！ never uses that.
+                int w = number(s, i + 2, 2), h = number(s, i + 4, 2);
+                if (w > 0 && h > 0) {
+                    if (!has_sizes) {
+                        m.sizes.assign(m.text.size(), CharSize{});
+                        has_sizes = true;
+                    }
+                    size = CharSize{w, h};
+                }
+                i += 5;
+            } else {
+                add(c);
+            }
+            break;
+        case U'w':
+            if (digits(s, i + 2, 4)) {
+                pending_pause += number(s, i + 2, 4);
+                i += 5;
+            } else {
+                add(c);
+            }
+            break;
+        case U'h':
+        case U'H': {
+            size_t start = i + 2, stop = start;
+            while (stop < s.size() && (ascii_alnum(s[stop]) || s[stop] == U'_')) ++stop;
+            if (stop > start) m.face = "F_" + ascii(s, start, stop) + ".png";
+            i = stop - 1;
+            break;
+        }
+        // The last of these in a message wins, as each one overwrites the exe's mode.
+        case U'k': m.end = MessageEnd::Continue; ++i; break;
+        case U'a': m.end = MessageEnd::Auto; ++i; break;
+        case U'e': m.end = MessageEnd::AfterVoice; ++i; break;
+        case U'@':
+            add(U'@');
+            ++i;
+            break;
+        default:
+            add(c);
+            break;
+        }
+    }
+    return m;
+}
+
+MessageText MessageText::append(const std::string& more) const {
+    MessageText part = parse(more);
+    MessageText all = parse(source + more);
+    all.voice = part.voice;
+    all.face = part.face.empty() ? face : part.face;
+    all.end = part.end;
+    all.shown_before = static_cast<int>(text.size());
+    return all;
+}
+
+std::vector<int> MessageText::schedule(int delay_ms) const {
+    std::vector<int> times(text.size(), 0);
+    int t = 0;
+    for (size_t i = shown_before; i < text.size(); ++i) {
+        t += pause[i] + (text[i] == U'\n' ? 0 : delay_ms);
+        times[i] = t;
+    }
+    return times;
+}
+
+// --- Scene ---
+
+bool ImageLayer::is_spm() const {
+    if (file.size() < 4) return false;
+    std::string ext = file.substr(file.size() - 4);
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    return ext == ".spm";
+}
+
+void SceneState::clear_message() {
+    speaker.clear();
+    message = MessageText{};
+    ++message_serial;
+    face_row = -1;
+    face_file.clear();
+}
+
+void SceneState::reset() {
+    background_row = -1;
+    background_effect = ImageEffect{};
+    stands.clear();
+    stand_offsets.clear();
+    stand_rotations.clear();
+    stand_shakes.clear();
+    images.clear();
+    window_visible = false;
+    clear_message();
+    choices.clear();
+    buttons.clear();
+    pending_audio.clear();
+    transition_ms = 0;
+    screen_shake.reset();
+    curtain_closed = false;
+}
+
+} // namespace nexas

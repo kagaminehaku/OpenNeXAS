@@ -1,0 +1,90 @@
+#pragma once
+
+#include "scene.h"
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace nexas {
+
+// What the frontend draws each frame, back to front. Coordinates are in the 800x600 game screen.
+// Sprites name a texture by id (see Game::texture_info); text items reference UTF-8 in the frame's
+// string blob and are already laid out (one run of one size on one row).
+enum class DrawKind : int32_t {
+    Sprite = 0,       // texture id, source rect → destination rect
+    Fill = 1,         // colour → destination rect
+    Text = 2,         // string → at (x, y): glyphs h high, w wide (horizontal scale w / h)
+    GroupBegin = 3,   // items up to GroupEnd form a picture drawn as one layer (transitions):
+                      //   texture = group id (stable while it lasts), opacity, aux = rule (0 = fade), aux2 = cut
+    GroupEnd = 4,
+};
+
+enum DrawFlags : int32_t {
+    DrawWorld = 1,    // part of the game world (thumbnails, screenshots draw only these)
+    DrawBold = 2,     // text: bold
+    DrawNoOutline = 4,
+    DrawGradient = 8, // text: vertical gradient from color to color2 over the glyphs
+};
+
+#pragma pack(push, 4)
+struct DrawItem {
+    int32_t kind = 0;
+    int32_t texture = 0;   // sprite: texture id; text: offset in the string blob; group: id
+    int32_t length = 0;    // text: UTF-8 byte length
+    int32_t flags = 0;
+    float sx = 0, sy = 0, sw = 0, sh = 0;  // sprite: source rect; text: char width, char height
+    float x = 0, y = 0, w = 0, h = 0;      // destination
+    float opacity = 1;
+    float angle = 0;                       // degrees, around (ox, oy)
+    float ox = 0, oy = 0;
+    uint32_t color = 0xFFFFFFFF;           // ARGB: fill / text colour
+    uint32_t color2 = 0xFFFFFFFF;          // text: gradient bottom colour
+    uint32_t color3 = 0xFF000000;          // text: outline colour
+    float outline = 0;                     // text: outline width
+    float clip_x = 0, clip_y = 0, clip_w = 0, clip_h = 0; // clip_w <= 0: none
+    int32_t aux = 0, aux2 = 0;
+};
+#pragma pack(pop)
+
+// A texture the frontend loads once: a file from an archive (or a file on disk), decoded and
+// with an image effect applied to the whole bitmap.
+struct TextureKey {
+    std::string archive, file; // archive empty: file is a path on disk (save thumbnails)
+    bool keyed = false;        // 24-bit BMP with black transparent
+    ImageEffect effect;
+
+    bool operator<(const TextureKey& o) const {
+        if (archive != o.archive) return archive < o.archive;
+        if (file != o.file) return file < o.file;
+        if (keyed != o.keyed) return keyed < o.keyed;
+        if (effect.flags != o.effect.flags) return effect.flags < o.effect.flags;
+        if (effect.v1 != o.effect.v1) return effect.v1 < o.effect.v1;
+        if (effect.v2 != o.effect.v2) return effect.v2 < o.effect.v2;
+        return effect.v3 < o.effect.v3;
+    }
+};
+
+class DrawList {
+public:
+    std::vector<DrawItem> items;
+    std::string strings;
+
+    void clear() {
+        items.clear();
+        strings.clear();
+    }
+    DrawItem& add(DrawKind kind) {
+        items.emplace_back();
+        items.back().kind = static_cast<int32_t>(kind);
+        return items.back();
+    }
+    int32_t add_string(const std::string& s) {
+        auto offset = static_cast<int32_t>(strings.size());
+        strings += s;
+        return offset;
+    }
+};
+
+} // namespace nexas

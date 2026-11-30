@@ -1,0 +1,641 @@
+#include "script_vm.h"
+#include "opcodes.h"
+#include "text.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <ctime>
+
+namespace nexas {
+
+static constexpr int StepsPerSlice = 500000;
+
+int time_ms(int value) {
+    int units = value & 0xffff;
+    return units == 1 ? 16 : units * 10;
+}
+
+static std::string hex(uint32_t v) {
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%x", v);
+    return buf;
+}
+
+ScriptVm::ScriptVm(ProgramLoader loader, SceneState& scene) : loader_(std::move(loader)), scene_(scene) {}
+
+bool ScriptVm::start(const std::string& file, int function) {
+    const ScriptProgram* program = loader_(file);
+    if (!program) return false;
+    auto it = program->functions.find(function);
+    if (it == program->functions.end()) return false;
+
+    calls_.clear();
+    expr_stack_.clear();
+    args_.clear();
+    enter(program);
+    pc_ = it->second + 1;
+    ended_ = false;
+    return true;
+}
+
+void ScriptVm::reset_state() {
+    vars_by_program_.clear();
+    no_program_vars_.clear();
+    vars_ = &no_program_vars_;
+    sys_vars_.clear();
+    std::fill(std::begin(r_), std::end(r_), 0);
+    calls_.clear();
+    expr_stack_.clear();
+    args_.clear();
+    ended_ = true;
+}
+
+VmSnapshot ScriptVm::capture() const {
+    VmSnapshot s;
+    s.program = program_ ? program_->name : "";
+    s.pc = pc_;
+    for (const auto& f : calls_) s.calls.push_back({f.program->name, f.pc});
+    s.expr_stack = expr_stack_;
+    std::copy(std::begin(r_), std::end(r_), s.registers);
+    for (const auto& [program, vars] : vars_by_program_)
+        s.vars[program->name] = std::map<int, int>(vars.begin(), vars.end());
+    s.sys_vars = sys_vars_;
+    s.last_line = last_line_;
+    return s;
+}
+
+bool ScriptVm::restore(const VmSnapshot& s) {
+    const ScriptProgram* program = loader_(s.program);
+    if (!program) return false;
+
+    std::vector<Frame> frames;
+    for (const auto& f : s.calls) {
+        const ScriptProgram* p = loader_(f.program);
+        if (!p) return false;
+        frames.push_back({p, f.pc});
+    }
+
+    vars_by_program_.clear();
+    for (const auto& [name, vars] : s.vars)
+        if (const ScriptProgram* p = loader_(name))
+            vars_by_program_[p] = std::unordered_map<int, int>(vars.begin(), vars.end());
+
+    sys_vars_ = s.sys_vars;
+    calls_ = std::move(frames);
+    expr_stack_ = s.expr_stack;
+    args_.clear();
+    std::copy(std::begin(s.registers), std::end(s.registers), r_);
+    last_line_ = s.last_line;
+    enter(program);
+    pc_ = s.pc;
+    ended_ = false;
+    return true;
+}
+
+void ScriptVm::enter(const ScriptProgram* program) {
+    program_ = program;
+    vars_ = &vars_by_program_[program];
+}
+
+void ScriptVm::call_function(const ScriptProgram* program, int function, const std::vector<Arg>& args, size_t first_arg) {
+    auto it = program->functions.find(function);
+    if (it == program->functions.end()) {
+        log(program->name + ": no function " + std::to_string(function));
+        return;
+    }
+    calls_.push_back({program_, pc_});
+    enter(program);
+    auto params = program->function_params.find(function);
+    if (params != program->function_params.end())
+        for (size_t i = 0; i < params->second.size() && first_arg + i < args.size(); ++i)
+            (*vars_)[params->second[i]] = args[first_arg + i].value;
+    pc_ = it->second + 1;
+}
+
+VmWait ScriptVm::end() {
+    ended_ = true;
+    return {WaitKind::Ended, 0};
+}
+
+int ScriptVm::get_var(int index) const {
+    auto it = vars_->find(index);
+    return it == vars_->end() ? 0 : it->second;
+}
+
+VmWait ScriptVm::run() {
+    if (ended_ || !program_) return {WaitKind::Ended, 0};
+
+    for (int steps = 0; steps < StepsPerSlice; ++steps) {
+        const ScriptProgram& prog = *program_;
+        if (pc_ < 0 || pc_ >= static_cast<int>(prog.ops.size())) {
+            if (!return_from_function()) return end();
+            continue;
+        }
+
+        uint32_t op = prog.ops[pc_];
+        int v = static_cast<int>(prog.operands[pc_]);
+        int pc = pc_++;
+        auto& vars = *vars_;
+
+        switch (op) {
+        case op::LoadImm: r_[0] = v; break;
+        case op::Jump: jump_local(prog, pc, static_cast<uint32_t>(v)); break;
+        case op::JumpIfZero: if (r_[0] == 0) jump_local(prog, pc, static_cast<uint32_t>(v)); break;
+        case op::Push: expr_stack_.push_back(r_[v & 3]); break;
+        case op::PushArg: args_.push_back({r_[0], v == 1}); break;
+        case op::Pop:
+            if (!expr_stack_.empty()) {
+                r_[v & 3] = expr_stack_.back();
+                expr_stack_.pop_back();
+            }
+            break;
+        case op::Call: {
+            VmWait wait;
+            if (call_builtin(prog, static_cast<uint32_t>(v) & 0xffff, static_cast<int>(static_cast<uint32_t>(v) >> 16), wait))
+                return wait;
+            break;
+        }
+        case op::LoadVar: r_[v & 3] = get_var(r_[v & 3]); break;
+        case op::Add: r_[0] = r_[1] + r_[0]; break;
+        case op::Sub: r_[0] = r_[1] - r_[0]; break;
+        case op::Mul: r_[0] = r_[1] * r_[0]; break;
+        case op::Div: r_[0] = r_[0] == 0 ? 0 : r_[1] / r_[0]; break;
+        case op::Mod: r_[0] = r_[0] == 0 ? 0 : r_[1] % r_[0]; break;
+        case op::StoreVar: vars[v] = r_[0]; break;
+        case op::LogicOr: r_[0] = (r_[0] != 0 || r_[1] != 0) ? 1 : 0; break;
+        case op::LogicAnd: r_[0] = (r_[0] != 0 && r_[1] != 0) ? 1 : 0; break;
+        case op::BitOr: r_[0] = r_[1] | r_[0]; break;
+        case op::BitAnd: r_[0] = r_[1] & r_[0]; break;
+        case op::BitXor: r_[0] = r_[1] ^ r_[0]; break;
+        case op::BitNot: r_[0] = ~r_[0]; break;
+        case op::CmpLe: r_[0] = r_[0] <= r_[1] ? 1 : 0; break;
+        case op::CmpGe: r_[0] = r_[0] >= r_[1] ? 1 : 0; break;
+        case op::CmpLt: r_[0] = r_[0] < r_[1] ? 1 : 0; break;
+        case op::CmpGt: r_[0] = r_[0] > r_[1] ? 1 : 0; break;
+        case op::CmpEq: r_[0] = r_[0] == r_[1] ? 1 : 0; break;
+        case op::CmpNe: r_[0] = r_[0] != r_[1] ? 1 : 0; break;
+        case op::Return:
+            if (!return_from_function()) return end();
+            break;
+        case op::JumpGlobal: jump_search(prog, 0, op::GlobalLabel, static_cast<uint32_t>(v)); break;
+        case op::JumpFwdIfZero: if (r_[0] == 0) jump_search(prog, pc + 1, op::FwdLabel, static_cast<uint32_t>(v)); break;
+        case op::IncVar: vars[v] = get_var(v) + 1; break;
+        case op::DecVar: vars[v] = get_var(v) - 1; break;
+        case op::Jump36: jump_search(prog, 0, op::Label36, static_cast<uint32_t>(v)); break;
+        case op::JumpFwd38IfZero: if (r_[0] == 0) jump_search(prog, pc + 1, op::Label38, static_cast<uint32_t>(v)); break;
+        case op::Jump41: jump_search(prog, 0, op::Label41, static_cast<uint32_t>(v)); break;
+        case op::LogicNot: r_[0] = r_[0] == 0 ? 1 : 0; break;
+        // Shift counts are masked like the x86 shift instructions the exe uses.
+        case op::Shr: r_[0] = r_[1] >> (r_[0] & 31); break;
+        case op::Shl: r_[0] = static_cast<int>(static_cast<uint32_t>(r_[1]) << (r_[0] & 31)); break;
+        case op::AddVar: vars[v] = get_var(v) + r_[0]; break;
+        case op::SubVar: vars[v] = get_var(v) - r_[0]; break;
+        case op::MulVar: vars[v] = get_var(v) * r_[0]; break;
+        case op::DivVar: vars[v] = r_[0] == 0 ? 0 : get_var(v) / r_[0]; break;
+        case op::ModVar: vars[v] = r_[0] == 0 ? 0 : get_var(v) % r_[0]; break;
+        case op::OrVar: vars[v] = get_var(v) | r_[0]; break;
+        case op::AndVar: vars[v] = get_var(v) & r_[0]; break;
+        case op::XorVar: vars[v] = get_var(v) ^ r_[0]; break;
+        case op::ShrVar: vars[v] = get_var(v) >> (r_[0] & 31); break;
+        case op::ShlVar: vars[v] = static_cast<int>(static_cast<uint32_t>(get_var(v)) << (r_[0] & 31)); break;
+        case op::JumpFwd57: jump_search(prog, pc + 1, op::Label57, static_cast<uint32_t>(v)); break;
+        case op::JumpFwd38: jump_search(prog, pc + 1, op::Label38, static_cast<uint32_t>(v)); break;
+        case op::Line: last_line_ = v; break;
+        // 3, 27, 29, 30, 32, 36, 38, 40, 41, 44, 57: labels and line markers
+        default: break;
+        }
+    }
+    // A long busy loop (usually polling UI state we don't emulate): yield a frame.
+    return {WaitKind::Time, 16};
+}
+
+// op 1/2: find op 3 with the label, first backward until the start of its block
+// (label & 0xffff0000), then forward. Execution resumes after the label.
+void ScriptVm::jump_local(const ScriptProgram& prog, int pc, uint32_t label) {
+    auto key = std::make_pair(&prog, pc);
+    auto cached = jump_cache_.find(key);
+    int target;
+    if (cached != jump_cache_.end()) {
+        target = cached->second;
+    } else {
+        target = -1;
+        uint32_t block_start = label & 0xffff0000u;
+        int n = static_cast<int>(prog.ops.size());
+        for (int i = pc - 1; i >= 0; --i) {
+            if (prog.ops[i] != op::Label) continue;
+            if (prog.operands[i] == label) { target = i; break; }
+            if (prog.operands[i] == block_start) break;
+        }
+        if (target < 0)
+            for (int i = pc + 1; i < n; ++i)
+                if (prog.ops[i] == op::Label && prog.operands[i] == label) { target = i; break; }
+        if (target < 0) {
+            // The compiler sometimes skips a label id (System.bin 0x60013); the next label
+            // of the same block is where that else-branch would have landed.
+            for (int i = pc + 1; i < n; ++i)
+                if (prog.ops[i] == op::Label && (prog.operands[i] & 0xffff0000u) == block_start &&
+                    prog.operands[i] >= label) { target = i; break; }
+        }
+        jump_cache_[key] = target;
+    }
+    if (target >= 0) pc_ = target + 1;
+    else log("label " + hex(label) + " not found from " + std::to_string(pc));
+}
+
+void ScriptVm::jump_search(const ScriptProgram& prog, int from, uint32_t label_op, uint32_t label) {
+    int pc = pc_ - 1;
+    auto key = std::make_pair(&prog, pc);
+    auto cached = jump_cache_.find(key);
+    int target;
+    if (cached != jump_cache_.end()) {
+        target = cached->second;
+    } else {
+        target = -1;
+        for (int i = from; i < static_cast<int>(prog.ops.size()); ++i)
+            if (prog.ops[i] == label_op && prog.operands[i] == label) { target = i; break; }
+        jump_cache_[key] = target;
+    }
+    if (target >= 0) pc_ = target + 1;
+    else log("op" + std::to_string(label_op) + " label " + hex(label) + " not found from " + std::to_string(pc));
+}
+
+// op 28 / falling off the code. False when the script is over.
+bool ScriptVm::return_from_function() {
+    if (!calls_.empty()) {
+        Frame frame = calls_.back();
+        calls_.pop_back();
+        enter(frame.program);
+        pc_ = frame.pc;
+        r_[0] = 0;
+        return true;
+    }
+
+    // Top level: continue with the next scene function in the file
+    // (functions only reached through 0x16c are subroutines, not scenes).
+    const ScriptProgram& prog = *program_;
+    int here = pc_ - 1;
+    for (int start : prog.function_starts) {
+        if (start <= here) continue;
+        if (prog.local_call_targets.count(static_cast<int>(prog.operands[start]))) continue;
+        log("top-level return, continuing at function " + std::to_string(prog.operands[start]));
+        pc_ = start + 1;
+        return true;
+    }
+    return false;
+}
+
+bool ScriptVm::wait_for(int slot, int ms, bool no_wait, VmWait& wait) {
+    if (ms <= 0) return false;
+    if (no_wait) {
+        stand_busy_ms_[slot] = ms;
+        return false;
+    }
+    stand_busy_ms_.erase(slot);
+    wait = {WaitKind::Time, ms};
+    return true;
+}
+
+// Returns true when the script has to wait (wait is filled in).
+bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait) {
+    argc = std::min(argc, static_cast<int>(args_.size()));
+    std::vector<Arg> args(args_.end() - argc, args_.end());
+    args_.resize(args_.size() - argc);
+
+    const int n = static_cast<int>(args.size());
+    auto I = [&](int i) { return i < n ? args[i].value : 0; };
+    auto S = [&](int i) -> const std::string& {
+        static const std::string empty;
+        return i < n && args[i].is_string ? prog.str(args[i].value) : empty;
+    };
+    // Effect flags followed by its three values (see ImageEffect).
+    auto effect_args = [&](int i) {
+        ImageEffect e;
+        if (i < n) e = ImageEffect{I(i), i + 1 < n ? I(i + 1) : 100, i + 2 < n ? I(i + 2) : 100, i + 3 < n ? I(i + 3) : 100};
+        return e;
+    };
+
+    r_[0] = 0;
+    switch (id) {
+    case builtin::Wait:
+        if (I(0) > 0) { wait = {WaitKind::Time, time_ms(I(0))}; return true; }
+        break;
+
+    case builtin::ShowImage: {
+        ImageLayer layer;
+        layer.file = S(1);
+        layer.x = I(2);
+        layer.y = I(3);
+        layer.effect = effect_args(5);
+        scene_.images[I(0)] = layer;
+        break;
+    }
+    case builtin::ShowSpm: {
+        ImageLayer layer;
+        layer.file = S(1);
+        layer.x = I(3);
+        layer.y = I(4);
+        layer.frame = I(2);
+        scene_.images[I(0)] = layer;
+        break;
+    }
+    case builtin::SetSpmFrame: {
+        auto it = scene_.images.find(I(0));
+        if (it != scene_.images.end()) it->second.frame = I(1);
+        break;
+    }
+    case builtin::FadeLayer: {
+        auto it = scene_.images.find(I(0));
+        if (it != scene_.images.end()) {
+            it->second.opacity = std::clamp(I(3), 0, 100) / 100.0;
+            it->second.fade_ms = time_ms(I(1));
+        }
+        break;
+    }
+    case builtin::MoveLayer: {
+        auto it = scene_.images.find(I(0));
+        if (it != scene_.images.end()) {
+            it->second.x = I(2);
+            it->second.y = I(3);
+            it->second.move_ms = time_ms(I(1));
+        }
+        break;
+    }
+
+    case builtin::Transition0ba:
+    case builtin::Transition0bb:
+    case builtin::Transition0c0:
+    case builtin::WipeIn:
+    case builtin::WipeOut:
+    case 0x0e0: case 0x0e1: case 0x0e2: case 0x0e3: case 0x0e4: case 0x0e5: {
+        // Screen transitions (exe 0x4444c0 / 0x444510 / 0x4446c0 …). 0x0bb and 0x0d7 close the
+        // screen to black (flag 0x6311b8 = 1); the others open it with the new picture.
+        scene_.curtain_closed = id == builtin::Transition0bb || id == builtin::WipeOut;
+        int ms = I(0) > 0 ? time_ms(I(0)) : 0;
+        scene_.transition_ms = std::max(ms, 1);
+        // (time, rule, …): the exe loads Rule%02d.fil for the type argument
+        bool wipe = id == builtin::WipeIn || id == builtin::WipeOut;
+        bool ruled = wipe || (id >= builtin::TransitionE0 && id <= builtin::TransitionE5);
+        scene_.transition_rule = ruled ? I(1) : 0;
+        bool no_wait = (wipe ? I(2) : I(1)) != 0;
+        if (ms > 0 && !no_wait) { wait = {WaitKind::Time, ms}; return true; }
+        break;
+    }
+    case builtin::ScreenShake: {
+        int ms = time_ms(I(0));
+        scene_.screen_shake = ScreenShake{ms, I(1), I(2), std::max(16, time_ms(I(3)))};
+        if (I(4) != 0 && ms > 0) { wait = {WaitKind::Time, ms}; return true; }
+        break;
+    }
+    case builtin::ScaleLayer: {
+        auto it = scene_.images.find(I(0));
+        if (it != scene_.images.end()) {
+            it->second.scale_x = I(2) / 100.0;
+            it->second.scale_y = I(3) / 100.0;
+            it->second.scale_ms = time_ms(I(1));
+        }
+        break;
+    }
+    case builtin::RemoveImage:
+    case builtin::RemoveImage2:
+        if (I(0) < 0) {
+            log("remove all layers (0x" + hex(id) + ")");
+            scene_.images.clear();
+            scene_.buttons.clear();
+        } else {
+            scene_.images.erase(I(0));
+            scene_.buttons.erase(I(0));
+        }
+        break;
+
+    case builtin::AddChoice:
+        scene_.choices.push_back({I(0), utf32_to_utf8(MessageText::parse(S(1)).text)});
+        break;
+    case builtin::RunChoice:
+        if (!scene_.choices.empty()) { wait = {WaitKind::Choice, 0}; return true; }
+        break;
+
+    case builtin::Background:
+        scene_.background_row = I(0);
+        scene_.background_effect = effect_args(1);
+        global_.seen_visuals.insert(I(0));
+        log("bg " + std::to_string(I(0)));
+        break;
+    case builtin::ShowStand:
+    case builtin::ShowStandEx: {
+        bool ex = id == builtin::ShowStandEx;
+        int slot = I(0);
+        int ms = time_ms(ex ? I(6) : I(3));
+        bool no_wait = (ex ? I(7) : I(4)) != 0;
+        // A stand entering an empty slot starts at the given offset (0x120: none).
+        if (!scene_.stands.count(slot))
+            scene_.stand_offsets[slot] = StandOffset{ex ? I(2) : 0, ex ? I(3) : 0, 0, 0};
+        double opacity = ex ? std::clamp(I(4), 0, 100) / 100.0 : 1.0;
+        ImageEffect effect = effect_args(ex ? 8 : 5);
+        // A stand without an effect takes the background's when it carries 0x40000 (0x422779).
+        if (effect.flags == 0 && (scene_.background_effect.flags & ImageEffect::InheritFlag) != 0)
+            effect = scene_.background_effect;
+        scene_.stands[slot] = StandState{I(1), slot, ms, opacity, effect};
+        if (wait_for(slot, ms, no_wait, wait)) return true;
+        break;
+    }
+    case builtin::HideStand: {
+        int ms = time_ms(I(2));
+        if (I(0) < 0) scene_.stands.clear();
+        else scene_.stands.erase(I(0));
+        scene_.stand_hide_ms = ms;
+        if (wait_for(I(0), ms, I(3) != 0, wait)) return true;
+        break;
+    }
+    case builtin::WaitStand: {
+        int ms = 0;
+        if (I(0) < 0) {
+            for (const auto& [slot, busy] : stand_busy_ms_) ms = std::max(ms, busy);
+            stand_busy_ms_.clear();
+        } else {
+            auto it = stand_busy_ms_.find(I(0));
+            if (it != stand_busy_ms_.end()) {
+                ms = it->second;
+                stand_busy_ms_.erase(it);
+            }
+        }
+        if (ms > 0) { wait = {WaitKind::Time, ms}; return true; }
+        break;
+    }
+    case builtin::OffsetStand: {
+        int timing = I(1);
+        int ms = time_ms(timing);
+        scene_.stand_offsets[I(0)] = StandOffset{I(2), I(3), ms, (timing >> 16) & 0xffff};
+        if (wait_for(I(0), ms, I(4) == 0, wait)) return true;
+        break;
+    }
+    case builtin::RotateStand:
+        scene_.stand_rotations[I(0)] = {static_cast<double>(I(2)), time_ms(I(1))};
+        break;
+    case builtin::SpinStand: {
+        auto it = scene_.stand_rotations.find(I(0));
+        double current = it != scene_.stand_rotations.end() ? it->second.first : 0;
+        scene_.stand_rotations[I(0)] = {current + I(2), time_ms(I(1))};
+        break;
+    }
+    case builtin::ShakeStand:
+        scene_.stand_shakes.push_back({I(0), I(1) == 0 ? 0 : time_ms(I(1)), I(2), I(3), std::max(16, time_ms(I(4)))});
+        break;
+    case builtin::MoveStand: {
+        auto it = scene_.stands.find(I(0));
+        if (it != scene_.stands.end()) {
+            StandState moved = it->second;
+            scene_.stands.erase(it);
+            moved.slot = I(1);
+            scene_.stands[I(1)] = moved;
+        }
+        break;
+    }
+
+    case builtin::MessageWindow:
+        scene_.window_visible = I(0) != 0;
+        break;
+    case builtin::ClearMessage:
+        scene_.clear_message();
+        break;
+    case builtin::Message:
+        return show_message(I(1), S(2), S(3), wait);
+    case builtin::AppendMessage:
+        return append_message(S(0), wait);
+
+    case builtin::SetSysVar: sys_vars_[I(0)] = I(1); break;
+    case builtin::GetSysVar: {
+        auto it = sys_vars_.find(I(0));
+        r_[0] = it == sys_vars_.end() ? 0 : it->second;
+        break;
+    }
+    case builtin::SetFlag: global_.flags[I(0)] = I(2); break;
+    case builtin::GetFlag: {
+        auto it = global_.flags.find(I(0));
+        r_[0] = it == global_.flags.end() ? 0 : it->second;
+        break;
+    }
+    case builtin::GetDate: {
+        std::time_t now = std::time(nullptr);
+        std::tm local{};
+#ifdef _WIN32
+        localtime_s(&local, &now);
+#else
+        localtime_r(&now, &local);
+#endif
+        int parts[6] = {local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec};
+        for (int i = 0; i < std::min(n, 6); ++i) sys_vars_[I(i)] = parts[i];
+        break;
+    }
+
+    case builtin::RegisterButton:
+        scene_.buttons.insert(I(0));
+        break;
+    case builtin::LayerExists:
+        r_[0] = scene_.images.count(I(0)) ? 1 : 0;
+        break;
+    case builtin::WaitButton: {
+        for (auto it = scene_.buttons.begin(); it != scene_.buttons.end();)
+            it = scene_.images.count(*it) ? std::next(it) : scene_.buttons.erase(it);
+        if (!scene_.buttons.empty()) { wait = {WaitKind::Button, 0}; return true; }
+        log("0x0ab with no buttons");
+        r_[0] = -1;
+        break;
+    }
+    case builtin::OpenLoadMenu:
+    case builtin::OpenConfig:
+    case builtin::OpenCgMode:
+    case builtin::OpenMusicMode:
+    case builtin::OpenReplayMode:
+    case builtin::OpenEventMode:
+    case builtin::Quit:
+        wait = {WaitKind::SystemMenu, static_cast<int>(id)};
+        return true;
+
+    case builtin::JumpFile: {
+        std::string file = S(0);
+        log("jump file " + file + " #" + std::to_string(I(1)));
+        if (!start(file, I(1))) { wait = end(); return true; }
+        break;
+    }
+    case builtin::CallLocal:
+    case builtin::CallLocal2:
+        call_function(&prog, I(0), args, 1);
+        break;
+    case builtin::CallFile:
+        if (const ScriptProgram* other = loader_(S(0))) call_function(other, I(1), args, 2);
+        break;
+
+    case builtin::PlaySe:
+        scene_.pending_audio.push_back({AudioKind::Se, -1, true, S(0), I(1), I(4) != 0, 0});
+        break;
+    case builtin::PlaySeChannel:
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(2), I(5) != 0, 0});
+        break;
+    case builtin::StopSe: // (channel, fade ms, 0)
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 100, false, I(1)});
+        break;
+    case builtin::PlayBgm: // (Bgm.dat row, fade ms, volume, ...)
+        scene_.pending_audio.push_back({AudioKind::Bgm, I(0), true, "", I(2), true, I(1)});
+        break;
+    case builtin::PlayBgmNow:
+        scene_.pending_audio.push_back({AudioKind::Bgm, I(0), true, "", I(1), false, 0});
+        break;
+    case builtin::StopBgm: // (fade ms, 0)
+        scene_.pending_audio.push_back({AudioKind::Bgm, -1, false, "", 100, false, I(0)});
+        break;
+    default:
+        break;
+    }
+    return false;
+}
+
+// @k leaves the exe in "run script" mode (2): the text types out while the script goes on.
+bool ScriptVm::message_wait(const MessageText& message, VmWait& wait) const {
+    if (message.end == MessageEnd::Continue) return false;
+    wait = {WaitKind::Click, 0};
+    return true;
+}
+
+// 0x159: voice ids already carry the route letter (@vB00010001 → B00010001.ogg).
+bool ScriptVm::show_message(int face_row, const std::string& name, const std::string& text, VmWait& wait) {
+    // A message is identified by its file and the statement number (op 29) before it.
+    scene_.message_was_read = !global_.read_lines.insert(program_->name + ":" + std::to_string(last_line_)).second;
+
+    MessageText message = MessageText::parse(text);
+    if (!message.voice.empty())
+        scene_.pending_audio.push_back({AudioKind::Voice, 0, true, message.voice, 100, false, 0});
+
+    scene_.window_visible = true;
+    scene_.speaker = name;
+    scene_.face_row = face_row;
+    scene_.face_file = message.face;
+    scene_.history.push_back({name, utf32_to_utf8(message.text), message.voice});
+    scene_.message = std::move(message);
+    ++scene_.message_serial;
+    return message_wait(scene_.message, wait);
+}
+
+// 0x15a: appended to the shown message and to its backlog line (strcat at 0x445975).
+bool ScriptVm::append_message(const std::string& text, VmWait& wait) {
+    scene_.message_was_read = !global_.read_lines.insert(program_->name + ":" + std::to_string(last_line_)).second;
+
+    MessageText message = scene_.message.append(text);
+    if (!message.voice.empty())
+        scene_.pending_audio.push_back({AudioKind::Voice, 0, true, message.voice, 100, false, 0});
+
+    scene_.window_visible = true;
+    scene_.face_file = message.face;
+    std::string all = utf32_to_utf8(message.text);
+    if (!scene_.history.empty()) {
+        auto& last = scene_.history.back();
+        last.text = all;
+        if (!message.voice.empty()) last.voice = message.voice;
+    } else {
+        scene_.history.push_back({scene_.speaker, all, message.voice});
+    }
+    scene_.message = std::move(message);
+    ++scene_.message_serial;
+    return message_wait(scene_.message, wait);
+}
+
+} // namespace nexas

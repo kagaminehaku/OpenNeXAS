@@ -1,0 +1,144 @@
+#pragma once
+
+#include "formats.h"
+#include "json.h"
+#include "pac_archive.h"
+#include "scene.h"
+#include "script_program.h"
+#include "script_vm.h"
+
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace nexas {
+
+// A file in one of the game's archives (archive = .pac name without extension).
+struct AssetRef {
+    std::string archive, file;
+    bool valid() const { return !file.empty(); }
+};
+
+// Owns a game's archives and Config tables, runs the script VM, and turns scene state
+// (table rows, file names) into asset references and screen positions for the UI.
+// The UI only decodes images, draws, and plays the audio commands it is handed.
+class Engine {
+public:
+    static constexpr int ScreenWidth = 800;
+    static constexpr int ScreenHeight = 600;
+
+    Engine();
+    ~Engine();
+
+    // game_dir: folder with the .pac files; save_dir: where saves and global data go.
+    bool open(const std::string& game_dir, const std::string& save_dir);
+    void close();
+    bool is_open() const { return !archives_.empty(); }
+    const std::string& game_dir() const { return game_dir_; }
+    const std::string& save_dir() const { return save_dir_; }
+
+    std::optional<std::vector<uint8_t>> read_file(const std::string& archive, const std::string& name) const;
+    AssetRef find(const std::string& name, std::initializer_list<const char*> archives) const;
+
+    // --- Script ---
+    bool start(const std::string& file, int function);
+    VmWait run();
+    void resume();
+    void resume(int value);
+    ScriptVm& vm() { return *vm_; }
+    SceneState& scene() { return scene_; }
+
+    // --- Asset resolution (used by the game layer) ---
+    struct Piece {
+        AssetRef ref;
+        int sx, sy, sw, sh;      // source rectangle in the file
+        double dx, dy, dw, dh;   // destination, relative to the layer position
+        ImageEffect effect;      // applied to the whole decoded file (flips included)
+    };
+    std::vector<Piece> pieces(const ImageLayer& layer);
+    struct BackgroundDraw {
+        AssetRef image, patch;   // patch: keyed BMP (black = transparent)
+        int patch_x = 0, patch_y = 0;
+        ImageEffect effect;
+    };
+    BackgroundDraw background(int row, const ImageEffect& effect);
+    AssetRef face();
+    std::vector<std::pair<int, ImageLayer>> stands();
+    bool size_of(const AssetRef& ref, int& width, int& height);
+    Json process_audio(bool skipping, bool bgm_playing);
+    const DatTable* visual_table() const { return visual_.get(); }
+
+    // --- UI queries (JSON) ---
+    // Render state plus the one-shot events since the last frame (transitions, shakes, audio).
+    Json frame(bool skipping, bool bgm_playing);
+    Json layer_pieces(const ImageLayer& layer);
+    Json history() const;
+    Json cg_entries();
+    Json music_entries();
+    Json event_entries(bool replay);
+    Json events() const;
+    Json script_names() const;
+    Json button(int row) const;
+    Json visual_images(int row);
+    Json visual_thumbnail(int row) const;
+    Json voice_file(const std::string& voice) const;
+    bool event_seen(const std::string& file, int function);
+    int hit_button(double x, double y);
+    const std::vector<uint8_t>& rule_mask(int rule); // empty when there is no such rule
+    void play_bgm(int row);
+
+    static Json layer_to_json(const ImageLayer& l);
+    static ImageLayer layer_from_json(const Json& j);
+    static Json effect_to_json(const ImageEffect& e);
+    static ImageEffect effect_from_json(const Json& j);
+
+    // Volumes (0..1). Returns the playing BGM's new volume.
+    float set_volumes(float bgm, float se, float voice);
+
+    // --- Saves (JSON files in save_dir) ---
+    Json capture(bool at_choice);
+    bool restore(const Json& save);
+    bool save_to(int slot, bool at_choice);
+    Json save_info(int slot) const;
+    bool load_from(int slot);
+    void save_global();
+
+    // The UI's entry point (C API nexas_engine_call): {"Op": name, ...arguments} → result.
+    // See engine_call.cpp for the operations.
+    Json call(const Json& request);
+
+private:
+    struct Archive {
+        std::unique_ptr<PacArchive> pac;
+        std::map<std::string, const PacEntry*> by_name; // lower-case UTF-8 name → entry
+    };
+
+    const ScriptProgram* load_program(const std::string& name);
+    const SpmFile* load_spm(const std::string& name);
+    std::unique_ptr<DatTable> load_table(const std::string& name) const;
+    Json background_json(int row, const ImageEffect& effect);
+    void load_global();
+    std::string slot_path(int slot) const;
+    AssetRef audio_file(const AudioRequest& request) const;
+
+    std::string game_dir_, save_dir_;
+    std::map<std::string, Archive> archives_; // lower-case archive name
+    std::map<std::string, std::unique_ptr<ScriptProgram>> programs_;
+    std::map<std::string, std::unique_ptr<SpmFile>> spms_;
+    std::map<std::string, std::pair<int, int>> sizes_;
+    std::map<int, std::vector<uint8_t>> rules_;
+    std::unique_ptr<DatTable> visual_, stand_, stand_pos_, bgm_, event_table_, buttons_;
+
+    SceneState scene_;
+    std::unique_ptr<ScriptVm> vm_;
+
+    int bgm_row_ = -1;
+    float bgm_request_volume_ = 1;
+    int auto_se_channel_ = 0;
+    bool stop_all_audio_ = false;
+    float bgm_volume_ = 0.6f, se_volume_ = 0.9f, voice_volume_ = 1;
+};
+
+} // namespace nexas
