@@ -40,8 +40,12 @@ public:
     MessageText append(const std::string& more) const;
 
     // Time in ms at which each character appears, for a per-character delay.
-    // When each character shows, ms after typing starts, at text speed 0..32 (Settings::text_speed).
-    std::vector<int> schedule(int speed) const;
+    // When each character shows, ms after typing starts, at text speed 0..32 (Settings::text_speed);
+    // with punctuation_wait 、。… hold the next character 4 × as long (0x46b743).
+    std::vector<int> schedule(int speed, bool punctuation_wait = false) const;
+    // The glyphs typed this time (the exe's +0x1dc counts 2 for each, 0x46b7c7): the characters
+    // after shown_before, less the line breaks.
+    int new_glyphs() const;
 
     std::u32string text;       // one entry per character the UI draws
     std::string source;        // the raw script string, with codes (kept for saves)

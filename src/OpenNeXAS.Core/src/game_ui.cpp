@@ -695,7 +695,6 @@ private:
         std::string help() const { return def["Help"].as_string(); }
     };
 
-    static constexpr int CheckedFrame = 237, KeyBoxFrame = 235;
     static constexpr double PageTop = 35, PageBottom = 535, TabY = 535;
     static constexpr double ScrollX = 770;
 
@@ -728,42 +727,88 @@ private:
 
 int ConfigScreen::last_scroll_ = 0;
 
-void ConfigScreen::build() {
-    controls_.clear();
-    static const std::vector<std::vector<std::pair<int, int>>> page_rows = {
-        {{68, 119}},              // SYSTEM
-        {{120, 151}, {200, 243}}, // MESSAGE (+ character text colours)
-        {{152, 160}, {244, 272}}, // SOUND (+ character voice switches)
-        {{161, 199}},             // KEY
-    };
-    for (int page = 0; page < 4; ++page) {
-    double top = page_top(page);
-    std::vector<std::pair<int, Json>> defs;
-    for (const auto& [from, to] : page_rows[page])
-        for (int row = from; row <= to; ++row) {
-            Json d = game_.button_def(row);
-            if (d.is_null() || (d["X"].as_int() == 0 && d["Y"].as_int() == 0)) continue;
-            defs.emplace_back(row, d);
-        }
-    auto radio = [](const Json& d) {
-        return d["Width"].as_int() <= 0 && d["On"].as_int(-1) >= 0 && d["Off"].as_int(-1) >= 0 && d["On"].as_int() != CheckedFrame;
-    };
-    for (const auto& [row, d] : defs) {
-        if (d["Width"].as_int() > 0) controls_.push_back({row, d, Kind::Slider, row, 0, top});
-        else if (d["On"].as_int() == CheckedFrame) controls_.push_back({row, d, Kind::Check, row, 0, top});
-        else if (d["On"].as_int(-1) < 0 && d["Extra"].as_int(-1) == KeyBoxFrame) controls_.push_back({row, d, Kind::Key, row, 0, top});
-        else if (radio(d)) {
-            // A radio group: the rows of this page with both frames on the same line.
-            int first = -1, index = 0, n = 0;
-            for (const auto& [r2, d2] : defs) {
-                if (d2["Y"].as_int() != d["Y"].as_int() || !radio(d2)) continue;
-                if (first < 0) first = r2;
-                if (r2 == row) index = n;
-                ++n;
-            }
-            controls_.push_back({row, d, Kind::Radio, first, index, top});
-        } else if (d["On"].as_int(-1) >= 0) controls_.push_back({row, d, Kind::Button, row, 0, top});
+// How まじこい.exe treats each config row. The heads of Button.dat rows 0-199 are filled by the
+// system init (0x4026a0, copied at 0x40776b; tools/re/btnheads.py): +0 the kind (12 CButton, 13
+// CSlider), +0xc the setting's variable, +0x10 a button's value or a slider's maximum; rows 200 on
+// are added at 0x4077fb-0x407cf9: per character 4 text-colour rows from row 200 (R / G / B
+// sliders, maximum 16, and a default button), then one voice switch each (from row 200 + 4 × the
+// colour characters = 244). A button acts by its row in the button switch (0x42958f): the rows
+// sharing a variable are a radio group, each setting it to its value (0x42ba91); a check toggles
+// its variable between 0 and 1 (0x42c2e9); rows 161-175 take a key (0x42bbae); 89, 129, 135, 136
+// and the colour defaults have their own handlers. The config menu makes a control for every
+// kind-12 / 13 row with a picture (column 3 or 5, 0x45a7ad), on the page whose height the system
+// init added to its Y (0x407d19-0x407f12: rows 120-151 and the colour rows below SYSTEM, 152-160
+// and the voice rows below MESSAGE, 161-199 below SOUND).
+namespace config_rows {
+constexpr int ColourFirst = 200, ColourCharacters = 11, VoiceFirst = ColourFirst + 4 * ColourCharacters, VoiceLast = 272;
+
+int slider_max(int row) {
+    if (row >= ColourFirst && row < VoiceFirst) return (row - ColourFirst) % 4 < 3 ? 16 : 0;
+    switch (row) {
+    case 86: case 87: case 88: return 16;  // the backdrop's colour (0x632acc-0x632ad4)
+    case 90: case 91: case 92: case 93: case 94: case 95:
+    case 120: case 130: case 150: case 152: case 153: case 154: case 155: case 156: case 157: return 32;
+    case 133: return 8;                     // skip speed (0x632984)
+    default: return 0;
     }
+}
+
+bool check(int row) {
+    switch (row) {
+    case 84: case 85: case 127: case 128: case 131: case 132: case 134: case 151: case 158: case 159: case 160: return true;
+    default: return row >= VoiceFirst && row <= VoiceLast;
+    }
+}
+
+// The radio groups' rows, in row order (each group shares one variable).
+const std::vector<std::vector<int>>& radio_groups() {
+    static const std::vector<std::vector<int>> g = [] {
+        std::vector<std::vector<int>> v = {{68, 69, 70}, {71, 72, 73}, {121, 122}, {123, 124}, {125, 126},
+                                           {137, 138, 139, 140}, {141, 142, 143}, {144, 145, 146}, {147, 148, 149}};
+        for (int r = 74; r <= 118; r += 2)
+            if (r < 84 || r > 95) v.push_back({r, r + 1}); // 74-83 and 96-119 in pairs
+        for (int r = 176; r <= 196; r += 4) v.push_back({r, r + 1, r + 2, r + 3});
+        return v;
+    }();
+    return g;
+}
+
+int page(int row) {
+    if (row >= 68 && row <= 119) return 0;
+    if ((row >= 120 && row <= 151) || (row >= ColourFirst && row < VoiceFirst)) return 1;
+    if ((row >= 152 && row <= 160) || (row >= VoiceFirst && row <= VoiceLast)) return 2;
+    if (row >= 161 && row <= 199) return 3;
+    return -1;
+}
+} // namespace config_rows
+
+void ConfigScreen::build() {
+    using namespace config_rows;
+    controls_.clear();
+    for (int row = 68; row <= VoiceLast; ++row) {
+        int pg = page(row);
+        if (pg < 0) continue;
+        Json d = game_.button_def(row);
+        if (d.is_null() || (d["On"].as_int(-1) < 0 && d["Extra"].as_int(-1) < 0)) continue;
+        double top = page_top(pg);
+        if (slider_max(row) > 0) {
+            controls_.push_back({row, d, Kind::Slider, row, 0, top});
+        } else if (check(row)) {
+            controls_.push_back({row, d, Kind::Check, row, 0, top});
+        } else if (row >= 161 && row <= 175) {
+            controls_.push_back({row, d, Kind::Key, row, 0, top});
+        } else {
+            Kind kind = Kind::Button;
+            int first = row, index = 0;
+            for (const auto& g : radio_groups()) {
+                auto it = std::find(g.begin(), g.end(), row);
+                if (it == g.end()) continue;
+                kind = Kind::Radio;
+                first = g.front();
+                index = static_cast<int>(it - g.begin());
+            }
+            controls_.push_back({row, d, kind, first, index, top});
+        }
     }
 }
 
@@ -781,7 +826,8 @@ double ConfigScreen::slider_value(int row) const {
     const Settings& s = game_.settings();
     switch (row) {
     case 120: return std::clamp(s.text_speed / 32.0, 0.0, 1.0);
-    case 130: return std::clamp(1 - (s.auto_delay_ms - 500) / 3500.0, 0.0, 1.0);
+    case 130: return std::clamp(s.auto_speed / 32.0, 0.0, 1.0);
+    case 133: return std::clamp(s.skip_speed / 8.0, 0.0, 1.0);
     case 150: return s.window_opacity;
     case 152: return s.master_volume;
     case 153: return s.bgm_volume;
@@ -799,9 +845,12 @@ double ConfigScreen::slider_value(int row) const {
 
 void ConfigScreen::set_slider(int row, double v) {
     Settings& s = game_.settings();
+    // The exe keeps a slider's value as a whole number from 0 to its maximum (the row's head).
+    if (int m = config_rows::slider_max(row); m > 0) v = std::round(std::clamp(v, 0.0, 1.0) * m) / m;
     switch (row) {
     case 120: s.text_speed = static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * 32)); break;
-    case 130: s.auto_delay_ms = static_cast<int>(500 + (1 - v) * 3500); break;
+    case 130: s.auto_speed = static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * 32)); break;
+    case 133: s.skip_speed = static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * 8)); break;
     case 150: s.window_opacity = std::max(0.2, v); break;
     case 152: s.master_volume = static_cast<float>(v); break;
     case 153: s.bgm_volume = static_cast<float>(v); break;
@@ -871,7 +920,7 @@ void ConfigScreen::draw(DrawList& list) {
         if (list.items[i].kind == static_cast<int32_t>(DrawKind::Sprite)) list.items[i].opacity *= static_cast<float>(c_open);
         list.items[i].clip_x = 0;
         list.items[i].clip_y = static_cast<float>(PageTop);
-        list.items[i].clip_w = static_cast<float>(ScrollX);
+        list.items[i].clip_w = static_cast<float>(W); // the device clip (0, 35)-(800, 535) at 0x45ab35
         list.items[i].clip_h = static_cast<float>(PageBottom - PageTop);
     }
 

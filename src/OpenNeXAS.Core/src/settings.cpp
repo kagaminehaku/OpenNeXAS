@@ -9,17 +9,24 @@
 
 namespace nexas {
 
+// The exe's defaults (0x407fd0-0x4081cd), as the index of the chosen row in each radio group (the
+// rows sharing one variable, in row order; tools/re/btnheads.py) or a checkbox's 0 / 1. Groups
+// whose default comes from System.dat (columns 14-18, 24-26) carry マジこい！'s values; the rest
+// start at their first row (index 0) or unchecked.
 static const std::map<int, int>& default_options() {
     static const std::map<int, int> d = {
-        {Settings::ScreenModeRow, 2}, // window
-        {82, 1},                      // 曲名: 非表示 (as the original starts)
-        {Settings::SkipModeRow, 1},   // read text only
-        {137, 2},                     // text gradient on
-        {141, 1},                     // bold
-        {144, 1},                     // outline
-        {Settings::SimpleCgWindowRow, 1}, // simple window while a CG shows
-        {Settings::RightClickRow, 0}, {Settings::WheelRow, 1}, {Settings::BButtonRow, 0},
-        {Settings::CButtonRow, 2}, {Settings::CtrlRow, 2}, {Settings::ShiftRow, 0},
+        {Settings::ScreenModeRow, 2},     // 0x632958 = 2: window
+        {82, 1},                          // 0x6328f8 = column 18 (0): 曲名 not shown
+        {Settings::SkipModeRow, 1},       // 0x6328dc = column 24 (1): read text only
+        {137, 2},                         // 0x632990 = 2: gradient
+        {144, 1},                         // 0x632998 = 1: weak outline
+        {147, 1},                         // 0x63299c = 1: weak shadow
+        {Settings::SimpleCgWindowRow, 1}, // 0x63294c = 1
+        {160, 1},                         // 0x632914 = 1
+        // Rows 176-199, one variable each, values 1 / 2 / 4 / 8: 0x6329a0 = 1, 0x6329a4 = 4,
+        // 0x6329a8 = 1, 0x6329ac = 4, 0x6329b0 = 4, 0x6329b4 = 2.
+        {Settings::RightClickRow, 0}, {Settings::WheelRow, 2}, {Settings::BButtonRow, 0},
+        {Settings::CButtonRow, 2}, {Settings::CtrlRow, 2}, {Settings::ShiftRow, 1},
     };
     return d;
 }
@@ -70,7 +77,8 @@ bool Settings::load(const std::string& path) {
     if (j.has("TextSpeed")) text_speed = std::clamp(j["TextSpeed"].as_int(text_speed), 0, 32);
     else if (j.has("TextSpeedMs")) // earlier settings: ms a character
         text_speed = std::clamp(32 - static_cast<int>(std::lround(j["TextSpeedMs"].as_int() * 0.48)), 0, 32);
-    auto_delay_ms = j["AutoDelayMs"].as_int(auto_delay_ms);
+    auto_speed = std::clamp(j["AutoSpeed"].as_int(auto_speed), 0, 32);
+    skip_speed = std::clamp(j["SkipSpeed"].as_int(skip_speed), 0, 8);
     window_opacity = j["WindowOpacity"].as_double(window_opacity);
     master_volume = static_cast<float>(j["MasterVolume"].as_double(master_volume));
     bgm_volume = static_cast<float>(j["BgmVolume"].as_double(bgm_volume));
@@ -87,7 +95,8 @@ bool Settings::load(const std::string& path) {
 bool Settings::save(const std::string& path) const {
     Json j = Json::object();
     j["TextSpeed"] = text_speed;
-    j["AutoDelayMs"] = auto_delay_ms;
+    j["AutoSpeed"] = auto_speed;
+    j["SkipSpeed"] = skip_speed;
     j["WindowOpacity"] = window_opacity;
     j["MasterVolume"] = static_cast<double>(master_volume);
     j["BgmVolume"] = static_cast<double>(bgm_volume);

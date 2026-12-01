@@ -214,6 +214,10 @@ private:
     void finish_typing();
     void on_typing_done();
     void schedule(int ms) { timer_at_ = now_ + std::max(1, ms); }
+    int auto_wait_ms() const;
+    int skip_interval_ms() const;
+    int64_t message_start_ = 0; // when the current message started showing (the auto counter's start)
+    int64_t auto_since_ = 0;    // when auto mode was last turned on
     void advance();
     void set_click_wait(bool on);
     void step_wait_icon();

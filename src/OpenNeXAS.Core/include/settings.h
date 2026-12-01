@@ -13,7 +13,12 @@ public:
     // メッセージ速度 0..32 as the exe keeps it (0x63297c, default 16 at 0x407ffa): a full-width
     // character waits (32 - speed) / 8 frames; 32 shows the text at once.
     int text_speed = 16;
-    int auto_delay_ms = 2200;
+    // オートモードの速度 0..32 (0x632980, default 16 at 0x4080d2; Button.dat rows 32 and 130): a
+    // message waits (2 × its glyphs + 100) × (32 - speed) / 20 + 1 frames (0x43a2e4).
+    int auto_speed = 16;
+    // スキップモードの速度 0..8 (0x632984, default 8 at 0x40811b; rows 35 and 133): skipping moves
+    // on every max(1, 8 - speed) frames (0x427255, 0x43a373).
+    int skip_speed = 8;
     double window_opacity = 1;
     float master_volume = 1, bgm_volume = 0.6f, se_volume = 0.8f, voice_volume = 1, system_volume = 0.8f;
 
@@ -27,6 +32,9 @@ public:
     static constexpr int HelpRow = 78;         // 簡易ヘルプ: 表示 / 非表示
     static constexpr int SkipModeRow = 121;    // 全文 / 既読文のみ
     static constexpr int UnderlineRow = 125;   // 表示 / 非表示
+    // 句読点で少しウェイトがかかる / かけない (0x632904, default on at 0x408155): 、。… wait 4 × as
+    // long (0x46b743).
+    static constexpr int PunctuationWaitRow = 123;
     static constexpr int ReadTextAtOnceRow = 127; // 既読メッセージは最速表示する (checkbox): speed 32, no @w (0x469027)
     static constexpr int SimpleCgWindowRow = 151; // CG表示中はシンプルなウィンドウを使用する (checkbox)
     static constexpr int RightClickRow = 176, WheelRow = 180, BButtonRow = 184, CButtonRow = 188,

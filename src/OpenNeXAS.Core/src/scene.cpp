@@ -132,7 +132,7 @@ MessageText MessageText::append(const std::string& more) const {
 // glyph the count grows by 32 - speed, half of it for a half-width character (0x46ac53 /
 // 0x46acb4), and by N x 24 / 5 for @wN (pause[]). So @w is in 1/100 s, and at speed 16 a
 // full-width character takes 2 frames.
-std::vector<int> MessageText::schedule(int speed) const {
+std::vector<int> MessageText::schedule(int speed, bool punctuation_wait) const {
     std::vector<int> times(text.size(), 0);
     int units = 0;
     int step = 32 - std::clamp(speed, 0, 32);
@@ -143,9 +143,17 @@ std::vector<int> MessageText::schedule(int speed) const {
         char32_t c = text[i];
         if (c == U'\n') continue;
         bool half = c < 0x80 || (c >= 0xFF61 && c <= 0xFF9F);
-        units += half ? step / 2 : step;
+        bool pause_after = punctuation_wait && (c == U'、' || c == U'。' || c == U'…');
+        units += half ? step / 2 : pause_after ? 4 * step : step;
     }
     return times;
+}
+
+int MessageText::new_glyphs() const {
+    int n = 0;
+    for (size_t i = shown_before; i < text.size(); ++i)
+        if (text[i] != U'\n') ++n;
+    return n;
 }
 
 // --- Scene ---

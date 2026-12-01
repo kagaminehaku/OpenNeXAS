@@ -68,6 +68,7 @@ Reading the game's exe (32-bit PE): `python tools\re\<script>.py <exe> …`.
 | `findnear.py <exe> <a> <b> [window]` | places where two numbers appear a few instructions apart |
 | `findop.py <exe> <regex>` | grep the whole .text disassembly |
 | `findswitch.py <exe> <min cases>` | jump tables (`jmp [reg*4 + table]`) with their bound |
+| `btnheads.py <exe>` | the heads of Button.dat rows 0-199 as the system init writes them (kind, variable, value / maximum) |
 | `rtti.py <exe> [vtable…]` | the class name of a vtable (MSVC RTTI), or of every vtable: tells what object a handler works on |
 | `imports.py <exe> [iat address…]` | the imported function at an IAT address (`call dword ptr [0x53e058]` → `lstrcmpiA`) |
 

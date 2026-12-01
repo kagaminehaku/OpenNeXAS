@@ -185,13 +185,44 @@ CButton, CCheckWindow, CSaveEditBox, CConfigMenu.
 **Config menu** (CConfigMenu 0x45a600, update 0x45aa50, draw 0x45aae0; `ConfigScreen`): the four
 pages (System.dat columns 233-236: animations 68-71, 770 wide, 690 / 970 / 427 / 607 high) are
 one column drawn one page below the other at (+0xa0, 35 - [0x63282c]), [0x63282c] being the
-scroll position kept between openings, clipped to y 35-535. Its counter (linear, (32 -
-[0x632ac8]) × 8 / 16 = 8 frames) slides it from x -48 to 0 and its alpha from 0 to 256. Every
-Button.dat row with a picture (column 3 or 5 set) becomes a CButton (0x458a90) or a CSlider
-(0x464970) on it, by a value at the head of the exe's 72-byte Button entry (12 / 13): the
-loader (0x411350) puts the file's 7 columns at +0x14 and the head is not filled there, so where
-that value comes from is not read. The title bar is CTitleBar column 237 + 2 (74, CONFIG MENU)
-and the tab bar column 202 (38) with rows 44-48 on it (0x4843c9), both as in the save list.
+scroll position kept between openings, clipped to (0, 35)-(800, 535) (0x45ab35). Its counter
+(linear, (32 - [0x632ac8]) × 8 / 16 = 8 frames) slides it from x -48 to 0 and its alpha from 0 to
+256. Every Button.dat row with a picture (column 3 or 5 set) whose head kind is 12 becomes a
+CButton (0x458a90), 13 a CSlider (0x464970), at the menu's position + the row's X / Y (0x458cda).
+The title bar is CTitleBar column 237 + 2 (74, CONFIG MENU) and the tab bar column 202 (38) with
+rows 44-48 on it (0x4843c9), both as in the save list.
+
+Button entry heads: each of the exe's 72-byte Button entries starts with 5 dwords that are not in
+Button.dat (its 7 columns go to +0x14). The system init (0x4026a0) writes them for rows 0-199 into
+a local array of 200 entries, copied at 0x40776b (`tools/re/btnheads.py` replays the stores):
++0 kind (0 scroll bar, 1 control bar, 2 save bar, 10 save items, 8 tab bars, 12 CButton, 13
+CSlider, …), +4 / +8 flags, +0xc the setting's variable, +0x10 a button's value or a slider's
+maximum. Rows from 200 are added after it (0x4077fb-0x407cf9): per text-colour character
+(11) four rows from row 200 — R, G, B sliders (kind 13, maximum 16, into the character's colour)
+and a default button — then one voice switch per voice character (29) from row 244 (= 200 + 4 ×
+11), [0x57f13c] / [0x57f138] / [0x57f134] / [0x57f140] holding where each set starts. Then the
+pages' heights are added to the rows' Y (0x407d19-0x407f12): page 0's to rows 120-151 and the
+colour rows, pages 0 + 1 to rows 152-160 and the voice rows, pages 0-2 to rows 161-199; rows 68-119
+stay on page 0. A button acts by its row in the button switch (0x42958f): the rows sharing a
+variable form a radio group, each setting the variable to its value (0x42ba91); a check
+(84, 85, 127, 128, 131, 132, 134, 151, 158-160) sets 1 when it is 0 and clears it otherwise
+(0x42c2e9); 161-175 take a key (0x42bbae). Sliders and their maximums: 86-88 the backdrop
+colour (16), 90 / 91 its alphas, 92-95 effect speeds (0x632abc-0x632ac8), 120 text speed
+(0x63297c), 130 auto speed (0x632980), 150 the window's opacity (0x63298c), 152-157 volumes
+(0x632960-0x632974), all 32; 133 skip speed (0x632984), 8. Defaults (0x407fd0-0x4081cd): auto 16,
+skip 8, text 16, volumes and opacity 32, 句読点 wait on, right click / wheel / B / C / CTRL /
+SHIFT functions 1 / 4 / 1 / 4 / 4 / 2 (bit values: close window, auto, read skip, all skip);
+some from System.dat (columns 14-18 cursor, quick-save bar, help, info, BGM title; 19-23 the
+backdrop; 24-26 skip mode and rows 158 / 159).
+
+Auto and skip (0x43a2e4, once a frame): in auto mode ([0x632cec] = 0x400) or a message that
+goes on by itself, counter +0xb0 goes up while the message window is open (its state not 0 or 3)
+and the script waits; at (+0x1dc + 100) × (32 - auto speed) / 20 + 1 frames (no message
+object: (32 - speed) × 150 / 20 + 1) the message moves on and the counter restarts, unless a
+voice is still playing with row 132's variable (0x632910) at 0. +0x1dc is 2 for each glyph typed
+(0x46b7c7, reset with the message at 0x469cee). Skipping ([0x632cec] = 0x800) sets [0x57eee0] to
+skip speed + 1 (0x427255) and moves on whenever a frame counter reaches 9 - that
+(0x43a373), so every max(1, 8 - skip speed) frames.
 
 **Scroll bar** (CScrollBar, ctor 0x4829e0, update 0x482f10, draw 0x483050, textures 0x483390;
 `ScrollBar` in game.h / game_ui.cpp; one at a time, [0x64116c]): made with (total, shown, pos)
@@ -235,8 +266,11 @@ to frames at 60 fps, × (32 - speed) / 16.
 
 Each glyph of a message gets the message's running count (+0x1e4) as its start (glyph ctor
 0x4671c0, field +0xd4); a glyph shows once its start has gone down to 0 by 8 a frame (0x4673a1,
-60 frames a second). After each glyph the count grows by 32 - speed, half of it for a half-width
-character (0x46ac53 / 0x46acb4); `@wNNNN` adds N × 24 / 5 (0x46a0a4), so it is in 1/100 s like
+60 frames a second). After each glyph (a message's characters go through 0x46b380) the count
+grows by 32 - speed, half of it for a half-width character, 4 × (32 - speed) after 、。… (cp932
+81 41 / 81 42 / 81 63) while 句読点で少しウェイトがかかる (row 123, 0x632904, default on) is set
+(0x46b743); +0x1dc grows by 2 for every glyph (the auto wait's length). `@wNNNN` adds N × 24 / 5
+(0x46a0a4), so it is in 1/100 s like
 the builtins' times. The speed is メッセージ速度, 0..32, default 16 (0x63297c, set at 0x407ffa):
 a full-width character takes 2 frames at the default. With 既読メッセージは最速表示する (Button.dat
 row 127) a line read before gets speed 32 and no @w (0x469027, +0x1d5). `MessageText::schedule`.
@@ -443,17 +477,15 @@ Measured against screenshots of the original, or not understood; each is a task:
   shows the name in some places only; to be tested.
 - Where the glyphs sit inside the 30 px cell (`GlyphTop` 2): the exe places each
   GetGlyphOutline bitmap by its own metrics.
-- The auto bar's speed: the slider maps to 500-4000 ms of `auto_delay_ms`, not to the exe's value.
 - Inside a choice item: the box caps, the unselected box's offset and the text's place.
 - The backlog text's own fade: the text object (type 0x10) draws itself; the player gives it the
   entry's fade. @s sizes in the backlog text (the history keeps the plain text). The wheel
   closing the backlog at its bottom: 0x42edd0 only scrolls (the in-play wheel handlers at
   0x427371-0x42817d are not read).
-- The config menu: which Button.dat rows are on which page and of which kind (the entries'
-  head, see "Config menu"; `ConfigScreen` keeps its row ranges and reads a track width as a
-  slider); the radio, check and
-  key-box controls' own behaviour (CButton) and what each slider sets (the auto speed, the window
-  opacity mapping); the controls' hit areas. The extras lists and the CG gallery in
+- The config menu: the controls' own look and hit areas (CButton / CSlider drawing, hover);
+  what the window-opacity, volume and effect-speed sliders do with their 0-32 values in the
+  player; buttons 89, 129, 135 / 136 (font type) and the colour defaults; defaults read from
+  System.dat columns are kept as マジこい！'s values in `Settings`. The extras lists and the CG gallery in
   `game_ui.cpp` are stand-ins.
 - The save list: the items sliding in from the bar (counter +0x74 set by 0x41e0f0, mode not
   read), the NEW icon's fade-in and the panel's fade-out; moving, deleting and editing a slot

@@ -1269,13 +1269,14 @@ void Game::start_typing() {
     const MessageText& m = engine_.scene().message;
     typed_serial_ = engine_.scene().message_serial;
     typing_ = false;
+    message_start_ = now_;
     set_click_wait(false);
     bool read_at_once = settings_.option(Settings::ReadTextAtOnceRow) == 1 && engine_.scene().message_was_read;
     if (fast() || m.text.empty() || settings_.text_speed >= 32 || read_at_once) {
         shown_chars_ = static_cast<int>(m.text.size());
         return;
     }
-    char_times_ = m.schedule(settings_.text_speed);
+    char_times_ = m.schedule(settings_.text_speed, settings_.option(Settings::PunctuationWaitRow) == 0);
     shown_chars_ = m.shown_before;
     type_start_ = now_;
     typing_ = true;
@@ -1293,11 +1294,24 @@ void Game::on_typing_done() {
     const SceneState& scene = engine_.scene();
     MessageEnd end = scene.message.end;
     set_click_wait(scene.window_visible && end == MessageEnd::Click);
-    if (fast()) schedule(30);
+    if (fast()) schedule(skip_interval_ms());
     else if (end == MessageEnd::AfterVoice) schedule(1); // the timer waits for the voice
     else if (auto_ || end == MessageEnd::Auto)
-        schedule(settings_.auto_delay_ms + 40 * static_cast<int>(scene.message.text.size()));
+        // The counter runs from the message's start, or from when auto mode was turned on.
+        schedule(auto_wait_ms() - static_cast<int>(now_ - std::max(message_start_, auto_ ? auto_since_ : 0)));
 }
+
+// 0x43a2e4: in auto mode (or a message that goes on by itself) a counter goes up once a frame
+// while the window is open and the script waits, and the message moves on when it reaches
+// (+0x1dc + 100) × (32 - auto speed) / 20 + 1, +0x1dc being 2 for each glyph typed (0x46b7c7).
+int Game::auto_wait_ms() const {
+    int glyphs = engine_.scene().message.new_glyphs();
+    int frames = (2 * glyphs + 100) * (32 - std::clamp(settings_.auto_speed, 0, 32)) / 20 + 1;
+    return frames * 1000 / 60;
+}
+
+// 0x43a373: skipping moves on when a frame counter reaches 9 - (skip speed + 1) (0x427255).
+int Game::skip_interval_ms() const { return std::max(1, 8 - std::clamp(settings_.skip_speed, 0, 8)) * 1000 / 60; }
 
 bool Game::waits_for_voice() const {
     MessageEnd end = const_cast<Engine&>(engine_).scene().message.end;
@@ -1385,7 +1399,8 @@ void Game::step(int dt_ms) {
 void Game::toggle_auto() {
     auto_ = !auto_;
     skip_ = false;
-    if (auto_ && waiting_ == WaitKind::Click && !typing_) schedule(1500);
+    auto_since_ = now_;
+    if (auto_ && waiting_ == WaitKind::Click && !typing_) schedule(auto_wait_ms()); // the counter starts at 0
 }
 
 void Game::toggle_skip() {
@@ -1393,7 +1408,7 @@ void Game::toggle_skip() {
     if (!skip_) skip_all_ = false;
     auto_ = false;
     if (fast() && typing_) finish_typing();
-    else if (fast() && (waiting_ == WaitKind::Click || waiting_ == WaitKind::Time)) schedule(30);
+    else if (fast() && (waiting_ == WaitKind::Click || waiting_ == WaitKind::Time)) schedule(skip_interval_ms());
 }
 
 void Game::hide_message_window() {
@@ -1659,8 +1674,8 @@ bool Game::handle_mode_bar_click(double px, double py) {
         auto_ = skip_ = false;
         timer_at_ = -1;
     } else if (x >= sx - 9 && x <= sx + sw + 9 && auto_ && sw > 0) {
-        double speed = std::clamp((x - sx) / sw, 0.0, 1.0);
-        settings_.auto_delay_ms = static_cast<int>(500 + (1 - speed) * 3500);
+        // Row 32 sets the auto speed, 0..32 across the track (head of Button.dat row 32: 0x632980, 32).
+        settings_.auto_speed = static_cast<int>(std::lround(std::clamp((x - sx) / sw, 0.0, 1.0) * 32));
     }
     return true;
 }
@@ -2359,7 +2374,8 @@ void Game::draw_message(DrawList& list) {
             draw_frame(list, d["On"].as_int(-1), b.x + d["X"].as_double(), b.y + d["Y"].as_double());
         }
         Json slider = engine_.button(b.row + 2);
-        double speed = skip_ ? 1 : 1 - (settings_.auto_delay_ms - 500) / 3500.0;
+        // Rows 32 / 35: the auto speed (0..32) or the skip speed (0..8).
+        double speed = skip_ ? settings_.skip_speed / 8.0 : settings_.auto_speed / 32.0;
         draw_frame(list, slider["On"].as_int(-1), b.x + slider["X"].as_double() + std::clamp(speed, 0.0, 1.0) * slider["Width"].as_double(),
                    b.y + slider["Y"].as_double());
     }
