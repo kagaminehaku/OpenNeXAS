@@ -1,0 +1,86 @@
+# OpenNeXAS roadmap
+
+An open reimplementation of the NeXAS visual novel engine. The C++ core runs the game's own
+scripts; the Avalonia frontend only draws and plays sound. The reference is
+真剣で私に恋しなさい！ (まじこい.exe): every value is read from the original executable, not
+measured from screenshots. Details for each item, with the exe addresses it was read from, are in
+[engine-notes.md](engine-notes.md).
+
+Struck-through items are done; the others are still planned.
+
+Status (1 Dec 2026): 210 / 210 scenes played end to end, 112,661 message lines, 140 choices,
+56,929 audio files decoded.
+
+## Foundation and file formats
+
+- ~~.pac archives read and decompressed (`nexas_tools arccheck`)~~
+- ~~Config .dat tables with column headers; System.dat read column by column where the exe reads it~~
+- ~~.spm sprites, including the animation tables (UI ids are animation ids, not frames)~~
+- ~~Game profile and generation detection (Parfait / Aozora / Majikoi)~~
+- ~~Tools: nexas_tools (probe, arccheck, datcheck, dat, spm, opcheck, calls, code, scenes, extract, list), reverse-engineering scripts, scene sweep~~
+- ~~Save / load of the engine state, read-line tracking, global flags~~
+
+## Script VM
+
+- ~~All 60 opcodes and every builtin Majikoi calls (158), each from its handler in the exe~~
+- ~~Effect waits, global lists, timed choices, auto / skip stops, menus, cursor~~
+- System.bin hover callback (function 4)
+- 0x139 afterimages: how the copies move and fade
+- Queued sprite actions (the `queued` flag of 0x064 / 0x065 / 0x130 / 0x13b; Majikoi never sets it)
+- 0x102's effect (its only call draws nothing)
+
+## Graphics and effects
+
+- ~~Every transition class computed per pixel: fade + zoom, cross-fade, rule, scroll, scroll cross-fade, curtain, wave, mosaic, turn~~
+- ~~Draw order, stand depth and the camera (System.dat 54-56)~~
+- ~~Fade blit modes; screen white, wave, blur; background darken~~
+- ~~Sprite waves (0x05c / 0x134) and 3D turns in perspective, sprite and full screen~~
+- ~~Image effects: grey, sepia, add, multiply, negative, flips~~
+- ~~Movies: MPEG-1 video with Layer II sound~~
+- Draw group 0x40: the second pass used by the title buttons
+- Culling of a picture turned past 90°
+- Sprite wave: save state and cut order relative to scale / turn
+
+## Text and message window
+
+- ~~Text timing and `@w` waits; read lines shown at once~~
+- ~~Message font size group, row pitch, row inset, underlines~~
+- ~~Click-wait icon, read mark and ENTER mark with their fades~~
+- Glyph placement inside the 30 px cell (GetGlyphOutline metrics, `GlyphTop`)
+- Speaker name: where the original shows it (later; it only appears in some places, test slowly)
+
+## Interface
+
+- ~~Control bar, system bar, auto / skip bar positions and buttons from Button.dat~~
+- ~~Choice menu layout (width, spacing, centring)~~
+- ~~Backlog: entries, voice icons, pointer box, fades, history of 200 lines~~
+- ~~System-screen backdrop (colour + Interlace.png, fading in)~~
+- Inside a choice item: box caps, unselected offset, text position
+- Slide-in of the bars and staggered entry of choice items
+- Auto-mode speed slider value
+- Backlog scroll bar, the text's own fade, `@s` sizes in the backlog
+
+## System screens
+
+- ~~Save / load list: 99 slots + autosave rows, 10 shown, number digits, NO DATA / comment / date, hover glow, NEW icon, title bar, tab bar jumps, save bar~~
+- ~~The shared backdrop under the backlog and the save / load list~~
+- ~~Save / load: the hovered slot's panel with the thumbnail (CSaveInfo)~~
+- Save / load: slide-in, move / delete / edit comment, overwrite and load confirmations, button hover look
+- Autosaves (the rows exist; the game does not write them yet)
+- Config menu (CConfigMenu: SYSTEM / MESSAGE / SOUND / KEY pages, sliders, check buttons) on the shared backdrop
+- Confirmation dialogs (return to title, quit)
+- Extras: CG gallery, music room, scene replay, character mode
+
+## Audio
+
+- ~~Ogg Vorbis decoding and mixing in the C++ core (stb_vorbis); every .ogg decodes to its exact sample count~~
+- ~~BGM, SE, voice channels, volumes, voice-wait for auto mode~~
+- PlayBgm fade-in time unit (0x180)
+
+## Platforms and other games
+
+- ~~Windows desktop player~~
+- Linux with a GUI (only tested headless in WSL so far)
+- Android APK on a real device or emulator
+- Aozora generation (.ani sprites, 0x80-byte System.dat) — after Majikoi
+- Parfait generation (Table.pac, *Info.dat records) — after Majikoi

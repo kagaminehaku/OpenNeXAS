@@ -155,18 +155,35 @@ CButton, CCheckWindow, CSaveEditBox, CConfigMenu.
   item marked for a move ([0x57ee68] = 1, [0x57ee64]) glows at the first counter, not pulsing.
 - The picture (0x4611a0, texts drawn into it by 0x469a10): an empty slot shows
   「<<　ＮＯ　ＤＡＴＡ　>>」 (text type 0x20 → size group 9, columns 460-463: 14 × 17) centred
-  between x 30 and 770, y (50 - 17) / 2, colour 0xCDCCCC ([0x57ee94]); a saved one its comment
-  (column 229: at most 44 bytes; type 0x80 → group 12: 22 × 30) at x column 231 (64), y (50 - 30)
-  / 2, in the comment's FontColor or 0xD5332B, and "%d/%02d/%02d %02d:%02d:%02d" (type 0x100 →
-  group 13: 18 × 24) at x column 232 (560), y (50 - 24) / 2, colour 0x84201C. Column 230 (-1
+  between x 30 and 770, y (50 - 17) / 2, interface colour 9; a saved one its comment (column
+  229: at most 44 cp932 bytes, `Engine::capture`; type 0x80 → group 12: 22 × 30) at x column 231
+  (64), y (50 - 30) / 2, in the comment's FontColor or colour 7, and "%d/%02d/%02d
+  %02d:%02d:%02d" (type 0x100 → group 13: 18 × 24) at x column 232 (560), y (50 - 24) / 2,
+  colour 8. Column 230 (-1
   here) would add an in-game "%d/%d" date. Text types pick their size group through the
   window-type table 0x57d288 (entry = the type's bit, field 2 = the group; group g is columns
   424 + 4g … 427 + 4g).
 - The last saved slot ([0x632844]) gets a NEW icon (CNewIcon 0x45f3c0): animation column 226
   (65) or 227 (66) at (15, 25) of the item, fading in over 36 frames, bobbing ±4 px over 48.
-- CSaveInfo (0x45f640): the hovered slot's panel, a box column 41 (340) wide and 110 or 140 high
-  (column 40) with the 133 × 100 thumbnail (columns 38 / 39; animation column 228 = 67 "NoData"
-  when empty) and its texts (0x45fae0); not read further yet.
+- CSaveInfo (0x45f640, made when the pointer enters an item: 0x42db10 → 0x43b270): the hovered
+  slot's panel, a help-chip box (columns 251-259, animations 86-94, drawn by 0x45dc40 with the
+  right and bottom pieces one middle piece in from the edge) column 41 (340) wide and 110 high (140
+  with column 40 set). 0x45e3d0 places a box of w × h about the item by an anchor: 0 / 1 centred
+  above / below, 2 / 3 left / right of it and centred, 4 / 5 left-aligned above / below, 6 / 7
+  right-aligned above / below, 2 px off the item; 0 / 1 keep 8 px inside the screen's width, 2-7
+  inside its height. Items 1-5 use 7, items 6-10 use 6, the save bar's items 2. It fades in on a
+  counter of mode 2 (steps 8, 7, … 1 of 36, 0x45f6ee). Inside (0x45fae0, 0x45f840, column 40 = 0):
+  the 133 × 100 thumbnail (columns 38 / 39) at (6, 5), or NoData (column 228 = 67) for an empty
+  slot; the comment (type 0x200 → group 14, columns 480-483: 16 × 21; 16 × column 229 / 4 = 176
+  wide, in the slot's FontColor or colour 7) at (150, 21), the date ("@c%d/%02d/%02d
+  %02d:%02d:%02d", colour 8) at (145, 81); an empty slot 「<<　ＮＯ　ＤＡＴＡ　>>」 (type 0x20,
+  colour 9) at (145, 50). Outside the save menu (the save bar in play) an empty slot's text sits
+  at (145, 13) under the help 「■左クリックでセーブ / 右クリックでロード / ホイールでデータ保護」
+  (or the A / B / C button version, [0x57eecb]) in colour 10 at (145, 41).
+- Interface colours (0x4022c7): the exe builds 21 colours at 0x57ee70 (in .bss: the .data
+  section's file part ends at 0x57e200, so nothing there is a constant) from System.dat columns
+  361 + 3i, 362 + 3i, 363 + 3i as 0xRRGGBB. マジこい！: 0 (192, 128, 0) the save glow, 7 and 8
+  yellow (255, 255, 0), 9 orange (255, 96, 0), 10 cyan, 11 white.
 
 ## Scripts
 
@@ -394,13 +411,14 @@ Measured against screenshots of the original, or not understood; each is a task:
 - The config screen gets the system-screen backdrop in the exe too; `ConfigScreen` still fills
   its own colour, and its layout (CConfigMenu 0x45a600) is not read. The extras lists and the CG
   gallery in `game_ui.cpp` are stand-ins as well.
-- The save list: the hovered slot's panel (CSaveInfo 0x45f640, with the 133 × 100 thumbnail);
-  the items sliding in from the bar (counter +0x74 set by 0x41e0f0, mode not read) and the NEW
-  icon's fade-in; moving, deleting and editing a slot (Button.dat 41-43, CSaveEditBox) and the
-  overwrite / load confirmations (CCheckWindow); the buttons' own hover look (CButton 0x458a90);
-  the outline of its texts (window-type field 4: 6 or 1) and the top byte of their colours
-  (0xDACDCCCC, 0x00D5332B, 0x0084201C as stored); autosaves are not written, so rows 100-119
-  stay empty; "119 rows" is the scroll bar's argument at 0x4396a5, read as the row count.
+- The save list: the items sliding in from the bar (counter +0x74 set by 0x41e0f0, mode not
+  read), the NEW icon's fade-in and the panel's fade-out; moving, deleting and editing a slot
+  (Button.dat 41-43, CSaveEditBox) and the overwrite / load confirmations (CCheckWindow); the
+  buttons' own hover look (CButton 0x458a90); the outline of its texts (window-type field 4: 6 or
+  1); the comment's colour from the slot's FontColor (+0xd418 / +0xd588: saves do not keep it,
+  colour 7 is used); the save bar in play (the panel's help text, saving with a click there);
+  autosaves are not written, so rows 100-119 stay empty; "119 rows" is the scroll bar's argument
+  at 0x4396a5, read as the row count.
 - The bars' slide-in and the choice items' staggered entry.
 - The hover callback (System.bin function 4).
 - The fade-in time of 0x180 PlayBgm is taken in 1/100 s like the fades read in the exe (0x182

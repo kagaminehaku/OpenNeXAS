@@ -1060,7 +1060,19 @@ Json Engine::capture(bool at_choice) {
     } else {
         text = utf8_to_utf32(scene_.save_caption);
     }
-    if (text.size() > 44) text = text.substr(0, 44) + U"…"; // what the save screen has room for
+    // The save list shows at most System.dat column 229 (44) bytes of it (0x409ba0 counts cp932
+    // bytes: the panel sizes it 16 px × 44 / 4 wide, 0x460111), cut at a whole character.
+    {
+        int limit = profile_.number(229, 44), bytes = 0;
+        size_t keep = 0;
+        for (; keep < text.size(); ++keep) {
+            char32_t ch = text[keep];
+            int n = ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F) ? 1 : 2;
+            if (bytes + n > limit) break;
+            bytes += n;
+        }
+        text.resize(keep);
+    }
 
     VmSnapshot s = vm_->capture();
     Json vm = Json::object();

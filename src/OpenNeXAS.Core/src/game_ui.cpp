@@ -29,6 +29,13 @@ TextStyle style(double size, double char_width) {
     return s;
 }
 
+// The interface colours (0x4022c7): 21 colours at 0x57ee70, colour i from System.dat columns
+// 361 + 3i, 362 + 3i, 363 + 3i (red, green, blue). 7: a save's comment, 8: its date, 9: NO DATA.
+uint32_t ui_colour(const GameProfile& p, int i) {
+    auto ch = [&](int c) { return static_cast<uint32_t>(std::clamp(p.number(c, 255), 0, 255)); };
+    return ch(361 + 3 * i) << 16 | ch(362 + 3 * i) << 8 | ch(363 + 3 * i);
+}
+
 bool inside(const Hit& h, double x, double y) { return x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h; }
 
 // A screen with clickable areas collected while drawing.
@@ -135,6 +142,8 @@ public:
         for (int r = 0; r < 5; ++r)
             bar_button(list, 36 + r, tab_x, tab_y, c, [r] { g_save_scroll = std::min(Rows - Shown, jumps[r]); });
         for (int r = 41; r <= 43; ++r) bar_button(list, r, tab_x, tab_y, c, nullptr, true);
+
+        draw_panel(list, engine, p, frame);
     }
 
     void wheel(double dy) override {
@@ -153,6 +162,103 @@ private:
     struct Glow {
         int on = 0, pulse = 0;
     };
+
+    // The hovered slot's panel (CSaveInfo 0x45f640; made when the pointer enters an item, 0x42db10
+    // → 0x43b270): a help-chip box column 41 (340) wide and 110 high (140 with column 40 set),
+    // placed by 0x45e3d0 with anchor 7 for items 1-5 (right-aligned with the item, 2 px below it)
+    // or 6 for items 6-10 (2 px above), kept 8 px inside the screen's height. Its counter (mode 2:
+    // steps of 8, 7, … 1 out of 36) fades it in (0x45f840). Inside (0x45fae0, column 40 = 0): the
+    // 133 × 100 thumbnail (columns 38 / 39) at (6, 5), or NoData (column 228) for an empty slot;
+    // the comment (type 0x200 → size group 14, 176 wide) at (150, 21) and the date at (145, 81),
+    // or 「<<　ＮＯ　ＤＡＴＡ　>>」 (type 0x20) at (145, 50).
+    void draw_panel(DrawList& list, Engine& engine, const GameProfile& p, int64_t frame) {
+        int hover = -1;
+        for (int i = 0; i < Shown; ++i)
+            if (hot(0, 35 + 50.0 * i, ItemWidth, 50) && px_ < W - 30) hover = i;
+        if (hover != panel_item_) {
+            panel_item_ = hover;
+            panel_frame_ = frame;
+        }
+        if (hover < 0) return;
+        int n = BarFrames, k = static_cast<int>(std::min<int64_t>(n, frame - panel_frame_));
+        double alpha = static_cast<double>(256 * (k * n - k * (k - 1) / 2) / (n * (n + 1) / 2)) / 256;
+        if (alpha <= 0) return;
+
+        int row = g_save_scroll + hover, slot = slot_of(row);
+        Json info = engine.save_info(slot);
+        double w = p.number(41, 340), h = p.number(40, 0) ? 140 : 110;
+        double item_y = 35 + 50.0 * hover;
+        double left = ItemWidth - w;
+        double top = hover < 5 ? item_y + 50 + 2 : item_y - 2 - h;
+        top = std::max(8.0, std::min(top, H - 8 - h));
+        draw_chip(list, p, left, top, w, h, alpha);
+
+        double tw = p.number(38, 133), th = p.number(39, 100);
+        std::string thumb = game_.thumbnail_path(slot);
+        std::error_code ec;
+        if (!info.is_null() && std::filesystem::exists(std::filesystem::u8path(thumb), ec))
+            game_.draw_texture(list, {"", thumb + "|" + std::to_string(thumb_version_), false, {}}, left + 6, top + 5, tw, th,
+                               alpha);
+        else
+            game_.draw_frame(list, game_.interface_frame(p.number(228, 67)), left + 6, top + 5, alpha);
+
+        if (info.is_null()) {
+            TextStyle s = group_style(p, 9, ui_colour(p, 9));
+            draw_text(list, "<<　ＮＯ　ＤＡＴＡ　>>", s, left + 145, top + 50 + Game::GlyphTop, alpha);
+            return;
+        }
+        TextStyle comment = group_style(p, 14, ui_colour(p, 7));
+        comment.max_row_width = p.number(480, 16) * p.number(229, 44) / 4;
+        draw_text(list, info["Summary"].as_string(), comment, left + 150, top + 21 + Game::GlyphTop, alpha);
+        TextStyle date = group_style(p, 14, ui_colour(p, 8));
+        draw_text(list, format_time(info["Time"].as_string()), date, left + 145, top + 81 + Game::GlyphTop, alpha);
+    }
+
+    // A help-chip box (0x45dc40): System.dat columns 251-259 (top left, top, top right, left,
+    // middle, right, bottom left, bottom, bottom right) at w × h, the right and bottom pieces
+    // starting one middle piece in from the edge (they carry the shadow); the edges and middle
+    // repeat, each copy cut at the next piece.
+    void draw_chip(DrawList& list, const GameProfile& p, double x, double y, double w, double h, double opacity) {
+        int f[9];
+        for (int i = 0; i < 9; ++i) f[i] = game_.interface_frame(p.number(251 + i, 86 + i));
+        auto size = [&](int frame, double& fw, double& fh) {
+            fw = fh = 0;
+            for (const auto& piece : game_.frame_pieces(frame)) {
+                fw = std::max(fw, piece.dx + piece.dw);
+                fh = std::max(fh, piece.dy + piece.dh);
+            }
+        };
+        double lw, th, mw, mh;
+        size(f[0], lw, th);
+        size(f[4], mw, mh);
+        if (mw <= 0 || mh <= 0) return;
+        double right = x + w - mw, bottom = y + h - mh;
+        auto tile = [&](int frame, double fx, double fy, double cx0, double cy0, double cx1, double cy1) {
+            size_t first = list.items.size();
+            game_.draw_frame(list, frame, fx, fy, opacity);
+            for (size_t i = first; i < list.items.size(); ++i) {
+                DrawItem& it = list.items[i];
+                it.clip_x = static_cast<float>(cx0);
+                it.clip_y = static_cast<float>(cy0);
+                it.clip_w = static_cast<float>(cx1 - cx0);
+                it.clip_h = static_cast<float>(cy1 - cy0);
+            }
+        };
+        for (double ty = y + th; ty < bottom; ty += mh)
+            for (double tx = x + lw; tx < right; tx += mw) tile(f[4], tx, ty, x + lw, y + th, right, bottom);
+        for (double tx = x + lw; tx < right; tx += mw) {
+            tile(f[1], tx, y, x + lw, y, right, y + th);
+            tile(f[7], tx, bottom, x + lw, bottom, right, H);
+        }
+        for (double ty = y + th; ty < bottom; ty += mh) {
+            tile(f[3], x, ty, x, y + th, x + lw, bottom);
+            tile(f[5], right, ty, right, y + th, W, bottom);
+        }
+        game_.draw_frame(list, f[0], x, y, opacity);
+        game_.draw_frame(list, f[2], right, y, opacity);
+        game_.draw_frame(list, f[6], x, bottom, opacity);
+        game_.draw_frame(list, f[8], right, bottom, opacity);
+    }
 
     // The slot a row shows: rows 0-98 are slots 1-99, rows 99-118 the autosaves (slots 100-119 here).
     static int slot_of(int row) { return row + 1; }
@@ -240,7 +346,7 @@ private:
         if (!saved) {
             // 「<<　ＮＯ　ＤＡＴＡ　>>」, size group 9, centred between x 30 and 770.
             static const char* const no_data = "<<　ＮＯ　ＤＡＴＡ　>>";
-            TextStyle s = group_style(p, 9, 0xCDCCCC);
+            TextStyle s = group_style(p, 9, ui_colour(p, 9));
             int bytes = 0; // its cp932 length: 1 byte for ASCII and half-width kana, 2 for the rest
             for (char32_t ch : utf8_to_utf32(no_data)) bytes += ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F) ? 1 : 2;
             double x = (W - 2 * p.number(42, 30) - bytes * s.char_width / 2) / 2 + p.number(42, 30);
@@ -248,11 +354,11 @@ private:
         } else {
             // The comment at column 231 (group 12), the date at column 232 (group 13).
             if (int x = p.number(231, 64); x >= 0) {
-                TextStyle s = group_style(p, 12, 0xD5332B);
+                TextStyle s = group_style(p, 12, ui_colour(p, 7));
                 draw_text(list, info["Summary"].as_string(), s, x, y + std::floor((box_h - s.font_size) / 2) + Game::GlyphTop);
             }
             if (int x = p.number(232, 560); x >= 0) {
-                TextStyle s = group_style(p, 13, 0x84201C);
+                TextStyle s = group_style(p, 13, ui_colour(p, 8));
                 draw_text(list, format_time(info["Time"].as_string()), s, x,
                           y + std::floor((box_h - s.font_size) / 2) + Game::GlyphTop);
             }
@@ -312,6 +418,7 @@ private:
         if (save_) {
             game_.save_slot(slot);
             newest_ = slot;
+            ++thumb_version_;
             return;
         }
         on_close = nullptr; // loading replaces the script position; the caller is not resumed
@@ -325,6 +432,9 @@ private:
     int64_t opened_frame_, frame_ = -1;
     int newest_ = -1;
     Glow glow_[Shown];
+    int thumb_version_ = 0;     // bumped on each save, so the thumbnail is read again
+    int panel_item_ = -1;       // the item the panel is for
+    int64_t panel_frame_ = 0;   // the frame it was made on
 };
 
 // --- Extras lists (music room, event / 回想 lists) on Backlog.png boxes ---
