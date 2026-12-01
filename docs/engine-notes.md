@@ -13,7 +13,9 @@ are in [tools.md](tools.md) ("tools\re").
 | Builtin dispatcher | 0x43d620: `cmp eax,0x194; jmp [eax*4+0x440cf0]` | one slot per builtin id; result in R0 only via 0x43d99a / 0x43d74d |
 | Text codes (@k, @a, @e, @s…) | switch at 0x469d80 | @k mode 2 (no click wait), @a 0x10, @e 0x20, @sWWHH character size |
 | Image effects | switch at 0x422847 | 1 darken, 2 whiten, 3 sepia, 5-8 grey × colour, 9 multiply, 10 add, 11 grey; flags 0x10000 / 0x20000 flip, 0x40000 inherit |
-| What the script waits for | 0x57eeec + type | screen 0x80, zoom 0x100, stand 0x200, SE 0x1000, movie 0x8000, layer 0x200000 |
+| What the script waits for | 0x57eeec + type | screen 0x80, zoom 0x100, stand 0x200, window 0x400, SE 0x1000, BGM 0x4000, movie 0x8000, layer 0x200000 |
+| Counters (tweens) | class CCounter, vtable 0x551808: step 0x41dea0, value 0x41e120 | mode 0 linear, 1 accelerate (total n(n+1)/2), 2 decelerate, 3/4 repeat (4: value from → to → from on the cos table 0x68b808, 0x41e15f), 5/6 one-shot |
+| Play state block | 0x57f148, 0xb34bc bytes, reset by 0x438430 (builtin 0x001) | layers 0x57f148 + 0x1c4 n, system variables 0x6311bc, skip flags 0x6311b9/ba, date 0x6323cc, save caption 0x630cb8 |
 | System.dat | loaded by 0x401fe0 → 0x40e110 → 0x411d60 into 0x64a658 | see below |
 
 ## System.dat
@@ -76,4 +78,8 @@ Measured against screenshots of the original, or not understood; each is a task:
   0x41c8d0, 0x184 0x41c940, 0x177 0x4204d0); the BGM constructor's own conversion is not traced.
 - The sprite flags of 0x044 / 0x045 / 0x06d (`ImageLayer::flags`) are kept but not drawn: the
   blend modes they pick (sprite +0x94 = 2, 4, 8, 0x10, 0x20 at 0x4720bd) are not identified.
-- The builtins without a case: [builtins.tsv](builtins.tsv) (`vm` = "no case").
+- 0x081's value pair (sprite +0x158 / +0x15c, copied into the draw parameters at 0x4224bb) is
+  kept but not drawn; マジこい！ only writes the default 0, 0.
+- 3D turns (0x058, 0x12e, 0x130, 0x101) are drawn flat: width × |cos yaw|, height × |cos pitch|.
+- 0x065 / 0x13b / 0x130 with `queued` set start after the sprite's queued actions (0x479320);
+  マジこい！ never sets it, and OpenNeXAS starts them at once.

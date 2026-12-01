@@ -137,6 +137,8 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
     std::vector<std::string> archive_names;
     for (const auto& [name, arc] : archives_) archive_names.push_back(name);
     profile_ = GameProfile::detect(game_dir, [this](const std::string& n) { return read_any(n); }, archive_names);
+    vm_->weekday_base = profile_.weekday_base;
+    vm_->leap_year = profile_.leap_year;
 
     visual_ = load_table("Visual.dat");
     stand_ = load_table("Stand.dat");
@@ -286,6 +288,19 @@ Json Engine::effect_to_json(const ImageEffect& e) {
     return j;
 }
 
+Json Engine::pulse_to_json(const Pulse& p) {
+    Json j = Json::object();
+    j["From"] = p.from;
+    j["To"] = p.to;
+    j["PeriodMs"] = p.period_ms;
+    j["Serial"] = p.serial;
+    return j;
+}
+
+Pulse Engine::pulse_from_json(const Json& j) {
+    return Pulse{j["From"].as_double(1), j["To"].as_double(1), j["PeriodMs"].as_int(), j["Serial"].as_int()};
+}
+
 ImageEffect Engine::effect_from_json(const Json& j) {
     return ImageEffect{j["Flags"].as_int(), j["V1"].as_int(100), j["V2"].as_int(100), j["V3"].as_int(100)};
 }
@@ -311,6 +326,7 @@ Json Engine::layer_to_json(const ImageLayer& l) {
     j["CenterY"] = l.center_y;
     j["RotateMs"] = l.rotate_ms;
     j["Effect"] = effect_to_json(l.effect);
+    j["Pulse"] = pulse_to_json(l.pulse);
     return j;
 }
 
@@ -335,6 +351,7 @@ ImageLayer Engine::layer_from_json(const Json& j) {
     l.center_y = j["CenterY"].as_int(-999999);
     l.rotate_ms = j["RotateMs"].as_int();
     if (j.has("Effect")) l.effect = effect_from_json(j["Effect"]);
+    if (j.has("Pulse")) l.pulse = pulse_from_json(j["Pulse"]);
     else l.effect = ImageEffect{0, 0, 0, 0};
     return l;
 }
@@ -405,6 +422,7 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
         layer.opacity = s.opacity;
         layer.fade_ms = s.fade_ms;
         layer.effect = s.effect;
+        layer.pulse = s.pulse;
         result.emplace_back(s.slot, layer);
     }
     return result;
@@ -981,18 +999,17 @@ void Engine::save_global() {
 Json Engine::capture(bool at_choice) {
     if (vm_->is_ended() || !vm_->program()) return Json();
 
+    // The slot's text, as the exe writes it (0x450cda): the message window's text; without a
+    // window, the choices as 【a】【b】; without either, the caption of 0x021.
     std::u32string text;
-    if (at_choice) {
-        text = utf8_to_utf32("選択肢：");
-        for (size_t i = 0; i < scene_.choices.size(); ++i) {
-            if (i) text += U" / ";
-            text += utf8_to_utf32(scene_.choices[i].text);
-        }
-    } else {
-        if (!scene_.speaker.empty()) text = U"【" + utf8_to_utf32(scene_.speaker) + U"】";
+    if (scene_.window_visible && !scene_.message.text.empty()) {
         for (char32_t c : scene_.message.text) text += c == U'\n' ? U' ' : c;
+    } else if (!scene_.choices.empty()) {
+        for (const auto& c : scene_.choices) text += U"【" + utf8_to_utf32(c.text) + U"】";
+    } else {
+        text = utf8_to_utf32(scene_.save_caption);
     }
-    if (text.size() > 44) text = text.substr(0, 44) + U"…";
+    if (text.size() > 44) text = text.substr(0, 44) + U"…"; // what the save screen has room for
 
     VmSnapshot s = vm_->capture();
     Json vm = Json::object();
@@ -1029,6 +1046,7 @@ Json Engine::capture(bool at_choice) {
         sj["FadeMs"] = st.fade_ms;
         sj["Opacity"] = st.opacity;
         sj["Effect"] = effect_to_json(st.effect);
+        sj["Pulse"] = pulse_to_json(st.pulse);
         stands_json.push_back(sj);
     }
     sc["Stands"] = stands_json;
@@ -1074,6 +1092,10 @@ Json Engine::capture(bool at_choice) {
     sc["NoFastForward"] = scene_.no_fast_forward;
     sc["SkipJump"] = scene_.skip_jump;
     sc["AllTextRead"] = scene_.all_text_read;
+    sc["SaveCaption"] = scene_.save_caption;
+    sc["DateMonth"] = scene_.date_month;
+    sc["DateDay"] = scene_.date_day;
+    sc["DateWeekday"] = scene_.date_weekday;
 
     Json save = Json::object();
     save["Version"] = 1;
@@ -1108,6 +1130,7 @@ bool Engine::restore(const Json& save) {
     for (const auto& st : sc["Stands"].items()) {
         StandState state{st["Row"].as_int(), st["Slot"].as_int(), st["FadeMs"].as_int(), st["Opacity"].as_double(1),
                          st.has("Effect") ? effect_from_json(st["Effect"]) : ImageEffect{}};
+        if (st.has("Pulse")) state.pulse = pulse_from_json(st["Pulse"]);
         scene_.stands[state.slot] = state;
     }
     for (const auto& [slot, o] : sc["StandOffsets"].members())
@@ -1134,6 +1157,10 @@ bool Engine::restore(const Json& save) {
     scene_.no_fast_forward = sc["NoFastForward"].as_bool();
     scene_.skip_jump = sc["SkipJump"].as_bool();
     scene_.all_text_read = sc["AllTextRead"].as_bool();
+    scene_.save_caption = sc["SaveCaption"].as_string();
+    scene_.date_month = sc["DateMonth"].as_int();
+    scene_.date_day = sc["DateDay"].as_int();
+    scene_.date_weekday = sc["DateWeekday"].as_int();
 
     int bgm = save["BgmRow"].as_int(-1);
     if (bgm >= 0) play_bgm(bgm);

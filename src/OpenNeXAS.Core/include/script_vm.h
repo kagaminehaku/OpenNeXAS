@@ -88,6 +88,9 @@ public:
     // The random generator of 0x00c: MSVC rand() on the exe's own seed, which it sets to
     // time(NULL) at start (0x436705). The tools set it to a fixed value.
     uint32_t random_seed = 1;
+    // The calendar of 0x01a (System.dat 63 / 64).
+    int weekday_base = 0;
+    bool leap_year = false;
     // Event.dat row → (file, function), for 0x16b.
     std::function<std::pair<std::string, int>(int)> event_entry;
     // A sound's length in ms (Se.pac name without extension; -1 when not found), for 0x17c.

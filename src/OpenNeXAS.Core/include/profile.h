@@ -27,6 +27,8 @@ struct GameProfile {
     Generation generation = Generation::Unknown;
     std::string exe, id, title, version, font;  // System.dat 0, 1, 2, 3, 13
     int width = 800, height = 600;                // System.dat 11, 12
+    int weekday_base = 0;                         // System.dat 63: weekday offset of the calendar (0x4543bf)
+    bool leap_year = false;                       // System.dat 64: February has 29 days (0x454367)
     std::string boot_script;                      // System.dat 65: the script run first (function 66)
     int boot_function = 0;
     std::vector<std::string> tables, sprites;     // System.dat 81-102 (.dat) and 103-113 (.spm)

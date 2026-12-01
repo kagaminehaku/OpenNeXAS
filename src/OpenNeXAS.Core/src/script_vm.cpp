@@ -389,6 +389,23 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         scene_.images[I(0)] = layer;
         break;
     }
+    // A second opacity swinging between two values (sprite 0x478600); the script does not wait.
+    // With `queued` set the exe starts it after the sprite's queued actions (0x479320); every
+    // call in マジこい！ has it 0.
+    case builtin::PulseLayer:
+    case builtin::PulseStand: {
+        Pulse* p = nullptr;
+        if (id == builtin::PulseLayer) {
+            if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) p = &it->second.pulse;
+        } else if (auto it = scene_.stands.find(I(0)); it != scene_.stands.end()) {
+            p = &it->second.pulse;
+        }
+        if (p) {
+            int serial = p->serial + 1;
+            *p = Pulse{I(2) / 100.0, I(3) / 100.0, I(1) > 0 ? time_ms(I(1)) : 0, serial};
+        }
+        break;
+    }
     case builtin::SetLayerFlags:
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) it->second.flags = I(1);
         break;
@@ -697,6 +714,32 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         scene_.stand_rotations[I(0)] = {static_cast<double>(I(2)), time_ms(I(1))};
         if (start_effect(Busy::Stand, I(0), 4, time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
+    // A swinging 3D turn: two mode-4 counters from A to B and back every `time`; the script does
+    // not wait. Time 0 sets the turn to the middle of A and B at once (0x4779c7).
+    case builtin::SwingStand: {
+        Turn3d t;
+        if (I(1) == 0) {
+            t.yaw = (I(2) + I(4)) / 2.0;
+            t.pitch = (I(3) + I(5)) / 2.0;
+        } else {
+            t.swing = true;
+            t.yaw = I(2);
+            t.pitch = I(3);
+            t.yaw_b = I(4);
+            t.pitch_b = I(5);
+            t.ms = time_ms(I(1));
+        }
+        auto old = scene_.stand_turns.find(I(0));
+        t.serial = old == scene_.stand_turns.end() ? 1 : old->second.serial + 1;
+        scene_.stand_turns[I(0)] = t;
+        break;
+    }
+    case builtin::LayerValue081:
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            it->second.value081_a = I(1);
+            it->second.value081_b = I(2);
+        }
+        break;
     case builtin::TurnStand: // 3D turn, the stand version of 0x058
         scene_.stand_turns[I(0)] = Turn3d{static_cast<double>(I(2)), static_cast<double>(I(3)), time_ms(I(1))};
         if (start_effect(Busy::Stand, I(0), 6, time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
@@ -821,6 +864,20 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         scene_.history = std::move(history);
         sys_vars_.clear();
         busy_.clear();
+        break;
+    }
+    case builtin::SaveCaption:
+        scene_.save_caption = S(0);
+        break;
+    // (month, day): the weekday is the days before the month + day + System.dat 63 - 1, mod 7
+    // (exe 0x4542e0, month lengths with February 28 or, System.dat 64 set, 29).
+    case builtin::SetDate: {
+        static const int days[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+        int month = I(0), before = 0;
+        for (int m = 1; m < month && m <= 12; ++m) before += days[m - 1] + (m == 2 && leap_year ? 1 : 0);
+        scene_.date_month = month;
+        scene_.date_day = I(1);
+        scene_.date_weekday = ((before + I(1) + weekday_base - 1) % 7 + 7) % 7;
         break;
     }
     case builtin::JumpEvent: {

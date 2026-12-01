@@ -121,6 +121,15 @@ private:
         Tween opacity, x, y, scale_x, scale_y, angle, yaw, pitch;
         int64_t shake_start = -1;
         int shake_ms = 0, shake_ax = 0, shake_ay = 0, shake_period = 16;
+        int64_t pulse_start = 0; // when layer.pulse started (its serial last seen below)
+        int pulse_serial = 0;
+        // 0x130: the 3D turn swings instead of following yaw / pitch
+        bool swing = false;
+        int swing_serial = 0;
+        int64_t swing_start = 0;
+        Pulse yaw_swing, pitch_swing;
+        double yaw_at(int64_t now) const { return swing ? yaw_swing.at(now - swing_start) : yaw.at(now); }
+        double pitch_at(int64_t now) const { return swing ? pitch_swing.at(now - swing_start) : pitch.at(now); }
     };
     struct Ghost {
         ImageLayer layer;

@@ -73,11 +73,23 @@ struct ImageEffect {
 };
 
 // A stand in a slot. fade_ms: fade-in / crossfade time of the last change; opacity 0..1.
+// A second opacity factor that swings between two values (0x065 on a layer, 0x13b on a stand):
+// the sprite's counter +0x560 in mode 4 runs 0..T-1 frames over and over, and the drawn opacity is
+// the sprite's own times from + (to - from) * (1 - cos(2 pi c / T)) / 2 (0x41e15f, 0x473d03).
+struct Pulse {
+    double from = 1, to = 1; // 0..1
+    int period_ms = 0;       // T; 0 = stays at `from`
+    int serial = 0;          // changes when it restarts
+    double at(int64_t elapsed_ms) const;
+    bool operator==(const Pulse& o) const { return from == o.from && to == o.to && period_ms == o.period_ms && serial == o.serial; }
+};
+
 struct StandState {
     int row = -1, slot = 0, fade_ms = 0;
     double opacity = 1;
     ImageEffect effect;
     int alpha_ms = 0; // time of the last opacity change by 0x13a
+    Pulse pulse;      // 0x13b
 };
 
 // Per-slot stand offset from builtin 0x127 (the exe's table at 0x6286ac).
@@ -110,6 +122,8 @@ struct ImageLayer {
     // +0x150, read at 0x471fef): 0x80 / 0x02 / 0x40 / 0x20 pick the blend, 0x100 starts an
     // animation at a random frame, 0x400 plays it once.
     int flags = 0;
+    Pulse pulse; // 0x065 (stands: 0x13b)
+    int value081_a = 0, value081_b = 0; // 0x081 (sprite +0x158 / +0x15c), not drawn
 
     bool is_spm() const;
 };
@@ -150,6 +164,10 @@ struct ScreenShake {
 struct Turn3d {
     double yaw = 0, pitch = 0;
     int ms = 0;
+    // 0x130: the turn swings between (yaw, pitch) and (yaw_b, pitch_b) every ms, as a Pulse does.
+    bool swing = false;
+    double yaw_b = 0, pitch_b = 0;
+    int serial = 0;
 };
 
 // The whole picture (background, stands, layers): zoom around (cx, cy) (0x0ff), 3D turn (0x101)
@@ -208,6 +226,8 @@ public:
     // (0x6311ba), and a skip jump 0x027 / 0x026 (0x6311b9).
     bool no_fast_forward = false, skip_jump = false;
     std::string system_table;    // 0x000: another System.dat to load (the engine takes and clears it)
+    std::string save_caption;    // 0x021: a slot's text without message window or choices (0x630cb8)
+    int date_month = 0, date_day = 0, date_weekday = 0; // 0x01a: the story's date (0x6323cc …), weekday 0-6
 
     void clear_message();
     void reset();

@@ -90,9 +90,9 @@ constexpr uint32_t JumpFwd38 = 59;
     X(HideCursor, 0x012)             /* () — method +0x10 clears it (endings) */                                                                                   \
     X(EnableMenus, 0x013)            /* () — 0x57eec9 = 1 (when the menu object exists): right-click menu, bars and shortcut keys */                               \
     X(DisableMenus, 0x014)           /* () — 0x57eec9 = 0 */                                                                                                       \
-    X(SetSkipKeyJump, 0x01a)         /* (a, b) — exe 0x43d9bb: 0x6323cc/0x6323d0, 0x4542e0; not identified */                                                      \
+    X(SetDate, 0x01a)                /* (month, day) — exe 0x43d9bb: the story's date (0x6323cc / 0x6323d0, in saves) and its weekday (0x4542e0, System.dat 63 / 64) */                \
     X(PlaySystemVoice, 0x01e)        /* (line, character) — exe 0x4095d0: System.pac SystemVoice<character><line+1>.ogg (.wav), %02d each; not while skipping */   \
-    X(ChoiceCaption, 0x021)          /* (text) — copied after the choice texts (0x630cb8), e.g. 【時限式選択肢】; not drawn by the choice menu */                          \
+    X(SaveCaption, 0x021)            /* (text) — exe 0x43daa1: 0x630cb8, a slot's text when there is no message window and no choice menu (0x450dca) */                                \
     X(StopAuto, 0x023)               /* () — mode 0x632cec: auto (0x400) back to normal (1) */                                                                     \
     X(StopSkip, 0x025)               /* () — skip flag 0x57eedc cleared */                                                                                         \
     X(ClearSkipJump, 0x026)          /* () — 0x6311b9 = 0 */                                                                                                       \
@@ -119,12 +119,13 @@ constexpr uint32_t JumpFwd38 = 59;
     X(ShakeLayer, 0x05b)             /* (layer, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x447de0, type 0xa (sprite 0x477b90, as 0x131) */           \
     X(LayerEffect05c, 0x05c)         /* (layer, time, a, b, c, ?, wait) — exe 0x447f70, type 0xb */                                                                \
     X(FadeLayer, 0x064)              /* (layer, time, mode, alpha 0..100, ?, wait) — exe 0x448940, type 0x10 */                                                    \
+    X(PulseLayer, 0x065)             /* (layer, time, from %, to %, queued) — exe 0x448a90 → sprite 0x478600, as 0x13b on a layer */                                                   \
     X(RegisterButton, 0x06c)         /* (layer, ?, enabled?, 0, 1) layer becomes clickable for 0x0ab */                                                            \
     /* Waits for a layer animation (layer, finishNow): 0 = wait, else end it at once. */                                                                           \
     X(SetLayerFlags, 0x06d)          /* (layer, flags) — exe 0x43e52d: the flags 0x044 / 0x045 take (record +0x60, sprite +0x150) */                               \
     X(WaitLayer, 0x06e)              /* (layer, finishNow) — any animation of the layer */                                                                         \
     X(RemoveImage2, 0x06f)           /* (layer, 0) */                                                                                                              \
-    X(LayerValue081, 0x081)          /* (layer, a, b) — exe 0x4499b0: layer record +0x158/+0x15c; not identified */                                                \
+    X(LayerValue081, 0x081)          /* (layer, a, b) — exe 0x4499b0: record +0xa0 / +0xa4, sprite +0x158 / +0x15c (copied into its draw parameters at 0x4224bb; meaning not found); マジこい！ only writes the default 0, 0 */ \
     X(LayerCenter, 0x082)            /* (layer, cx, cy) — exe 0x4499f0: transform centre of the layer (-999999 = its middle) */                                    \
     X(WaitLayerScale, 0x073)         /* (layer, finishNow) — type 5 */                                                                                             \
     X(WaitLayerRotate, 0x074)        /* (layer, finishNow) — type 6 */                                                                                             \
@@ -202,8 +203,8 @@ constexpr uint32_t JumpFwd38 = 59;
     X(ShakeStand, 0x131)             /* (slot, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x44cc30, type 8 */                                          \
     X(StandEffect134, 0x134)         /* (slot, time, a, b, c, ?, wait) — exe 0x44d060, type 0xa */                                                                 \
     X(StandEffect139, 0x139)         /* (slot, time, … 11 args, wait) — exe 0x44d6f0, type 0xd */                                                                  \
-    X(TurnStandFrom, 0x130)          /* (slot, time, …, wait) — exe 0x44cac0, sprite 0x477980 (3D turn with start angles); not drawn */                            \
-    X(StandValue13b, 0x13b)          /* (slot, time, a, b, ?) — exe 0x44daf0, sprite 0x478600 (tween +0x560); not identified */                                    \
+    X(SwingStand, 0x130)             /* (slot, time, yawA°, pitchA°, yawB°, pitchB°, queued) — exe 0x44cac0 → sprite 0x477980: the 3D turn swings A → B → A every `time` (mode 4 counters +0x358 / +0x3ac); time 0 = the middle at once */ \
+    X(PulseStand, 0x13b)             /* (slot, time, from %, to %, queued) — exe 0x44daf0 → sprite 0x478600: second opacity swinging from → to → from every `time` (counter mode 4) */ \
     X(FadeStand, 0x13a)              /* (slot, time, mode, alpha 0..100, ?, wait) — exe 0x44d970, type 0xe (sprite 0x478530, as 0x064) */                          \
     X(WaitStand, 0x13c)              /* (slot | -1, finishNow) — any motion of the stand */                                                                        \
     X(WaitStandRotate, 0x140)        /* (slot, finishNow) — type 4 (0x12b) */                                                                                      \

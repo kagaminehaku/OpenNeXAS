@@ -79,6 +79,8 @@ static void read_system_dat(GameProfile& p, const DatTable& t) {
     p.width = num(11, 800);
     p.height = num(12, 600);
     p.font = str(13);
+    p.weekday_base = num(63, 0);
+    p.leap_year = num(64, 0) != 0;
     if (ends_with(str(65), ".bin")) {
         p.boot_script = str(65);
         p.boot_function = num(66, 0);

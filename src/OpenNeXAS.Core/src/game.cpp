@@ -550,6 +550,10 @@ void Game::update_stands() {
             view.y.set(layer.y);
         }
         view.layer = layer;
+        if (layer.pulse.serial != view.pulse_serial) { // 0x065 / 0x13b restarted
+            view.pulse_serial = layer.pulse.serial;
+            view.pulse_start = now_;
+        }
     }
 
     for (const auto& [slot, rot] : scene.stand_rotations) {
@@ -562,6 +566,31 @@ void Game::update_stands() {
         auto it = stand_views_.find(slot);
         if (it == stand_views_.end()) continue;
         LayerView& v = it->second;
+        if (turn.swing) {
+            if (v.swing && v.swing_serial == turn.serial) continue;
+            // 0x130 starts at the phase whose angles are nearest the turn shown now (0x477a96).
+            v.yaw_swing = Pulse{turn.yaw, turn.yaw_b, turn.ms, turn.serial};
+            v.pitch_swing = Pulse{turn.pitch, turn.pitch_b, turn.ms, turn.serial};
+            double yaw = v.yaw_at(now_), pitch = v.pitch_at(now_);
+            int frames = std::max(1, (turn.ms * 60 + 500) / 1000);
+            int best = 0;
+            double best_diff = 1e18;
+            for (int c = 0; c < frames; ++c) {
+                int64_t t = static_cast<int64_t>(c) * 1000 / 60;
+                double d = std::abs(v.yaw_swing.at(t) - yaw) + std::abs(v.pitch_swing.at(t) - pitch);
+                if (d < best_diff) { best_diff = d; best = c; }
+            }
+            v.swing = true;
+            v.swing_serial = turn.serial;
+            v.swing_start = now_ - static_cast<int64_t>(best) * 1000 / 60;
+            continue;
+        }
+        if (v.swing) { // a plain turn takes over from where the swing is
+            double yaw = v.yaw_at(now_), pitch = v.pitch_at(now_);
+            v.swing = false;
+            v.yaw.set(yaw);
+            v.pitch.set(pitch);
+        }
         if (v.yaw.to == turn.yaw && v.pitch.to == turn.pitch) continue;
         int ms = fast() ? 0 : turn.ms;
         if (ms > 0) {
@@ -640,6 +669,10 @@ void Game::update_images() {
             }
         }
         view.layer = layer;
+        if (layer.pulse.serial != view.pulse_serial) { // 0x065 / 0x13b restarted
+            view.pulse_serial = layer.pulse.serial;
+            view.pulse_start = now_;
+        }
     }
     for (const auto& s : scene.layer_shakes) { // 0x05b
         auto it = layer_views_.find(s.slot);
@@ -1316,15 +1349,17 @@ void Game::draw_world(DrawList& list) {
     for (const auto& [slot, v] : stand_views_) {
         double sx = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ax, v.shake_period, true);
         double sy = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ay, v.shake_period, true);
-        draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, v.opacity.at(now_), v.angle.at(now_),
-                   turn_factor(v.yaw.at(now_)), turn_factor(v.pitch.at(now_)), false);
+        draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy,
+                   v.opacity.at(now_) * v.layer.pulse.at(now_ - v.pulse_start), v.angle.at(now_),
+                   turn_factor(v.yaw_at(now_)), turn_factor(v.pitch_at(now_)), false);
     }
     for (const auto& g : ghosts_) draw_layer(list, g.layer, g.x, g.y, g.opacity.at(now_), g.angle, 1, 1, false);
 
     for (const auto& [id, v] : layer_views_) {
         double sx = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ax, v.shake_period, true);
         double sy = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ay, v.shake_period, true);
-        draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, v.opacity.at(now_), v.angle.at(now_),
+        draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy,
+                   v.opacity.at(now_) * v.layer.pulse.at(now_ - v.pulse_start), v.angle.at(now_),
                    v.scale_x.at(now_) * turn_factor(v.yaw.at(now_)), v.scale_y.at(now_) * turn_factor(v.pitch.at(now_)),
                    id == hovered_button_, true);
     }

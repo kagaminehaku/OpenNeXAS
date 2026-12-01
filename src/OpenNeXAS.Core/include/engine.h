@@ -106,6 +106,8 @@ public:
     static ImageLayer layer_from_json(const Json& j);
     static Json effect_to_json(const ImageEffect& e);
     static ImageEffect effect_from_json(const Json& j);
+    static Json pulse_to_json(const Pulse& p);
+    static Pulse pulse_from_json(const Json& j);
 
     // Volumes (0..1). Returns the playing BGM's new volume.
     float set_volumes(float bgm, float se, float voice);

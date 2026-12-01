@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 
 namespace nexas {
 
@@ -152,6 +153,15 @@ void SceneState::clear_message() {
     face_file.clear();
 }
 
+double Pulse::at(int64_t elapsed_ms) const {
+    if (period_ms <= 0 || from == to) return from;
+    // The exe counts frames at 60 a second; c / T is the phase.
+    int64_t frames = std::max<int64_t>(1, (static_cast<int64_t>(period_ms) * 60 + 500) / 1000);
+    int64_t c = (elapsed_ms * 60 / 1000) % frames;
+    double cosv = std::cos(2 * 3.14159265358979323846 * static_cast<double>(c) / static_cast<double>(frames));
+    return to - (cosv + 1) / 2 * (to - from);
+}
+
 void SceneState::reset() {
     background_row = -1;
     background_effect = ImageEffect{};
@@ -177,6 +187,8 @@ void SceneState::reset() {
     curtain_closed = false;
     curtain_color = 0;
     no_fast_forward = skip_jump = false;
+    save_caption.clear();
+    date_month = date_day = date_weekday = 0;
 }
 
 } // namespace nexas

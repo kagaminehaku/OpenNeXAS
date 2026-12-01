@@ -156,19 +156,11 @@ layers and stands (0x064 and 0x13a both call 0x478530, 0x055 and 0x12b 0x4772b0 
 effect identified for one is identified for the other; and the method +0x2c of the exe's
 objects releases them (BGM 0x18e, SE 0x17b, stands 0x126).
 
-マジこい！ on 2026-12-01: every one of its 210 scenes ends with the same lines as before. Of the
-158 builtins its scripts call, 6 have no case yet ([builtins.tsv](builtins.tsv)):
+マジこい！ on 2026-12-01: every one of its 210 scenes ends with the same lines as before, and all
+158 builtins its scripts call have a case ([builtins.tsv](builtins.tsv)). Of those, 0x081 stores
+a value pair whose drawing is not found (マジこい！ only writes the default 0, 0).
 
-| Id | Name | Why not yet |
-|---|---|---|
-| 0x021 | ChoiceCaption | the text is stored next to the choices; where the exe shows it is not found |
-| 0x065 | (layer, time, a, b, wait) | the layer form of 0x13b (sprite method 0x478600), CharSelect / System.bin hover |
-| 0x081 | LayerValue081 | a layer value pair (+0x158), meaning unknown |
-| 0x13b | StandValue13b | a stand tween (+0x560, sprite 0x478600), meaning unknown |
-| 0x130 | TurnStandFrom | 3D turn with start angles, one call |
-| 0x01a | SetSkipKeyJump | one call, meaning unknown |
-
-How the 15 read on 2026-12-01 were found is in their notes in `NEXAS_BUILTINS`. Two tools
+How the 21 read on 2026-12-01 were found is in their notes in `NEXAS_BUILTINS`. Two tools
 helped: `tools\re\rtti.py` names the exe's classes from their vtables (MSVC RTTI: `CScriptObject`,
 `CNameWindow`, `CSpeedLine` …), and the dispatcher's handlers show which table or object a
 builtin works on.
