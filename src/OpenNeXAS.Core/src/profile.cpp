@@ -91,8 +91,21 @@ static void read_system_dat(GameProfile& p, const DatTable& t) {
         else if (ends_with(s, ".spm")) p.sprites.push_back(s);
         else break;
     }
-    p.window_x = num(117, 0);
-    p.window_y = num(118, 0);
+    GameProfile::Layout& l = p.layout;
+    l.window_x = num(117, l.window_x);
+    l.window_y = num(118, l.window_y);
+    l.text_x = num(119, l.text_x);
+    l.text_y = num(120, l.text_y);
+    l.text_width = num(121, l.text_width);
+    l.wait_anim_x = num(126, l.wait_anim_x);
+    l.wait_anim_y = num(127, l.wait_anim_y);
+    l.wait_icon_x = num(129, l.wait_icon_x);
+    l.wait_icon_y = num(130, l.wait_icon_y);
+    l.face_x = num(133, l.face_x);
+    l.face_y = num(134, l.face_y);
+    l.control_bar_x = num(187, l.control_bar_x);
+    l.system_bar_x = num(190, l.system_bar_x);
+    l.mode_bar_x = num(192, l.mode_bar_x);
     if (p.width <= 0 || p.height <= 0) {
         p.notes.push_back("System.dat columns 11/12 are not a screen size");
         p.width = 800;
@@ -157,8 +170,22 @@ Json GameProfile::to_json() const {
     for (const auto& n : notes) notes_json.push_back(n);
     j["Tables"] = tables_json;
     j["Sprites"] = sprites_json;
-    j["WindowX"] = window_x;
-    j["WindowY"] = window_y;
+    Json lj = Json::object();
+    lj["WindowX"] = layout.window_x;
+    lj["WindowY"] = layout.window_y;
+    lj["TextX"] = layout.text_x;
+    lj["TextY"] = layout.text_y;
+    lj["TextWidth"] = layout.text_width;
+    lj["WaitAnimX"] = layout.wait_anim_x;
+    lj["WaitAnimY"] = layout.wait_anim_y;
+    lj["WaitIconX"] = layout.wait_icon_x;
+    lj["WaitIconY"] = layout.wait_icon_y;
+    lj["FaceX"] = layout.face_x;
+    lj["FaceY"] = layout.face_y;
+    lj["ControlBarX"] = layout.control_bar_x;
+    lj["SystemBarX"] = layout.system_bar_x;
+    lj["ModeBarX"] = layout.mode_bar_x;
+    j["Layout"] = lj;
     j["Notes"] = notes_json;
     return j;
 }

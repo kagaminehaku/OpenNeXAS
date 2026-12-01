@@ -24,7 +24,7 @@ before the sweep. Nothing is written into the game folder. The tools are describ
 5. **The executable** (`nexas_tools exeinfo`): build date and the builtin dispatcher's size.
 6. **From the start** (`nexas_run` from the boot script): logos, title, the first scenes.
 7. **The sweep** (`tests/sweep.ps1`): every scene run to its end.
-8. **The docs**, once it plays through.
+8. **The docs**, once it plays through: compatibility.md, builtins.tsv, engine-notes.md.
 
 Steps 6 and 7 run only for a generation that plays (today: Majikoi).
 
@@ -59,12 +59,14 @@ tables, the sprites, and the builtin ids, so the VM's builtins (`NEXAS_BUILTINS`
 | 65, 66 | boot script, function | System.bin, 0 |
 | 81-102 | table files | Visual.dat … WatchFlg.dat |
 | 103-113 | sprite files | Interface.spm … CharaModeBG.spm |
-| 117, 118 | message window position | 19, 426 |
+| 117-134, 187-192 | message window, text box, click-wait marks, face, bars | 19, 426 … |
 
-The player starts the boot script System.dat names. The other columns (500 in マジこい！) are
-still read as constants measured on マジこい！ (`game.cpp`, "Layout constants"); a game of the
+The player starts the boot script System.dat names and places the message window, text box,
+click-wait marks, face and bars where its columns say (`GameProfile::Layout`; which column is
+which was read from the code that uses it, [engine-notes.md](engine-notes.md) "System.dat").
+What is still measured on マジこい！ is listed there under "Not from the exe yet"; a game of the
 same generation with another layout shows it in the screenshots, and the column is then worth
-finding (`nexas_tools dat <game> System.dat` prints them all).
+finding the same way (`tools\re\sysdat.py`, `nexas_tools dat <game> System.dat`).
 
 ### The profile
 
@@ -129,7 +131,9 @@ its output. `tests/sweep.ps1 -Again <summary.tsv>` runs only the scenes that did
 ## Builtins
 
 The builtins a run called that the VM has no case for (`ScriptVm::unhandled`): they did nothing
-and returned 0. The sweep lists them with how often they ran and in how many scenes. For each,
+and returned 0. The sweep lists them with how often they ran and in how many scenes; it runs the
+story scenes only, so `tests\builtins.ps1` writes the full list from every script
+([builtins.tsv](builtins.tsv): name, calls, first file, case or not). For each,
 most calls first: find its handler through the dispatcher table (`exeinfo`), name it in
 `NEXAS_BUILTINS` and give it a case in `ScriptVm::call_builtin`, or, when it only matters to the
 original's own UI, a case that does nothing on purpose (so it no longer shows here).
@@ -153,8 +157,10 @@ effect identified for one is identified for the other; and the method +0x2c of t
 objects releases them (BGM 0x18e, SE 0x17b, stands 0x126).
 
 マジこい！ on 2026-12-01: every one of its 210 scenes ends with the same lines as before; 144
-builtins named; 7 run without a case (0x00e PlayMovie plays the Movie folder's MPEG-1 files since
-then: `movie.cpp`, checked with `nexas_tools movie <game> <file>`):
+builtins named; 21 without a case in [builtins.tsv](builtins.tsv): 14 not named yet, all called
+from System.bin, CharSelect.bin and EventMode.bin (out of the sweep's reach), and 7 the story
+scenes call (0x00e PlayMovie plays the Movie folder's MPEG-1 files since then: `movie.cpp`,
+checked with `nexas_tools movie <game> <file>`):
 
 | Id | Name | Why not yet |
 |---|---|---|
@@ -172,5 +178,6 @@ wipe they name); 3D turns flat (|cos| of the angle).
 
 ## When it plays through
 
-Record the game in GAMES.md (its line `[x]`) and here: the generation, what had to change, and
-what the sweep still lists.
+Record the game in GAMES.md (its line `[x]`), in [compatibility.md](compatibility.md) (its
+row), and here: the generation, what had to change, and what the sweep still lists. Regenerate
+[builtins.tsv](builtins.tsv) when its builtins changed.

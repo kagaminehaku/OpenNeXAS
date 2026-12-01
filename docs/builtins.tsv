@@ -1,0 +1,159 @@
+id	name	calls	first file	vm	note
+0x000		1	System.bin	no case	
+0x001		6	System.bin	no case	
+0x003	OpenLoadMenu	1	System.bin	case	engine's own load screen
+0x004	OpenConfig	1	System.bin	case	engine's own settings screen
+0x005	OpenCgMode	1	System.bin	case	CG gallery (CGMode.dat)
+0x006	OpenMusicMode	1	System.bin	case	music room (MusicMode.dat / Bgm.dat)
+0x007	OpenReplayMode	2	System.bin	case	回想 list (ReplayMode.dat / Scene.dat)
+0x008	OpenEventMode	2	System.bin	case	event list (EventMode.dat / Event.dat)
+0x00a	Quit	107	ACT_r_ゲームエンドテキスト.bin	case	(0 = immediately, 1 = from the title) — exe 0x43d7e8
+0x00c		26	ACT_r_ゲームエンドテキスト.bin	no case	
+0x00e	PlayMovie	7	ACT_A_OP.bin	case	(file.mpg, volume, ?) — exe 0x44f440, the script waits (0x8000); Movie folder
+0x00f	Wait	1802	ACT_A_OP.bin	case	(time, 0) — exe 0x44f570
+0x011	ShowCursor	17	ACT_B_百代シナリオ.bin	case	() — exe: cursor object 0x640920, method +0xc sets its visible flag (+0x100)
+0x012	HideCursor	7	ACT_A_OP.bin	case	() — method +0x10 clears it (endings)
+0x013	EnableMenus	13	ACT_A_OP.bin	case	() — 0x57eec9 = 1 (when the menu object exists): right-click menu, bars and shortcut keys
+0x014	DisableMenus	52	ACT_A_OP.bin	case	() — 0x57eec9 = 0
+0x01a	SetSkipKeyJump	1	ACT_C_一子シナリオ.bin	no case	(a, b) — exe 0x43d9bb: 0x6323cc/0x6323d0, 0x4542e0; not identified
+0x01e		50	System.bin	no case	
+0x021	ChoiceCaption	27	ACT_B_百代シナリオ.bin	no case	(text) — copied after the choice texts (0x630cb8), e.g. 【時限式選択肢】; not drawn by the choice menu
+0x023	StopAuto	36	ACT_A_OP.bin	case	() — mode 0x632cec: auto (0x400) back to normal (1)
+0x025	StopSkip	8	ACT_B_百代シナリオ.bin	case	() — skip flag 0x57eedc cleared
+0x026	ClearSkipJump	40	ACT_A_OP.bin	case	() — 0x6311b9 = 0
+0x027	SetSkipJump	25	ACT_A_OP.bin	case	(function, flag) — exe 0x425d14: a skip key press jumps to that function of the file; always (-1, 1) in マジこい！, so never
+0x028		1	CharSelect.bin	no case	
+0x029		3	CharSelect.bin	no case	
+0x02a	AllTextReadOff	6	ACT_B_百代シナリオ.bin	case	() — 0x632454 = 0: skip-read uses the read flags again
+0x02b	AllTextReadOn	6	ACT_B_百代シナリオ.bin	case	() — 0x632454 = 1: every line counts as read (0x4542a0), for timed choices
+0x02c	SaveChoicePoint	6	ACT_B_百代シナリオ.bin	case	() — exe 0x4540f0: a 前の選択肢 point (not in replay / skip)
+0x02d	SaveChoicePointLater	6	ACT_B_百代シナリオ.bin	case	() — 0x6324ac = 1: one at the next wait (0x43a45c)
+0x02e	GetDate	1	System.bin	case	(6 sys var indices) ← year, month, day, hour, minute, second
+0x034	IsReplay	158	ACT_B_百代シナリオ.bin	case	() → 1 while an event plays from the 回想/event lists (0x57ee4a) — skips the CharSelect jump
+0x044	ShowImage	370	ACT_A_OP.bin	case	(layer, file, x, y, ?, effect, v1, v2, v3)
+0x045	ShowSpm	217	ACT_B_百代シナリオ.bin	case	(layer, spm file, frame, x, y, ?)
+0x04e	RemoveImage	509	ACT_A_OP.bin	case	(layer | -1, 0)
+0x04f	MoveLayer	467	ACT_A_OP.bin	case	(layer, time, x, y, ?, wait) — type 1
+0x053	ScaleLayer	96	ACT_A_OP.bin	case	(layer, time, sx%, sy%, ?, wait) — type 5
+0x054	ScaleLayer2	20	ACT_A_OP.bin	case	(layer, time, sx0%, sy0%, sx%, sy%, ?) — exe 0x447580, sprite 0x4770b0 (tweens +0x294/+0x2b0); always from 100%
+0x055	RotateLayer	58	ACT_A_OP.bin	case	(layer, time, angle°, ?, wait) — exe 0x4476e0, type 6
+0x056	SpinLayer	2	ACT_A_OP.bin	case	(layer, time, +angle°, ?, wait) — exe 0x4477f0, type 6, relative
+0x057	RotateLayerFrom	1	ACT_E_由紀江シナリオ.bin	case	(layer, time, from°, to°, ?) — exe 0x4478f0, sprite 0x4774a0
+0x058	TurnLayer	23	ACT_A_OP.bin	case	(layer, time, yaw°, pitch°, ?, wait) — exe 0x447a20, type 8: 3D turn (sprite 0x4775b0, as 0x12e)
+0x05b	ShakeLayer	28	ACT_A_OP.bin	case	(layer, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x447de0, type 0xa (sprite 0x477b90, as 0x131)
+0x05c	LayerEffect05c	2	ACT_B_百代シナリオ.bin	case	(layer, time, a, b, c, ?, wait) — exe 0x447f70, type 0xb
+0x064	FadeLayer	700	ACT_A_OP.bin	case	(layer, time, mode, alpha 0..100, ?, wait) — exe 0x448940, type 0x10
+0x065		4	CharSelect.bin	no case	
+0x06c	RegisterButton	5	CharSelect.bin	case	(layer, ?, enabled?, 0, 1) layer becomes clickable for 0x0ab
+0x06d		1	System.bin	no case	
+0x06e	WaitLayer	8	ACT_A_OP.bin	case	(layer, finishNow) — any animation of the layer
+0x06f	RemoveImage2	127	ACT_A_OP.bin	case	(layer, 0)
+0x073	WaitLayerScale	3	ACT_A_OP.bin	case	(layer, finishNow) — type 5
+0x074	WaitLayerRotate	1	ACT_A_OP.bin	case	(layer, finishNow) — type 6
+0x07e	WaitLayerFade	78	ACT_A_OP.bin	case	(layer, finishNow) — type 0x10
+0x081	LayerValue081	5	ACT_A_OP.bin	no case	(layer, a, b) — exe 0x4499b0: layer record +0x158/+0x15c; not identified
+0x082	LayerCenter	6	ACT_A_OP.bin	case	(layer, cx, cy) — exe 0x4499f0: transform centre of the layer (-999999 = its middle)
+0x084	SetSpmFrame	1128	CharSelect.bin	case	(layer, frame, -1)
+0x086		1	CharSelect.bin	no case	
+0x087		1	CharSelect.bin	no case	
+0x08e	LayerExists	2	CharSelect.bin	case	(layer) → 1 if the image layer exists
+0x091		1	System.bin	no case	
+0x0a8	AddChoice	452	ACT_A_OP.bin	case	(value, text, 0)
+0x0a9	RunChoice	157	ACT_A_OP.bin	case	(a, b, time, c) → chosen value; time > 0: -2 when it runs out (exe 0x44ae40 / 0x4640a4)
+0x0ab	WaitButton	4	CharSelect.bin	case	(...) → layer id of the clicked button, negative on cancel
+0x0ae	Background	7211	ACT_A_OP.bin	case	(Visual.dat row, effect, v1, v2, v3)
+0x0af	ClearBackground	16	ACT_A_OP.bin	case	() — exe 0x450310: frees the background sprite, background row (0x632280) = -1
+0x0b0	BackgroundZoom	46	ACT_A_OP.bin	case	(time, sx%, sy%, cx, cy, wait) — exe 0x450340, type 1; cx/cy -999999 = the middle
+0x0b2	BackgroundEffect0b2	4	ACT_A_OP.bin	case	(time, a, wait) — exe 0x450510, type 3
+0x0b5	WaitBackgroundZoom	23	ACT_A_OP.bin	case	() — type 1
+0x0b7	WaitBackgroundEffect0b2	6	ACT_A_OP.bin	case	() — type 3
+0x0ba	Transition0ba	41	ACT_A_OP.bin	case	(time, noWait)
+0x0bb	Transition0bb	54	ACT_A_OP.bin	case	(time, noWait)
+0x0bc	Transition0bc	2	System.bin	case	(time, noWait) — exe 0x444570
+0x0bd		1	System.bin	no case	
+0x0c0	Transition0c0	1265	ACT_A_OP.bin	case	(time, noWait)
+0x0c3	Transition0c3	41	ACT_A_OP.bin	case	(time, sx%, sy%, cx, cy, noWait) — exe 0x4447d0
+0x0c4	Transition0c4	1	ACT_C_一子シナリオ.bin	case	(time, sx%, sy%, cx, cy, noWait) — exe 0x444820, closes
+0x0cf	Transition0cf	9	ACT_A_OP.bin	case	(time, noWait) — exe 0x444c10
+0x0d0	Transition0d0	3	ACT_A_OP.bin	case	(time, noWait) — exe 0x444c50, closes
+0x0d6	WipeIn	882	ACT_A_OP.bin	case	(time, rule, noWait)
+0x0d7	WipeOut	84	ACT_A_OP.bin	case	(time, rule, noWait)
+0x0dc	Transition0dc	33	ACT_F_クリスシナリオ.bin	case	(time, a, b, noWait) — exe 0x444f70
+0x0e0	TransitionE0	647	ACT_A_OP.bin	case	(time, noWait)
+0x0e1	TransitionE1	307	ACT_A_OP.bin	case	(time, noWait)
+0x0e2	TransitionE2	770	ACT_A_OP.bin	case	(time, rule, noWait)
+0x0e3	TransitionE3	790	ACT_A_OP.bin	case	(time, rule, noWait)
+0x0e4	TransitionE4	193	ACT_A_OP.bin	case	(time, rule, noWait)
+0x0e5	TransitionE5	208	ACT_A_OP.bin	case	(time, rule, noWait)
+0x0e7	Transition0e7	1	ACT_A_OP.bin	case	(time, a, noWait) — exe 0x445250
+0x0e8	Transition0e8	1	ACT_A_OP.bin	case	(time, a, noWait) — exe 0x445290, closes
+0x0eb	Transition0eb	241	ACT_A_OP.bin	case	(time, a, b, noWait) — exe 0x445350
+0x0ec	Transition0ec	19	ACT_A_OP.bin	case	(time, a, b, noWait) — exe 0x445390, closes
+0x0ed	Transition0ed	5	ACT_D_京シナリオ.bin	case	(time, a, b, noWait) — exe 0x4453e0
+0x0ee	Transition0ee	2	ACT_D_京シナリオ.bin	case	(time, a, b, noWait) — exe 0x445420, closes
+0x0f0	WaitTransition	120	ACT_A_OP.bin	case	() — waits for the screen transition (0x80 type 0)
+0x0f2	BackgroundEffect0f2	25	ACT_A_OP.bin	case	(time, value, wait) — exe 0x443560 (background sprite), type 1
+0x0f5	ScreenShake	557	ACT_A_OP.bin	case	(time, ampX, ampY, period, wait) — exe 0x443f70, type 2
+0x0f6	ScreenEffect0f6	16	ACT_A_OP.bin	case	(time, a, b, c, wait) — exe 0x444000, type 3
+0x0f8	ScreenShake0f8	4	ACT_A_OP.bin	case	(time, ampX, ampY, period, wait) — exe 0x444080, type 5; drawn as 0x0f5
+0x0fc	ScreenEffect0fc	2	ACT_A_OP.bin	case	(time, a, b, c, d, wait) — exe 0x444100, type 9
+0x0ff	ScreenZoom0ff	6	ACT_A_OP.bin	case	(time, sx%, sy%, cx, cy, wait) — exe 0x4441a0 → 0x434ac0, type 0xc
+0x101	ScreenTurn	5	ACT_B_百代シナリオ.bin	case	(time, yaw°, pitch°, wait) — exe 0x444260 → 0x434fa0, type 0xe
+0x102	ScreenEffect102	1	ACT_A_OP.bin	case	(time, a, wait) — exe 0x4442d0, type 0xf
+0x105	ScreenScroll	3	ACT_A_OP.bin	case	(time, x, y, wait) — exe 0x4354c0, type 0x10: offset of the whole picture
+0x10b	WaitBackgroundEffect0f2	1	ACT_A_OP.bin	case	() — type 1 (0x0f2)
+0x10d	WaitScreenEffect3	2	ACT_D_京シナリオ.bin	case	() — type 3 (0x0f6)
+0x116	WaitScreenZoom0ff	2	ACT_A_OP.bin	case	() — type 0xc (0x0ff)
+0x11a	WaitScreenScroll	2	ACT_A_OP.bin	case	() — type 0x10 (0x105)
+0x120	ShowStand	47276	ACT_A_OP.bin	case	(slot, row, ?, time, noWait, effect, v1, v2, v3) — exe 0x44b1e0
+0x121	ShowStandEx	670	ACT_A_OP.bin	case	(slot, row, x, y, opacity%, ?, time, noWait, effect, v1, v2, v3)
+0x122	HideStand	11081	ACT_A_OP.bin	case	(slot | -1, ?, time, noWait) — exe 0x44b610
+0x123	MoveStand	5967	ACT_A_OP.bin	case	(fromSlot, toSlot, ...)
+0x126	EraseStand	384	ACT_G_真与シナリオ.bin	case	(slot | -1, finishFirst) — exe 0x44be50: the stand record row = -1, its sprite freed at once (no fade)
+0x127	OffsetStand	12825	ACT_A_OP.bin	case	
+0x12b	RotateStand	198	ACT_A_OP.bin	case	(slot, time, angle°, ?, wait) — exe 0x44c480, type 4
+0x12e	TurnStand	207	ACT_A_OP.bin	case	(slot, time, yaw°, pitch°, ?, wait) — exe 0x44c810, type 6: 3D turn (sprite 0x4775b0)
+0x130	TurnStandFrom	1	ACT_A_OP.bin	no case	(slot, time, …, wait) — exe 0x44cac0, sprite 0x477980 (3D turn with start angles); not drawn
+0x131	ShakeStand	1187	ACT_A_OP.bin	case	(slot, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x44cc30, type 8
+0x134	StandEffect134	2	ACT_C_一子シナリオ.bin	case	(slot, time, a, b, c, ?, wait) — exe 0x44d060, type 0xa
+0x139	StandEffect139	1	ACT_B_百代シナリオ.bin	case	(slot, time, … 11 args, wait) — exe 0x44d6f0, type 0xd
+0x13a	FadeStand	397	ACT_A_OP.bin	case	(slot, time, mode, alpha 0..100, ?, wait) — exe 0x44d970, type 0xe (sprite 0x478530, as 0x064)
+0x13b	StandValue13b	3	ACT_A_OP.bin	no case	(slot, time, a, b, ?) — exe 0x44daf0, sprite 0x478600 (tween +0x560); not identified
+0x13c	WaitStand	2670	ACT_A_OP.bin	case	(slot | -1, finishNow) — any motion of the stand
+0x140	WaitStandRotate	18	ACT_A_OP.bin	case	(slot, finishNow) — type 4 (0x12b)
+0x142	WaitStandTurn	4	ACT_A_OP.bin	case	(slot, finishNow) — type 6 (0x12e)
+0x144	WaitStandShake	1	ACT_B_百代シナリオ.bin	case	(slot, finishNow) — type 8 (0x131)
+0x157	MessageWindow	5588	ACT_A_OP.bin	case	(visible, 0)
+0x158	ClearMessage	5287	ACT_A_OP.bin	case	(0)
+0x159	Message	93415	ACT_A_OP.bin	case	(char, Stand.dat row for face | -1, name, text)
+0x15a	AppendMessage	140	ACT_A_OP.bin	case	(text) — more text in the same window (exe 0x445900)
+0x15e	SetSysVar	231	ACT_A_OP.bin	case	(index, value) — play-through state shared by all files
+0x15f	GetSysVar	142	ACT_A_OP.bin	case	(index) → value
+0x160	SetFlag	18	ACT_A_OP.bin	case	(index, ?, value) — global flags (unlocks), kept across saves
+0x161	GetFlag	89	ACT_A_OP.bin	case	(index) → value
+0x162	SetGlobalList162	1	ACT_M_ラストルート.bin	case	
+0x163	GetGlobalList162	1	ACT_M_ラストルート.bin	case	
+0x164	SetGlobalList164	6	ACT_B_百代シナリオ.bin	case	
+0x165	GetGlobalList164	6	ACT_B_百代シナリオ.bin	case	
+0x166	SetGlobalList166	20	ACT_C_一子シナリオ.bin	case	
+0x167	GetGlobalList166	20	ACT_C_一子シナリオ.bin	case	
+0x168	SetEventSeen	156	ACT_B_百代シナリオ.bin	case	(Event.dat row, value, save)
+0x169	GetEventSeen	156	ACT_B_百代シナリオ.bin	case	(Event.dat row) → value
+0x16a	JumpFile	378	ACT_A_OP.bin	case	(file, function, ...)
+0x16b		156	EventMode.bin	no case	
+0x16c	CallLocal	992	ACT_A_OP.bin	case	(function, params...)
+0x16d	CallFile	1424	ACT_A_OP.bin	case	(file, function, params...) — Effect.bin
+0x16e	CallLocal2	62	CharSelect.bin	case	like 0x16c
+0x16f	ReturnFile	56	CharSelect.bin	case	() — exe 0x44a770: back to the file and place that called this one with 0x16d (record stack 0x62dfb8, top 0x632270)
+0x174	PlaySe	6293	ACT_A_OP.bin	case	(name, volume, ?, 100, loop)
+0x175	PlaySeChannel	672	ACT_A_OP.bin	case	(channel, name, volume, ?, 100, loop)
+0x176	PlaySeChannelEx	1	ACT_A_OP.bin	case	(channel, name, volume, ?, ?, ?, ?, loop) — exe 0x44ab40
+0x177	StopSe	441	ACT_A_OP.bin	case	(channel | -1, fade, 0) — exe 0x44ac80
+0x17b	StopSeNow	617	ACT_A_OP.bin	case	(channel | -1) — exe 0x44ad80: clears the channel record, releases the sound (method +0x2c, as 0x18e for BGM)
+0x17c	WaitSe	65	ACT_A_OP.bin	no case	(channel | -1) — exe 0x44adc0: the script waits until the channel stops (0x1000)
+0x17e	PlayBgmNow	15	ACT_A_OP.bin	case	(Bgm.dat row, volume, 0, 100, 0) — no fade
+0x180	PlayBgm	2547	ACT_A_OP.bin	case	(Bgm.dat row, fade, volume, ...)
+0x182	StopBgm	2303	ACT_A_OP.bin	case	(fade, 0)
+0x184	FadeBgmVolume	1	ACT_A_OP.bin	no case	(time, volume) — exe 0x41c940 on the BGM object 0x64092c
+0x18e	StopBgmNow	152	ACT_A_OP.bin	case	() — exe 0x440c17: releases the BGM object 0x64092c
+0x192		8	CharSelect.bin	no case	

@@ -531,7 +531,7 @@ void ConfigScreen::draw(DrawList& list) {
         Json d = game_.button_def(row);
         if (!d.is_null()) game_.draw_frame(list, d["On"].as_int(), d["X"].as_double(), TabY);
     }
-    game_.draw_bar(list, Game::SystemBarX, 54, Game::system_buttons(), system_hover_);
+    game_.draw_bar(list, game_.system_bar_x(), 54, Game::system_buttons(), system_hover_);
     game_.draw_frame(list, 93, 0, 0);
 }
 
@@ -553,7 +553,7 @@ void ConfigScreen::pointer(int type, double x, double y, int button) {
             if (range > 0) scroll_to((y - thumb_grab_ - TrackTop) / range * max_scroll());
             return;
         }
-        system_hover_ = Game::bar_button_at(x, y, Game::SystemBarX, Game::system_buttons());
+        system_hover_ = Game::bar_button_at(x, y, game_.system_bar_x(), Game::system_buttons());
         std::string help;
         if (in_page) {
             if (const Control* c = control_at(x, py)) help = c->help();
@@ -614,7 +614,7 @@ void ConfigScreen::pointer(int type, double x, double y, int button) {
         }
     }
 
-    int b = Game::bar_button_at(x, y, Game::SystemBarX, Game::system_buttons());
+    int b = Game::bar_button_at(x, y, game_.system_bar_x(), Game::system_buttons());
     if (b >= 0) {
         auto action = Game::system_buttons()[b].action;
         Game& game = game_;

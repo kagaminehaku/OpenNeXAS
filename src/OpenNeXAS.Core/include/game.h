@@ -104,7 +104,10 @@ public:
     };
     static const std::vector<BarButton>& control_buttons();
     static const std::vector<BarButton>& system_buttons();
-    static constexpr double ControlBarX = 195, SystemBarX = 505, BarY = 570, BarHeight = 30;
+    static constexpr double BarY = 570, BarHeight = 30;
+    const GameProfile::Layout& layout() const { return engine_.profile().layout; }
+    double control_bar_x() const { return layout().control_bar_x; }
+    double system_bar_x() const { return layout().system_bar_x; }
     void draw_bar(DrawList& list, double x, int background, const std::vector<BarButton>& buttons, int hover);
     static int bar_button_at(double px, double py, double bar_x, const std::vector<BarButton>& buttons);
     void run_bar_action(BarAction action);

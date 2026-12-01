@@ -28,7 +28,20 @@ struct GameProfile {
     std::string boot_script;                      // System.dat 65: the script run first (function 66)
     int boot_function = 0;
     std::vector<std::string> tables, sprites;     // System.dat 81-102 (.dat) and 103-113 (.spm)
-    int window_x = 0, window_y = 0;               // System.dat 117, 118: message window
+    // The message window and bars, from the System.dat columns まじこい.exe reads them from. The
+    // exe copies System.dat column by column into one struct at 0x64a658 (strings 0x1c bytes,
+    // numbers 4), so each column has a fixed address; the comments name the code that uses it.
+    struct Layout {
+        int window_x = 19, window_y = 426;   // 117, 118: the window frame (0x468788, 0x44f631)
+        int text_x = 144, text_y = 28;       // 119, 120: text box, from the window (0x44f62b: box at window + this)
+        int text_width = 616;                // 121: the box's width
+        int wait_anim_x = 734, wait_anim_y = 140; // 126, 127: click-wait animation, from the window (0x45f024)
+        int wait_icon_x = 732, wait_icon_y = -18; // 129, 130: click-wait icon, from the window (0x45f072)
+        int face_x = -20, face_y = -46;      // 133, 134: face graphic, from the window (0x45d2f9)
+        int control_bar_x = 195;             // 187: control bar (0x481d97)
+        int system_bar_x = 505;              // 190: right-click system bar (0x4840c7)
+        int mode_bar_x = 430;                // 192: auto / skip bar (0x481867)
+    } layout;
     std::vector<std::string> notes;               // what could not be read, for the tools' reports
 
     bool playable() const { return generation == Generation::Majikoi && !boot_script.empty(); }

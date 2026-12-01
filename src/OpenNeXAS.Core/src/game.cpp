@@ -34,18 +34,15 @@ void Tween::go(double target, int64_t now, int duration, int ease) {
     easing = ease;
 }
 
-// --- Layout constants (System.dat / Interface.spm, measured on the original) ---
+// --- Layout: positions from the profile (System.dat, GameProfile::Layout); what is left here
+// is relative to them, or not found among System.dat's columns yet (measured on the original) ---
 
 static const char* const InterfaceSpm = "Interface.spm";
-static constexpr double WindowX = 19, WindowY = 426;      // message window (frame 0)
-static constexpr double FaceX = -1, FaceY = 380;          // face graphic
-static constexpr double SpeakerX = 187, SpeakerY = 438;
-static constexpr double TextX = 163, TextY = 468;
-static constexpr double RuleX = 163, RuleY = 498;         // MessageLine (frame 2) under each row
-static constexpr double FeatherX = 751, FeatherY = 408;   // click-wait icon (frame 22)
-static constexpr double FlowerX = 753, FlowerY = 566;     // click-wait flower (frames 5-12)
+static constexpr double SpeakerDX = 168, SpeakerDY = 12;  // name, from the window
+static constexpr double TextTopInset = 14;                // first row's top inside the exe's text box
+static constexpr double RuleDY = 30;                      // MessageLine (frame 2) under each row, from its top
 static constexpr int FlowerFirstFrame = 5, FlowerFrames = 8, FlowerMs = 90;
-static constexpr double ModeBarX = 430, ModeBarY = 570, SliderX = 130, SliderLength = 175;
+static constexpr double ModeBarY = 570, SliderX = 130, SliderLength = 175;
 static constexpr double ChoicePitch = 58, ChoiceAreaBottom = 420;
 static constexpr double BacklogWidth = 770, BacklogGap = 6;
 
@@ -950,7 +947,7 @@ void Game::update_control_bar(double x, double y) {
     bool over = x >= 19 && y >= 426;
     bool show = engine_.scene().window_visible && !window_hidden_ && !auto_ && !skip_ && !system_bar_ &&
                 (over || bar_pinned_) && in_story();
-    bar_hover_ = show ? bar_button_at(x, y, ControlBarX, control_buttons()) : -1;
+    bar_hover_ = show ? bar_button_at(x, y, control_bar_x(), control_buttons()) : -1;
     control_bar_ = show;
     if (!system_bar_) {
         std::string help;
@@ -961,13 +958,13 @@ void Game::update_control_bar(double x, double y) {
 
 bool Game::handle_bar_click(double x, double y) {
     if (system_bar_) {
-        int i = bar_button_at(x, y, SystemBarX, system_buttons());
+        int i = bar_button_at(x, y, system_bar_x(), system_buttons());
         if (i >= 0) run_bar_action(system_buttons()[i].action);
         else system_bar_ = false;
         return true; // any click while the menu is open only closes it
     }
     if (control_bar_) {
-        int i = bar_button_at(x, y, ControlBarX, control_buttons());
+        int i = bar_button_at(x, y, control_bar_x(), control_buttons());
         if (i >= 0) {
             run_bar_action(control_buttons()[i].action);
             return true;
@@ -1008,7 +1005,7 @@ void Game::run_bar_action(BarAction action) {
 // Clicks on the mode bar: the end button stops auto/skip, the track sets the auto speed.
 bool Game::handle_mode_bar_click(double px, double py) {
     if (!(auto_ || skip_)) return false;
-    double x = px - ModeBarX, y = py - ModeBarY;
+    double x = px - layout().mode_bar_x, y = py - ModeBarY;
     if (y < 0 || y > 30 || x < 0) return false;
     if (x >= 55 && x < 95) {
         auto_ = skip_ = false;
@@ -1093,7 +1090,7 @@ void Game::pointer(int type, double x, double y, int button) {
         }
         update_control_bar(x, y);
         if (system_bar_) {
-            system_hover_ = bar_button_at(x, y, SystemBarX, system_buttons());
+            system_hover_ = bar_button_at(x, y, system_bar_x(), system_buttons());
             std::string help;
             if (system_hover_ >= 0) help = engine_.button(system_buttons()[system_hover_].help_row)["Help"].as_string();
             show_help(help, x, y);
@@ -1384,36 +1381,42 @@ void Game::draw_message(DrawList& list) {
     // With 「CG表示中はシンプルなウィンドウを使用する」 on, an event CG gets the plain window
     // (Interface.spm frame 1, System.dat column 115) and no name, as the original draws it.
     bool simple = settings_.option(Settings::SimpleCgWindowRow) == 1 && engine_.background_is_cg();
-    draw_frame(list, simple ? 1 : 0, WindowX, WindowY, settings_.window_opacity);
+    const GameProfile::Layout& l = layout();
+    double wx = l.window_x, wy = l.window_y;
+    double text_x = wx + l.text_x, text_y = wy + l.text_y + TextTopInset;
+    draw_frame(list, simple ? 1 : 0, wx, wy, settings_.window_opacity);
     AssetRef face = engine_.face();
     int fw, fh;
-    if (face.valid() && engine_.size_of(face, fw, fh)) draw_texture(list, {face.archive, face.file, false, {}}, FaceX, FaceY, fw, fh);
+    if (face.valid() && engine_.size_of(face, fw, fh))
+        draw_texture(list, {face.archive, face.file, false, {}}, wx + l.face_x, wy + l.face_y, fw, fh);
 
     TextStyle style;
+    style.max_row_width = l.text_width;
     const MessageText& m = scene.message;
     if (!m.text.empty() && settings_.option(Settings::UnderlineRow) == 0) {
         int rows = text_rows(m.text, m.sizes, style);
-        for (int r = 0; r < rows; ++r) draw_frame(list, 2, RuleX, RuleY + r * style.row_pitch);
+        for (int r = 0; r < rows; ++r) draw_frame(list, 2, text_x, text_y + RuleDY + r * style.row_pitch);
     }
-    if (!scene.speaker.empty() && !simple) draw_text(list, scene.speaker, style, SpeakerX, SpeakerY);
+    if (!scene.speaker.empty() && !simple) draw_text(list, scene.speaker, style, wx + SpeakerDX, wy + SpeakerDY);
     int visible = typing_ ? shown_chars_ : static_cast<int>(m.text.size());
-    draw_text(list, m.text, m.sizes, style, TextX, TextY, visible);
+    draw_text(list, m.text, m.sizes, style, text_x, text_y, visible);
 
     if (click_wait_) {
-        draw_frame(list, 22, FeatherX, FeatherY);
+        draw_frame(list, 22, wx + l.wait_icon_x, wy + l.wait_icon_y);
         int frame = static_cast<int>(((now_ - click_wait_since_) / FlowerMs) % FlowerFrames);
-        draw_frame(list, FlowerFirstFrame + frame, FlowerX, FlowerY);
+        draw_frame(list, FlowerFirstFrame + frame, wx + l.wait_anim_x, wy + l.wait_anim_y);
     }
 
     // Auto / skip mode bar: frame 55, pin 137 at x 25, end 139 at x 55, speed knob 244 on the track.
     if (auto_ || skip_) {
-        draw_frame(list, 55, ModeBarX, ModeBarY);
-        draw_frame(list, 137, ModeBarX + 25, ModeBarY);
-        draw_frame(list, 139, ModeBarX + 55, ModeBarY);
+        double bx = l.mode_bar_x;
+        draw_frame(list, 55, bx, ModeBarY);
+        draw_frame(list, 137, bx + 25, ModeBarY);
+        draw_frame(list, 139, bx + 55, ModeBarY);
         double speed = skip_ ? 1 : 1 - (settings_.auto_delay_ms - 500) / 3500.0;
-        draw_frame(list, 244, ModeBarX + SliderX + std::clamp(speed, 0.0, 1.0) * SliderLength, ModeBarY + 15);
+        draw_frame(list, 244, bx + SliderX + std::clamp(speed, 0.0, 1.0) * SliderLength, ModeBarY + 15);
     }
-    if (control_bar_) draw_bar(list, ControlBarX, 52, control_buttons(), bar_hover_);
+    if (control_bar_) draw_bar(list, control_bar_x(), 52, control_buttons(), bar_hover_);
 }
 
 void Game::draw_choices(DrawList& list) {
@@ -1592,7 +1595,7 @@ const DrawList& Game::draw() {
     }
     draw_world(list_);
     draw_message(list_);
-    if (system_bar_) draw_bar(list_, SystemBarX, 54, system_buttons(), system_hover_);
+    if (system_bar_) draw_bar(list_, system_bar_x(), 54, system_buttons(), system_hover_);
     draw_backlog(list_);
     draw_choices(list_);
     if (screen_) screen_->draw(list_);

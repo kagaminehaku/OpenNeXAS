@@ -11,7 +11,7 @@ They read a game folder (the folder with the .pac files) and never write to it. 
 
 | Command | What it does |
 |---|---|
-| `probe` | The generation (Parfait, Aozora, Majikoi) and the profile the player reads from System.dat: exe, title, screen, font, boot script, tables, sprites, message window. Exit 2 when the game does not play or a `note:` was printed. |
+| `probe` | The generation (Parfait, Aozora, Majikoi) and the profile the player reads from System.dat: exe, title, screen, font, boot script, tables, sprites, message window and bar layout. Exit 2 when the game does not play or a `note:` was printed. |
 | `arccheck` | Every entry of every .pac read and decompressed: entries, compression, size, ok/FAILED. |
 | `datcheck` | Every .dat and .spm parsed (a .dat System.dat does not name that is not a table is ignored), then System.dat by column. |
 | `dat <file.dat>` | One table, every row and column (System.dat: one value per line with its column number). |
@@ -43,6 +43,30 @@ Smoke test of the C API as the frontend uses it: `nexas_api_test <game> <save fo
 Every scene of `nexas_tools scenes` through `nexas_run --sweep`, in parallel. Writes
 `logs\<n>.txt` and `summary.tsv`, prints how the scenes ended and the builtins without a case.
 `-Only "<file>:<function>"`, `-Again <summary.tsv>`, `-Parallel`, `-Waits`.
+
+## tests\builtins.ps1
+
+`docs\builtins.tsv` from `opcheck -a`, the names and notes of `NEXAS_BUILTINS` and the cases of
+`script_vm.cpp`: every builtin id the scripts call, how often, the first file, and whether the VM
+has a case for it. `-Folder <game> [-Out <file>]`.
+
+## tools\re (Python 3 + capstone)
+
+Reading the game's exe (32-bit PE): `python tools\re\<script>.py <exe> …`.
+
+| Script | Does |
+|---|---|
+| `pedis.py <exe> <va> [count]` | disassembly from an address |
+| `ctx.py <exe> <va> [before] [after] [--cols sysdat.txt]` | the instructions around an address, System.dat columns named |
+| `sysdat.py <exe> <System.dat> <out.txt> [struct va]` | each System.dat column's address in the exe and the code that reads it (engine-notes.md) |
+| `findstr.py <exe> <text>` | a string and the code that pushes its address |
+| `findref.py <exe> <value hex>` | dwords equal to a value, and code using it |
+| `findimm.py <exe> <imm>…` | cmp / sub / add / lea with these immediates |
+| `findnear.py <exe> <a> <b> [window]` | places where two numbers appear a few instructions apart |
+| `findop.py <exe> <regex>` | grep the whole .text disassembly |
+| `findswitch.py <exe> <min cases>` | jump tables (`jmp [reg*4 + table]`) with their bound |
+
+System.dat itself: `nexas_tools extract <game> System.dat <folder>`.
 
 ## tests\newgame.ps1
 

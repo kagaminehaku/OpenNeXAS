@@ -226,7 +226,11 @@ int probe(const Game& game) {
         printf("screen      %dx%d\n", p.width, p.height);
         printf("font        %s\n", p.font.c_str());
         printf("boot        %s #%d\n", p.boot_script.c_str(), p.boot_function);
-        printf("window      %d,%d\n", p.window_x, p.window_y);
+        const auto& l = p.layout;
+        printf("window      %d,%d; text box %+d,%+d width %d; click wait %+d,%+d and %+d,%+d; face %+d,%+d\n", l.window_x,
+               l.window_y, l.text_x, l.text_y, l.text_width, l.wait_anim_x, l.wait_anim_y, l.wait_icon_x, l.wait_icon_y,
+               l.face_x, l.face_y);
+        printf("bars        control x %d, system x %d, auto/skip x %d\n", l.control_bar_x, l.system_bar_x, l.mode_bar_x);
         printf("tables      %s\n", join(p.tables).c_str());
         printf("sprites     %s\n", join(p.sprites).c_str());
     }
