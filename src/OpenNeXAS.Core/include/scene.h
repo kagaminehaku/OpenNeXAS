@@ -91,6 +91,7 @@ struct StandOffset {
 struct ImageLayer {
     std::string file;
     int x = 0, y = 0, frame = 0;
+    int put_x = 0, put_y = 0; // where 0x044 / 0x045 put it (record +0x98 / +0x9c; moves do not change it)
     double opacity = 1;
     int fade_ms = 0, move_ms = 0, easing = 0;
     double scale_x = 1, scale_y = 1;
@@ -105,6 +106,10 @@ struct ImageLayer {
     double yaw = 0, pitch = 0; // 3D turn in degrees (0x058), drawn flat: width × |cos yaw|, height × |cos pitch|
     int turn_ms = 0;
     ImageEffect effect;
+    // The sprite flags of 0x044 (argument 4) / 0x045 (argument 5), changed by 0x06d (exe sprite
+    // +0x150, read at 0x471fef): 0x80 / 0x02 / 0x40 / 0x20 pick the blend, 0x100 starts an
+    // animation at a random frame, 0x400 plays it once.
+    int flags = 0;
 
     bool is_spm() const;
 };
@@ -118,7 +123,9 @@ struct HistoryEntry {
     std::string speaker, text, voice;
 };
 
-enum class AudioKind { Bgm, Se, Voice };
+// SystemVoice: System.pac SystemVoice*.ogg (0x01e), name without extension. BgmVolume: the
+// playing BGM's volume fades to `volume` over fade_ms (0x184).
+enum class AudioKind { Bgm, Se, Voice, SystemVoice, BgmVolume };
 
 // has_name false means stop. BGM uses channel for the Bgm.dat row. Volume is 0..100.
 struct AudioRequest {
@@ -195,7 +202,12 @@ public:
     bool stop_auto = false, stop_skip = false; // 0x023 / 0x025, for the UI to act on and reset
     std::string movie_file;      // 0x00e: Movie folder file, while WaitKind::Movie
     int movie_volume = 100;
-    bool curtain_closed = false; // closed to black (0x0d7) until a transition opens it
+    bool curtain_closed = false; // closed (0x0bb, 0x0d7 …) until a transition opens it
+    uint32_t curtain_color = 0;  // its colour, 0xRRGGBB (exe 0x632160: black, or white for 0x0bd, 0x0c4 …)
+    // Skip and Ctrl do not fast-forward while either is set (exe 0x4272ef): 0x029 / 0x028
+    // (0x6311ba), and a skip jump 0x027 / 0x026 (0x6311b9).
+    bool no_fast_forward = false, skip_jump = false;
+    std::string system_table;    // 0x000: another System.dat to load (the engine takes and clears it)
 
     void clear_message();
     void reset();

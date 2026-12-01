@@ -332,7 +332,7 @@ void Game::continue_vm(std::optional<int> result) {
     waiting_ = wait.kind;
     switch (wait.kind) {
     case WaitKind::Time:
-        schedule(skip_ ? 1 : wait.ms);
+        schedule(fast() ? 1 : wait.ms);
         break;
     case WaitKind::Click:
         if (!typing_) on_typing_done();
@@ -433,13 +433,13 @@ void GameScreen::close() { game_.close_screen(); }
 
 // After the VM stops: update the views from the scene, start transitions and typing.
 void Game::present() {
-    for (const auto& c : engine_.process_audio(skip_, bgm_playing_).items()) request(c);
+    for (const auto& c : engine_.process_audio(fast(), bgm_playing_).items()) request(c);
     SceneState& scene = engine_.scene();
 
     if (scene.transition_ms > 0) {
         // SYSTEM page 画面 effect speed scales screen transitions.
         int ms = static_cast<int>(scene.transition_ms * settings_.effect_factor(Settings::ScreenEffectRow));
-        begin_transition(skip_ ? 1 : std::max(1, ms), scene.transition_rule);
+        begin_transition(fast() ? 1 : std::max(1, ms), scene.transition_rule);
         scene.transition_ms = 0;
         scene.transition_rule = 0;
     }
@@ -449,7 +449,7 @@ void Game::present() {
     update_images();
 
     if (scene.screen_shake) {
-        if (!skip_) {
+        if (!fast()) {
             shake_start_ = now_;
             shake_ms_ = scene.screen_shake->ms;
             shake_ax_ = scene.screen_shake->amp_x;
@@ -461,7 +461,7 @@ void Game::present() {
     // Zoom, 3D turn and offset of the whole picture animate to the scene's values.
     auto follow = [&](Tween& t, double target, int ms) {
         if (t.to == target) return;
-        if (skip_ || ms <= 0) t.set(target);
+        if (fast() || ms <= 0) t.set(target);
         else t.go(target, now_, ms);
     };
     const ScreenView& sv = scene.screen;
@@ -478,6 +478,7 @@ void Game::present() {
     view_.bg_cx = sv.bg_cx;
     view_.bg_cy = sv.bg_cy;
     curtain_ = scene.curtain_closed;
+    curtain_color_ = scene.curtain_color;
     if (scene.stop_auto) { auto_ = false; scene.stop_auto = false; }   // 0x023
     if (scene.stop_skip) { skip_ = false; scene.stop_skip = false; }   // 0x025
     update_cursor();
@@ -495,7 +496,7 @@ void Game::update_stands() {
     std::map<int, ImageLayer> stands;
     for (auto& [slot, layer] : engine_.stands()) stands[slot] = layer;
     double factor = settings_.effect_factor(Settings::StandEffectRow); // 立ちキャラ effect speed
-    int hide_ms = skip_ ? 0 : static_cast<int>(scene.stand_hide_ms * factor);
+    int hide_ms = fast() ? 0 : static_cast<int>(scene.stand_hide_ms * factor);
     scene.stand_hide_ms = 0;
 
     for (auto it = stand_views_.begin(); it != stand_views_.end();) {
@@ -510,7 +511,7 @@ void Game::update_stands() {
     }
 
     for (auto& [slot, layer] : stands) {
-        int fade = skip_ ? 0 : static_cast<int>(layer.fade_ms * factor);
+        int fade = fast() ? 0 : static_cast<int>(layer.fade_ms * factor);
         bool created = !stand_views_.count(slot);
         LayerView& view = stand_views_[slot];
         if (created) {
@@ -534,13 +535,13 @@ void Game::update_stands() {
         } else if (!created && view.opacity.to != layer.opacity) {
             // 0x13a fades a stand that is already shown
             auto st = scene.stands.find(slot);
-            int alpha_ms = st == scene.stands.end() || skip_ ? 0 : static_cast<int>(st->second.alpha_ms * factor);
+            int alpha_ms = st == scene.stands.end() || fast() ? 0 : static_cast<int>(st->second.alpha_ms * factor);
             if (alpha_ms > 0 && !changed) view.opacity.go(layer.opacity, now_, alpha_ms);
             else view.opacity.set(layer.opacity);
         }
 
         bool moved = old.x != layer.x || old.y != layer.y;
-        int ms = skip_ || created || !moved ? 0 : layer.move_ms;
+        int ms = fast() || created || !moved ? 0 : layer.move_ms;
         if (ms > 0) {
             view.x.go(layer.x, now_, ms, layer.easing);
             view.y.go(layer.y, now_, ms, layer.easing);
@@ -554,7 +555,7 @@ void Game::update_stands() {
     for (const auto& [slot, rot] : scene.stand_rotations) {
         auto it = stand_views_.find(slot);
         if (it == stand_views_.end() || it->second.angle.to == rot.first) continue;
-        if (skip_ || rot.second <= 0) it->second.angle.set(rot.first);
+        if (fast() || rot.second <= 0) it->second.angle.set(rot.first);
         else it->second.angle.go(rot.first, now_, rot.second);
     }
     for (const auto& [slot, turn] : scene.stand_turns) {
@@ -562,7 +563,7 @@ void Game::update_stands() {
         if (it == stand_views_.end()) continue;
         LayerView& v = it->second;
         if (v.yaw.to == turn.yaw && v.pitch.to == turn.pitch) continue;
-        int ms = skip_ ? 0 : turn.ms;
+        int ms = fast() ? 0 : turn.ms;
         if (ms > 0) {
             v.yaw.go(turn.yaw, now_, ms);
             v.pitch.go(turn.pitch, now_, ms);
@@ -574,7 +575,7 @@ void Game::update_stands() {
     for (const auto& s : scene.stand_shakes) {
         auto it = stand_views_.find(s.slot);
         if (it == stand_views_.end()) continue;
-        it->second.shake_start = skip_ ? -1 : now_;
+        it->second.shake_start = fast() ? -1 : now_;
         it->second.shake_ms = s.ms;
         it->second.shake_ax = s.amp_x;
         it->second.shake_ay = s.amp_y;
@@ -592,9 +593,9 @@ void Game::update_images() {
     for (const auto& [id, layer] : scene.images) {
         bool created = !layer_views_.count(id);
         LayerView& view = layer_views_[id];
-        int fade = skip_ ? 0 : layer.fade_ms, move = skip_ ? 0 : layer.move_ms;
+        int fade = fast() ? 0 : layer.fade_ms, move = fast() ? 0 : layer.move_ms;
         if (created) {
-            view.opacity.set(layer.fade_ms > 0 && !skip_ ? 0 : layer.opacity);
+            view.opacity.set(layer.fade_ms > 0 && !fast() ? 0 : layer.opacity);
             view.x.set(layer.x);
             view.y.set(layer.y);
             view.scale_x.set(layer.scale_x);
@@ -603,11 +604,11 @@ void Game::update_images() {
         }
         if (!created && layer.rotate_serial != view.layer.rotate_serial) view.angle.set(layer.rotate_from); // 0x057
         if (view.angle.to != layer.angle) {
-            if (!skip_ && layer.rotate_ms > 0) view.angle.go(layer.angle, now_, layer.rotate_ms);
+            if (!fast() && layer.rotate_ms > 0) view.angle.go(layer.angle, now_, layer.rotate_ms);
             else view.angle.set(layer.angle);
         }
         if (view.yaw.to != layer.yaw || view.pitch.to != layer.pitch) {
-            if (!skip_ && !created && layer.turn_ms > 0) {
+            if (!fast() && !created && layer.turn_ms > 0) {
                 view.yaw.go(layer.yaw, now_, layer.turn_ms);
                 view.pitch.go(layer.pitch, now_, layer.turn_ms);
             } else {
@@ -629,7 +630,7 @@ void Game::update_images() {
             }
         }
         if (view.scale_x.to != layer.scale_x || view.scale_y.to != layer.scale_y) {
-            int scale_ms = skip_ || created ? 0 : layer.scale_ms;
+            int scale_ms = fast() || created ? 0 : layer.scale_ms;
             if (scale_ms > 0) {
                 view.scale_x.go(layer.scale_x, now_, scale_ms);
                 view.scale_y.go(layer.scale_y, now_, scale_ms);
@@ -643,7 +644,7 @@ void Game::update_images() {
     for (const auto& s : scene.layer_shakes) { // 0x05b
         auto it = layer_views_.find(s.slot);
         if (it == layer_views_.end()) continue;
-        it->second.shake_start = skip_ ? -1 : now_;
+        it->second.shake_start = fast() ? -1 : now_;
         it->second.shake_ms = s.ms;
         it->second.shake_ax = s.amp_x;
         it->second.shake_ay = s.amp_y;
@@ -690,7 +691,7 @@ void Game::start_typing() {
     typed_serial_ = engine_.scene().message_serial;
     typing_ = false;
     set_click_wait(false);
-    if (skip_ || m.text.empty() || settings_.text_speed_ms <= 0) {
+    if (fast() || m.text.empty() || settings_.text_speed_ms <= 0) {
         shown_chars_ = static_cast<int>(m.text.size());
         return;
     }
@@ -712,7 +713,7 @@ void Game::on_typing_done() {
     const SceneState& scene = engine_.scene();
     MessageEnd end = scene.message.end;
     set_click_wait(scene.window_visible && end == MessageEnd::Click);
-    if (skip_) schedule(30);
+    if (fast()) schedule(30);
     else if (end == MessageEnd::AfterVoice) schedule(1); // the timer waits for the voice
     else if (auto_ || end == MessageEnd::Auto)
         schedule(settings_.auto_delay_ms + 40 * static_cast<int>(scene.message.text.size()));
@@ -759,7 +760,7 @@ void Game::step(int dt_ms, bool voice_playing, bool bgm_playing) {
     }
     if (timer_at_ >= 0 && now_ >= timer_at_ && !screen_) {
         timer_at_ = -1;
-        if (waiting_ == WaitKind::Click && waits_for_voice() && !skip_ && voice_playing_) schedule(250);
+        if (waiting_ == WaitKind::Click && waits_for_voice() && !fast() && voice_playing_) schedule(250);
         else if (waiting_ == WaitKind::Time || waiting_ == WaitKind::Click) continue_vm();
         else if (waiting_ == WaitKind::Movie && !movie_ && !movie_loading_.valid()) continue_vm(); // no movie to show
         else if (waiting_ == WaitKind::Choice) { // a timed choice ran out: -2, the choices stay
@@ -785,8 +786,8 @@ void Game::toggle_skip() {
     skip_ = !skip_;
     if (!skip_) skip_all_ = false;
     auto_ = false;
-    if (skip_ && typing_) finish_typing();
-    else if (skip_ && (waiting_ == WaitKind::Click || waiting_ == WaitKind::Time)) schedule(30);
+    if (fast() && typing_) finish_typing();
+    else if (fast() && (waiting_ == WaitKind::Click || waiting_ == WaitKind::Time)) schedule(30);
 }
 
 void Game::hide_message_window() {
@@ -1346,7 +1347,7 @@ void Game::draw_world(DrawList& list) {
         }
     }
 
-    if (curtain_) fill(list, 0, 0, ScreenWidth, ScreenHeight, 0xFF000000, DrawWorld);
+    if (curtain_) fill(list, 0, 0, ScreenWidth, ScreenHeight, 0xFF000000u | curtain_color_, DrawWorld);
 
     if (transition_) {
         double t = static_cast<double>(now_ - transition_->start) / transition_->ms;
@@ -1496,7 +1497,7 @@ void Game::draw_overlay(DrawList& list) {
 void Game::start_movie(const std::string& file, int volume) {
     end_movie_quietly_ = false;
     movie_volume_ = volume;
-    if (skip_) { // the exe does not play them while skipping
+    if (fast()) { // not while skipping (exe 0x44f46a checks 0x57eedc)
         schedule(1);
         return;
     }

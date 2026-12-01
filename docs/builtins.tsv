@@ -1,6 +1,6 @@
 id	name	calls	first file	vm	note
-0x000		1	System.bin	no case	
-0x001		6	System.bin	no case	
+0x000	LoadSystemTable	1	System.bin	case	(file) — exe 0x44e700: when it is not the System.dat in use (lstrcmpiA), reloads the settings from it (0x401fe0); マジこい！ names System.dat
+0x001	ResetScene	6	System.bin	case	() — exe 0x44eb70 → 0x438430: clears the play state (0x57f148, 0xb34bc bytes: layers, stands, system variables, skip flags) to its defaults
 0x003	OpenLoadMenu	1	System.bin	case	engine's own load screen
 0x004	OpenConfig	1	System.bin	case	engine's own settings screen
 0x005	OpenCgMode	1	System.bin	case	CG gallery (CGMode.dat)
@@ -8,7 +8,7 @@ id	name	calls	first file	vm	note
 0x007	OpenReplayMode	2	System.bin	case	回想 list (ReplayMode.dat / Scene.dat)
 0x008	OpenEventMode	2	System.bin	case	event list (EventMode.dat / Event.dat)
 0x00a	Quit	107	ACT_r_ゲームエンドテキスト.bin	case	(0 = immediately, 1 = from the title) — exe 0x43d7e8
-0x00c		26	ACT_r_ゲームエンドテキスト.bin	no case	
+0x00c	Random	26	ACT_r_ゲームエンドテキスト.bin	case	(n) — exe 0x43d810: MSVC rand() % n (seed 0x57a7e0) into R0
 0x00e	PlayMovie	7	ACT_A_OP.bin	case	(file.mpg, volume, ?) — exe 0x44f440, the script waits (0x8000); Movie folder
 0x00f	Wait	1802	ACT_A_OP.bin	case	(time, 0) — exe 0x44f570
 0x011	ShowCursor	17	ACT_B_百代シナリオ.bin	case	() — exe: cursor object 0x640920, method +0xc sets its visible flag (+0x100)
@@ -16,14 +16,14 @@ id	name	calls	first file	vm	note
 0x013	EnableMenus	13	ACT_A_OP.bin	case	() — 0x57eec9 = 1 (when the menu object exists): right-click menu, bars and shortcut keys
 0x014	DisableMenus	52	ACT_A_OP.bin	case	() — 0x57eec9 = 0
 0x01a	SetSkipKeyJump	1	ACT_C_一子シナリオ.bin	no case	(a, b) — exe 0x43d9bb: 0x6323cc/0x6323d0, 0x4542e0; not identified
-0x01e		50	System.bin	no case	
+0x01e	PlaySystemVoice	50	System.bin	case	(line, character) — exe 0x4095d0: System.pac SystemVoice<character><line+1>.ogg (.wav), %02d each; not while skipping
 0x021	ChoiceCaption	27	ACT_B_百代シナリオ.bin	no case	(text) — copied after the choice texts (0x630cb8), e.g. 【時限式選択肢】; not drawn by the choice menu
 0x023	StopAuto	36	ACT_A_OP.bin	case	() — mode 0x632cec: auto (0x400) back to normal (1)
 0x025	StopSkip	8	ACT_B_百代シナリオ.bin	case	() — skip flag 0x57eedc cleared
 0x026	ClearSkipJump	40	ACT_A_OP.bin	case	() — 0x6311b9 = 0
 0x027	SetSkipJump	25	ACT_A_OP.bin	case	(function, flag) — exe 0x425d14: a skip key press jumps to that function of the file; always (-1, 1) in マジこい！, so never
-0x028		1	CharSelect.bin	no case	
-0x029		3	CharSelect.bin	no case	
+0x028	AllowFastForward	1	CharSelect.bin	case	() — 0x6311ba = 0
+0x029	NoFastForward	3	CharSelect.bin	case	() — 0x6311ba = 1: skip and Ctrl do not fast-forward (exe 0x4272ef clears 0x57eee0)
 0x02a	AllTextReadOff	6	ACT_B_百代シナリオ.bin	case	() — 0x632454 = 0: skip-read uses the read flags again
 0x02b	AllTextReadOn	6	ACT_B_百代シナリオ.bin	case	() — 0x632454 = 1: every line counts as read (0x4542a0), for timed choices
 0x02c	SaveChoicePoint	6	ACT_B_百代シナリオ.bin	case	() — exe 0x4540f0: a 前の選択肢 point (not in replay / skip)
@@ -45,7 +45,7 @@ id	name	calls	first file	vm	note
 0x064	FadeLayer	700	ACT_A_OP.bin	case	(layer, time, mode, alpha 0..100, ?, wait) — exe 0x448940, type 0x10
 0x065		4	CharSelect.bin	no case	
 0x06c	RegisterButton	5	CharSelect.bin	case	(layer, ?, enabled?, 0, 1) layer becomes clickable for 0x0ab
-0x06d		1	System.bin	no case	
+0x06d	SetLayerFlags	1	System.bin	case	(layer, flags) — exe 0x43e52d: the flags 0x044 / 0x045 take (record +0x60, sprite +0x150)
 0x06e	WaitLayer	8	ACT_A_OP.bin	case	(layer, finishNow) — any animation of the layer
 0x06f	RemoveImage2	127	ACT_A_OP.bin	case	(layer, 0)
 0x073	WaitLayerScale	3	ACT_A_OP.bin	case	(layer, finishNow) — type 5
@@ -54,10 +54,10 @@ id	name	calls	first file	vm	note
 0x081	LayerValue081	5	ACT_A_OP.bin	no case	(layer, a, b) — exe 0x4499b0: layer record +0x158/+0x15c; not identified
 0x082	LayerCenter	6	ACT_A_OP.bin	case	(layer, cx, cy) — exe 0x4499f0: transform centre of the layer (-999999 = its middle)
 0x084	SetSpmFrame	1128	CharSelect.bin	case	(layer, frame, -1)
-0x086		1	CharSelect.bin	no case	
-0x087		1	CharSelect.bin	no case	
+0x086	GetLayerX	1	CharSelect.bin	case	(layer) — exe 0x43e7db: layer record +0x98
+0x087	GetLayerY	1	CharSelect.bin	case	(layer) — exe 0x43e7ef: layer record +0x9c
 0x08e	LayerExists	2	CharSelect.bin	case	(layer) → 1 if the image layer exists
-0x091		1	System.bin	no case	
+0x091	DeleteObjectGroup	1	System.bin	case	(group | -1) — exe 0x449c90: CScriptObjectGroup records 0x5ed6e8 (0x090 makes them; マジこい！ never does)
 0x0a8	AddChoice	452	ACT_A_OP.bin	case	(value, text, 0)
 0x0a9	RunChoice	157	ACT_A_OP.bin	case	(a, b, time, c) → chosen value; time > 0: -2 when it runs out (exe 0x44ae40 / 0x4640a4)
 0x0ab	WaitButton	4	CharSelect.bin	case	(...) → layer id of the clicked button, negative on cancel
@@ -70,7 +70,7 @@ id	name	calls	first file	vm	note
 0x0ba	Transition0ba	41	ACT_A_OP.bin	case	(time, noWait)
 0x0bb	Transition0bb	54	ACT_A_OP.bin	case	(time, noWait)
 0x0bc	Transition0bc	2	System.bin	case	(time, noWait) — exe 0x444570
-0x0bd		1	System.bin	no case	
+0x0bd	Transition0bd	1	System.bin	case	(time, noWait) — exe 0x4445c0: as 0x0bb, closing to white (0x632160 = 0xffffff)
 0x0c0	Transition0c0	1265	ACT_A_OP.bin	case	(time, noWait)
 0x0c3	Transition0c3	41	ACT_A_OP.bin	case	(time, sx%, sy%, cx, cy, noWait) — exe 0x4447d0
 0x0c4	Transition0c4	1	ACT_C_一子シナリオ.bin	case	(time, sx%, sy%, cx, cy, noWait) — exe 0x444820, closes
@@ -140,7 +140,7 @@ id	name	calls	first file	vm	note
 0x168	SetEventSeen	156	ACT_B_百代シナリオ.bin	case	(Event.dat row, value, save)
 0x169	GetEventSeen	156	ACT_B_百代シナリオ.bin	case	(Event.dat row) → value
 0x16a	JumpFile	378	ACT_A_OP.bin	case	(file, function, ...)
-0x16b		156	EventMode.bin	no case	
+0x16b	JumpEvent	156	EventMode.bin	case	(Event.dat row, params…) — exe 0x44a400: the row's file (column 4) and function (column 5)
 0x16c	CallLocal	992	ACT_A_OP.bin	case	(function, params...)
 0x16d	CallFile	1424	ACT_A_OP.bin	case	(file, function, params...) — Effect.bin
 0x16e	CallLocal2	62	CharSelect.bin	case	like 0x16c
@@ -150,10 +150,10 @@ id	name	calls	first file	vm	note
 0x176	PlaySeChannelEx	1	ACT_A_OP.bin	case	(channel, name, volume, ?, ?, ?, ?, loop) — exe 0x44ab40
 0x177	StopSe	441	ACT_A_OP.bin	case	(channel | -1, fade, 0) — exe 0x44ac80
 0x17b	StopSeNow	617	ACT_A_OP.bin	case	(channel | -1) — exe 0x44ad80: clears the channel record, releases the sound (method +0x2c, as 0x18e for BGM)
-0x17c	WaitSe	65	ACT_A_OP.bin	no case	(channel | -1) — exe 0x44adc0: the script waits until the channel stops (0x1000)
+0x17c	WaitSe	65	ACT_A_OP.bin	case	(channel | -1) — exe 0x44adc0: the script waits until the channel stops (0x1000)
 0x17e	PlayBgmNow	15	ACT_A_OP.bin	case	(Bgm.dat row, volume, 0, 100, 0) — no fade
 0x180	PlayBgm	2547	ACT_A_OP.bin	case	(Bgm.dat row, fade, volume, ...)
 0x182	StopBgm	2303	ACT_A_OP.bin	case	(fade, 0)
-0x184	FadeBgmVolume	1	ACT_A_OP.bin	no case	(time, volume) — exe 0x41c940 on the BGM object 0x64092c
+0x184	FadeBgmVolume	1	ACT_A_OP.bin	case	(time, volume) — exe 0x41c940 on the BGM object 0x64092c
 0x18e	StopBgmNow	152	ACT_A_OP.bin	case	() — exe 0x440c17: releases the BGM object 0x64092c
-0x192		8	CharSelect.bin	no case	
+0x192	WaitBgm	8	CharSelect.bin	case	(position | ≤0, relative) — exe 0x4429d0, wait 0x4000 (0x43cf17): ≤0 until the BGM fade ends, else the BGM position in ms

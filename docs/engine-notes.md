@@ -72,4 +72,8 @@ Measured against screenshots of the original, or not understood; each is a task:
 - Click-wait animation frames 5-12 at 90 ms, the bars' y (570), the auto / skip bar's slider.
 - The choice menu, backlog and screen layouts in `game_ui.cpp`.
 - `@w` units, image effects 4 and 10, the hover callback (System.bin function 4).
+- The fade-in time of 0x180 PlayBgm is taken in 1/100 s like the fades read in the exe (0x182
+  0x41c8d0, 0x184 0x41c940, 0x177 0x4204d0); the BGM constructor's own conversion is not traced.
+- The sprite flags of 0x044 / 0x045 / 0x06d (`ImageLayer::flags`) are kept but not drawn: the
+  blend modes they pick (sprite +0x94 = 2, 4, 8, 0x10, 0x20 at 0x4720bd) are not identified.
 - The builtins without a case: [builtins.tsv](builtins.tsv) (`vm` = "no case").

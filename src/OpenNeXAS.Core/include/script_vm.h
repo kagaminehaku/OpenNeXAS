@@ -83,7 +83,15 @@ public:
     std::function<int64_t()> clock;
 
     // What the exe can make the script wait for (its 0x57eeec states), with an effect type.
-    enum class Busy { Screen = 0x80, Zoom = 0x100, Stand = 0x200, Layer = 0x200000 };
+    enum class Busy { Screen = 0x80, Zoom = 0x100, Stand = 0x200, Se = 0x1000, Bgm = 0x4000, Layer = 0x200000 };
+
+    // The random generator of 0x00c: MSVC rand() on the exe's own seed, which it sets to
+    // time(NULL) at start (0x436705). The tools set it to a fixed value.
+    uint32_t random_seed = 1;
+    // Event.dat row → (file, function), for 0x16b.
+    std::function<std::pair<std::string, int>(int)> event_entry;
+    // A sound's length in ms (Se.pac name without extension; -1 when not found), for 0x17c.
+    std::function<int(const std::string&)> se_length;
 
     // Builtin id → calls the VM had no case for (they did nothing and returned 0). For the tools.
     const std::map<uint32_t, int>& unhandled() const { return unhandled_; }
@@ -135,6 +143,11 @@ private:
     // (kind, target (layer / slot, 0 for the screen), effect type) → clock time it ends
     std::map<std::tuple<int, int, int>, int64_t> busy_;
     std::map<uint32_t, int> unhandled_;
+    // The BGM on the clock: when the current one started (0x180 / 0x17e), and the position 0x192
+    // waits for (exe BGM object +0xd8, relative waits add to it).
+    int64_t bgm_started_ = 0;
+    int bgm_wait_position_ = 0;
+    void play_se(int channel, const std::string& name, bool loop); // keeps when the channel ends
     std::map<std::pair<const ScriptProgram*, int>, int> jump_cache_;
 
     const ScriptProgram* program_ = nullptr;

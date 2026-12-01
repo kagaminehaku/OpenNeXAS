@@ -146,7 +146,7 @@ public partial class MainView : UserControl
                         break;
                     case "stop": _mixer.Stop(Str(ev, "Channel"), (int)Num(ev, "FadeMs")); break;
                     case "stopall": _mixer.StopAll(); break;
-                    case "setvolume": _mixer.SetVolume(Str(ev, "Channel"), (float)Num(ev, "Volume", 1)); break;
+                    case "setvolume": _mixer.SetVolume(Str(ev, "Channel"), (float)Num(ev, "Volume", 1), (int)Num(ev, "FadeMs")); break;
                     case "master": _mixer.MasterVolume = (float)Num(ev, "Volume", 1); break;
                     case "fullscreen": FullScreenRequested?.Invoke(ev.GetProperty("On").GetBoolean()); break;
                     case "cursor": SetCursor((int)Num(ev, "Type")); break;

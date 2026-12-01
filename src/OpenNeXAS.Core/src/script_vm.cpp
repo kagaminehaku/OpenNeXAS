@@ -329,6 +329,17 @@ bool ScriptVm::wait_effects(Busy kind, int target, int type, bool finish_now, Vm
     return true;
 }
 
+// An SE starts on a channel (-1: the engine's next free one): it is busy for the sound's length,
+// or until stopped when it loops. WaitSe (0x17c) waits on these.
+void ScriptVm::play_se(int channel, const std::string& name, bool loop) {
+    static int auto_channel = 0;
+    int target = channel >= 0 ? channel : 1000 + (auto_channel++ % 8);
+    int ms = loop ? 1 << 30 : (se_length ? se_length(name) : -1);
+    VmWait ignore;
+    wait_effects(Busy::Se, target, -1, true, ignore);
+    if (ms > 0) start_effect(Busy::Se, target, 0, ms, false, ignore);
+}
+
 // Returns true when the script has to wait (wait is filled in).
 bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait) {
     argc = std::min(argc, static_cast<int>(args_.size()));
@@ -359,6 +370,9 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         layer.file = S(1);
         layer.x = I(2);
         layer.y = I(3);
+        layer.flags = I(4);
+        layer.put_x = layer.x;
+        layer.put_y = layer.y;
         layer.effect = effect_args(5);
         scene_.images[I(0)] = layer;
         break;
@@ -369,9 +383,24 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         layer.x = I(3);
         layer.y = I(4);
         layer.frame = I(2);
+        layer.flags = I(5);
+        layer.put_x = layer.x;
+        layer.put_y = layer.y;
         scene_.images[I(0)] = layer;
         break;
     }
+    case builtin::SetLayerFlags:
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) it->second.flags = I(1);
+        break;
+    // Where the layer was put (record +0x98 / +0x9c, set by 0x044 / 0x045); 0 for no layer.
+    case builtin::GetLayerX:
+    case builtin::GetLayerY:
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end())
+            r_[0] = id == builtin::GetLayerX ? it->second.put_x : it->second.put_y;
+        break;
+    // Object groups are made by 0x090, which マジこい！'s scripts never call: none to delete.
+    case builtin::DeleteObjectGroup:
+        break;
     case builtin::SetSpmFrame: {
         auto it = scene_.images.find(I(0));
         if (it != scene_.images.end()) it->second.frame = I(1);
@@ -444,6 +473,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::Transition0ba:
     case builtin::Transition0bb:
     case builtin::Transition0bc:
+    case builtin::Transition0bd:
     case builtin::Transition0c0:
     case builtin::Transition0c3:
     case builtin::Transition0c4:
@@ -460,9 +490,15 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::Transition0ec:
     case builtin::Transition0ed:
     case builtin::Transition0ee: {
-        scene_.curtain_closed = id == builtin::Transition0bb || id == builtin::WipeOut || id == builtin::Transition0c4 ||
-                                id == builtin::Transition0d0 || id == builtin::Transition0e8 || id == builtin::Transition0ec ||
-                                id == builtin::Transition0ee;
+        // Closing ones set 0x6311b8 and the colour 0x632160: white for 0x0bd, 0x0c4, 0x0e5, 0x0ee,
+        // black for the others (each handler, 0x4444c0-0x445470).
+        bool white = id == builtin::Transition0bd || id == builtin::Transition0c4 || id == builtin::TransitionE5 ||
+                     id == builtin::Transition0ee;
+        bool closes = white || id == builtin::Transition0bb || id == builtin::WipeOut || id == builtin::Transition0d0 ||
+                      id == builtin::TransitionE1 || id == builtin::TransitionE3 || id == builtin::Transition0e8 ||
+                      id == builtin::Transition0ec;
+        scene_.curtain_closed = closes;
+        if (closes) scene_.curtain_color = white ? 0xffffff : 0;
         int ms = I(0) > 0 ? time_ms(I(0)) : 0;
         scene_.transition_ms = std::max(ms, 1);
         bool ruled = id == builtin::WipeIn || id == builtin::WipeOut || (id >= builtin::TransitionE2 && id <= builtin::TransitionE5);
@@ -754,10 +790,47 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::AllTextReadOn: scene_.all_text_read = true; break;
     case builtin::AllTextReadOff: scene_.all_text_read = false; break;
     // A skip key press jumping to a function: every call in マジこい！ is (-1, 1), which never
-    // jumps (exe 0x425d1d), so there is nothing to keep.
-    case builtin::SetSkipJump:
-    case builtin::ClearSkipJump:
+    // jumps (exe 0x425d1d). While it is set (0x6311b9) skip and Ctrl do not fast-forward.
+    case builtin::SetSkipJump: scene_.skip_jump = true; break;
+    case builtin::ClearSkipJump: scene_.skip_jump = false; break;
+    case builtin::NoFastForward: scene_.no_fast_forward = true; break;
+    case builtin::AllowFastForward: scene_.no_fast_forward = false; break;
+    case builtin::Random: {
+        int m = I(0);
+        random_seed = random_seed * 0x343fd + 0x269ec3;
+        int v = static_cast<int>((random_seed >> 16) & 0x7fff);
+        r_[0] = m != 0 ? v % m : 0; // the exe divides anyway (idiv), 0 would fault
         break;
+    }
+    // Another settings table: the engine reloads the profile from it when it is not the one in use.
+    case builtin::LoadSystemTable:
+        scene_.system_table = S(0);
+        break;
+    // The play state back to its defaults (exe 0x438430 on 0x57f148..0x632604): layers, stands,
+    // background, message, choices, curtain, skip flags, system variables and the effects under
+    // way. Script variables (in the VM object) and the global data stay, and so do the menus and
+    // cursor flags (0x57eec9, 0x640920, outside the block).
+    case builtin::ResetScene: {
+        bool menus = scene_.menus_enabled, cursor = scene_.cursor_hidden;
+        auto audio = std::move(scene_.pending_audio);
+        auto history = std::move(scene_.history);
+        scene_.reset();
+        scene_.menus_enabled = menus;
+        scene_.cursor_hidden = cursor;
+        scene_.pending_audio = std::move(audio);
+        scene_.history = std::move(history);
+        sys_vars_.clear();
+        busy_.clear();
+        break;
+    }
+    case builtin::JumpEvent: {
+        if (!event_entry) break;
+        auto [file, function] = event_entry(I(0));
+        if (file.empty()) break;
+        log("jump event " + std::to_string(I(0)) + ": " + file + " #" + std::to_string(function));
+        if (!start(file, function)) { wait = end(); return true; }
+        break;
+    }
     // 前の選択肢 points: the game layer keeps one at every choice already.
     case builtin::SaveChoicePoint:
     case builtin::SaveChoicePointLater:
@@ -839,31 +912,79 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
 
     case builtin::PlaySe:
         scene_.pending_audio.push_back({AudioKind::Se, -1, true, S(0), I(1), I(4) != 0, 0});
+        play_se(-1, S(0), I(4) != 0);
         break;
     case builtin::PlaySeChannel:
         scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(2), I(5) != 0, 0});
+        play_se(I(0), S(1), I(5) != 0);
         break;
     case builtin::PlaySeChannelEx: // (channel, name, volume, ?, ?, ?, ?, loop)
         scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(2), I(7) != 0, 0});
+        play_se(I(0), S(1), I(7) != 0);
         break;
-    case builtin::StopSe: // (channel, fade ms, 0)
-        scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 100, false, I(1)});
+    case builtin::StopSe: { // (channel, fade, 0): fade in 1/100 s (exe 0x4204d0)
+        int fade = I(1) > 0 ? time_ms(I(1)) : 0;
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 100, false, fade});
+        VmWait ignore;
+        wait_effects(Busy::Se, I(0), -1, true, ignore);
+        start_effect(Busy::Se, I(0) < 0 ? 0 : I(0), 0, fade, false, ignore);
         break;
-    case builtin::PlayBgm: // (Bgm.dat row, fade ms, volume, ...)
-        scene_.pending_audio.push_back({AudioKind::Bgm, I(0), true, "", I(2), true, I(1)});
+    }
+    case builtin::PlayBgm: // (Bgm.dat row, fade, volume, ...): fade in 1/100 s as 0x182 / 0x184
+        scene_.pending_audio.push_back({AudioKind::Bgm, I(0), true, "", I(2), true, I(1) > 0 ? time_ms(I(1)) : 0});
+        bgm_started_ = now();
+        bgm_wait_position_ = 0;
         break;
-    case builtin::StopSeNow: // (channel | -1)
+    case builtin::StopSeNow: { // (channel | -1)
         scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 100, false, 0});
+        VmWait ignore;
+        wait_effects(Busy::Se, I(0), -1, true, ignore);
         break;
+    }
+    // The script waits until the channel (-1: every channel) has stopped (exe 0x44adc0, 0x1000).
+    case builtin::WaitSe:
+        if (wait_effects(Busy::Se, I(0), -1, false, wait)) return true;
+        break;
+    case builtin::PlaySystemVoice: {
+        if (I(1) < 0) break; // the character chosen in the config (0x6329b8): no script of マジこい！ asks for it
+        char name[32];
+        snprintf(name, sizeof(name), "SystemVoice%02d%02d", I(1), I(0) + 1);
+        scene_.pending_audio.push_back({AudioKind::SystemVoice, 0, true, name, 100, false, 0});
+        break;
+    }
+    // (time, volume): the BGM's volume fades to `volume` (exe 0x41c940, 1/100 s).
+    case builtin::FadeBgmVolume:
+        scene_.pending_audio.push_back({AudioKind::BgmVolume, -1, true, "", I(1), false, I(0) > 0 ? time_ms(I(0)) : 0});
+        break;
+    // (position, relative): ≤ 0 waits until the BGM fade-out ends (0x64b73c), else until the BGM
+    // has played that long (ms, exe 0x43c040), relative ones from the position waited for last.
+    case builtin::WaitBgm: {
+        if (I(0) <= 0) {
+            bgm_wait_position_ = -1;
+            if (wait_effects(Busy::Bgm, 0, 0, false, wait)) return true;
+            break;
+        }
+        bgm_wait_position_ = I(1) != 0 && bgm_wait_position_ > 0 ? bgm_wait_position_ + I(0) : I(0);
+        int64_t left = bgm_started_ + bgm_wait_position_ - now();
+        if (left > 0) { wait = {WaitKind::Time, static_cast<int>(left)}; return true; }
+        break;
+    }
     case builtin::StopBgmNow:
         scene_.pending_audio.push_back({AudioKind::Bgm, -1, false, "", 100, false, 0});
         break;
     case builtin::PlayBgmNow:
         scene_.pending_audio.push_back({AudioKind::Bgm, I(0), true, "", I(1), false, 0});
+        bgm_started_ = now();
+        bgm_wait_position_ = 0;
         break;
-    case builtin::StopBgm: // (fade ms, 0)
-        scene_.pending_audio.push_back({AudioKind::Bgm, -1, false, "", 100, false, I(0)});
+    // (fade, wait): fade in 1/100 s (exe 0x41c8d0); with wait set the script waits for the end of
+    // the fade, as 0x192 (-1) does (exe 0x442700).
+    case builtin::StopBgm: {
+        int fade = I(0) > 0 ? time_ms(I(0)) : 0;
+        scene_.pending_audio.push_back({AudioKind::Bgm, -1, false, "", 100, false, fade});
+        if (start_effect(Busy::Bgm, 0, 0, fade, I(1) != 0, wait)) return true;
         break;
+    }
     default:
         ++unhandled_[id];
         break;

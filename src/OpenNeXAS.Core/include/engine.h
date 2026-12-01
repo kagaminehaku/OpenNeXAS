@@ -57,6 +57,7 @@ public:
     void resume(int value);
     ScriptVm& vm() { return *vm_; }
     SceneState& scene() { return scene_; }
+    const SceneState& scene() const { return scene_; }
 
     // --- Asset resolution (used by the game layer) ---
     struct Piece {
@@ -76,6 +77,8 @@ public:
     std::vector<std::pair<int, ImageLayer>> stands();
     bool size_of(const AssetRef& ref, int& width, int& height);
     Json process_audio(bool skipping, bool bgm_playing);
+    // A sound's length in ms from its Ogg file (last page's granule position / rate), -1 if unknown.
+    int sound_length(const AssetRef& ref) const;
     const DatTable* visual_table() const { return visual_.get(); }
     // The background is an event CG: a Visual.dat row CGMode.dat lists (for the simple window).
     bool background_is_cg() const { return cg_visuals_.count(scene_.background_row) != 0; }

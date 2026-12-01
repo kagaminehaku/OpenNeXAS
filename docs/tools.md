@@ -22,6 +22,7 @@ They read a game folder (the folder with the .pac files) and never write to it. 
 | `scenes` | Every script function with message lines that is not a subroutine: file, function, lines, Event.dat title. The sweep's list. |
 | `movie <file> [frame out folder]` | A Movie folder file opened as the player does: size, frame rate, sound, time to open, then every frame decoded and the speed (with a frame number and folder, that frame saved as a BMP). |
 | `extract <file> <out folder>` | One file as stored in its archive, decompressed. |
+| `list [part of a name]` | The entries of every archive whose name contains it (all without), with their archive and size. |
 
 ## nexas_run
 
@@ -65,6 +66,8 @@ Reading the game's exe (32-bit PE): `python tools\re\<script>.py <exe> …`.
 | `findnear.py <exe> <a> <b> [window]` | places where two numbers appear a few instructions apart |
 | `findop.py <exe> <regex>` | grep the whole .text disassembly |
 | `findswitch.py <exe> <min cases>` | jump tables (`jmp [reg*4 + table]`) with their bound |
+| `rtti.py <exe> [vtable…]` | the class name of a vtable (MSVC RTTI), or of every vtable: tells what object a handler works on |
+| `imports.py <exe> [iat address…]` | the imported function at an IAT address (`call dword ptr [0x53e058]` → `lstrcmpiA`) |
 
 System.dat itself: `nexas_tools extract <game> System.dat <folder>`.
 

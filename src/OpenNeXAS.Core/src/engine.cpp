@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -74,6 +75,37 @@ static int key_int(const std::string& k) {
 
 Engine::Engine() {
     vm_ = std::make_unique<ScriptVm>([this](const std::string& name) { return load_program(name); }, scene_);
+    vm_->random_seed = static_cast<uint32_t>(std::time(nullptr)); // as the exe (0x436705)
+    vm_->event_entry = [this](int row) -> std::pair<std::string, int> {
+        if (!event_table_ || row < 0 || row >= event_table_->count()) return {};
+        return {event_table_->get_str(row, 4), event_table_->get_int(row, 5)};
+    };
+    vm_->se_length = [this](const std::string& name) {
+        AudioRequest r;
+        r.kind = AudioKind::Se;
+        r.has_name = true;
+        r.name = name;
+        return sound_length(audio_file(r));
+    };
+}
+
+// Ogg: the last page's granule position is the stream's length in samples; the Vorbis
+// identification header (first packet) holds the rate.
+int Engine::sound_length(const AssetRef& ref) const {
+    if (!ref.valid()) return -1;
+    auto data = read_file(ref.archive, ref.file);
+    if (!data || data->size() < 64 || std::memcmp(data->data(), "OggS", 4) != 0) return -1;
+    const auto& d = *data;
+    size_t first = 27 + d[26]; // the packet after the segment table
+    if (first + 16 > d.size() || d[first] != 1 || std::memcmp(&d[first + 1], "vorbis", 6) != 0) return -1;
+    uint32_t rate = d[first + 12] | (d[first + 13] << 8) | (d[first + 14] << 16) | (static_cast<uint32_t>(d[first + 15]) << 24);
+    for (size_t at = d.size() - 27; rate && at > 0; --at) {
+        if (std::memcmp(&d[at], "OggS", 4) != 0) continue;
+        int64_t granule = 0;
+        for (int i = 7; i >= 0; --i) granule = granule << 8 | d[at + 6 + i];
+        return granule > 0 ? static_cast<int>(granule * 1000 / rate) : -1;
+    }
+    return -1;
 }
 
 Engine::~Engine() { close(); }
@@ -221,7 +253,20 @@ bool Engine::start(const std::string& file, int function) {
     return vm_->start(file, function);
 }
 
-VmWait Engine::run() { return vm_->run(); }
+VmWait Engine::run() {
+    VmWait wait = vm_->run();
+    // 0x000: another settings table, read only when it is not the one in use (exe lstrcmpiA)
+    if (!scene_.system_table.empty()) {
+        std::string want = lower_ascii(scene_.system_table);
+        scene_.system_table.clear();
+        if (want != lower_ascii(profile_.system_table))
+            if (auto table = load_table(want)) {
+                profile_.read_system(*table);
+                profile_.system_table = want;
+            }
+    }
+    return wait;
+}
 
 void Engine::resume() { vm_->resume(); }
 
@@ -251,6 +296,9 @@ Json Engine::layer_to_json(const ImageLayer& l) {
     j["X"] = l.x;
     j["Y"] = l.y;
     j["Frame"] = l.frame;
+    j["PutX"] = l.put_x;
+    j["PutY"] = l.put_y;
+    j["Flags"] = l.flags;
     j["Opacity"] = l.opacity;
     j["FadeMs"] = l.fade_ms;
     j["MoveMs"] = l.move_ms;
@@ -272,6 +320,9 @@ ImageLayer Engine::layer_from_json(const Json& j) {
     l.x = j["X"].as_int();
     l.y = j["Y"].as_int();
     l.frame = j["Frame"].as_int();
+    l.put_x = j.has("PutX") ? j["PutX"].as_int() : l.x;
+    l.put_y = j.has("PutY") ? j["PutY"].as_int() : l.y;
+    l.flags = j["Flags"].as_int();
     l.opacity = j["Opacity"].as_double(1);
     l.fade_ms = j["FadeMs"].as_int();
     l.move_ms = j["MoveMs"].as_int();
@@ -512,6 +563,7 @@ Json Engine::frame(bool skipping, bool bgm_playing) {
     j["Buttons"] = buttons;
     j["HistoryCount"] = static_cast<int>(scene_.history.size());
     j["CurtainClosed"] = scene_.curtain_closed;
+    j["CurtainColor"] = static_cast<int>(scene_.curtain_color);
 
     // One-shot events: handed over once.
     j["TransitionMs"] = scene_.transition_ms;
@@ -743,6 +795,11 @@ AssetRef Engine::audio_file(const AudioRequest& request) const {
         for (const char* a : kVoiceArchives)
             if (AssetRef ref = find(request.name + ".ogg", {a}); ref.valid()) return ref;
         return {};
+    case AudioKind::SystemVoice: // .ogg, else .wav (exe 0x4095d0 formats both)
+        if (AssetRef ref = find(request.name + ".ogg", {"System"}); ref.valid()) return ref;
+        return find(request.name + ".wav", {"System"});
+    case AudioKind::BgmVolume:
+        return {};
     }
     return {};
 }
@@ -830,6 +887,23 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
                 play(channel, ref, volume * se_volume_, request.loop, 0);
                 se_channels_.insert(channel);
             }
+            break;
+        }
+        case AudioKind::SystemVoice: { // one channel (exe object 0x640910), not while skipping
+            if (skipping) break;
+            AssetRef ref = audio_file(request);
+            if (ref.valid()) play("sysvoice", ref, voice_volume_, false, 0);
+            else fprintf(stderr, "[audio] %s not found\n", request.name.c_str());
+            break;
+        }
+        case AudioKind::BgmVolume: {
+            bgm_request_volume_ = static_cast<float>(volume);
+            Json j = Json::object();
+            j["Op"] = "setvolume";
+            j["Channel"] = "bgm";
+            j["Volume"] = volume * bgm_volume_;
+            j["FadeMs"] = request.fade_ms;
+            out.push_back(j);
             break;
         }
         case AudioKind::Voice: {
@@ -994,6 +1068,12 @@ Json Engine::capture(bool at_choice) {
         hist.push_back(hj);
     }
     sc["History"] = hist;
+    // Flags of the exe's play state block (0x57f148) that a save keeps with it.
+    sc["CurtainClosed"] = scene_.curtain_closed;
+    sc["CurtainColor"] = static_cast<int>(scene_.curtain_color);
+    sc["NoFastForward"] = scene_.no_fast_forward;
+    sc["SkipJump"] = scene_.skip_jump;
+    sc["AllTextRead"] = scene_.all_text_read;
 
     Json save = Json::object();
     save["Version"] = 1;
@@ -1049,6 +1129,11 @@ bool Engine::restore(const Json& save) {
     scene_.history.clear();
     for (const auto& h : sc["History"].items())
         scene_.history.push_back({h["Speaker"].as_string(), h["Text"].as_string(), h["Voice"].as_string()});
+    scene_.curtain_closed = sc["CurtainClosed"].as_bool();
+    scene_.curtain_color = static_cast<uint32_t>(sc["CurtainColor"].as_int());
+    scene_.no_fast_forward = sc["NoFastForward"].as_bool();
+    scene_.skip_jump = sc["SkipJump"].as_bool();
+    scene_.all_text_read = sc["AllTextRead"].as_bool();
 
     int bgm = save["BgmRow"].as_int(-1);
     if (bgm >= 0) play_bgm(bgm);

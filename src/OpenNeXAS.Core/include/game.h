@@ -106,6 +106,9 @@ public:
     static const std::vector<BarButton>& system_buttons();
     static constexpr double BarY = 570, BarHeight = 30;
     const GameProfile::Layout& layout() const { return engine_.profile().layout; }
+    // Skipping that fast-forwards: the skip mode, unless the script blocks it (0x029 / 0x027,
+    // exe 0x4272ef clears the frame's fast-forward 0x57eee0).
+    bool fast() const { return skip_ && !engine_.scene().no_fast_forward && !engine_.scene().skip_jump; }
     double control_bar_x() const { return layout().control_bar_x; }
     double system_bar_x() const { return layout().system_bar_x; }
     void draw_bar(DrawList& list, double x, int background, const std::vector<BarButton>& buttons, int hover);
@@ -233,6 +236,7 @@ private:
         ScreenTweens() { zoom_x.set(1); zoom_y.set(1); bg_zoom_x.set(1); bg_zoom_y.set(1); }
     } view_;
     bool curtain_ = false;
+    uint32_t curtain_color_ = 0; // 0xRRGGBB
     int hovered_button_ = -1;
     std::vector<ChoiceView> choices_;
     int hovered_choice_ = -1;

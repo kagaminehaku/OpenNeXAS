@@ -149,6 +149,26 @@ int arccheck(const Game& game) {
     return failures ? 2 : 0;
 }
 
+// Entries of every archive whose name contains `part` (case-insensitive; empty: all), with
+// their archive and unpacked size.
+int list(const Game& game, const std::string& part) {
+    auto lower = [](std::string s) {
+        for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return s;
+    };
+    std::string want = lower(part);
+    int n = 0;
+    for (const auto& [name, arc] : game.archives)
+        for (const auto& e : arc->entries()) {
+            std::string file = sjis_to_utf8(e.name);
+            if (!want.empty() && lower(file).find(want) == std::string::npos) continue;
+            printf("%-10s %-40s %10u\n", name.c_str(), file.c_str(), e.unpacked_size);
+            ++n;
+        }
+    printf("%d entries\n", n);
+    return 0;
+}
+
 int dump_dat(const Game& game, const std::string& name) {
     std::string where;
     auto data = game.find(name, &where);
@@ -592,6 +612,7 @@ int main(int argc, char** argv) {
     if (cmd == "calls" && args.size() > 3)
         return calls(game, static_cast<uint32_t>(std::stoul(args[3], nullptr, 16)), args.size() > 4 ? std::stoi(args[4]) : 20);
     if (cmd == "arccheck") return arccheck(game);
+    if (cmd == "list") return list(game, args.size() > 3 ? args[3] : "");
     if (cmd == "datcheck") return datcheck(game);
     if (cmd == "dat" && args.size() > 3) return dump_dat(game, args[3]);
     if (cmd == "extract" && args.size() > 4) {

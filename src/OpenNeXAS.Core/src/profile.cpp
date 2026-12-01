@@ -113,6 +113,8 @@ static void read_system_dat(GameProfile& p, const DatTable& t) {
     }
 }
 
+void GameProfile::read_system(const DatTable& table) { read_system_dat(*this, table); }
+
 GameProfile GameProfile::detect(const std::string& game_dir,
                                  const std::function<std::optional<std::vector<uint8_t>>(const std::string&)>& read,
                                  const std::vector<std::string>& archives) {

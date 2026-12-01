@@ -37,11 +37,11 @@ public sealed class AudioMixer : IDisposable
         }
     }
 
-    /// <summary>Changes the volume of what is playing on a channel (no effect when nothing is).</summary>
-    public void SetVolume(string channel, float volume)
+    /// <summary>Changes the volume of what is playing on a channel over fadeMs (no effect when nothing is).</summary>
+    public void SetVolume(string channel, float volume, int fadeMs = 0)
     {
         lock (_lock)
-            if (_tracks.TryGetValue(channel, out var track)) track.Volume = volume;
+            if (_tracks.TryGetValue(channel, out var track)) track.SetVolume(volume, fadeMs);
     }
 
     public void Stop(string channel, int fadeOutMs = 0)
@@ -168,7 +168,15 @@ public sealed class AudioMixer : IDisposable
         private readonly int _channels;
         private readonly double _step;
         private readonly bool _loop;
-        public float Volume { get; set; }
+        public float Volume { get; private set; }
+        private float _volumeTarget, _volumeStep;
+
+        public void SetVolume(float volume, int fadeMs)
+        {
+            _volumeTarget = volume;
+            if (fadeMs <= 0) Volume = volume;
+            else _volumeStep = Math.Abs(volume - Volume) / Math.Max(1f, fadeMs * SampleRate / 1000f);
+        }
         private readonly float[] _chunk;
         private int _chunkLength, _chunkPos;
 
@@ -185,7 +193,7 @@ public sealed class AudioMixer : IDisposable
             _channels = Math.Max(1, _reader.Channels);
             _step = (double)_reader.SampleRate / SampleRate;
             _loop = loop;
-            Volume = volume;
+            Volume = _volumeTarget = volume;
             _chunk = new float[4096 * _channels];
 
             _gainTarget = 1f;
@@ -209,10 +217,14 @@ public sealed class AudioMixer : IDisposable
         /// <summary>False once the track has finished and can be removed.</summary>
         public bool MixInto(Span<float> buffer, float master)
         {
-            float vol = Volume * master;
             for (int i = 0; i + 1 < buffer.Length; i += 2)
             {
                 if (_ended) return false;
+                if (Volume != _volumeTarget)
+                    Volume = Volume < _volumeTarget
+                        ? Math.Min(_volumeTarget, Volume + _volumeStep)
+                        : Math.Max(_volumeTarget, Volume - _volumeStep);
+                float vol = Volume * master;
 
                 if (_gain != _gainTarget)
                 {

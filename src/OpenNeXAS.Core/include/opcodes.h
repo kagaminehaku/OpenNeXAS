@@ -74,6 +74,8 @@ constexpr uint32_t JumpFwd38 = 59;
 // an effect type, which the Wait* builtins name (ScriptVm::busy_).
 // One list, X(name, id): the constants and builtin::name() (nexas_tools opcheck) both come from it.
 #define NEXAS_BUILTINS(X) \
+    X(LoadSystemTable, 0x000)        /* (file) — exe 0x44e700: when it is not the System.dat in use (lstrcmpiA), reloads the settings from it (0x401fe0); マジこい！ names System.dat */ \
+    X(ResetScene, 0x001)             /* () — exe 0x44eb70 → 0x438430: clears the play state (0x57f148, 0xb34bc bytes: layers, stands, system variables, skip flags) to its defaults */ \
     X(OpenLoadMenu, 0x003)           /* engine's own load screen */                                                                                                \
     X(OpenConfig, 0x004)             /* engine's own settings screen */                                                                                            \
     X(OpenCgMode, 0x005)             /* CG gallery (CGMode.dat) */                                                                                                 \
@@ -81,6 +83,7 @@ constexpr uint32_t JumpFwd38 = 59;
     X(OpenReplayMode, 0x007)         /* 回想 list (ReplayMode.dat / Scene.dat) */                                                                                    \
     X(OpenEventMode, 0x008)          /* event list (EventMode.dat / Event.dat) */                                                                                  \
     X(Quit, 0x00a)                   /* (0 = immediately, 1 = from the title) — exe 0x43d7e8 */                                                                    \
+    X(Random, 0x00c)                 /* (n) — exe 0x43d810: MSVC rand() % n (seed 0x57a7e0) into R0 */                                                             \
     X(PlayMovie, 0x00e)              /* (file.mpg, volume, ?) — exe 0x44f440, the script waits (0x8000); Movie folder */                                           \
     X(Wait, 0x00f)                   /* (time, 0) — exe 0x44f570 */                                                                                                \
     X(ShowCursor, 0x011)             /* () — exe: cursor object 0x640920, method +0xc sets its visible flag (+0x100) */                                            \
@@ -88,11 +91,14 @@ constexpr uint32_t JumpFwd38 = 59;
     X(EnableMenus, 0x013)            /* () — 0x57eec9 = 1 (when the menu object exists): right-click menu, bars and shortcut keys */                               \
     X(DisableMenus, 0x014)           /* () — 0x57eec9 = 0 */                                                                                                       \
     X(SetSkipKeyJump, 0x01a)         /* (a, b) — exe 0x43d9bb: 0x6323cc/0x6323d0, 0x4542e0; not identified */                                                      \
+    X(PlaySystemVoice, 0x01e)        /* (line, character) — exe 0x4095d0: System.pac SystemVoice<character><line+1>.ogg (.wav), %02d each; not while skipping */   \
     X(ChoiceCaption, 0x021)          /* (text) — copied after the choice texts (0x630cb8), e.g. 【時限式選択肢】; not drawn by the choice menu */                          \
     X(StopAuto, 0x023)               /* () — mode 0x632cec: auto (0x400) back to normal (1) */                                                                     \
     X(StopSkip, 0x025)               /* () — skip flag 0x57eedc cleared */                                                                                         \
     X(ClearSkipJump, 0x026)          /* () — 0x6311b9 = 0 */                                                                                                       \
     X(SetSkipJump, 0x027)            /* (function, flag) — exe 0x425d14: a skip key press jumps to that function of the file; always (-1, 1) in マジこい！, so never */ \
+    X(AllowFastForward, 0x028)       /* () — 0x6311ba = 0 */                                                                                                       \
+    X(NoFastForward, 0x029)          /* () — 0x6311ba = 1: skip and Ctrl do not fast-forward (exe 0x4272ef clears 0x57eee0) */                                     \
     X(AllTextReadOff, 0x02a)         /* () — 0x632454 = 0: skip-read uses the read flags again */                                                                  \
     X(AllTextReadOn, 0x02b)          /* () — 0x632454 = 1: every line counts as read (0x4542a0), for timed choices */                                              \
     X(SaveChoicePoint, 0x02c)        /* () — exe 0x4540f0: a 前の選択肢 point (not in replay / skip) */                                                                 \
@@ -115,6 +121,7 @@ constexpr uint32_t JumpFwd38 = 59;
     X(FadeLayer, 0x064)              /* (layer, time, mode, alpha 0..100, ?, wait) — exe 0x448940, type 0x10 */                                                    \
     X(RegisterButton, 0x06c)         /* (layer, ?, enabled?, 0, 1) layer becomes clickable for 0x0ab */                                                            \
     /* Waits for a layer animation (layer, finishNow): 0 = wait, else end it at once. */                                                                           \
+    X(SetLayerFlags, 0x06d)          /* (layer, flags) — exe 0x43e52d: the flags 0x044 / 0x045 take (record +0x60, sprite +0x150) */                               \
     X(WaitLayer, 0x06e)              /* (layer, finishNow) — any animation of the layer */                                                                         \
     X(RemoveImage2, 0x06f)           /* (layer, 0) */                                                                                                              \
     X(LayerValue081, 0x081)          /* (layer, a, b) — exe 0x4499b0: layer record +0x158/+0x15c; not identified */                                                \
@@ -123,7 +130,10 @@ constexpr uint32_t JumpFwd38 = 59;
     X(WaitLayerRotate, 0x074)        /* (layer, finishNow) — type 6 */                                                                                             \
     X(WaitLayerFade, 0x07e)          /* (layer, finishNow) — type 0x10 */                                                                                          \
     X(SetSpmFrame, 0x084)            /* (layer, frame, -1) */                                                                                                      \
+    X(GetLayerX, 0x086)              /* (layer) — exe 0x43e7db: layer record +0x98 */                                                                              \
+    X(GetLayerY, 0x087)              /* (layer) — exe 0x43e7ef: layer record +0x9c */                                                                              \
     X(LayerExists, 0x08e)            /* (layer) → 1 if the image layer exists */                                                                                   \
+    X(DeleteObjectGroup, 0x091)      /* (group | -1) — exe 0x449c90: CScriptObjectGroup records 0x5ed6e8 (0x090 makes them; マジこい！ never does) */                   \
     X(AddChoice, 0x0a8)              /* (value, text, 0) */                                                                                                        \
     X(RunChoice, 0x0a9)              /* (a, b, time, c) → chosen value; time > 0: -2 when it runs out (exe 0x44ae40 / 0x4640a4) */                                 \
     X(WaitButton, 0x0ab)             /* (...) → layer id of the clicked button, negative on cancel */                                                              \
@@ -141,6 +151,7 @@ constexpr uint32_t JumpFwd38 = 59;
     X(Transition0ba, 0x0ba)          /* (time, noWait) */                                                                                                          \
     X(Transition0bb, 0x0bb)          /* (time, noWait) */                                                                                                          \
     X(Transition0bc, 0x0bc)          /* (time, noWait) — exe 0x444570 */                                                                                           \
+    X(Transition0bd, 0x0bd)          /* (time, noWait) — exe 0x4445c0: as 0x0bb, closing to white (0x632160 = 0xffffff) */                                         \
     X(Transition0c0, 0x0c0)          /* (time, noWait) */                                                                                                          \
     X(Transition0c3, 0x0c3)          /* (time, sx%, sy%, cx, cy, noWait) — exe 0x4447d0 */                                                                         \
     X(Transition0c4, 0x0c4)          /* (time, sx%, sy%, cx, cy, noWait) — exe 0x444820, closes */                                                                 \
@@ -217,6 +228,7 @@ constexpr uint32_t JumpFwd38 = 59;
     X(SetEventSeen, 0x168)           /* (Event.dat row, value, save) */                                                                                            \
     X(GetEventSeen, 0x169)           /* (Event.dat row) → value */                                                                                                 \
     X(JumpFile, 0x16a)               /* (file, function, ...) */                                                                                                   \
+    X(JumpEvent, 0x16b)              /* (Event.dat row, params…) — exe 0x44a400: the row's file (column 4) and function (column 5) */                              \
     X(CallLocal, 0x16c)              /* (function, params...) */                                                                                                   \
     X(CallFile, 0x16d)               /* (file, function, params...) — Effect.bin */                                                                                \
     X(CallLocal2, 0x16e)             /* like 0x16c */                                                                                                              \
@@ -232,6 +244,7 @@ constexpr uint32_t JumpFwd38 = 59;
     X(StopBgm, 0x182)                /* (fade, 0) */                                                                                                               \
     X(FadeBgmVolume, 0x184)          /* (time, volume) — exe 0x41c940 on the BGM object 0x64092c */                                                                \
     X(StopBgmNow, 0x18e)             /* () — exe 0x440c17: releases the BGM object 0x64092c */                                                                     \
+    X(WaitBgm, 0x192)                /* (position | ≤0, relative) — exe 0x4429d0, wait 0x4000 (0x43cf17): ≤0 until the BGM fade ends, else the BGM position in ms */ \
     /* end of the list */
 
 namespace builtin {

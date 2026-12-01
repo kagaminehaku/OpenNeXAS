@@ -156,21 +156,22 @@ layers and stands (0x064 and 0x13a both call 0x478530, 0x055 and 0x12b 0x4772b0 
 effect identified for one is identified for the other; and the method +0x2c of the exe's
 objects releases them (BGM 0x18e, SE 0x17b, stands 0x126).
 
-マジこい！ on 2026-12-01: every one of its 210 scenes ends with the same lines as before; 144
-builtins named; 21 without a case in [builtins.tsv](builtins.tsv): 14 not named yet, all called
-from System.bin, CharSelect.bin and EventMode.bin (out of the sweep's reach), and 7 the story
-scenes call (0x00e PlayMovie plays the Movie folder's MPEG-1 files since then: `movie.cpp`,
-checked with `nexas_tools movie <game> <file>`):
+マジこい！ on 2026-12-01: every one of its 210 scenes ends with the same lines as before. Of the
+158 builtins its scripts call, 6 have no case yet ([builtins.tsv](builtins.tsv)):
 
 | Id | Name | Why not yet |
 |---|---|---|
 | 0x021 | ChoiceCaption | the text is stored next to the choices; where the exe shows it is not found |
-| 0x17c | WaitSe | needs the frontend to tell when an SE channel stops |
+| 0x065 | (layer, time, a, b, wait) | the layer form of 0x13b (sprite method 0x478600), CharSelect / System.bin hover |
 | 0x081 | LayerValue081 | a layer value pair (+0x158), meaning unknown |
-| 0x13b | StandValue13b | a second alpha-like stand tween (+0x560), meaning unknown |
+| 0x13b | StandValue13b | a stand tween (+0x560, sprite 0x478600), meaning unknown |
 | 0x130 | TurnStandFrom | 3D turn with start angles, one call |
 | 0x01a | SetSkipKeyJump | one call, meaning unknown |
-| 0x184 | FadeBgmVolume | BGM volume fade, one call |
+
+How the 15 read on 2026-12-01 were found is in their notes in `NEXAS_BUILTINS`. Two tools
+helped: `tools\re\rtti.py` names the exe's classes from their vtables (MSVC RTTI: `CScriptObject`,
+`CNameWindow`, `CSpeedLine` …), and the dispatcher's handlers show which table or object a
+builtin works on.
 
 Timed but not drawn: 0x0f2 / 0x0b2 (background effects), 0x0f6, 0x0fc, 0x102 (screen effects),
 0x05c (layer), 0x134 / 0x139 (stand). The transitions are drawn as a crossfade (or the rule

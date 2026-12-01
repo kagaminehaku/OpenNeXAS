@@ -175,6 +175,8 @@ void SceneState::reset() {
     transition_ms = 0;
     screen_shake.reset();
     curtain_closed = false;
+    curtain_color = 0;
+    no_fast_forward = skip_jump = false;
 }
 
 } // namespace nexas

@@ -20,6 +20,8 @@ enum class Generation { Unknown, Parfait, Aozora, Majikoi };
 
 const char* generation_name(Generation g);
 
+class DatTable;
+
 // What a game folder says about itself, read before anything runs.
 struct GameProfile {
     Generation generation = Generation::Unknown;
@@ -51,6 +53,10 @@ struct GameProfile {
                               const std::function<std::optional<std::vector<uint8_t>>(const std::string&)>& read,
                               const std::vector<std::string>& archives);
     Json to_json() const;
+
+    // The settings of another System.dat-like table (builtin 0x000): what read_system_dat reads.
+    void read_system(const DatTable& table);
+    std::string system_table = "System.dat"; // the one read last
 };
 
 } // namespace nexas
