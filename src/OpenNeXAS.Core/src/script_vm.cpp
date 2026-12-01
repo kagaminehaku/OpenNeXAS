@@ -486,7 +486,13 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     }
     // Not drawn yet: only its time, so the script waits as long as the exe's.
-    case builtin::LayerEffect05c:
+    case builtin::LayerWave:
+        // exe 0x447f70 → sprite 0x477c50 (layer, time, amplitude, frequency, speed, queued, wait)
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            SpriteWave& w = it->second.wave;
+            w.a_amp = I(2); w.a_freq = I(3); w.a_speed = I(4);
+            w.a_ms = time_ms(I(1)); w.a_easing = fade_easing(I(1)); ++w.a_serial;
+        }
         if (start_effect(Busy::Layer, I(0), 0xb, time_ms(I(1)), I(6) != 0, wait)) return true;
         break;
     case builtin::WaitLayer:
@@ -895,9 +901,17 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     }
     // Not drawn yet: only their time.
-    case builtin::StandEffect134:
-    case builtin::StandEffect139:
-        if (start_effect(Busy::Stand, I(0), id == builtin::StandEffect134 ? 0xa : 0xd, time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
+    case builtin::StandWave:
+        // exe 0x44d060 → sprite 0x477dd0 (slot, time, amplitude, frequency, speed, queued, wait)
+        if (auto it = scene_.stands.find(I(0)); it != scene_.stands.end()) {
+            SpriteWave& w = it->second.wave;
+            w.b_amp = I(2); w.b_freq = I(3); w.b_speed = I(4);
+            w.b_ms = time_ms(I(1)); w.b_easing = fade_easing(I(1)); ++w.b_serial;
+        }
+        if (start_effect(Busy::Stand, I(0), 0xa, time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
+        break;
+    case builtin::StandEffect139: // not drawn yet: only its time
+        if (start_effect(Busy::Stand, I(0), 0xd, time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
     case builtin::MoveStand: {
         auto it = scene_.stands.find(I(0));

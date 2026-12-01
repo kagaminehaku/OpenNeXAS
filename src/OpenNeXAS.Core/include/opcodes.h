@@ -117,7 +117,7 @@ constexpr uint32_t JumpFwd38 = 59;
     X(RotateLayerFrom, 0x057)        /* (layer, time, from°, to°, ?) — exe 0x4478f0, sprite 0x4774a0 */                                                            \
     X(TurnLayer, 0x058)              /* (layer, time, yaw°, pitch°, ?, wait) — exe 0x447a20, type 8: 3D turn (sprite 0x4775b0, as 0x12e) */                        \
     X(ShakeLayer, 0x05b)             /* (layer, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x447de0, type 0xa (sprite 0x477b90, as 0x131) */           \
-    X(LayerEffect05c, 0x05c)         /* (layer, time, a, b, c, ?, wait) — exe 0x447f70, type 0xb */                                                                \
+    X(LayerWave, 0x05c)              /* (layer, easing<<16 | time, amplitude px, frequency, speed, queued, wait) — exe 0x447f70 → sprite 0x477c50: the layer's rows sway sideways (SpriteWave A); type 0xb */                                            \
     X(FadeLayer, 0x064)              /* (layer, easing<<16 | time, mode 0-6, value %, queued, wait) — exe 0x448940, type 0x10: mode = blit flag 0, 0x10, 0x20, 0x80, 0x100, 0x200, 0x100000 (drawn as 3, 0x80) */                          \
     X(PulseLayer, 0x065)             /* (layer, time, from %, to %, queued) — exe 0x448a90 → sprite 0x478600, as 0x13b on a layer */                                                   \
     X(RegisterButton, 0x06c)         /* (layer, ?, enabled?, 0, 1) layer becomes clickable for 0x0ab */                                                            \
@@ -201,8 +201,8 @@ constexpr uint32_t JumpFwd38 = 59;
     X(RotateStand, 0x12b)            /* (slot, time, angle°, ?, wait) — exe 0x44c480, type 4 */                                                                    \
     X(TurnStand, 0x12e)              /* (slot, time, yaw°, pitch°, ?, wait) — exe 0x44c810, type 6: 3D turn (sprite 0x4775b0) */                                   \
     X(ShakeStand, 0x131)             /* (slot, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x44cc30, type 8 */                                          \
-    X(StandEffect134, 0x134)         /* (slot, time, a, b, c, ?, wait) — exe 0x44d060, type 0xa */                                                                 \
-    X(StandEffect139, 0x139)         /* (slot, time, … 11 args, wait) — exe 0x44d6f0, type 0xd */                                                                  \
+    X(StandWave, 0x134)              /* (slot, easing<<16 | time, amplitude px, frequency, speed, queued, wait) — exe 0x44d060 → sprite 0x477dd0: the stand's rows drawn from rows above / below (SpriteWave B); type 0xa */                             \
+    X(StandEffect139, 0x139)         /* (slot, time, …, mode, a %, b %, c %, queued, wait) — exe 0x44d6f0 → sprite 0x4782f0: copies left behind every +0x4e0 frames (0x47311f, flags | 0x20) with the mode's blit flag; not drawn yet; type 0xd */       \
     X(SwingStand, 0x130)             /* (slot, time, yawA°, pitchA°, yawB°, pitchB°, queued) — exe 0x44cac0 → sprite 0x477980: the 3D turn swings A → B → A every `time` (mode 4 counters +0x358 / +0x3ac); time 0 = the middle at once */ \
     X(PulseStand, 0x13b)             /* (slot, time, from %, to %, queued) — exe 0x44daf0 → sprite 0x478600: second opacity swinging from → to → from every `time` (counter mode 4) */ \
     X(FadeStand, 0x13a)              /* (slot, easing<<16 | time, mode, value %, queued, wait) — exe 0x44d970, type 0xe (sprite 0x478530, as 0x064) */                                                                                     \

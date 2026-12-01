@@ -195,6 +195,16 @@ zoom (+0x1a4, 100 %), 55-56 the eye point (+0x1c0, +0x1dc: 400, 150), 57 on angl
 360). The eye point is those counters plus the scene group's +0xa4 / +0xa8, zeroed by the base
 constructor 0x47b0a0. マジこい！ puts two stands at another depth (150 and 75).
 
+**Sprite waves.** 0x05c (layer) and 0x134 (stand) (time, amplitude, frequency, speed) set a
+sprite's wave A (0x477c50: counters +0x3c8 amplitude, +0x3e4 speed, +0x404 frequency, phase +0x408
+= 0) or B (0x477dd0: +0x40c, +0x428, +0x444, phase +0x448 = 0), kind +0x400 = 0 (rows). The
+sprite draw (0x474087) passes them to surface +0xc0 → +0xbc (0x50fdc0), the row wave of 0x0f6
+placed at the sprite: A moves screen row y by (cos[(phaseA + 8 · freqA · y) & 0xffff] · ampA +
+0x200) >> 10 sideways, B takes it from the sprite's row y - (cos[(phaseB + 8 · freqB · y) &
+0xffff] · ampB + 0x200) >> 10, over the sprite's rows ± ampB; the strip is widened by ampA on
+each side only when the sprite is as wide as the screen (0x473c35). Phases move by speed << 6 a
+frame (0x472f8d, 0x473012). The player cuts the sprite into one-pixel rows in `draw_layer`.
+
 **Fade modes.** 0x064 / 0x13a (layer, easing<<16 | time, mode, value %, queued, wait) set the
 sprite's blit flag (+0xcc, stands start at 0x80) from the mode: 0, 0x10, 0x20, 0x80, 0x100,
 0x200, 0x100000 for 0-6 (0x448947), and fade the value (counter +0x544) to value × 256 / 100.
@@ -249,9 +259,11 @@ Measured against screenshots of the original, or not understood; each is a task:
   title buttons, System.bin function 2 → 8, flags 0x49) belongs in the second pass at (0x57eed4,
   0x57eed8) minus +0xe4 / +0xe8 (camera parallax off with flag 8); those offsets come from
   0x427310 (bits 0x1000 / 0x2000), and where the transitions' group 1 is drawn is not read.
-- Sprite effects not drawn: 0x05c (layer, 0x447f70), 0x134 (stand, 0x44d060 → sprite 0x477dd0:
-  +0x400 kind, counters +0x40c / +0x428, +0x444) and 0x139 (0x44d6f0) drive the sprite's own
-  waves, drawn through surface +0xc0 / +0xcc (sprite draw 0x474087); not followed yet.
+- 0x139 (one call, ACT_B #110) leaves copies of the stand behind (sprite 0x4782f0 sets +0x4e0
+  interval, +0x4e4, counters +0x4ec / +0x50c / +0x528; 0x47311f makes a sprite with flags | 0x20
+  every interval); how the copies move and fade is not read, so it only waits its time.
+- A sprite wave's (0x05c / 0x134) save is not kept, and its rows are cut before the sprite's own
+  scale and turn.
 - 0x102's effect (+0x2d8 below 256, with +0x2f4, +0x310, angle +0x32c) is not read: マジこい！'s
   only call, (50, 0, 0), sets +0x2d8 to 256, which draws nothing (0x103 with all its arguments
   is never called).

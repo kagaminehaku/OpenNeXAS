@@ -41,7 +41,7 @@ id	name	calls	first file	vm	note
 0x057	RotateLayerFrom	1	ACT_E_由紀江シナリオ.bin	case	(layer, time, from°, to°, ?) — exe 0x4478f0, sprite 0x4774a0
 0x058	TurnLayer	23	ACT_A_OP.bin	case	(layer, time, yaw°, pitch°, ?, wait) — exe 0x447a20, type 8: 3D turn (sprite 0x4775b0, as 0x12e)
 0x05b	ShakeLayer	28	ACT_A_OP.bin	case	(layer, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x447de0, type 0xa (sprite 0x477b90, as 0x131)
-0x05c	LayerEffect05c	2	ACT_B_百代シナリオ.bin	case	(layer, time, a, b, c, ?, wait) — exe 0x447f70, type 0xb
+0x05c	LayerWave	2	ACT_B_百代シナリオ.bin	case	(layer, easing<<16 | time, amplitude px, frequency, speed, queued, wait) — exe 0x447f70 → sprite 0x477c50: the layer's rows sway sideways (SpriteWave A); type 0xb
 0x064	FadeLayer	700	ACT_A_OP.bin	case	(layer, easing<<16 | time, mode 0-6, value %, queued, wait) — exe 0x448940, type 0x10: mode = blit flag 0, 0x10, 0x20, 0x80, 0x100, 0x200, 0x100000 (drawn as 3, 0x80)
 0x065	PulseLayer	4	CharSelect.bin	case	(layer, time, from %, to %, queued) — exe 0x448a90 → sprite 0x478600, as 0x13b on a layer
 0x06c	RegisterButton	5	CharSelect.bin	case	(layer, ?, enabled?, 0, 1) layer becomes clickable for 0x0ab
@@ -115,8 +115,8 @@ id	name	calls	first file	vm	note
 0x12e	TurnStand	207	ACT_A_OP.bin	case	(slot, time, yaw°, pitch°, ?, wait) — exe 0x44c810, type 6: 3D turn (sprite 0x4775b0)
 0x130	SwingStand	1	ACT_A_OP.bin	case	(slot, time, yawA°, pitchA°, yawB°, pitchB°, queued) — exe 0x44cac0 → sprite 0x477980: the 3D turn swings A → B → A every `time` (mode 4 counters +0x358 / +0x3ac); time 0 = the middle at once
 0x131	ShakeStand	1187	ACT_A_OP.bin	case	(slot, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x44cc30, type 8
-0x134	StandEffect134	2	ACT_C_一子シナリオ.bin	case	(slot, time, a, b, c, ?, wait) — exe 0x44d060, type 0xa
-0x139	StandEffect139	1	ACT_B_百代シナリオ.bin	case	(slot, time, … 11 args, wait) — exe 0x44d6f0, type 0xd
+0x134	StandWave	2	ACT_C_一子シナリオ.bin	case	(slot, easing<<16 | time, amplitude px, frequency, speed, queued, wait) — exe 0x44d060 → sprite 0x477dd0: the stand's rows drawn from rows above / below (SpriteWave B); type 0xa
+0x139	StandEffect139	1	ACT_B_百代シナリオ.bin	case	(slot, time, …, mode, a %, b %, c %, queued, wait) — exe 0x44d6f0 → sprite 0x4782f0: copies left behind every +0x4e0 frames (0x47311f, flags | 0x20) with the mode's blit flag; not drawn yet; type 0xd
 0x13a	FadeStand	397	ACT_A_OP.bin	case	(slot, easing<<16 | time, mode, value %, queued, wait) — exe 0x44d970, type 0xe (sprite 0x478530, as 0x064)
 0x13b	PulseStand	3	ACT_A_OP.bin	case	(slot, time, from %, to %, queued) — exe 0x44daf0 → sprite 0x478600: second opacity swinging from → to → from every `time` (counter mode 4)
 0x13c	WaitStand	2670	ACT_A_OP.bin	case	(slot | -1, finishNow) — any motion of the stand

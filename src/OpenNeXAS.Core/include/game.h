@@ -132,6 +132,10 @@ private:
         int swing_serial = 0;
         int64_t swing_start = 0;
         Pulse yaw_swing, pitch_swing;
+        // SpriteWave (0x05c / 0x134): counters, phases and the serials last seen
+        Tween a_amp, a_speed, b_amp, b_speed;
+        int a_phase = 0, b_phase = 0, a_serial = 0, b_serial = 0;
+        int64_t wave_frame = -1;
         double yaw_at(int64_t now) const { return swing ? yaw_swing.at(now - swing_start) : yaw.at(now); }
         double pitch_at(int64_t now) const { return swing ? pitch_swing.at(now - swing_start) : pitch.at(now); }
     };
@@ -210,12 +214,15 @@ private:
     void update_cursor();
 
     void draw_world(DrawList& list);
+    void follow_wave(LayerView& view, const SpriteWave& wave);
+    void advance_wave(LayerView& view);
     // The exe's draw order (sprite +0x98, smallest first): background 1, image layers by number
     // and flags (0x47fbc0), stands by depth and slot (0x4217b2), the message window 103011.
     static int64_t layer_z(int id, int flags);
     static int64_t stand_z(int slot, int depth);
     void draw_layer(DrawList& list, const ImageLayer& layer, double x, double y, double opacity, double angle,
-                    double scale_x, double scale_y, bool hovered, bool around_center = false);
+                    double scale_x, double scale_y, bool hovered, bool around_center = false,
+                    const LayerView* view = nullptr);
     void draw_message(DrawList& list);
     void draw_bars(DrawList& list);
     void draw_choices(DrawList& list);

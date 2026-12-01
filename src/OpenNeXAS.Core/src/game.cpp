@@ -600,6 +600,7 @@ void Game::update_stands() {
             view.y.set(layer.y);
         }
         view.layer = layer;
+        follow_wave(view, layer.wave);
         if (layer.pulse.serial != view.pulse_serial) { // 0x065 / 0x13b restarted
             view.pulse_serial = layer.pulse.serial;
             view.pulse_start = now_;
@@ -719,6 +720,7 @@ void Game::update_images() {
             }
         }
         view.layer = layer;
+        follow_wave(view, layer.wave);
         if (layer.pulse.serial != view.pulse_serial) { // 0x065 / 0x13b restarted
             view.pulse_serial = layer.pulse.serial;
             view.pulse_start = now_;
@@ -1253,6 +1255,8 @@ void Game::advance() {
 
 void Game::step(int dt_ms, bool voice_playing, bool bgm_playing) {
     now_ += std::max(0, dt_ms);
+    for (auto& [id, v] : stand_views_) advance_wave(v);
+    for (auto& [id, v] : layer_views_) advance_wave(v);
     // 0x0f6's phase moves by speed << 6 every frame (0x4277d1), wrapping at a full turn.
     for (int64_t frame = now_ * 60 / 1000; view_.wave_frame < frame; ++view_.wave_frame) {
         view_.wave_phase += static_cast<int>(view_.wave_speed.at(view_.wave_frame * 1000 / 60)) << 6;
@@ -1754,13 +1758,51 @@ void Game::key(const std::string& name, bool down) {
 // --- Drawing ---
 
 void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double y, double opacity, double angle,
-                      double scale_x, double scale_y, bool hovered, bool around_center) {
+                      double scale_x, double scale_y, bool hovered, bool around_center, const LayerView* view) {
     if (opacity <= 0) return;
     double sx = scale_x * (hovered ? 1.08 : 1), sy = scale_y * (hovered ? 1.08 : 1);
     x += layer.value081_a; // 0x081 (0x4737ca)
     y += layer.value081_b;
     auto pieces = engine_.pieces(layer);
     size_t first = list.items.size();
+    // 0x05c / 0x134: the sprite cut into rows one pixel high, each moved by its waves.
+    int amp_a = view ? static_cast<int>(view->a_amp.at(now_)) : 0;
+    int amp_b = view ? static_cast<int>(view->b_amp.at(now_)) : 0;
+    if ((amp_a > 0 || amp_b > 0) && !pieces.empty()) {
+        const auto& T = exe_trig();
+        double l = 1e9, t = 1e9, r = -1e9, b = -1e9;
+        for (const auto& p : pieces) {
+            l = std::min(l, p.dx); t = std::min(t, p.dy);
+            r = std::max(r, p.dx + p.dw); b = std::max(b, p.dy + p.dh);
+        }
+        int top = static_cast<int>(std::floor(t)), bottom = static_cast<int>(std::ceil(b));
+        // the strip is widened by A's amplitude on each side only for a sprite as wide as the
+        // screen (0x473c35); its rows reach B's amplitude above and below the picture
+        double margin = static_cast<int>(r - l) == ScreenWidth ? amp_a : 0, width = r - l;
+        double k = width > 0 ? (width + 2 * margin) / width : 1;
+        std::vector<Engine::Piece> rows;
+        for (int row = top - amp_b; row < bottom + amp_b; ++row) {
+            int screen_y = static_cast<int>(std::floor(y)) + row;
+            int src = row;
+            if (amp_b > 0)
+                src -= (T.cos[(view->b_phase + 8 * view->layer.wave.b_freq * screen_y) & 0xffff] * amp_b + 0x200) >> 10;
+            if (src < top || src >= bottom) continue;
+            int dx = amp_a > 0 ? (T.cos[(view->a_phase + 8 * view->layer.wave.a_freq * screen_y) & 0xffff] * amp_a + 0x200) >> 10 : 0;
+            for (const auto& p : pieces) {
+                if (src < p.dy || src >= p.dy + p.dh || p.dh <= 0) continue;
+                Engine::Piece q = p;
+                double scale = p.sh / p.dh;
+                q.sy = p.sy + static_cast<int>((src - p.dy) * scale);
+                q.sh = std::max(1, static_cast<int>(scale));
+                q.dy = row;
+                q.dh = 1;
+                q.dx = l + (p.dx - l) * k - dx - margin;
+                q.dw = p.dw * k;
+                rows.push_back(q);
+            }
+        }
+        pieces = std::move(rows);
+    }
     // Scale and rotation pivot: the layer's position, or for image layers its centre (0x082;
     // by default the middle of the picture, as the exe's sprites).
     double cx = 0, cy = 0;
@@ -1806,6 +1848,32 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
         it.h = static_cast<float>(it.h * k);
         it.ox = static_cast<float>(cam.eye_x + (it.ox - cam.eye_x) * k);
         it.oy = static_cast<float>(cam.eye_y + (it.oy - cam.eye_y) * k);
+    }
+}
+
+void Game::follow_wave(LayerView& view, const SpriteWave& w) {
+    auto go = [&](Tween& t, double target, int ms, int easing) {
+        if (t.to == target) return;
+        if (fast() || ms <= 0) t.set(target);
+        else t.go(target, now_, ms, easing);
+    };
+    if (w.a_serial != view.a_serial) { view.a_serial = w.a_serial; view.a_phase = 0; } // 0x477c6a
+    if (w.b_serial != view.b_serial) { view.b_serial = w.b_serial; view.b_phase = 0; } // 0x477dea
+    go(view.a_amp, w.a_amp, w.a_ms, w.a_easing);
+    go(view.a_speed, w.a_speed, w.a_ms, w.a_easing);
+    go(view.b_amp, w.b_amp, w.b_ms, w.b_easing);
+    go(view.b_speed, w.b_speed, w.b_ms, w.b_easing);
+    if (view.wave_frame < 0) view.wave_frame = now_ * 60 / 1000;
+}
+
+// Every frame the phases move by speed << 6, wrapping at a full turn (sprite update 0x472f8d,
+// 0x473012).
+void Game::advance_wave(LayerView& v) {
+    if (v.wave_frame < 0) return;
+    for (int64_t frame = now_ * 60 / 1000; v.wave_frame < frame; ++v.wave_frame) {
+        int64_t t = v.wave_frame * 1000 / 60;
+        v.a_phase = (v.a_phase + (static_cast<int>(v.a_speed.at(t)) << 6)) & 0xffff;
+        v.b_phase = (v.b_phase + (static_cast<int>(v.b_speed.at(t)) << 6)) & 0xffff;
     }
 }
 
@@ -1891,11 +1959,11 @@ void Game::draw_world(DrawList& list) {
         double opacity = v.opacity.at(now_) * v.layer.pulse.at(now_ - v.pulse_start);
         if (e.kind == 0)
             draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle.at(now_),
-                       turn_factor(v.yaw_at(now_)), turn_factor(v.pitch_at(now_)), false);
+                       turn_factor(v.yaw_at(now_)), turn_factor(v.pitch_at(now_)), false, false, &v);
         else
             draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle.at(now_),
                        v.scale_x.at(now_) * turn_factor(v.yaw.at(now_)), v.scale_y.at(now_) * turn_factor(v.pitch.at(now_)),
-                       e.key == hovered_button_, true);
+                       e.key == hovered_button_, true, &v);
     }
 
     // Zoom / 3D turn / offset of the whole picture (0x0b0, 0x0ff, 0x101, 0x105), before the curtain

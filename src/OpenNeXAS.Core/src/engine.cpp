@@ -433,6 +433,7 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
         layer.pulse = s.pulse;
         layer.depth = s.depth;
         layer.blit = s.blit;
+        layer.wave = s.wave;
         result.emplace_back(s.slot, layer);
     }
     return result;

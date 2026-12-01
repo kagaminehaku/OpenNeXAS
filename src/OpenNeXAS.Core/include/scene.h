@@ -76,6 +76,16 @@ struct ImageEffect {
 // A second opacity factor that swings between two values (0x065 on a layer, 0x13b on a stand):
 // the sprite's counter +0x560 in mode 4 runs 0..T-1 frames over and over, and the drawn opacity is
 // the sprite's own times from + (to - from) * (1 - cos(2 pi c / T)) / 2 (0x41e15f, 0x473d03).
+// A sprite's own waves (sprite 0x477c50 / 0x477dd0, drawn by surface +0xc0 → +0xbc, rows):
+// A (0x05c) moves row y sideways by (cos[(phaseA + 8 · freqA · y) & 0xffff] · ampA + 0x200) >> 10,
+// B (0x134) draws row y from the sprite's row y - (cos[(phaseB + 8 · freqB · y) & 0xffff] ·
+// ampB + 0x200) >> 10, y on the screen. Amplitudes and speeds are counters going to their values
+// over ms (easing as 0x064's); each phase restarts at 0 and moves by speed << 6 a frame.
+struct SpriteWave {
+    int a_amp = 0, a_freq = 0, a_speed = 0, a_ms = 0, a_easing = 0, a_serial = 0;
+    int b_amp = 0, b_freq = 0, b_speed = 0, b_ms = 0, b_easing = 0, b_serial = 0;
+};
+
 struct Pulse {
     double from = 1, to = 1; // 0..1
     int period_ms = 0;       // T; 0 = stays at `from`
@@ -92,6 +102,7 @@ struct StandState {
     int alpha_easing = 0; // its easing (see ImageLayer::fade_easing)
     int blit = 0x80;      // 0x13a's mode as a blit flag (see ImageLayer::blit)
     Pulse pulse;      // 0x13b
+    SpriteWave wave;  // 0x134
     // 0x121's fifth argument, % (0x120: 100), kept while the slot is filled (0x44b217): the
     // sprite's depth counter +0x240 (× 256 / 100), which sets its scale (0x473a8e) and its
     // place among the stands (0x4217b2).
@@ -137,6 +148,7 @@ struct ImageLayer {
     // 0x400 plays it once.
     int flags = 0;
     Pulse pulse; // 0x065 (stands: 0x13b)
+    SpriteWave wave; // 0x05c (stands: 0x134)
     int value081_a = 0, value081_b = 0; // 0x081 (sprite +0x158 / +0x15c): added to the position (0x4737ca)
     int depth = 100; // stands: StandState::depth
 
