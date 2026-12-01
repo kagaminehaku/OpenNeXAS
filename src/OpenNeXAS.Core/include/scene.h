@@ -77,6 +77,7 @@ struct StandState {
     int row = -1, slot = 0, fade_ms = 0;
     double opacity = 1;
     ImageEffect effect;
+    int alpha_ms = 0; // time of the last opacity change by 0x13a
 };
 
 // Per-slot stand offset from builtin 0x127 (the exe's table at 0x6286ac).
@@ -96,6 +97,8 @@ struct ImageLayer {
     int scale_ms = 0;
     double angle = 0;   // degrees, around the layer's position (0x055 / 0x056)
     int rotate_ms = 0;
+    double yaw = 0, pitch = 0; // 3D turn in degrees (0x058), drawn flat: width × |cos yaw|, height × |cos pitch|
+    int turn_ms = 0;
     ImageEffect effect;
 
     bool is_spm() const;
@@ -131,6 +134,25 @@ struct ScreenShake {
     int ms = 0, amp_x = 0, amp_y = 0, period_ms = 16;
 };
 
+// A 3D turn of a stand (0x12e): degrees around the vertical (yaw) and horizontal (pitch) axes.
+struct Turn3d {
+    double yaw = 0, pitch = 0;
+    int ms = 0;
+};
+
+// The whole picture (background, stands, layers): zoom around (cx, cy) (0x0ff), 3D turn (0x101)
+// and offset (0x105); the background alone: zoom (0x0b0). Each with the time of its last change.
+struct ScreenView {
+    double zoom_x = 1, zoom_y = 1, cx = 400, cy = 300;
+    int zoom_ms = 0;
+    double yaw = 0, pitch = 0;
+    int turn_ms = 0;
+    double dx = 0, dy = 0;
+    int scroll_ms = 0;
+    double bg_zoom_x = 1, bg_zoom_y = 1, bg_cx = 400, bg_cy = 300; // the background alone (0x0b0)
+    int bg_zoom_ms = 0;
+};
+
 // What the script has put on screen, independent of any UI toolkit.
 class SceneState {
 public:
@@ -141,6 +163,8 @@ public:
     int stand_hide_ms = 0;                     // fade-out for stands removed since the last render
     std::map<int, std::pair<double, int>> stand_rotations; // slot → (angle°, ms)
     std::vector<StandShake> stand_shakes;      // started since the last render
+    std::map<int, Turn3d> stand_turns;         // slot → 3D turn (0x12e)
+    std::vector<StandShake> layer_shakes;      // 0x05b, slot = image layer; started since the last render
     std::map<int, ImageLayer> images;          // layer → image
 
     bool window_visible = false;
@@ -159,6 +183,7 @@ public:
     int transition_ms = 0;      // crossfade from the previous screen (0 = none); the UI resets it
     int transition_rule = 0;    // RuleNN.fil for that transition, 0 = plain fade
     std::optional<ScreenShake> screen_shake;
+    ScreenView screen;
     bool curtain_closed = false; // closed to black (0x0d7) until a transition opens it
 
     void clear_message();

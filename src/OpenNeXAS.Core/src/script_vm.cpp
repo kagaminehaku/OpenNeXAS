@@ -396,13 +396,25 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (start_effect(Busy::Layer, I(0), 6, time_ms(I(1)), I(4) != 0, wait)) return true;
         break;
     }
-    // Not drawn yet: only their time, so the script waits as long as the exe's.
-    case builtin::LayerEffect058:
+    case builtin::TurnLayer: {
+        auto it = scene_.images.find(I(0));
+        if (it != scene_.images.end()) {
+            it->second.yaw = I(2);
+            it->second.pitch = I(3);
+            it->second.turn_ms = time_ms(I(1));
+        }
         if (start_effect(Busy::Layer, I(0), 8, time_ms(I(1)), I(5) != 0, wait)) return true;
         break;
-    case builtin::LayerEffect05b:
+    }
+    case builtin::ShakeLayer: {
+        int ms = I(1) == 0 ? 0 : time_ms(I(1)); // time 0 shakes until stopped
+        scene_.layer_shakes.push_back({I(0), ms, I(2), I(3), std::max(16, time_ms(I(4)))});
+        if (start_effect(Busy::Layer, I(0), 0xa, ms, I(6) != 0, wait)) return true;
+        break;
+    }
+    // Not drawn yet: only its time, so the script waits as long as the exe's.
     case builtin::LayerEffect05c:
-        if (start_effect(Busy::Layer, I(0), id == builtin::LayerEffect05b ? 0xa : 0xb, time_ms(I(1)), I(6) != 0, wait)) return true;
+        if (start_effect(Busy::Layer, I(0), 0xb, time_ms(I(1)), I(6) != 0, wait)) return true;
         break;
     case builtin::WaitLayer:
     case builtin::WaitLayerScale:
@@ -458,34 +470,67 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (start_effect(Busy::Screen, 0, id == builtin::ScreenShake ? 2 : 5, ms, I(4) != 0, wait)) return true;
         break;
     }
+    // The background sprite (made again by every 0x0ae, so a new background is not zoomed):
+    // zoom around (cx, cy) (-999999 = the middle).
+    case builtin::BackgroundZoom: {
+        ScreenView& v = scene_.screen;
+        v.bg_zoom_x = I(1) / 100.0;
+        v.bg_zoom_y = I(2) / 100.0;
+        v.bg_cx = I(3) == -999999 ? 400 : I(3);
+        v.bg_cy = I(4) == -999999 ? 300 : I(4);
+        v.bg_zoom_ms = time_ms(I(0));
+        if (start_effect(Busy::Zoom, 0, 1, v.bg_zoom_ms, I(5) != 0, wait)) return true;
+        break;
+    }
+    case builtin::ClearBackground:
+        scene_.background_row = -1;
+        break;
+    // The whole picture: zoom around (cx, cy), 3D turn, offset.
+    case builtin::ScreenZoom0ff: {
+        ScreenView& v = scene_.screen;
+        v.zoom_x = I(1) / 100.0;
+        v.zoom_y = I(2) / 100.0;
+        v.cx = I(3) == -999999 ? 400 : I(3);
+        v.cy = I(4) == -999999 ? 300 : I(4);
+        v.zoom_ms = time_ms(I(0));
+        if (start_effect(Busy::Screen, 0, 0xc, v.zoom_ms, I(5) != 0, wait)) return true;
+        break;
+    }
+    case builtin::ScreenTurn:
+        scene_.screen.yaw = I(1);
+        scene_.screen.pitch = I(2);
+        scene_.screen.turn_ms = time_ms(I(0));
+        if (start_effect(Busy::Screen, 0, 0xe, time_ms(I(0)), I(3) != 0, wait)) return true;
+        break;
+    case builtin::ScreenScroll:
+        scene_.screen.dx = I(1);
+        scene_.screen.dy = I(2);
+        scene_.screen.scroll_ms = time_ms(I(0));
+        if (start_effect(Busy::Screen, 0, 0x10, time_ms(I(0)), I(3) != 0, wait)) return true;
+        break;
     // Not drawn yet: only their time.
-    case builtin::ScreenEffect0f2:
+    case builtin::BackgroundEffect0f2:
     case builtin::ScreenEffect0f6:
     case builtin::ScreenEffect0fc:
-    case builtin::ScreenEffect0ff:
-    case builtin::ScreenRotate:
-    case builtin::ScreenEffect102:
-    case builtin::ScreenEffect105: {
-        int type = id == builtin::ScreenEffect0f2 ? 1 : id == builtin::ScreenEffect0f6 ? 3 : id == builtin::ScreenEffect0fc ? 9
-                 : id == builtin::ScreenEffect0ff ? 0xc : id == builtin::ScreenRotate ? 0xe : id == builtin::ScreenEffect102 ? 0xf : 0x10;
+    case builtin::ScreenEffect102: {
+        int type = id == builtin::BackgroundEffect0f2 ? 1 : id == builtin::ScreenEffect0f6 ? 3 : id == builtin::ScreenEffect0fc ? 9 : 0xf;
         if (start_effect(Busy::Screen, 0, type, time_ms(I(0)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
     }
-    case builtin::WaitScreenEffect1:
+    case builtin::WaitBackgroundEffect0f2:
     case builtin::WaitScreenEffect3:
-    case builtin::WaitScreenEffectC:
-    case builtin::WaitScreenEffect10: {
-        int type = id == builtin::WaitScreenEffect1 ? 1 : id == builtin::WaitScreenEffect3 ? 3 : id == builtin::WaitScreenEffectC ? 0xc : 0x10;
+    case builtin::WaitScreenZoom0ff:
+    case builtin::WaitScreenScroll: {
+        int type = id == builtin::WaitBackgroundEffect0f2 ? 1 : id == builtin::WaitScreenEffect3 ? 3 : id == builtin::WaitScreenZoom0ff ? 0xc : 0x10;
         if (wait_effects(Busy::Screen, 0, type, false, wait)) return true;
         break;
     }
-    case builtin::ScreenZoom:
-    case builtin::ScreenZoom0b2:
-        if (start_effect(Busy::Zoom, 0, id == builtin::ScreenZoom ? 1 : 3, time_ms(I(0)), n > 0 && I(n - 1) != 0, wait)) return true;
+    case builtin::BackgroundEffect0b2:
+        if (start_effect(Busy::Zoom, 0, 3, time_ms(I(0)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
-    case builtin::WaitScreenZoom:
-    case builtin::WaitScreenZoom0b2:
-        if (wait_effects(Busy::Zoom, 0, id == builtin::WaitScreenZoom ? 1 : 3, false, wait)) return true;
+    case builtin::WaitBackgroundZoom:
+    case builtin::WaitBackgroundEffect0b2:
+        if (wait_effects(Busy::Zoom, 0, id == builtin::WaitBackgroundZoom ? 1 : 3, false, wait)) return true;
         break;
 
     case builtin::ScaleLayer: {
@@ -519,6 +564,9 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
 
     case builtin::Background:
         scene_.background_row = I(0);
+        // a new background sprite: not zoomed (0x0b0)
+        scene_.screen.bg_zoom_x = scene_.screen.bg_zoom_y = 1;
+        scene_.screen.bg_zoom_ms = 0;
         scene_.background_effect = effect_args(1);
         global_.seen_visuals.insert(I(0));
         log("bg " + std::to_string(I(0)));
@@ -552,9 +600,9 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     // (slot | -1, finishNow): wait for that stand's motions (0x13c: any of them).
     case builtin::WaitStand:
     case builtin::WaitStandRotate:
-    case builtin::WaitStandSpin:
+    case builtin::WaitStandTurn:
     case builtin::WaitStandShake: {
-        int type = id == builtin::WaitStandRotate ? 4 : id == builtin::WaitStandSpin ? 6 : id == builtin::WaitStandShake ? 8 : -1;
+        int type = id == builtin::WaitStandRotate ? 4 : id == builtin::WaitStandTurn ? 6 : id == builtin::WaitStandShake ? 8 : -1;
         if (wait_effects(Busy::Stand, I(0), type, I(1) != 0, wait)) return true;
         break;
     }
@@ -569,26 +617,29 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         scene_.stand_rotations[I(0)] = {static_cast<double>(I(2)), time_ms(I(1))};
         if (start_effect(Busy::Stand, I(0), 4, time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
-    case builtin::SpinStand: {
-        auto it = scene_.stand_rotations.find(I(0));
-        double current = it != scene_.stand_rotations.end() ? it->second.first : 0;
-        scene_.stand_rotations[I(0)] = {current + I(2), time_ms(I(1))};
+    case builtin::TurnStand: // 3D turn, the stand version of 0x058
+        scene_.stand_turns[I(0)] = Turn3d{static_cast<double>(I(2)), static_cast<double>(I(3)), time_ms(I(1))};
         if (start_effect(Busy::Stand, I(0), 6, time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
-    }
     case builtin::ShakeStand:
         scene_.stand_shakes.push_back({I(0), I(1) == 0 ? 0 : time_ms(I(1)), I(2), I(3), std::max(16, time_ms(I(4)))});
         // time 0 shakes until stopped: nothing to wait for
         if (start_effect(Busy::Stand, I(0), 8, I(1) == 0 ? 0 : time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
+    case builtin::FadeStand: { // the stand version of 0x064
+        auto it = scene_.stands.find(I(0));
+        if (it != scene_.stands.end()) {
+            it->second.opacity = std::clamp(I(3), 0, 100) / 100.0;
+            it->second.alpha_ms = time_ms(I(1));
+        }
+        if (start_effect(Busy::Stand, I(0), 0xe, time_ms(I(1)), I(5) != 0, wait)) return true;
+        break;
+    }
     // Not drawn yet: only their time.
     case builtin::StandEffect134:
     case builtin::StandEffect139:
-    case builtin::StandEffect13a: {
-        int type = id == builtin::StandEffect134 ? 0xa : id == builtin::StandEffect139 ? 0xd : 0xe;
-        if (start_effect(Busy::Stand, I(0), type, time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
+        if (start_effect(Busy::Stand, I(0), id == builtin::StandEffect134 ? 0xa : 0xd, time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
-    }
     case builtin::MoveStand: {
         auto it = scene_.stands.find(I(0));
         if (it != scene_.stands.end()) {

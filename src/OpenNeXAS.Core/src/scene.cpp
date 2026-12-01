@@ -159,6 +159,9 @@ void SceneState::reset() {
     stand_offsets.clear();
     stand_rotations.clear();
     stand_shakes.clear();
+    stand_turns.clear();
+    layer_shakes.clear();
+    screen = ScreenView{};
     images.clear();
     window_visible = false;
     clear_message();

@@ -444,6 +444,25 @@ void Game::present() {
         }
         scene.screen_shake.reset();
     }
+    // Zoom, 3D turn and offset of the whole picture animate to the scene's values.
+    auto follow = [&](Tween& t, double target, int ms) {
+        if (t.to == target) return;
+        if (skip_ || ms <= 0) t.set(target);
+        else t.go(target, now_, ms);
+    };
+    const ScreenView& sv = scene.screen;
+    follow(view_.zoom_x, sv.zoom_x, sv.zoom_ms);
+    follow(view_.zoom_y, sv.zoom_y, sv.zoom_ms);
+    view_.cx = sv.cx;
+    view_.cy = sv.cy;
+    follow(view_.yaw, sv.yaw, sv.turn_ms);
+    follow(view_.pitch, sv.pitch, sv.turn_ms);
+    follow(view_.dx, sv.dx, sv.scroll_ms);
+    follow(view_.dy, sv.dy, sv.scroll_ms);
+    follow(view_.bg_zoom_x, sv.bg_zoom_x, sv.bg_zoom_ms);
+    follow(view_.bg_zoom_y, sv.bg_zoom_y, sv.bg_zoom_ms);
+    view_.bg_cx = sv.bg_cx;
+    view_.bg_cy = sv.bg_cy;
     curtain_ = scene.curtain_closed;
 
     if (!scene.message.voice.empty()) last_voice_ = scene.message.voice;
@@ -493,8 +512,15 @@ void Game::update_stands() {
             g.opacity.go(0, now_, fade);
             ghosts_.push_back(g);
         }
-        if (created && fade > 0) view.opacity.go(layer.opacity, now_, fade);
-        else if (!created) view.opacity.set(layer.opacity);
+        if (created && fade > 0) {
+            view.opacity.go(layer.opacity, now_, fade);
+        } else if (!created && view.opacity.to != layer.opacity) {
+            // 0x13a fades a stand that is already shown
+            auto st = scene.stands.find(slot);
+            int alpha_ms = st == scene.stands.end() || skip_ ? 0 : static_cast<int>(st->second.alpha_ms * factor);
+            if (alpha_ms > 0 && !changed) view.opacity.go(layer.opacity, now_, alpha_ms);
+            else view.opacity.set(layer.opacity);
+        }
 
         bool moved = old.x != layer.x || old.y != layer.y;
         int ms = skip_ || created || !moved ? 0 : layer.move_ms;
@@ -514,6 +540,20 @@ void Game::update_stands() {
         if (skip_ || rot.second <= 0) it->second.angle.set(rot.first);
         else it->second.angle.go(rot.first, now_, rot.second);
     }
+    for (const auto& [slot, turn] : scene.stand_turns) {
+        auto it = stand_views_.find(slot);
+        if (it == stand_views_.end()) continue;
+        LayerView& v = it->second;
+        if (v.yaw.to == turn.yaw && v.pitch.to == turn.pitch) continue;
+        int ms = skip_ ? 0 : turn.ms;
+        if (ms > 0) {
+            v.yaw.go(turn.yaw, now_, ms);
+            v.pitch.go(turn.pitch, now_, ms);
+        } else {
+            v.yaw.set(turn.yaw);
+            v.pitch.set(turn.pitch);
+        }
+    }
     for (const auto& s : scene.stand_shakes) {
         auto it = stand_views_.find(s.slot);
         if (it == stand_views_.end()) continue;
@@ -528,7 +568,7 @@ void Game::update_stands() {
 
 // Image / SPM layers keep a view per layer so fades, moves and zooms animate.
 void Game::update_images() {
-    const SceneState& scene = engine_.scene();
+    SceneState& scene = engine_.scene();
     for (auto it = layer_views_.begin(); it != layer_views_.end();)
         it = scene.images.count(it->first) ? std::next(it) : layer_views_.erase(it);
 
@@ -547,6 +587,15 @@ void Game::update_images() {
         if (view.angle.to != layer.angle) {
             if (!skip_ && layer.rotate_ms > 0) view.angle.go(layer.angle, now_, layer.rotate_ms);
             else view.angle.set(layer.angle);
+        }
+        if (view.yaw.to != layer.yaw || view.pitch.to != layer.pitch) {
+            if (!skip_ && !created && layer.turn_ms > 0) {
+                view.yaw.go(layer.yaw, now_, layer.turn_ms);
+                view.pitch.go(layer.pitch, now_, layer.turn_ms);
+            } else {
+                view.yaw.set(layer.yaw);
+                view.pitch.set(layer.pitch);
+            }
         }
         if (view.opacity.to != layer.opacity) {
             if (fade > 0) view.opacity.go(layer.opacity, now_, fade);
@@ -573,6 +622,16 @@ void Game::update_images() {
         }
         view.layer = layer;
     }
+    for (const auto& s : scene.layer_shakes) { // 0x05b
+        auto it = layer_views_.find(s.slot);
+        if (it == layer_views_.end()) continue;
+        it->second.shake_start = skip_ ? -1 : now_;
+        it->second.shake_ms = s.ms;
+        it->second.shake_ax = s.amp_x;
+        it->second.shake_ay = s.amp_y;
+        it->second.shake_period = std::max(1, s.period_ms);
+    }
+    scene.layer_shakes.clear();
 }
 
 // Freezes the current picture on top and removes it while the new state shows below: a plain
@@ -1167,6 +1226,9 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
     }
 }
 
+// A 3D turn drawn flat: the picture narrows with the cosine of the angle (no perspective).
+static double turn_factor(double degrees) { return std::fabs(std::cos(degrees * 3.14159265358979323846 / 180)); }
+
 static double shake_offset(int64_t now, int64_t start, int ms, int amp, int period, bool endless_ok) {
     if (start < 0) return 0;
     int64_t elapsed = now - start;
@@ -1190,18 +1252,51 @@ void Game::draw_world(DrawList& list) {
             draw_texture(list, {background_->patch.archive, background_->patch.file, true, background_->effect},
                          background_->patch_x, background_->patch_y, w, h, 1, DrawWorld);
     }
+    // 0x0b0 zooms the background sprite alone
+    double bzx = view_.bg_zoom_x.at(now_), bzy = view_.bg_zoom_y.at(now_);
+    if (bzx != 1 || bzy != 1)
+        for (size_t i = first; i < list.items.size(); ++i) {
+            DrawItem& it = list.items[i];
+            it.x = static_cast<float>(view_.bg_cx + (it.x - view_.bg_cx) * bzx);
+            it.y = static_cast<float>(view_.bg_cy + (it.y - view_.bg_cy) * bzy);
+            it.w = static_cast<float>(it.w * bzx);
+            it.h = static_cast<float>(it.h * bzy);
+        }
 
     // Stands by slot, with the fading ghosts of replaced / removed sprites over them.
     for (const auto& [slot, v] : stand_views_) {
         double sx = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ax, v.shake_period, true);
         double sy = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ay, v.shake_period, true);
-        draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, v.opacity.at(now_), v.angle.at(now_), 1, 1, false);
+        draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, v.opacity.at(now_), v.angle.at(now_),
+                   turn_factor(v.yaw.at(now_)), turn_factor(v.pitch.at(now_)), false);
     }
     for (const auto& g : ghosts_) draw_layer(list, g.layer, g.x, g.y, g.opacity.at(now_), g.angle, 1, 1, false);
 
-    for (const auto& [id, v] : layer_views_)
-        draw_layer(list, v.layer, v.x.at(now_), v.y.at(now_), v.opacity.at(now_), v.angle.at(now_), v.scale_x.at(now_),
-                   v.scale_y.at(now_), id == hovered_button_);
+    for (const auto& [id, v] : layer_views_) {
+        double sx = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ax, v.shake_period, true);
+        double sy = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ay, v.shake_period, true);
+        draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, v.opacity.at(now_), v.angle.at(now_),
+                   v.scale_x.at(now_) * turn_factor(v.yaw.at(now_)), v.scale_y.at(now_) * turn_factor(v.pitch.at(now_)),
+                   id == hovered_button_);
+    }
+
+    // Zoom / 3D turn / offset of the whole picture (0x0b0, 0x0ff, 0x101, 0x105), before the curtain
+    // and the transition's frozen picture, which already carries the transform it was taken with.
+    double kx = view_.zoom_x.at(now_) * turn_factor(view_.yaw.at(now_));
+    double ky = view_.zoom_y.at(now_) * turn_factor(view_.pitch.at(now_));
+    double dx = view_.dx.at(now_), dy = view_.dy.at(now_);
+    if (kx != 1 || ky != 1 || dx != 0 || dy != 0) {
+        double cx = view_.cx, cy = view_.cy;
+        for (size_t i = first; i < list.items.size(); ++i) {
+            DrawItem& it = list.items[i];
+            it.x = static_cast<float>(cx + (it.x - cx) * kx + dx);
+            it.y = static_cast<float>(cy + (it.y - cy) * ky + dy);
+            it.w = static_cast<float>(it.w * kx);
+            it.h = static_cast<float>(it.h * ky);
+            it.ox = static_cast<float>(cx + (it.ox - cx) * kx + dx);
+            it.oy = static_cast<float>(cy + (it.oy - cy) * ky + dy);
+        }
+    }
 
     if (curtain_) fill(list, 0, 0, ScreenWidth, ScreenHeight, 0xFF000000, DrawWorld);
 

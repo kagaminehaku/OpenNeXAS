@@ -105,7 +105,7 @@ public:
 private:
     struct LayerView {
         ImageLayer layer;
-        Tween opacity, x, y, scale_x, scale_y, angle;
+        Tween opacity, x, y, scale_x, scale_y, angle, yaw, pitch;
         int64_t shake_start = -1;
         int shake_ms = 0, shake_ax = 0, shake_ay = 0, shake_period = 16;
     };
@@ -204,6 +204,12 @@ private:
     int transition_serial_ = 0;
     int64_t shake_start_ = -1;
     int shake_ms_ = 0, shake_ax_ = 0, shake_ay_ = 0, shake_period_ = 16;
+    // The whole picture (SceneState::screen): zoom around (cx, cy), 3D turn, offset.
+    struct ScreenTweens {
+        Tween zoom_x, zoom_y, yaw, pitch, dx, dy, bg_zoom_x, bg_zoom_y;
+        double cx = 400, cy = 300, bg_cx = 400, bg_cy = 300;
+        ScreenTweens() { zoom_x.set(1); zoom_y.set(1); bg_zoom_x.set(1); bg_zoom_y.set(1); }
+    } view_;
     bool curtain_ = false;
     int hovered_button_ = -1;
     std::vector<ChoiceView> choices_;

@@ -260,6 +260,10 @@ public partial class MainView : UserControl
 
     public void LoadSlot(int slot) => Command(new JsonObject { ["Op"] = "LoadSlot", ["Slot"] = slot });
 
+    /// <summary>Starts a script function directly (as the Script menu does).</summary>
+    public void StartScript(string file, int function) =>
+        Command(new JsonObject { ["Op"] = "StartScript", ["File"] = file, ["Function"] = function });
+
     /// <summary>Re-sends the window, cursor and volume requests (after the head subscribed to them).</summary>
     public void ApplySettings()
     {
