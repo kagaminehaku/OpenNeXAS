@@ -814,6 +814,51 @@ static inline int blit_blend(int d, int s, int v) {
     return s + (((d - s) * (256 - v)) >> 8); // arithmetic shift: the exe's packed lanes floor too
 }
 
+// The exe's 3D draw (surface +0x20 / +0x44, Direct3D 0x518b30 / 0x5185e0): the corners of a
+// rectangle about a pivot through D3DXMatrixRotationYawPitchRoll(-yaw, pitch, roll) (row vectors:
+// roll about z, then pitch about x, then yaw about y), seen from d = 3 · max(w, h) / 2 of the
+// rectangle drawn: x · d / (z + d) + pivot. Angles in degrees; corners TL TR BR BL.
+static void turn_point(double x, double y, double ox, double oy, double roll, double yaw, double pitch, double d,
+                       double& out_x, double& out_y) {
+    const double rad = 3.14159265358979323846 / 180;
+    double cr = std::cos(roll * rad), sr = std::sin(roll * rad);
+    double cp = std::cos(pitch * rad), sp = std::sin(pitch * rad);
+    double cy = std::cos(-yaw * rad), sy = std::sin(-yaw * rad);
+    x -= ox; y -= oy;
+    double x1 = x * cr - y * sr, y1 = x * sr + y * cr;   // roll (z)
+    double y2 = y1 * cp, z2 = y1 * sp;                    // pitch (x)
+    double x3 = x1 * cy + z2 * sy, z3 = -x1 * sy + z2 * cy; // yaw (y)
+    double k = d / (z3 + d);
+    out_x = x3 * k + ox;
+    out_y = y2 * k + oy;
+}
+
+// The projective map of the unit square onto a quad (TL TR BR BL; Heckbert), as the 3x3 matrix
+// m (x = (m0 u + m1 v + m2) / (m6 u + m7 v + 1), y likewise with m3 m4 m5), and its inverse.
+static bool square_to_quad(const double q[8], double m[9]) {
+    double x0 = q[0], y0 = q[1], x1 = q[2], y1 = q[3], x2 = q[4], y2 = q[5], x3 = q[6], y3 = q[7];
+    double dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+    double g = 0, h = 0;
+    if (std::fabs(dx3) > 1e-9 || std::fabs(dy3) > 1e-9) {
+        double den = dx1 * dy2 - dx2 * dy1;
+        if (std::fabs(den) < 1e-12) return false;
+        g = (dx3 * dy2 - dx2 * dy3) / den;
+        h = (dx1 * dy3 - dx3 * dy1) / den;
+    }
+    double r[9] = {x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h, 1};
+    std::copy(r, r + 9, m);
+    return true;
+}
+
+static bool invert3(const double m[9], double o[9]) {
+    double det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+    if (std::fabs(det) < 1e-12) return false;
+    o[0] = (m[4] * m[8] - m[5] * m[7]) / det; o[1] = (m[2] * m[7] - m[1] * m[8]) / det; o[2] = (m[1] * m[5] - m[2] * m[4]) / det;
+    o[3] = (m[5] * m[6] - m[3] * m[8]) / det; o[4] = (m[0] * m[8] - m[2] * m[6]) / det; o[5] = (m[2] * m[3] - m[0] * m[5]) / det;
+    o[6] = (m[3] * m[7] - m[4] * m[6]) / det; o[7] = (m[1] * m[6] - m[0] * m[7]) / det; o[8] = (m[0] * m[4] - m[1] * m[3]) / det;
+    return true;
+}
+
 // One frame of a transition read from the exe, on the pictures `pic` (and `old` for CCrossFade),
 // BGRA ScreenWidth x ScreenHeight, into `dst` (opaque): `aux` from Game::blend_aux, `cut` the
 // counter's value.
@@ -963,21 +1008,27 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
     }
     case SceneState::TransitionTurn: {
         // CTurnFade (draw 0x497f70): screen cleared to black, the picture turned about the screen
-        // centre and drawn with flag 0x10. Mode 0 (0x0e7): value P, direction 0 yaw, 1 pitch,
-        // 2 yaw, 3 pitch of (P - 256), (P - 256), (256 - P), (256 - P) × 64; mode 1 (0x0e8): value
-        // 256 - P, angle P, P, -P, -P × 64 (65536 = a full turn). The turn is drawn flat as the
-        // other 3D turns: the picture's width × |cos yaw|, height × |cos pitch|.
+        // centre in the exe's 3D draw (turn_point) and drawn with flag 0x10. Mode 0 (0x0e7): value
+        // P, direction 0 yaw, 1 pitch, 2 yaw, 3 pitch of (P - 256), (P - 256), (256 - P),
+        // (256 - P) × 64; mode 1 (0x0e8): value 256 - P, angle P, P, -P, -P × 64 (65536 a turn).
         int d = dir & 3;
         int a = mode == 0 ? (d < 2 ? cut - 256 : 256 - cut) : (d < 2 ? cut : -cut);
-        double rad = a * 64 / 65536.0 * 2 * 3.141592653589793;
-        double kx = d % 2 == 0 ? std::fabs(std::cos(rad)) : 1.0;
-        double ky = d % 2 == 1 ? std::fabs(std::cos(rad)) : 1.0;
+        double deg = a * 64 * 360.0 / 65536.0;
+        double yaw = d % 2 == 0 ? deg : 0, pitch = d % 2 == 1 ? deg : 0, dist = 3.0 * std::max(w, h) / 2;
+        double q[8];
+        const double cx[4] = {0, double(w), double(w), 0}, cy[4] = {0, 0, double(h), double(h)};
+        for (int c = 0; c < 4; ++c) turn_point(cx[c], cy[c], w / 2.0, h / 2.0, 0, yaw, pitch, dist, q[c * 2], q[c * 2 + 1]);
+        double m[9], inv[9];
+        bool ok = square_to_quad(q, m) && invert3(m, inv);
         int v = mode == 0 ? cut : 256 - cut;
         for (int i = 0; i < n; ++i) {
             int x = i % w, y = i / w;
-            double fx = w / 2.0 + (x + 0.5 - w / 2.0) / kx, fy = h / 2.0 + (y + 0.5 - h / 2.0) / ky;
-            if (kx <= 0 || ky <= 0 || fx < 0 || fy < 0 || fx >= w || fy >= h) { put(i, 0, 0, 0); continue; }
-            const uint8_t* s = pic + (static_cast<int>(fy) * w + static_cast<int>(fx)) * 4;
+            double px = x + 0.5, py = y + 0.5;
+            double uw = inv[0] * px + inv[1] * py + inv[2], vw = inv[3] * px + inv[4] * py + inv[5], ww = inv[6] * px + inv[7] * py + inv[8];
+            if (!ok || ww == 0) { put(i, 0, 0, 0); continue; }
+            double u = uw / ww, vv = vw / ww;
+            if (u < 0 || vv < 0 || u >= 1 || vv >= 1) { put(i, 0, 0, 0); continue; }
+            const uint8_t* s = pic + (static_cast<int>(vv * h) * w + static_cast<int>(u * w)) * 4;
             put(i, blit_black(s[0], v), blit_black(s[1], v), blit_black(s[2], v));
         }
         break;
@@ -1844,22 +1895,15 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
             r = std::max<double>(r, it.x + it.w); b = std::max<double>(b, it.y + it.h);
         }
         double d = 3 * std::max(r - l, b - t) / 2;
-        const double rad = 3.14159265358979323846 / 180;
-        double cr = std::cos(angle * rad), sr = std::sin(angle * rad);
-        double cp = std::cos(pitch * rad), sp = std::sin(pitch * rad);
-        double cy = std::cos(-yaw * rad), sy = std::sin(-yaw * rad);
         for (size_t i = first; i < list.items.size() && d > 0; ++i) {
             DrawItem& it = list.items[i];
             const double px[4] = {it.x, it.x + it.w, it.x + it.w, it.x};
             const double py[4] = {it.y, it.y, it.y + it.h, it.y + it.h};
             for (int c = 0; c < 4; ++c) {
-                double x = px[c] - it.ox, y = py[c] - it.oy, z = 0;
-                double x1 = x * cr - y * sr, y1 = x * sr + y * cr, z1 = z;     // roll (z)
-                double y2 = y1 * cp - z1 * sp, z2 = y1 * sp + z1 * cp;         // pitch (x)
-                double x3 = x1 * cy + z2 * sy, z3 = -x1 * sy + z2 * cy;        // yaw (y)
-                double k = d / (z3 + d);
-                it.quad[c * 2] = static_cast<float>(x3 * k + it.ox);
-                it.quad[c * 2 + 1] = static_cast<float>(y2 * k + it.oy);
+                double qx, qy;
+                turn_point(px[c], py[c], it.ox, it.oy, angle, yaw, pitch, d, qx, qy);
+                it.quad[c * 2] = static_cast<float>(qx);
+                it.quad[c * 2 + 1] = static_cast<float>(qy);
             }
             it.kind = static_cast<int32_t>(DrawKind::SpriteQuad);
             it.angle = 0;
@@ -1931,8 +1975,6 @@ int64_t Game::stand_z(int slot, int depth) {
     return static_cast<int64_t>(std::min(999 - counter, 999)) * 100 + slot + 1002;
 }
 
-// A 3D turn drawn flat: the picture narrows with the cosine of the angle (no perspective).
-static double turn_factor(double degrees) { return std::fabs(std::cos(degrees * 3.14159265358979323846 / 180)); }
 
 static double shake_offset(int64_t now, int64_t start, int ms, int amp, int period, bool endless_ok) {
     if (start < 0) return 0;
@@ -2006,8 +2048,7 @@ void Game::draw_world(DrawList& list) {
 
     // Zoom / 3D turn / offset of the whole picture (0x0b0, 0x0ff, 0x101, 0x105), before the curtain
     // and the transition's frozen picture, which already carries the transform it was taken with.
-    double kx = view_.zoom_x.at(now_) * turn_factor(view_.yaw.at(now_));
-    double ky = view_.zoom_y.at(now_) * turn_factor(view_.pitch.at(now_));
+    double kx = view_.zoom_x.at(now_), ky = view_.zoom_y.at(now_);
     double dx = view_.dx.at(now_), dy = view_.dy.at(now_);
     if (kx != 1 || ky != 1 || dx != 0 || dy != 0) {
         double cx = view_.cx, cy = view_.cy;
@@ -2023,6 +2064,35 @@ void Game::draw_world(DrawList& list) {
                 it.quad[c * 2] = static_cast<float>(cx + (it.quad[c * 2] - cx) * kx + dx);
                 it.quad[c * 2 + 1] = static_cast<float>(cy + (it.quad[c * 2 + 1] - cy) * ky + dy);
             }
+        }
+    }
+
+    // 0x101: the picture so far turned in the exe's 3D draw (surface +0x20, 0x47d134) about the
+    // centre of the (zoomed) screen rectangle, yaw +0x2a0 and pitch +0x2bc; every sprite becomes
+    // a quad (a quad's corners map exactly, both being projective).
+    if (double yaw = view_.yaw.at(now_), pitch = view_.pitch.at(now_); yaw != 0 || pitch != 0) {
+        double sl = view_.cx + (0 - view_.cx) * kx + view_.dx.at(now_), sr = view_.cx + (ScreenWidth - view_.cx) * kx + view_.dx.at(now_);
+        double st = view_.cy + (0 - view_.cy) * ky + view_.dy.at(now_), sb = view_.cy + (ScreenHeight - view_.cy) * ky + view_.dy.at(now_);
+        double pcx = (sl + sr) / 2, pcy = (st + sb) / 2, d = 3 * std::max(sr - sl, sb - st) / 2;
+        for (size_t i = first; i < list.items.size() && d > 0; ++i) {
+            DrawItem& it = list.items[i];
+            bool quad = it.kind == static_cast<int32_t>(DrawKind::SpriteQuad);
+            if (!quad && it.kind != static_cast<int32_t>(DrawKind::Sprite)) continue;
+            double px[4], py[4];
+            if (quad) {
+                for (int c = 0; c < 4; ++c) { px[c] = it.quad[c * 2]; py[c] = it.quad[c * 2 + 1]; }
+            } else {
+                const double rx[4] = {it.x, it.x + it.w, it.x + it.w, it.x}, ry[4] = {it.y, it.y, it.y + it.h, it.y + it.h};
+                for (int c = 0; c < 4; ++c) turn_point(rx[c], ry[c], it.ox, it.oy, it.angle, 0, 0, 1e300, px[c], py[c]);
+            }
+            for (int c = 0; c < 4; ++c) {
+                double qx, qy;
+                turn_point(px[c], py[c], pcx, pcy, 0, yaw, pitch, d, qx, qy);
+                it.quad[c * 2] = static_cast<float>(qx);
+                it.quad[c * 2 + 1] = static_cast<float>(qy);
+            }
+            it.kind = static_cast<int32_t>(DrawKind::SpriteQuad);
+            it.angle = 0;
         }
     }
 
