@@ -118,7 +118,7 @@ constexpr uint32_t JumpFwd38 = 59;
     X(TurnLayer, 0x058)              /* (layer, time, yaw°, pitch°, ?, wait) — exe 0x447a20, type 8: 3D turn (sprite 0x4775b0, as 0x12e) */                        \
     X(ShakeLayer, 0x05b)             /* (layer, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x447de0, type 0xa (sprite 0x477b90, as 0x131) */           \
     X(LayerEffect05c, 0x05c)         /* (layer, time, a, b, c, ?, wait) — exe 0x447f70, type 0xb */                                                                \
-    X(FadeLayer, 0x064)              /* (layer, time, mode, alpha 0..100, ?, wait) — exe 0x448940, type 0x10 */                                                    \
+    X(FadeLayer, 0x064)              /* (layer, easing<<16 | time, mode 0-6, value %, queued, wait) — exe 0x448940, type 0x10: mode = blit flag 0, 0x10, 0x20, 0x80, 0x100, 0x200, 0x100000 (drawn as 3, 0x80) */                          \
     X(PulseLayer, 0x065)             /* (layer, time, from %, to %, queued) — exe 0x448a90 → sprite 0x478600, as 0x13b on a layer */                                                   \
     X(RegisterButton, 0x06c)         /* (layer, ?, enabled?, 0, 1) layer becomes clickable for 0x0ab */                                                            \
     /* Waits for a layer animation (layer, finishNow): 0 = wait, else end it at once. */                                                                           \
@@ -191,7 +191,7 @@ constexpr uint32_t JumpFwd38 = 59;
     /* Stands: show/hide (…, noWait) wait when noWait is 0; motions (…, wait) when the last */                                                                     \
     /* argument is set (0x200 + type). 0x13c/0x140/0x142/0x144 (slot | -1, finishNow) wait for them. */                                                            \
     X(ShowStand, 0x120)              /* (slot, row, ?, time, noWait, effect, v1, v2, v3) — exe 0x44b1e0 */                                                         \
-    X(ShowStandEx, 0x121)            /* (slot, row, x, y, opacity%, ?, time, noWait, effect, v1, v2, v3) */                                                        \
+    X(ShowStandEx, 0x121)            /* (slot, row, x, y, depth %, ?, time, noWait, effect, v1, v2, v3) — exe 0x44b1e0 with depth in ecx (0x120: 100); x, y and depth only for an empty slot */                                            \
     X(HideStand, 0x122)              /* (slot | -1, ?, time, noWait) — exe 0x44b610 */                                                                             \
     X(MoveStand, 0x123)              /* (fromSlot, toSlot, ...) */                                                                                                 \
     X(EraseStand, 0x126)             /* (slot | -1, finishFirst) — exe 0x44be50: the stand record row = -1, its sprite freed at once (no fade) */                  \
@@ -205,7 +205,7 @@ constexpr uint32_t JumpFwd38 = 59;
     X(StandEffect139, 0x139)         /* (slot, time, … 11 args, wait) — exe 0x44d6f0, type 0xd */                                                                  \
     X(SwingStand, 0x130)             /* (slot, time, yawA°, pitchA°, yawB°, pitchB°, queued) — exe 0x44cac0 → sprite 0x477980: the 3D turn swings A → B → A every `time` (mode 4 counters +0x358 / +0x3ac); time 0 = the middle at once */ \
     X(PulseStand, 0x13b)             /* (slot, time, from %, to %, queued) — exe 0x44daf0 → sprite 0x478600: second opacity swinging from → to → from every `time` (counter mode 4) */ \
-    X(FadeStand, 0x13a)              /* (slot, time, mode, alpha 0..100, ?, wait) — exe 0x44d970, type 0xe (sprite 0x478530, as 0x064) */                          \
+    X(FadeStand, 0x13a)              /* (slot, easing<<16 | time, mode, value %, queued, wait) — exe 0x44d970, type 0xe (sprite 0x478530, as 0x064) */                                                                                     \
     X(WaitStand, 0x13c)              /* (slot | -1, finishNow) — any motion of the stand */                                                                        \
     X(WaitStandRotate, 0x140)        /* (slot, finishNow) — type 4 (0x12b) */                                                                                      \
     X(WaitStandTurn, 0x142)          /* (slot, finishNow) — type 6 (0x12e) */                                                                                      \

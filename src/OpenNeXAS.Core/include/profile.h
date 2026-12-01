@@ -46,7 +46,13 @@ struct GameProfile {
         int system_bar_x = 505;              // 190: right-click system bar (0x4840c7)
         int mode_bar_x = 430;                // 192: auto / skip bar (0x481867)
     } layout;
-    std::vector<std::string> notes;               // what could not be read, for the tools' reports
+    // The sprites' camera (object 0x632ce8, counters set from these columns each time a background
+    // is made, 0x431aa4): sprites are scaled by zoom × 256 / depth about the eye point (0x4739d5).
+    struct Camera {
+        int zoom = 100;              // 54: % (counter +0x1a4, × 256 / 100)
+        int eye_x = 400, eye_y = 150; // 55, 56: counters +0x1c0 / +0x1dc
+    } camera;
+    std::vector<std::string> notes;              // what could not be read, for the tools' reports
 
     bool playable() const { return generation == Generation::Majikoi && !boot_script.empty(); }
 

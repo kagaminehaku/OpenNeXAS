@@ -108,6 +108,11 @@ static void read_system_dat(GameProfile& p, const DatTable& t) {
     l.control_bar_x = num(187, l.control_bar_x);
     l.system_bar_x = num(190, l.system_bar_x);
     l.mode_bar_x = num(192, l.mode_bar_x);
+    // 99999 leaves the counter as it was (0x431aa9); the defaults are まじこい！'s values.
+    auto cam = [&](int col, int& v) { if (int n = num(col, 99999); n != 99999) v = n; };
+    cam(54, p.camera.zoom);
+    cam(55, p.camera.eye_x);
+    cam(56, p.camera.eye_y);
     if (p.width <= 0 || p.height <= 0) {
         p.notes.push_back("System.dat columns 11/12 are not a screen size");
         p.width = 800;
@@ -190,6 +195,11 @@ Json GameProfile::to_json() const {
     lj["SystemBarX"] = layout.system_bar_x;
     lj["ModeBarX"] = layout.mode_bar_x;
     j["Layout"] = lj;
+    Json cj = Json::object();
+    cj["Zoom"] = camera.zoom;
+    cj["EyeX"] = camera.eye_x;
+    cj["EyeY"] = camera.eye_y;
+    j["Camera"] = cj;
     j["Notes"] = notes_json;
     return j;
 }

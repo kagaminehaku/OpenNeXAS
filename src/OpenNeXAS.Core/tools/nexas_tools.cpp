@@ -251,6 +251,7 @@ int probe(const Game& game) {
                l.window_y, l.text_x, l.text_y, l.text_width, l.wait_anim_x, l.wait_anim_y, l.wait_icon_x, l.wait_icon_y,
                l.face_x, l.face_y);
         printf("bars        control x %d, system x %d, auto/skip x %d\n", l.control_bar_x, l.system_bar_x, l.mode_bar_x);
+        printf("camera      zoom %d%%, eye %d, %d\n", p.camera.zoom, p.camera.eye_x, p.camera.eye_y);
         printf("tables      %s\n", join(p.tables).c_str());
         printf("sprites     %s\n", join(p.sprites).c_str());
     }

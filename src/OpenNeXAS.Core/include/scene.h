@@ -89,7 +89,12 @@ struct StandState {
     double opacity = 1;
     ImageEffect effect;
     int alpha_ms = 0; // time of the last opacity change by 0x13a
+    int alpha_easing = 0; // its easing (see ImageLayer::fade_easing)
     Pulse pulse;      // 0x13b
+    // 0x121's fifth argument, % (0x120: 100), kept while the slot is filled (0x44b217): the
+    // sprite's depth counter +0x240 (× 256 / 100), which sets its scale (0x473a8e) and its
+    // place among the stands (0x4217b2).
+    int depth = 100;
 };
 
 // Per-slot stand offset from builtin 0x127 (the exe's table at 0x6286ac).
@@ -106,6 +111,9 @@ struct ImageLayer {
     int put_x = 0, put_y = 0; // where 0x044 / 0x045 put it (record +0x98 / +0x9c; moves do not change it)
     double opacity = 1;
     int fade_ms = 0, move_ms = 0, easing = 0;
+    // 0x064's easing: its time with 0x10000 accelerates, 0x20000 decelerates (sprite 0x478544
+    // compares the high half to each exactly).
+    int fade_easing = 0;
     double scale_x = 1, scale_y = 1;
     int scale_ms = 0;
     double angle = 0;   // degrees, around the layer's position (0x055 / 0x056)
@@ -119,11 +127,14 @@ struct ImageLayer {
     int turn_ms = 0;
     ImageEffect effect;
     // The sprite flags of 0x044 (argument 4) / 0x045 (argument 5), changed by 0x06d (exe sprite
-    // +0x150, read at 0x471fef): 0x80 / 0x02 / 0x40 / 0x20 pick the blend, 0x100 starts an
-    // animation at a random frame, 0x400 plays it once.
+    // +0x150): 0x80 / 0x02 / 0x40 / 0x01 put the sprite above the others (draw order 0x47fbc0,
+    // Game::layer_z), 0x80 / 0x02 / 0x40 / 0x20 its draw group (+0x94, 0x47208b), 0x80 / 0x40
+    // keep it out of the camera's zoom (0x4739ea), 0x100 starts an animation at a random frame,
+    // 0x400 plays it once.
     int flags = 0;
     Pulse pulse; // 0x065 (stands: 0x13b)
-    int value081_a = 0, value081_b = 0; // 0x081 (sprite +0x158 / +0x15c), not drawn
+    int value081_a = 0, value081_b = 0; // 0x081 (sprite +0x158 / +0x15c): added to the position (0x4737ca)
+    int depth = 100; // stands: StandState::depth
 
     bool is_spm() const;
 };

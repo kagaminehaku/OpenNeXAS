@@ -138,6 +138,7 @@ private:
         ImageLayer layer;
         double x, y, angle;
         Tween opacity;
+        int64_t z = 0; // the stand's draw order when it was replaced or removed
     };
     struct ChoiceView {
         double x, y, w, h;
@@ -208,6 +209,10 @@ private:
     void update_cursor();
 
     void draw_world(DrawList& list);
+    // The exe's draw order (sprite +0x98, smallest first): background 1, image layers by number
+    // and flags (0x47fbc0), stands by depth and slot (0x4217b2), the message window 103011.
+    static int64_t layer_z(int id, int flags);
+    static int64_t stand_z(int slot, int depth);
     void draw_layer(DrawList& list, const ImageLayer& layer, double x, double y, double opacity, double angle,
                     double scale_x, double scale_y, bool hovered, bool around_center = false);
     void draw_message(DrawList& list);

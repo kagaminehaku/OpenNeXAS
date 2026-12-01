@@ -15,6 +15,13 @@ int time_ms(int value) {
     return units == 1 ? 16 : units * 10;
 }
 
+// The easing of a sprite fade (0x478544): the time's high half exactly 0x10000 accelerates,
+// 0x20000 decelerates.
+static int fade_easing(int time) {
+    uint32_t high = static_cast<uint32_t>(time) & 0xffff0000u;
+    return high == 0x10000 ? 1 : high == 0x20000 ? 2 : 0;
+}
+
 static std::string hex(uint32_t v) {
     char buf[16];
     snprintf(buf, sizeof(buf), "%x", v);
@@ -430,6 +437,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (it != scene_.images.end()) {
             it->second.opacity = std::clamp(I(3), 0, 100) / 100.0;
             it->second.fade_ms = time_ms(I(1));
+            it->second.fade_easing = fade_easing(I(1));
         }
         if (start_effect(Busy::Layer, I(0), 0x10, time_ms(I(1)), I(5) != 0, wait)) return true;
         break;
@@ -740,16 +748,22 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         int ms = time_ms(ex ? I(6) : I(3));
         bool no_wait = (ex ? I(7) : I(4)) != 0;
         // A stand entering an empty slot starts at the given offset (0x120: none).
-        if (!scene_.stands.count(slot)) {
+        // A stand entering an empty slot takes the offset and depth (0x121's fifth argument, 0x120
+        // 100) into the slot's record (0x44b25c); a filled slot keeps them.
+        int depth = 100;
+        if (auto it = scene_.stands.find(slot); it != scene_.stands.end()) {
+            depth = it->second.depth;
+        } else {
             scene_.stand_offsets[slot] = StandOffset{ex ? I(2) : 0, ex ? I(3) : 0, 0, 0};
             forget_stand_motion(slot); // a new sprite: not rotated or turned
+            if (ex) depth = I(4);
         }
-        double opacity = ex ? std::clamp(I(4), 0, 100) / 100.0 : 1.0;
         ImageEffect effect = effect_args(ex ? 8 : 5);
         // A stand without an effect takes the background's when it carries 0x40000 (0x422779).
         if (effect.flags == 0 && (scene_.background_effect.flags & ImageEffect::InheritFlag) != 0)
             effect = scene_.background_effect;
-        scene_.stands[slot] = StandState{I(1), slot, ms, opacity, effect};
+        scene_.stands[slot] = StandState{I(1), slot, ms, 1.0, effect};
+        scene_.stands[slot].depth = depth;
         if (start_effect(Busy::Stand, slot, 0, ms, !no_wait, wait)) return true;
         break;
     }
@@ -822,6 +836,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (it != scene_.stands.end()) {
             it->second.opacity = std::clamp(I(3), 0, 100) / 100.0;
             it->second.alpha_ms = time_ms(I(1));
+            it->second.alpha_easing = fade_easing(I(1));
         }
         if (start_effect(Busy::Stand, I(0), 0xe, time_ms(I(1)), I(5) != 0, wait)) return true;
         break;

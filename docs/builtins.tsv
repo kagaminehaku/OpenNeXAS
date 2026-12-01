@@ -42,7 +42,7 @@ id	name	calls	first file	vm	note
 0x058	TurnLayer	23	ACT_A_OP.bin	case	(layer, time, yaw°, pitch°, ?, wait) — exe 0x447a20, type 8: 3D turn (sprite 0x4775b0, as 0x12e)
 0x05b	ShakeLayer	28	ACT_A_OP.bin	case	(layer, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x447de0, type 0xa (sprite 0x477b90, as 0x131)
 0x05c	LayerEffect05c	2	ACT_B_百代シナリオ.bin	case	(layer, time, a, b, c, ?, wait) — exe 0x447f70, type 0xb
-0x064	FadeLayer	700	ACT_A_OP.bin	case	(layer, time, mode, alpha 0..100, ?, wait) — exe 0x448940, type 0x10
+0x064	FadeLayer	700	ACT_A_OP.bin	case	(layer, easing<<16 | time, mode 0-6, value %, queued, wait) — exe 0x448940, type 0x10: mode = blit flag 0, 0x10, 0x20, 0x80, 0x100, 0x200, 0x100000 (drawn as 3, 0x80)
 0x065	PulseLayer	4	CharSelect.bin	case	(layer, time, from %, to %, queued) — exe 0x448a90 → sprite 0x478600, as 0x13b on a layer
 0x06c	RegisterButton	5	CharSelect.bin	case	(layer, ?, enabled?, 0, 1) layer becomes clickable for 0x0ab
 0x06d	SetLayerFlags	1	System.bin	case	(layer, flags) — exe 0x43e52d: the flags 0x044 / 0x045 take (record +0x60, sprite +0x150)
@@ -76,11 +76,11 @@ id	name	calls	first file	vm	note
 0x0c4	Transition0c4	1	ACT_C_一子シナリオ.bin	case	(time, sx%, sy%, cx, cy, noWait) — exe 0x444820, closes
 0x0cf	Transition0cf	9	ACT_A_OP.bin	case	(time, noWait) — exe 0x444c10
 0x0d0	Transition0d0	3	ACT_A_OP.bin	case	(time, noWait) — exe 0x444c50, closes
-0x0d6	WipeIn	882	ACT_A_OP.bin	case	(time, rule, noWait)
-0x0d7	WipeOut	84	ACT_A_OP.bin	case	(time, rule, noWait)
+0x0d6	WipeIn	882	ACT_A_OP.bin	case	(time, direction 1-8, noWait) — CScrollFade opening
+0x0d7	WipeOut	84	ACT_A_OP.bin	case	(time, direction 1-8, noWait) — CScrollFade closing
 0x0dc	Transition0dc	33	ACT_F_クリスシナリオ.bin	case	(time, a, b, noWait) — exe 0x444f70
-0x0e0	TransitionE0	647	ACT_A_OP.bin	case	(time, noWait)
-0x0e1	TransitionE1	307	ACT_A_OP.bin	case	(time, noWait)
+0x0e0	TransitionE0	647	ACT_A_OP.bin	case	(time, noWait) — CCurtainFade
+0x0e1	TransitionE1	307	ACT_A_OP.bin	case	(time, noWait) — CCurtainFade, closes
 0x0e2	TransitionE2	770	ACT_A_OP.bin	case	(time, rule, noWait)
 0x0e3	TransitionE3	790	ACT_A_OP.bin	case	(time, rule, noWait)
 0x0e4	TransitionE4	193	ACT_A_OP.bin	case	(time, rule, noWait)
@@ -106,7 +106,7 @@ id	name	calls	first file	vm	note
 0x116	WaitScreenZoom0ff	2	ACT_A_OP.bin	case	() — type 0xc (0x0ff)
 0x11a	WaitScreenScroll	2	ACT_A_OP.bin	case	() — type 0x10 (0x105)
 0x120	ShowStand	47276	ACT_A_OP.bin	case	(slot, row, ?, time, noWait, effect, v1, v2, v3) — exe 0x44b1e0
-0x121	ShowStandEx	670	ACT_A_OP.bin	case	(slot, row, x, y, opacity%, ?, time, noWait, effect, v1, v2, v3)
+0x121	ShowStandEx	670	ACT_A_OP.bin	case	(slot, row, x, y, depth %, ?, time, noWait, effect, v1, v2, v3) — exe 0x44b1e0 with depth in ecx (0x120: 100); x, y and depth only for an empty slot
 0x122	HideStand	11081	ACT_A_OP.bin	case	(slot | -1, ?, time, noWait) — exe 0x44b610
 0x123	MoveStand	5967	ACT_A_OP.bin	case	(fromSlot, toSlot, ...)
 0x126	EraseStand	384	ACT_G_真与シナリオ.bin	case	(slot | -1, finishFirst) — exe 0x44be50: the stand record row = -1, its sprite freed at once (no fade)
@@ -117,7 +117,7 @@ id	name	calls	first file	vm	note
 0x131	ShakeStand	1187	ACT_A_OP.bin	case	(slot, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x44cc30, type 8
 0x134	StandEffect134	2	ACT_C_一子シナリオ.bin	case	(slot, time, a, b, c, ?, wait) — exe 0x44d060, type 0xa
 0x139	StandEffect139	1	ACT_B_百代シナリオ.bin	case	(slot, time, … 11 args, wait) — exe 0x44d6f0, type 0xd
-0x13a	FadeStand	397	ACT_A_OP.bin	case	(slot, time, mode, alpha 0..100, ?, wait) — exe 0x44d970, type 0xe (sprite 0x478530, as 0x064)
+0x13a	FadeStand	397	ACT_A_OP.bin	case	(slot, easing<<16 | time, mode, value %, queued, wait) — exe 0x44d970, type 0xe (sprite 0x478530, as 0x064)
 0x13b	PulseStand	3	ACT_A_OP.bin	case	(slot, time, from %, to %, queued) — exe 0x44daf0 → sprite 0x478600: second opacity swinging from → to → from every `time` (counter mode 4)
 0x13c	WaitStand	2670	ACT_A_OP.bin	case	(slot | -1, finishNow) — any motion of the stand
 0x140	WaitStandRotate	18	ACT_A_OP.bin	case	(slot, finishNow) — type 4 (0x12b)

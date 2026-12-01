@@ -316,6 +316,7 @@ Json Engine::layer_to_json(const ImageLayer& l) {
     j["Flags"] = l.flags;
     j["Opacity"] = l.opacity;
     j["FadeMs"] = l.fade_ms;
+    j["FadeEasing"] = l.fade_easing;
     j["MoveMs"] = l.move_ms;
     j["Easing"] = l.easing;
     j["ScaleX"] = l.scale_x;
@@ -327,6 +328,8 @@ Json Engine::layer_to_json(const ImageLayer& l) {
     j["RotateMs"] = l.rotate_ms;
     j["Effect"] = effect_to_json(l.effect);
     j["Pulse"] = pulse_to_json(l.pulse);
+    j["Value081A"] = l.value081_a;
+    j["Value081B"] = l.value081_b;
     return j;
 }
 
@@ -341,6 +344,7 @@ ImageLayer Engine::layer_from_json(const Json& j) {
     l.flags = j["Flags"].as_int();
     l.opacity = j["Opacity"].as_double(1);
     l.fade_ms = j["FadeMs"].as_int();
+    l.fade_easing = j["FadeEasing"].as_int();
     l.move_ms = j["MoveMs"].as_int();
     l.easing = j["Easing"].as_int();
     l.scale_x = j["ScaleX"].as_double(1);
@@ -350,6 +354,8 @@ ImageLayer Engine::layer_from_json(const Json& j) {
     l.center_x = j["CenterX"].as_int(-999999);
     l.center_y = j["CenterY"].as_int(-999999);
     l.rotate_ms = j["RotateMs"].as_int();
+    l.value081_a = j["Value081A"].as_int();
+    l.value081_b = j["Value081B"].as_int();
     if (j.has("Effect")) l.effect = effect_from_json(j["Effect"]);
     if (j.has("Pulse")) l.pulse = pulse_from_json(j["Pulse"]);
     else l.effect = ImageEffect{0, 0, 0, 0};
@@ -423,6 +429,7 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
         layer.fade_ms = s.fade_ms;
         layer.effect = s.effect;
         layer.pulse = s.pulse;
+        layer.depth = s.depth;
         result.emplace_back(s.slot, layer);
     }
     return result;
@@ -1076,6 +1083,7 @@ Json Engine::capture(bool at_choice) {
         sj["Opacity"] = st.opacity;
         sj["Effect"] = effect_to_json(st.effect);
         sj["Pulse"] = pulse_to_json(st.pulse);
+        sj["Depth"] = st.depth;
         stands_json.push_back(sj);
     }
     sc["Stands"] = stands_json;
@@ -1160,6 +1168,7 @@ bool Engine::restore(const Json& save) {
         StandState state{st["Row"].as_int(), st["Slot"].as_int(), st["FadeMs"].as_int(), st["Opacity"].as_double(1),
                          st.has("Effect") ? effect_from_json(st["Effect"]) : ImageEffect{}};
         if (st.has("Pulse")) state.pulse = pulse_from_json(st["Pulse"]);
+        state.depth = st["Depth"].as_int(100);
         scene_.stands[state.slot] = state;
     }
     for (const auto& [slot, o] : sc["StandOffsets"].members())

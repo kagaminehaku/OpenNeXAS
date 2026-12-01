@@ -95,7 +95,9 @@ destination, they do not blend with it:
 | 0x10 | +0x170 0x50e600 | src × v >> 8 per channel (towards black); v ≤ 0 black, v ≥ 256 copy |
 | 0x20 | +0x174 0x50e500 | src + ((255 - src) × v >> 8) (towards white); v ≤ 0 copy, v ≥ 256 white |
 | 0x80 | +0x17c 0x50e330 | src + ((dst - src) × (256 - v) >> 8); v = 128 (src >> 1) + (dst >> 1); v ≤ 0 dst, v ≥ 256 copy |
+| 0x100 | +0x180 0x50e190 | min(255, dst + (src × v >> 8)) per channel; v ≥ 256 min(255, dst + src) |
 | 0x200 | +0x184 0x50dfe0 | max(0, dst - (src × v >> 8)) per channel; v ≥ 256 max(0, dst - src) |
+| 0x100000 | +0x17c, then +0x180 | 0x80, then 0x100 |
 
 The constructors take a mode: 0 open from black, 1 open from white, 2 close to black, 3 close to
 white (CFade 0x0ba 0, 0x0bb 2, 0x0bc / 0x0c3 1, 0x0bd / 0x0c4 3; CRuleFade 0x0e2 0, 0x0e3 2, 0x0e4 1,
@@ -163,6 +165,36 @@ at 2v - 256 and that is drawn with flag 0x200 at 256. `Game::curtain_blend` does
 the register tricks of the exe (per-byte multiply, saturated subtract) were checked equal to the
 per-channel formulas on 200,000 random pixels.
 
+## Draw order and the camera
+
+Every sprite has a draw order (+0x98, smallest drawn first) and a draw group (+0x94). The main
+draw (0x47bf20) draws the groups 0x02 and 0x80 (0x86 with its fifth argument) in order through
+0x47e760, then the other groups over that picture (0x47d95e): 0x10 (the message window 0x468774,
+its lines 0x46857a) moved by the screen shake, 0x20 not moved, 0x08 moved by the camera
+(+0xe4 … +0xf8).
+
+| Sprite | Order |
+|---|---|
+| background (0x431810, base constructor 0x470dbf) | 1 |
+| image layer n (0x044 / 0x045, 0x47f70d → 0x47fbc0) | n + 104019 with flag 0x80, + 103019 with 0x02, + 102002 with 0x40, + 101002 with 0x01, else n + 2 |
+| stand in slot s (0x4217b2, every frame 0x421c44) | min(999 - depth, 999) × 100 + s + 1002 |
+| message window (0x46877e) | 103011 |
+
+So a layer without flag 1 is under the stands and one with it over them, both under the window.
+The flags pick the group at 0x47208b: 0x80 → 0x20, 0x02 → 0x10, 0x40 → 0x08, 0x20 → 0x04, else
+0x02. マジこい！ uses 0, 0x01, 0x400 and 0x401 on its layers, and 0x49 once (System.bin function
+8, through 0x06d). 0x081's pair is added to the sprite's position (0x4737ca).
+
+**Depth.** 0x121's fifth argument (0x120: 100) is the stand's depth in % (not an opacity): kept in
+the slot's record (0x6286f4, set only when the slot was empty, 0x44b25c) and given to the sprite
+as its counter +0x240 (× 256 / 100). The draw (0x4739d5) scales every sprite without flag 0x80 /
+0x40 by (camera zoom << 8) / depth about the camera's eye point, after its own scale. The camera
+(0x632ce8) is reset from System.dat each time a background is made (0x431953): 48-49 (+0x330,
++0x34c), 50-53 the screen zoom and centre 0x0ff drives (+0x204, +0x220, +0x244, +0x260), 54 the
+zoom (+0x1a4, 100 %), 55-56 the eye point (+0x1c0, +0x1dc: 400, 150), 57 on angles (× 65536 /
+360). The eye point is those counters plus the scene group's +0xa4 / +0xa8, zeroed by the base
+constructor 0x47b0a0. マジこい！ puts two stands at another depth (150 and 75).
+
 ## Not from the exe yet
 
 Measured against screenshots of the original, or not understood; each is a task:
@@ -176,13 +208,16 @@ Measured against screenshots of the original, or not understood; each is a task:
 - `@w` units, image effects 4 and 10, the hover callback (System.bin function 4).
 - The fade-in time of 0x180 PlayBgm is taken in 1/100 s like the fades read in the exe (0x182
   0x41c8d0, 0x184 0x41c940, 0x177 0x4204d0); the BGM constructor's own conversion is not traced.
-- The sprite flags of 0x044 / 0x045 / 0x06d (`ImageLayer::flags`) are kept but not drawn: the
-  blend modes they pick (sprite +0x94 = 2, 4, 8, 0x10, 0x20 at 0x4720bd) are not identified.
-- 0x081's value pair (sprite +0x158 / +0x15c, copied into the draw parameters at 0x4224bb) is
-  kept but not drawn; マジこい！ only writes the default 0, 0.
+- The draw groups (see "Draw order"): every sprite is drawn in the one pass; a 0x40 layer
+  (System.bin function 8) is not yet drawn outside the screen zoom and moved by the camera.
+- 0x064 / 0x13a (layer, time, mode, value, queued, wait) set the sprite's blit flag (+0xcc) from
+  the mode: 0, 0x10, 0x20, 0x80, 0x100, 0x200, 0x100000 for 0-6 (0x448947), and fade the value
+  (counter +0x544) to value × 256 / 100. OpenNeXAS draws every mode as mode 3 (0x80, an alpha
+  fade); マジこい！ also uses 2 (towards white, 6 calls), 4 (added, 4) and 6 on stands (7). How the
+  flags combine with a sprite's own alpha (the +0x154 flag ORed in at 0x473cc6) is not read.
+- The depth counter's own animation (sprite 0x4771e0) is not driven by any builtin found.
 - 3D turns (0x058, 0x12e, 0x130, 0x101) are drawn flat: width × |cos yaw|, height × |cos pitch|.
 - CTurnFade (0x0e7 / 0x0e8, draw 0x497f70) is drawn flat like the other 3D turns; its angle,
   axis and darkening are the exe's.
-- The sprite blend flags above (+0x94) may be the blit flags of "Transitions"; not traced.
 - 0x065 / 0x13b / 0x130 with `queued` set start after the sprite's queued actions (0x479320);
   マジこい！ never sets it, and OpenNeXAS starts them at once.

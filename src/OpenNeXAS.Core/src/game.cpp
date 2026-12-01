@@ -527,6 +527,7 @@ void Game::update_stands() {
         if (stands.count(it->first)) { ++it; continue; }
         if (hide_ms > 0) {
             Ghost g{it->second.layer, it->second.x.at(now_), it->second.y.at(now_), it->second.angle.at(now_), {}};
+            g.z = stand_z(it->first, it->second.layer.depth);
             g.opacity.set(it->second.opacity.at(now_));
             g.opacity.go(0, now_, hide_ms);
             ghosts_.push_back(g);
@@ -550,6 +551,7 @@ void Game::update_stands() {
         if (changed && fade > 0) {
             // Crossfade: the old sprite fades out on top of the new one.
             Ghost g{old, view.x.at(now_), view.y.at(now_), view.angle.at(now_), {}};
+            g.z = stand_z(slot, old.depth);
             g.opacity.set(view.opacity.at(now_));
             g.opacity.go(0, now_, fade);
             ghosts_.push_back(g);
@@ -560,7 +562,7 @@ void Game::update_stands() {
             // 0x13a fades a stand that is already shown
             auto st = scene.stands.find(slot);
             int alpha_ms = st == scene.stands.end() || fast() ? 0 : static_cast<int>(st->second.alpha_ms * factor);
-            if (alpha_ms > 0 && !changed) view.opacity.go(layer.opacity, now_, alpha_ms);
+            if (alpha_ms > 0 && !changed) view.opacity.go(layer.opacity, now_, alpha_ms, st->second.alpha_easing);
             else view.opacity.set(layer.opacity);
         }
 
@@ -670,7 +672,7 @@ void Game::update_images() {
             }
         }
         if (view.opacity.to != layer.opacity) {
-            if (fade > 0) view.opacity.go(layer.opacity, now_, fade);
+            if (fade > 0) view.opacity.go(layer.opacity, now_, fade, layer.fade_easing);
             else view.opacity.set(layer.opacity);
         }
         if (view.x.to != layer.x || view.y.to != layer.y) {
@@ -1666,7 +1668,10 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
                       double scale_x, double scale_y, bool hovered, bool around_center) {
     if (opacity <= 0) return;
     double sx = scale_x * (hovered ? 1.08 : 1), sy = scale_y * (hovered ? 1.08 : 1);
+    x += layer.value081_a; // 0x081 (0x4737ca)
+    y += layer.value081_b;
     auto pieces = engine_.pieces(layer);
+    size_t first = list.items.size();
     // Scale and rotation pivot: the layer's position, or for image layers its centre (0x082;
     // by default the middle of the picture, as the exe's sprites).
     double cx = 0, cy = 0;
@@ -1694,6 +1699,40 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
         item.ox = static_cast<float>(x + cx);
         item.oy = static_cast<float>(y + cy);
     }
+
+    // The camera (0x4739d5): sprites without flag 0x80 / 0x40 are scaled by (zoom << 8) / depth
+    // (counters, × 256 / 100) about the eye point, after their own scale. With まじこい！'s zoom
+    // 100 only the stands 0x121 puts at another depth than 100 change.
+    if (layer.flags & 0xc0) return;
+    const GameProfile::Camera& cam = engine_.profile().camera;
+    int depth = layer.depth * 256 / 100, zoom = cam.zoom * 256 / 100;
+    if (depth <= 0 || zoom == depth) return;
+    double k = ((zoom << 8) / depth) / 256.0;
+    for (size_t i = first; i < list.items.size(); ++i) {
+        DrawItem& it = list.items[i];
+        it.x = static_cast<float>(cam.eye_x + (it.x - cam.eye_x) * k);
+        it.y = static_cast<float>(cam.eye_y + (it.y - cam.eye_y) * k);
+        it.w = static_cast<float>(it.w * k);
+        it.h = static_cast<float>(it.h * k);
+        it.ox = static_cast<float>(cam.eye_x + (it.ox - cam.eye_x) * k);
+        it.oy = static_cast<float>(cam.eye_y + (it.oy - cam.eye_y) * k);
+    }
+}
+
+int64_t Game::layer_z(int id, int flags) {
+    // 0x47fbc0: the first flag found of 0x80, 0x02, 0x40, 0x01 (sprite +0x9c = the layer number)
+    if (flags & 0x80) return id + 0x19653;
+    if (flags & 0x02) return id + 0x1926b;
+    if (flags & 0x40) return id + 0x18e72;
+    if (flags & 0x01) return id + 0x18a8a;
+    return id + 2;
+}
+
+int64_t Game::stand_z(int slot, int depth) {
+    // 0x4217b2 (made) / 0x421c44 (every frame): (999 - depth counter, at most 999) × 100 + slot + 1002;
+    // the counter is the depth × 256 / 100 (0x44b27e).
+    int counter = depth * 256 / 100;
+    return static_cast<int64_t>(std::min(999 - counter, 999)) * 100 + slot + 1002;
 }
 
 // A 3D turn drawn flat: the picture narrows with the cosine of the angle (no perspective).
@@ -1733,23 +1772,35 @@ void Game::draw_world(DrawList& list) {
             it.h = static_cast<float>(it.h * bzy);
         }
 
-    // Stands by slot, with the fading ghosts of replaced / removed sprites over them.
-    for (const auto& [slot, v] : stand_views_) {
+    // Stands, the fading ghosts of replaced / removed stands and image layers in the exe's draw
+    // order; equal orders keep this order (a ghost over the stand that replaced it).
+    struct Entry {
+        int64_t z;
+        int kind; // 0 stand, 1 ghost, 2 layer
+        int key;
+    };
+    std::vector<Entry> order;
+    for (const auto& [slot, v] : stand_views_) order.push_back({stand_z(slot, v.layer.depth), 0, slot});
+    for (size_t i = 0; i < ghosts_.size(); ++i) order.push_back({ghosts_[i].z, 1, static_cast<int>(i)});
+    for (const auto& [id, v] : layer_views_) order.push_back({layer_z(id, v.layer.flags), 2, id});
+    std::stable_sort(order.begin(), order.end(), [](const Entry& a, const Entry& b) { return a.z < b.z; });
+    for (const Entry& e : order) {
+        if (e.kind == 1) {
+            const Ghost& g = ghosts_[e.key];
+            draw_layer(list, g.layer, g.x, g.y, g.opacity.at(now_), g.angle, 1, 1, false);
+            continue;
+        }
+        const LayerView& v = (e.kind == 0 ? stand_views_ : layer_views_).at(e.key);
         double sx = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ax, v.shake_period, true);
         double sy = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ay, v.shake_period, true);
-        draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy,
-                   v.opacity.at(now_) * v.layer.pulse.at(now_ - v.pulse_start), v.angle.at(now_),
-                   turn_factor(v.yaw_at(now_)), turn_factor(v.pitch_at(now_)), false);
-    }
-    for (const auto& g : ghosts_) draw_layer(list, g.layer, g.x, g.y, g.opacity.at(now_), g.angle, 1, 1, false);
-
-    for (const auto& [id, v] : layer_views_) {
-        double sx = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ax, v.shake_period, true);
-        double sy = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ay, v.shake_period, true);
-        draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy,
-                   v.opacity.at(now_) * v.layer.pulse.at(now_ - v.pulse_start), v.angle.at(now_),
-                   v.scale_x.at(now_) * turn_factor(v.yaw.at(now_)), v.scale_y.at(now_) * turn_factor(v.pitch.at(now_)),
-                   id == hovered_button_, true);
+        double opacity = v.opacity.at(now_) * v.layer.pulse.at(now_ - v.pulse_start);
+        if (e.kind == 0)
+            draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle.at(now_),
+                       turn_factor(v.yaw_at(now_)), turn_factor(v.pitch_at(now_)), false);
+        else
+            draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle.at(now_),
+                       v.scale_x.at(now_) * turn_factor(v.yaw.at(now_)), v.scale_y.at(now_) * turn_factor(v.pitch.at(now_)),
+                       e.key == hovered_button_, true);
     }
 
     // Zoom / 3D turn / offset of the whole picture (0x0b0, 0x0ff, 0x101, 0x105), before the curtain
