@@ -200,7 +200,10 @@ turn) is drawn by surface +0x44 (Direct3D 0x5185e0) with its rectangle, pivot an
 angles: D = 3 · max(w / 2, h / 2) (0x5186aa), each corner minus the pivot through
 D3DXMatrixRotationYawPitchRoll(-yaw, pitch, angle) and D3DXVec3TransformCoord, then put at
 x · D / (z + D) + pivot (rhw D / (z + D), 0x518847). The player sends such a sprite as a quad
-(DrawKind::SpriteQuad) and the frontend maps the picture onto it.
+(DrawKind::SpriteQuad) and the frontend maps the picture onto it. The screen's turn (0x101:
+counters +0x2a0 yaw, +0x2bc pitch, +0x284 roll; 0x434fa0) goes through the same draw (+0x20,
+0x518b30) for the world picture, about the centre of its zoomed rectangle (0x47d0e5); CTurnFade's
+picture likewise (`Game::transition_blend`, through the inverse of the square-to-quad map).
 
 **Sprite waves.** 0x05c (layer) and 0x134 (stand) (time, amplitude, frequency, speed) set a
 sprite's wave A (0x477c50: counters +0x3c8 amplitude, +0x3e4 speed, +0x404 frequency, phase +0x408
@@ -278,11 +281,7 @@ Measured against screenshots of the original, or not understood; each is a task:
   0x80 / 0x20 / 0x100 / 0x100000 (texture stage alpha = diffuse), where the player keeps the
   picture's own alpha as well; 0x200 (subtract) and 0 (copy) are drawn as 0x80.
 - The depth counter's own animation (sprite 0x4771e0) is not driven by any builtin found.
-- The screen's 3D turn (0x101) is drawn flat (width × |cos yaw|, height × |cos pitch|); its
-  centre and draw in the main draw (counters +0x284 / +0x2a0 / +0x2bc) are not read. The sprites'
-  turns (0x058, 0x12e, 0x130) are drawn as the exe does (see "3D turns"); whether Direct3D's
-  default culling hides a sprite turned past 90° is not read, so it is drawn mirrored.
-- CTurnFade (0x0e7 / 0x0e8, draw 0x497f70) is drawn flat like the other 3D turns; its angle,
-  axis and darkening are the exe's.
+- Whether Direct3D's default culling hides a picture turned past 90° is not read, so it is drawn
+  mirrored. The screen's roll counter (+0x284) is not driven by any builtin マジこい！ calls.
 - 0x065 / 0x13b / 0x130 with `queued` set start after the sprite's queued actions (0x479320);
   マジこい！ never sets it, and OpenNeXAS starts them at once.
