@@ -225,8 +225,36 @@ public sealed class GameCanvas : Control
 
     // --- Textures ---
 
+    // The movie's picture (texture id 1 << 30, Game::MovieTexture): copied from the core when it changes.
+    private const int MovieTextureId = 1 << 30;
+    private WriteableBitmap? _movie;
+    private int _movieSerial = -1;
+
+    private Bitmap? MovieTexture()
+    {
+        if (_game == null || !_game.MovieFrame(out var bgra, out int w, out int h, out int serial)) return null;
+        if (_movie == null || _movie.PixelSize.Width != w || _movie.PixelSize.Height != h)
+        {
+            _movie?.Dispose();
+            _movie = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            _movieSerial = -1;
+        }
+        if (serial != _movieSerial)
+        {
+            using var fb = _movie.Lock();
+            unsafe
+            {
+                for (int y = 0; y < h; y++)
+                    Buffer.MemoryCopy((byte*)bgra + (long)y * w * 4, (byte*)fb.Address + (long)y * fb.RowBytes, fb.RowBytes, w * 4);
+            }
+            _movieSerial = serial;
+        }
+        return _movie;
+    }
+
     private Bitmap? Texture(int id)
     {
+        if (id == MovieTextureId) return MovieTexture();
         if (_textures.TryGetValue(id, out var cached)) return cached;
         Bitmap? bitmap = null;
         try

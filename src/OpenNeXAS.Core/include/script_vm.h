@@ -17,7 +17,8 @@ namespace nexas {
 // Click: message shown. Time: ms delay. Choice: pick from SceneState::choices.
 // Button: click one of SceneState::buttons (resume with its layer id, or -1).
 // SystemMenu: the engine's own screen (ms = builtin id: 3 load, 4 config, 5-8 extras, 10 quit).
-enum class WaitKind { Click, Time, Choice, Ended, Button, SystemMenu };
+// Movie: SceneState::movie_file plays (0x00e); resume when it ends or is skipped.
+enum class WaitKind { Click, Time, Choice, Ended, Button, SystemMenu, Movie };
 
 struct VmWait {
     WaitKind kind = WaitKind::Ended;

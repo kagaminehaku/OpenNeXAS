@@ -45,7 +45,9 @@ public:
     // A file by name from any archive, also when the archive keeps it under a folder (Table/VisualInfo.dat).
     std::optional<std::vector<uint8_t>> read_any(const std::string& name) const;
 
+    // archive "@movie": the sound of the movie playing (a RIFF WAVE), set by the game layer.
     std::optional<std::vector<uint8_t>> read_file(const std::string& archive, const std::string& name) const;
+    void set_movie_sound(const std::vector<uint8_t>* wave) { movie_sound_ = wave; }
     AssetRef find(const std::string& name, std::initializer_list<const char*> archives) const;
 
     // --- Script ---
@@ -147,7 +149,8 @@ private:
     float bgm_request_volume_ = 1;
     int auto_se_channel_ = 0;
     std::set<std::string> se_channels_;
-    std::set<int> cg_visuals_; // Visual.dat rows in CGMode.dat // SE channels played, for a stop of all (-1)
+    std::set<int> cg_visuals_; // Visual.dat rows in CGMode.dat
+    const std::vector<uint8_t>* movie_sound_ = nullptr; // SE channels played, for a stop of all (-1)
     bool stop_all_audio_ = false;
     float bgm_volume_ = 0.6f, se_volume_ = 0.9f, voice_volume_ = 1;
 };

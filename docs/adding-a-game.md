@@ -153,13 +153,13 @@ effect identified for one is identified for the other; and the method +0x2c of t
 objects releases them (BGM 0x18e, SE 0x17b, stands 0x126).
 
 マジこい！ on 2026-12-01: every one of its 210 scenes ends with the same lines as before; 144
-builtins named; 8 run without a case:
+builtins named; 7 run without a case (0x00e PlayMovie plays the Movie folder's MPEG-1 files since
+then: `movie.cpp`, checked with `nexas_tools movie <game> <file>`):
 
 | Id | Name | Why not yet |
 |---|---|---|
 | 0x021 | ChoiceCaption | the text is stored next to the choices; where the exe shows it is not found |
 | 0x17c | WaitSe | needs the frontend to tell when an SE channel stops |
-| 0x00e | PlayMovie | needs an MPEG-1 decoder (Movie folder) |
 | 0x081 | LayerValue081 | a layer value pair (+0x158), meaning unknown |
 | 0x13b | StandValue13b | a second alpha-like stand tween (+0x560), meaning unknown |
 | 0x130 | TurnStandFrom | 3D turn with start angles, one call |

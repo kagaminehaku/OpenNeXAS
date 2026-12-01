@@ -172,6 +172,10 @@ int main(int argc, char** argv) {
             vm.resume(layer);
             break;
         }
+        case WaitKind::Movie:
+            if (!sweep) printf("[%d] MOVIE %s\n", n, scene.movie_file.c_str());
+            vm.resume();
+            break;
         case WaitKind::SystemMenu:
             if (!sweep) printf("[%d] SYSTEM MENU 0x%03x\n", n, w.ms);
             vm.resume();

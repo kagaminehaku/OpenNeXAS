@@ -193,6 +193,8 @@ public:
     bool cursor_hidden = false;  // 0x012 / 0x011
     bool all_text_read = false;  // 0x02b / 0x02a: every line counts as read (skip goes through)
     bool stop_auto = false, stop_skip = false; // 0x023 / 0x025, for the UI to act on and reset
+    std::string movie_file;      // 0x00e: Movie folder file, while WaitKind::Movie
+    int movie_volume = 100;
     bool curtain_closed = false; // closed to black (0x0d7) until a transition opens it
 
     void clear_message();

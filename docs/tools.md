@@ -20,6 +20,7 @@ They read a game folder (the folder with the .pac files) and never write to it. 
 | `calls <id hex> [n]` | The first n calls of one builtin with their arguments as pushed (numbers, "strings", ? for computed values) and what the script does with the result (`-> var`, `-> if`, `-> expression`). |
 | `code <file> <from> [count]` | A stretch of one script's code: index, opcode, operand, builtin names and strings. |
 | `scenes` | Every script function with message lines that is not a subroutine: file, function, lines, Event.dat title. The sweep's list. |
+| `movie <file> [frame out folder]` | A Movie folder file opened as the player does: size, frame rate, sound, time to open, then every frame decoded and the speed (with a frame number and folder, that frame saved as a BMP). |
 | `extract <file> <out folder>` | One file as stored in its archive, decompressed. |
 
 ## nexas_run

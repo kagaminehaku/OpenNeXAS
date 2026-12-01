@@ -58,6 +58,9 @@ public static partial class NativeApi
     [LibraryImport(Lib)]
     public static partial void nexas_game_wheel(nint game, float dy);
 
+    [LibraryImport(Lib)]
+    public static unsafe partial int nexas_game_movie_frame(nint game, byte** bgra, int* width, int* height, int* serial);
+
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     public static partial void nexas_game_key(nint game, string name, int down);
 

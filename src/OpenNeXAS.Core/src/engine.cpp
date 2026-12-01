@@ -138,6 +138,7 @@ void Engine::close() {
 }
 
 std::optional<std::vector<uint8_t>> Engine::read_file(const std::string& archive, const std::string& name) const {
+    if (archive == "@movie") return movie_sound_ ? std::optional<std::vector<uint8_t>>(*movie_sound_) : std::nullopt;
     auto arc = archives_.find(lower_ascii(archive));
     if (arc == archives_.end()) return std::nullopt;
     auto e = arc->second.by_name.find(lower_ascii(name));

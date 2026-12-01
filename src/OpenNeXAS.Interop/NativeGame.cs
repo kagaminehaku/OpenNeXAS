@@ -83,6 +83,20 @@ public sealed class NativeGame : IDisposable
         return NativeApi.nexas_game_read_file(_handle, archive, name, &data, &size) == 0 ? NativeApi.TakeBuffer(data, size) : null;
     }
 
+    /// <summary>The movie's picture (BGRA, width * 4 bytes a row), valid until the next call into
+    /// the game; false when no movie shows.</summary>
+    public unsafe bool MovieFrame(out nint bgra, out int width, out int height, out int serial)
+    {
+        byte* data;
+        int w, h, s;
+        bool ok = NativeApi.nexas_game_movie_frame(_handle, &data, &w, &h, &s) == 0;
+        bgra = (nint)data;
+        width = w;
+        height = h;
+        serial = s;
+        return ok;
+    }
+
     public unsafe void RuleBlend(int rule, int cut, ReadOnlySpan<byte> src, Span<byte> dst)
     {
         fixed (byte* s = src)

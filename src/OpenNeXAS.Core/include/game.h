@@ -2,10 +2,12 @@
 
 #include "draw.h"
 #include "engine.h"
+#include "movie.h"
 #include "settings.h"
 #include "text_layout.h"
 
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -55,6 +57,11 @@ public:
     const DrawList& draw();
     Json take_events();
     Json texture_info(int id) const;
+    // The texture id the movie's picture is drawn with; its pixels come from movie_frame().
+    static constexpr int MovieTexture = 1 << 30;
+    // The movie's current picture (BGRA, width * 4 bytes a row) and a number that changes with
+    // it; false when no movie shows.
+    bool movie_frame(const uint8_t** bgra, int* width, int* height, int* serial) const;
     Json call(const Json& request); // menu commands (see game_call in game.cpp)
     void rule_blend(int rule, int cut, const uint8_t* src, uint8_t* dst, int pixels);
 
@@ -173,6 +180,18 @@ private:
 
     Engine engine_;
     Settings settings_;
+
+    // The movie of a 0x00e: opened on a thread (reading the file and decoding its sound take
+    // seconds), then played on the frame clock; a click or Escape ends it.
+    std::unique_ptr<Movie> movie_;
+    std::future<std::unique_ptr<Movie>> movie_loading_;
+    int64_t movie_start_ = -1;
+    int movie_volume_ = 100;
+    bool end_movie_quietly_ = false;
+    void start_movie(const std::string& file, int volume);
+    void update_movie();
+    void end_movie();
+    void draw_movie(DrawList& list);
     std::string settings_path_;
     int64_t now_ = 0;
     bool voice_playing_ = false, bgm_playing_ = false;

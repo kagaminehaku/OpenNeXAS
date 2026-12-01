@@ -13,6 +13,7 @@
 //
 // Output is UTF-8 text; the exit code is 0 when nothing failed, 2 when something did.
 #include "formats.h"
+#include "movie.h"
 #include "opcodes.h"
 #include "pac_archive.h"
 #include "profile.h"
@@ -20,6 +21,7 @@
 #include "text.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -466,6 +468,48 @@ int code(const Game& game, const std::string& file, int from, int count) {
     return 0;
 }
 
+// A movie of the Movie folder decoded to its end: size, frames, decoding speed, its sound; with
+// an out folder, frame `at` saved there as a BMP.
+int movie(const Game& game, const std::string& file, int at, const std::string& out) {
+    std::string path = u8str(u8path_of(game.dir) / "Movie" / u8path_of(file));
+    auto t0 = std::chrono::steady_clock::now();
+    auto m = Movie::open(path);
+    if (!m) {
+        printf("%s: cannot open\n", path.c_str());
+        return 2;
+    }
+    auto t1 = std::chrono::steady_clock::now();
+    const auto& w = m->wave();
+    int rate = w.size() >= 44 ? w[24] | (w[25] << 8) | (w[26] << 16) : 0, ch = w.size() >= 44 ? w[22] : 0;
+    double audio_s = rate && ch ? (w.size() - 44) / 2.0 / ch / rate : 0;
+    printf("%s: %dx%d, %.3f fps; sound %d Hz x %d, %.1f s (opened and sound decoded in %lld ms)\n", file.c_str(),
+           m->width(), m->height(), m->frame_rate(), rate, ch, audio_s,
+           static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count()));
+    int frames = 0;
+    while (true) {
+        int64_t ms = static_cast<int64_t>((frames + 0.5) * 1000 / m->frame_rate());
+        if (!m->advance(ms)) break;
+        ++frames;
+        if (frames == at && !out.empty()) {
+            std::error_code ec;
+            fs::create_directories(u8path_of(out), ec);
+            int W = m->width(), H = m->height();
+            std::vector<uint8_t> bmp(54 + static_cast<size_t>(W) * H * 4, 0);
+            auto put = [&](size_t o, uint32_t v) { for (int i = 0; i < 4; ++i) bmp[o + i] = static_cast<uint8_t>(v >> (8 * i)); };
+            bmp[0] = 'B'; bmp[1] = 'M'; put(2, static_cast<uint32_t>(bmp.size())); put(10, 54); put(14, 40);
+            put(18, static_cast<uint32_t>(W)); put(22, static_cast<uint32_t>(-H)); bmp[26] = 1; bmp[28] = 32;
+            std::memcpy(bmp.data() + 54, m->bgra().data(), m->bgra().size());
+            std::ofstream(u8path_of(out) / ("frame" + std::to_string(at) + ".bmp"), std::ios::binary)
+                .write(reinterpret_cast<const char*>(bmp.data()), static_cast<std::streamsize>(bmp.size()));
+        }
+    }
+    auto t2 = std::chrono::steady_clock::now();
+    double secs = std::chrono::duration<double>(t2 - t1).count();
+    printf("%d frames (%.1f s of video) decoded in %.1f s: %.0f frames a second\n", frames, frames / m->frame_rate(), secs,
+           frames / std::max(secs, 0.001));
+    return frames > 0 ? 0 : 2;
+}
+
 // The sweep's units: every function with message lines (0x159) that is not a subroutine (0x16c
 // target), with its Event.dat title when it is a story event. Tab-separated: file, function,
 // messages, title.
@@ -538,6 +582,8 @@ int main(int argc, char** argv) {
     if (cmd == "opcheck") return opcheck(game, args.size() > 3 && args[3] == "-a");
     if (cmd == "exeinfo") return exeinfo(game);
     if (cmd == "scenes") return scenes(game);
+    if (cmd == "movie" && args.size() > 3)
+        return movie(game, args[3], args.size() > 4 ? std::stoi(args[4]) : 0, args.size() > 5 ? args[5] : "");
     if (cmd == "code" && args.size() > 4) return code(game, args[3], std::stoi(args[4]), args.size() > 5 ? std::stoi(args[5]) : 40);
     if (cmd == "calls" && args.size() > 3)
         return calls(game, static_cast<uint32_t>(std::stoul(args[3], nullptr, 16)), args.size() > 4 ? std::stoi(args[4]) : 20);

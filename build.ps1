@@ -95,7 +95,7 @@ if ($Linux) {
     if ($LASTEXITCODE -ne 0) { throw "linux-x64 publish failed" }
     # Needs g++ and zlib1g-dev inside the default WSL distro.
     $WslRoot = (wsl wslpath -a ($Root -replace '\\', '/')).Trim()
-    wsl --cd $WslRoot -- sh -c "g++ -std=c++17 -O2 -fPIC -shared -fvisibility=hidden -DNEXAS_BUILD_DLL -DHAS_ZLIB -Isrc/OpenNeXAS.Core/include src/OpenNeXAS.Core/src/*.cpp -lz -o build/linux-x64/libnexas_core.so"
+    wsl --cd $WslRoot -- sh -c "g++ -std=c++17 -O2 -fPIC -shared -fvisibility=hidden -DNEXAS_BUILD_DLL -DHAS_ZLIB -Isrc/OpenNeXAS.Core/include -Isrc/OpenNeXAS.Core/third_party src/OpenNeXAS.Core/src/*.cpp -lz -pthread -o build/linux-x64/libnexas_core.so"
     if ($LASTEXITCODE -ne 0) { throw "WSL g++ build failed" }
     Write-Host "Linux: build\linux-x64\OpenNeXAS.Player.Desktop (needs libpulse-simple0 for sound)" -ForegroundColor Green
 }

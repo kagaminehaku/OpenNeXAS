@@ -762,6 +762,11 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::SaveChoicePoint:
     case builtin::SaveChoicePointLater:
         break;
+    case builtin::PlayMovie: // (file, volume, ?): the script waits until it ends (exe 0x8000)
+        scene_.movie_file = S(0);
+        scene_.movie_volume = I(1);
+        if (!scene_.movie_file.empty()) { wait = {WaitKind::Movie, 0}; return true; }
+        break;
     case builtin::IsReplay:
         r_[0] = replay ? 1 : 0;
         break;

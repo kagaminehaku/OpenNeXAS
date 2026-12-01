@@ -174,6 +174,11 @@ int Game::texture(const TextureKey& key) {
 }
 
 Json Game::texture_info(int id) const {
+    if (id == MovieTexture) {
+        Json j = Json::object();
+        j["Movie"] = true;
+        return j;
+    }
     if (id <= 0 || id > static_cast<int>(textures_.size())) return Json();
     const TextureKey& k = textures_[id - 1];
     Json j = Json::object();
@@ -279,6 +284,11 @@ bool Game::can_save() const {
 }
 
 void Game::start_script(const std::string& file, int function) {
+    if (movie_ || movie_loading_.valid()) { // a movie playing or opening is dropped
+        end_movie_quietly_ = true;
+        if (movie_loading_.valid()) movie_loading_.wait(), movie_loading_ = {};
+        if (movie_) end_movie();
+    }
     choice_points_.clear();
     window_hidden_ = false;
     system_bar_ = false;
@@ -345,6 +355,9 @@ void Game::continue_vm(std::optional<int> result) {
         break;
     case WaitKind::SystemMenu:
         open_system_menu(wait.ms);
+        break;
+    case WaitKind::Movie:
+        start_movie(scene.movie_file, scene.movie_volume);
         break;
     case WaitKind::Ended:
         engine_.save_global();
@@ -738,6 +751,7 @@ void Game::step(int dt_ms, bool voice_playing, bool bgm_playing) {
     voice_playing_ = voice_playing;
     bgm_playing_ = bgm_playing;
     if (!engine_.is_open()) return;
+    update_movie();
 
     if (typing_) {
         int64_t elapsed = now_ - type_start_;
@@ -750,6 +764,7 @@ void Game::step(int dt_ms, bool voice_playing, bool bgm_playing) {
         timer_at_ = -1;
         if (waiting_ == WaitKind::Click && waits_for_voice() && !skip_ && voice_playing_) schedule(250);
         else if (waiting_ == WaitKind::Time || waiting_ == WaitKind::Click) continue_vm();
+        else if (waiting_ == WaitKind::Movie && !movie_ && !movie_loading_.valid()) continue_vm(); // no movie to show
         else if (waiting_ == WaitKind::Choice) { // a timed choice ran out: -2, the choices stay
             choices_.clear();
             engine_.vm().resume(-2);
@@ -1055,6 +1070,10 @@ void Game::pointer(int type, double x, double y, int button) {
     pointer_x_ = x;
     pointer_y_ = y;
     if (!engine_.is_open()) return;
+    if (waiting_ == WaitKind::Movie) {
+        if (type == 1) end_movie(); // a click skips the movie
+        return;
+    }
     if (screen_) {
         screen_->pointer(type, x, y, button);
         return;
@@ -1164,6 +1183,10 @@ bool Game::handle_bound_key(const std::string& name) {
 
 void Game::key(const std::string& name, bool down) {
     if (!engine_.is_open()) return;
+    if (waiting_ == WaitKind::Movie) {
+        if (down && (name == "Escape" || name == "Return" || name == "Enter" || name == "Space")) end_movie();
+        return;
+    }
     bool ctrl = name == "LeftCtrl" || name == "RightCtrl";
     bool shift = name == "LeftShift" || name == "RightShift";
     if (!down) {
@@ -1465,9 +1488,105 @@ void Game::draw_overlay(DrawList& list) {
     }
 }
 
+// --- Movies (0x00e) ---
+
+void Game::start_movie(const std::string& file, int volume) {
+    end_movie_quietly_ = false;
+    movie_volume_ = volume;
+    if (skip_) { // the exe does not play them while skipping
+        schedule(1);
+        return;
+    }
+    std::string path = engine_.game_dir();
+    if (!path.empty() && path.back() != '/' && path.back() != '\\') path += '/';
+    path += "Movie/" + file;
+    movie_loading_ = std::async(std::launch::async, [path] { return Movie::open(path); });
+}
+
+void Game::update_movie() {
+    if (movie_loading_.valid() && movie_loading_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        movie_ = movie_loading_.get();
+        if (end_movie_quietly_ || waiting_ != WaitKind::Movie) { // skipped while it was opening
+            movie_.reset();
+            return;
+        }
+        if (!movie_) {
+            status("Cannot play Movie/" + engine_.scene().movie_file);
+            schedule(1);
+            return;
+        }
+        engine_.set_movie_sound(&movie_->wave());
+        movie_start_ = now_;
+        if (!movie_->wave().empty()) {
+            Json j = Json::object();
+            j["Op"] = "play";
+            j["Channel"] = "movie";
+            j["Archive"] = "@movie";
+            j["File"] = engine_.scene().movie_file;
+            j["Volume"] = static_cast<double>(settings_.bgm_volume * movie_volume_ / 100.0);
+            j["Loop"] = false;
+            j["FadeMs"] = 0;
+            request(j);
+        }
+    }
+    if (!movie_) return;
+    movie_->advance(now_ - movie_start_);
+    if (movie_->ended()) end_movie();
+}
+
+void Game::end_movie() {
+    if (movie_loading_.valid()) { // still opening: dropped when it is ready
+        end_movie_quietly_ = true;
+    }
+    if (movie_) {
+        Json j = Json::object();
+        j["Op"] = "stop";
+        j["Channel"] = "movie";
+        j["FadeMs"] = 0;
+        request(j);
+        engine_.set_movie_sound(nullptr);
+        movie_.reset();
+    }
+    movie_start_ = -1;
+    if (waiting_ == WaitKind::Movie) continue_vm();
+}
+
+// Black, and the picture as large as it fits (1280 x 720 → 800 x 450 in the middle).
+void Game::draw_movie(DrawList& list) {
+    fill(list, 0, 0, ScreenWidth, ScreenHeight, 0xFF000000, DrawWorld);
+    if (!movie_ || movie_->serial() == 0) return;
+    double scale = std::min(static_cast<double>(ScreenWidth) / movie_->width(), static_cast<double>(ScreenHeight) / movie_->height());
+    double w = movie_->width() * scale, h = movie_->height() * scale;
+    DrawItem& item = list.add(DrawKind::Sprite);
+    item.texture = MovieTexture;
+    item.flags = DrawWorld;
+    item.sx = 0; item.sy = 0;
+    item.sw = static_cast<float>(movie_->width());
+    item.sh = static_cast<float>(movie_->height());
+    item.x = static_cast<float>((ScreenWidth - w) / 2);
+    item.y = static_cast<float>((ScreenHeight - h) / 2);
+    item.w = static_cast<float>(w);
+    item.h = static_cast<float>(h);
+    item.opacity = 1;
+}
+
+bool Game::movie_frame(const uint8_t** bgra, int* width, int* height, int* serial) const {
+    if (!movie_ || movie_->serial() == 0) return false;
+    *bgra = movie_->bgra().data();
+    *width = movie_->width();
+    *height = movie_->height();
+    *serial = movie_->serial();
+    return true;
+}
+
 const DrawList& Game::draw() {
     list_.clear();
     if (!engine_.is_open()) {
+        draw_overlay(list_);
+        return list_;
+    }
+    if (waiting_ == WaitKind::Movie) {
+        draw_movie(list_);
         draw_overlay(list_);
         return list_;
     }

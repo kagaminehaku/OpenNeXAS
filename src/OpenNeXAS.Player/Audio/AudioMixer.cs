@@ -3,7 +3,8 @@ using NVorbis;
 namespace OpenNeXAS.Player.Audio;
 
 /// <summary>
-/// Software mixer for Ogg Vorbis tracks, output as interleaved 44.1 kHz stereo floats.
+/// Software mixer for Ogg Vorbis tracks and 16-bit PCM WAVE ones (a movie's sound, decoded by the
+/// core), output as interleaved 44.1 kHz stereo floats.
 /// Platform heads pull samples with <see cref="Read"/> from their audio callback.
 /// </summary>
 public sealed class AudioMixer : IDisposable
@@ -17,12 +18,12 @@ public sealed class AudioMixer : IDisposable
     public float MasterVolume { get; set; } = 1f;
 
     /// <summary>Starts a track on a named channel, replacing what was playing there.</summary>
-    public void Play(string channel, byte[] ogg, float volume, bool loop, int fadeInMs = 0)
+    public void Play(string channel, byte[] data, float volume, bool loop, int fadeInMs = 0)
     {
         Track track;
         try
         {
-            track = new Track(ogg, volume, loop, fadeInMs);
+            track = new Track(data, volume, loop, fadeInMs);
         }
         catch (Exception ex)
         {
@@ -94,9 +95,76 @@ public sealed class AudioMixer : IDisposable
 
     public void Dispose() => StopAll();
 
+    /// <summary>Samples as floats in -1..1, interleaved.</summary>
+    private interface ISource : IDisposable
+    {
+        int Channels { get; }
+        int SampleRate { get; }
+        int Read(float[] buffer, int offset, int count);
+        void Rewind();
+    }
+
+    private sealed class VorbisSource(byte[] ogg) : ISource
+    {
+        private readonly VorbisReader _reader = new(new MemoryStream(ogg), true);
+        public int Channels => _reader.Channels;
+        public int SampleRate => _reader.SampleRate;
+        public int Read(float[] buffer, int offset, int count) => _reader.ReadSamples(buffer, offset, count);
+        public void Rewind() => _reader.SamplePosition = 0;
+        public void Dispose() => _reader.Dispose();
+    }
+
+    /// <summary>A RIFF WAVE of 16-bit PCM ("fmt " then "data").</summary>
+    private sealed class WaveSource : ISource
+    {
+        private readonly byte[] _data;
+        private readonly int _start, _end;
+        private int _pos;
+        public int Channels { get; }
+        public int SampleRate { get; }
+
+        public WaveSource(byte[] data)
+        {
+            _data = data;
+            int pos = 12;
+            while (pos + 8 <= data.Length)
+            {
+                string id = System.Text.Encoding.ASCII.GetString(data, pos, 4);
+                int size = BitConverter.ToInt32(data, pos + 4);
+                if (id == "fmt ")
+                {
+                    if (BitConverter.ToInt16(data, pos + 8) != 1 || BitConverter.ToInt16(data, pos + 22) != 16)
+                        throw new InvalidDataException("not 16-bit PCM");
+                    Channels = BitConverter.ToInt16(data, pos + 10);
+                    SampleRate = BitConverter.ToInt32(data, pos + 12);
+                }
+                else if (id == "data")
+                {
+                    _start = pos + 8;
+                    _end = Math.Min(data.Length, _start + size);
+                    break;
+                }
+                pos += 8 + size + (size & 1);
+            }
+            if (Channels <= 0 || SampleRate <= 0 || _end <= _start) throw new InvalidDataException("no PCM data");
+            _pos = _start;
+        }
+
+        public int Read(float[] buffer, int offset, int count)
+        {
+            int n = Math.Min(count, (_end - _pos) / 2);
+            for (int i = 0; i < n; i++, _pos += 2)
+                buffer[offset + i] = (short)(_data[_pos] | (_data[_pos + 1] << 8)) / 32768f;
+            return n;
+        }
+
+        public void Rewind() => _pos = _start;
+        public void Dispose() { }
+    }
+
     private sealed class Track : IDisposable
     {
-        private readonly VorbisReader _reader;
+        private readonly ISource _reader;
         private readonly int _channels;
         private readonly double _step;
         private readonly bool _loop;
@@ -110,9 +178,10 @@ public sealed class AudioMixer : IDisposable
 
         private float _gain, _gainTarget, _gainStep;
 
-        public Track(byte[] ogg, float volume, bool loop, int fadeInMs)
+        public Track(byte[] data, float volume, bool loop, int fadeInMs)
         {
-            _reader = new VorbisReader(new MemoryStream(ogg), true);
+            bool wave = data.Length > 12 && data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F';
+            _reader = wave ? new WaveSource(data) : new VorbisSource(data);
             _channels = Math.Max(1, _reader.Channels);
             _step = (double)_reader.SampleRate / SampleRate;
             _loop = loop;
@@ -174,12 +243,12 @@ public sealed class AudioMixer : IDisposable
         {
             if (_chunkPos >= _chunkLength)
             {
-                _chunkLength = _reader.ReadSamples(_chunk, 0, _chunk.Length);
+                _chunkLength = _reader.Read(_chunk, 0, _chunk.Length);
                 _chunkPos = 0;
                 if (_chunkLength <= 0 && _loop)
                 {
-                    _reader.SamplePosition = 0;
-                    _chunkLength = _reader.ReadSamples(_chunk, 0, _chunk.Length);
+                    _reader.Rewind();
+                    _chunkLength = _reader.Read(_chunk, 0, _chunk.Length);
                 }
                 if (_chunkLength <= 0)
                 {

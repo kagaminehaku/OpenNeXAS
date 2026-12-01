@@ -166,6 +166,10 @@ NEXAS_API int32_t nexas_game_draw(NexasGame* game, const NexasDrawItem** items, 
 NEXAS_API const char* nexas_game_events(NexasGame* game);
 // A texture id → {Archive, File, Keyed, Effect} or {Path, Keyed, Effect}.
 NEXAS_API const char* nexas_game_texture(NexasGame* game, int32_t id);
+// The movie's picture for the texture {"Movie": true}: BGRA, width * 4 bytes a row, valid until the
+// next call into the game; serial changes with the picture. Returns 0 while a movie shows.
+NEXAS_API int32_t nexas_game_movie_frame(NexasGame* game, const uint8_t** bgra, int32_t* width, int32_t* height,
+                                         int32_t* serial);
 // Menu commands ({"Op": "StartScript" | "ToggleAuto" | "ToggleSkip" | "Backlog" | "SaveSlot" |
 // "LoadSlot" | "SkipUnread" | "State" | …}); other operations go to the engine (engine_call.cpp).
 NEXAS_API const char* nexas_game_call(NexasGame* game, const char* request_json);

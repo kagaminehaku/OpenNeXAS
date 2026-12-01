@@ -472,6 +472,17 @@ NEXAS_API int32_t nexas_game_read_file(NexasGame* g, const char* archive, const 
     }
 }
 
+NEXAS_API int32_t nexas_game_movie_frame(NexasGame* g, const uint8_t** bgra, int32_t* width, int32_t* height,
+                                         int32_t* serial) {
+    if (!g || !bgra || !width || !height || !serial) return -1;
+    int w = 0, h = 0, s = 0;
+    if (!g->game.movie_frame(bgra, &w, &h, &s)) return -1;
+    *width = w;
+    *height = h;
+    *serial = s;
+    return 0;
+}
+
 NEXAS_API void nexas_game_rule_blend(NexasGame* g, int32_t rule, int32_t cut, const uint8_t* src, uint8_t* dst, int32_t pixels) {
     if (!g || !src || !dst) return;
     g->game.rule_blend(rule, cut, src, dst, pixels);
