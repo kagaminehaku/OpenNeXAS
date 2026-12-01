@@ -64,9 +64,9 @@ id	name	calls	first file	vm	note
 0x0ae	Background	7211	ACT_A_OP.bin	case	(Visual.dat row, effect, v1, v2, v3)
 0x0af	ClearBackground	16	ACT_A_OP.bin	case	() — exe 0x450310: frees the background sprite, background row (0x632280) = -1
 0x0b0	BackgroundZoom	46	ACT_A_OP.bin	case	(time, sx%, sy%, cx, cy, wait) — exe 0x450340, type 1; cx/cy -999999 = the middle
-0x0b2	BackgroundEffect0b2	4	ACT_A_OP.bin	case	(time, a, wait) — exe 0x450510, type 3
+0x0b2	BackgroundDarken	4	ACT_A_OP.bin	case	(easing<<16 | time, value %, wait) — exe 0x450510: the background sprite drawn with blit 0x10 (colour × value), starting at 100 when it was not; type 3
 0x0b5	WaitBackgroundZoom	23	ACT_A_OP.bin	case	() — type 1
-0x0b7	WaitBackgroundEffect0b2	6	ACT_A_OP.bin	case	() — type 3
+0x0b7	WaitBackgroundDarken	6	ACT_A_OP.bin	case	() — type 3 (0x0b2)
 0x0ba	Transition0ba	41	ACT_A_OP.bin	case	(time, noWait)
 0x0bb	Transition0bb	54	ACT_A_OP.bin	case	(time, noWait)
 0x0bc	Transition0bc	2	System.bin	case	(time, noWait) — exe 0x444570
@@ -92,17 +92,17 @@ id	name	calls	first file	vm	note
 0x0ed	Transition0ed	5	ACT_D_京シナリオ.bin	case	(time, a, b, noWait) — exe 0x4453e0
 0x0ee	Transition0ee	2	ACT_D_京シナリオ.bin	case	(time, a, b, noWait) — exe 0x445420, closes
 0x0f0	WaitTransition	120	ACT_A_OP.bin	case	() — waits for the screen transition (0x80 type 0)
-0x0f2	BackgroundEffect0f2	25	ACT_A_OP.bin	case	(time, value, wait) — exe 0x443560 (background sprite), type 1
+0x0f2	ScreenWhite	25	ACT_A_OP.bin	case	(easing<<16 | time, value %, wait) — exe 0x443560: screen effect type 2 (0x632ce8 +0x14c), the picture under the window whitened by value (blit 0x20, 0x47c0f0); opens the curtain when there is a background
 0x0f5	ScreenShake	557	ACT_A_OP.bin	case	(time, ampX, ampY, period, wait) — exe 0x443f70, type 2
-0x0f6	ScreenEffect0f6	16	ACT_A_OP.bin	case	(time, a, b, c, wait) — exe 0x444000, type 3
+0x0f6	ScreenWave	16	ACT_A_OP.bin	case	(easing<<16 | time, amplitude px, frequency, speed, wait) — exe 0x444000 → 0x4338d0: the picture's rows sway sideways (surface +0xa0); type 3
 0x0f8	ScreenShake0f8	4	ACT_A_OP.bin	case	(time, ampX, ampY, period, wait) — exe 0x444080, type 5; drawn as 0x0f5
-0x0fc	ScreenEffect0fc	2	ACT_A_OP.bin	case	(time, a, b, c, d, wait) — exe 0x444100, type 9
+0x0fc	ScreenBlur	2	ACT_A_OP.bin	case	(easing<<16 | time, pattern 0-4, strength %, distance px, copies, wait) — exe 0x444100 → 0x4344d0: copies of the picture shifted along the pattern's directions (0x47cf3f, table 0x57d678); type 9
 0x0ff	ScreenZoom0ff	6	ACT_A_OP.bin	case	(time, sx%, sy%, cx, cy, wait) — exe 0x4441a0 → 0x434ac0, type 0xc
 0x101	ScreenTurn	5	ACT_B_百代シナリオ.bin	case	(time, yaw°, pitch°, wait) — exe 0x444260 → 0x434fa0, type 0xe
 0x102	ScreenEffect102	1	ACT_A_OP.bin	case	(time, a, wait) — exe 0x4442d0, type 0xf
 0x105	ScreenScroll	3	ACT_A_OP.bin	case	(time, x, y, wait) — exe 0x4354c0, type 0x10: offset of the whole picture
-0x10b	WaitBackgroundEffect0f2	1	ACT_A_OP.bin	case	() — type 1 (0x0f2)
-0x10d	WaitScreenEffect3	2	ACT_D_京シナリオ.bin	case	() — type 3 (0x0f6)
+0x10b	WaitScreenWhite	1	ACT_A_OP.bin	case	() — type 1 (0x0f2)
+0x10d	WaitScreenWave	2	ACT_D_京シナリオ.bin	case	() — type 3 (0x0f6)
 0x116	WaitScreenZoom0ff	2	ACT_A_OP.bin	case	() — type 0xc (0x0ff)
 0x11a	WaitScreenScroll	2	ACT_A_OP.bin	case	() — type 0x10 (0x105)
 0x120	ShowStand	47276	ACT_A_OP.bin	case	(slot, row, ?, time, noWait, effect, v1, v2, v3) — exe 0x44b1e0

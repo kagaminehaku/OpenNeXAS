@@ -21,6 +21,13 @@ enum class DrawKind : int32_t {
     GroupEnd = 4,
 };
 
+// A sprite's aux: how the exe's Direct3D draw (0x5177c0) puts it on the screen, with v = opacity:
+//   0x80 (and 0): alpha v (the frontend keeps the picture's own alpha too)
+//   0x10: opaque, colour × v (texture × diffuse v, blending off)
+//   0x20: opaque, then a white quad at alpha v over it
+//   0x100: added: dst + src × v (SRCALPHA, ONE)
+//   0x200: subtracted (not drawn differently yet)
+//   0x100000: 0x80, then 0x100, both at v
 enum DrawFlags : int32_t {
     DrawWorld = 1,    // part of the game world (thumbnails, screenshots draw only these)
     DrawBold = 2,     // text: bold
@@ -44,7 +51,7 @@ struct DrawItem {
     uint32_t color3 = 0xFF000000;          // text: outline colour
     float outline = 0;                     // text: outline width
     float clip_x = 0, clip_y = 0, clip_w = 0, clip_h = 0; // clip_w <= 0: none
-    int32_t aux = 0, aux2 = 0;
+    int32_t aux = 0, aux2 = 0;             // sprite: aux = the exe's blit flag (DrawItem blit below)
 };
 #pragma pack(pop)
 

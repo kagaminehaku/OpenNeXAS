@@ -195,6 +195,43 @@ zoom (+0x1a4, 100 %), 55-56 the eye point (+0x1c0, +0x1dc: 400, 150), 57 on angl
 360). The eye point is those counters plus the scene group's +0xa4 / +0xa8, zeroed by the base
 constructor 0x47b0a0. マジこい！ puts two stands at another depth (150 and 75).
 
+**Fade modes.** 0x064 / 0x13a (layer, easing<<16 | time, mode, value %, queued, wait) set the
+sprite's blit flag (+0xcc, stands start at 0x80) from the mode: 0, 0x10, 0x20, 0x80, 0x100,
+0x200, 0x100000 for 0-6 (0x448947), and fade the value (counter +0x544) to value × 256 / 100.
+The sprite is drawn with that flag at the value (0x473cc0 → surface +0x30 → +0x2c; flags
+0x10000000 / 0x20000000 from +0x154 mirror it). The Direct3D draw (0x5177c0, SetTexture /
+ALPHABLENDENABLE / SRCBLEND / DESTBLEND at 0x5169e0, alpha argument and operation at 0x516940):
+0x80 SRCALPHA / INVSRCALPHA at v; 0x10 blending off, colour × v; 0x20 blending off, then an
+untextured white quad at alpha v; 0x100 SRCALPHA / ONE at v (min 255); 0x100000 the 0x80 draw,
+then the 0x100 one. マジこい！ uses 2 and 4 to flash buttons (CharSelect.bin, System.bin function
+4) and 6 to fade stands out (7 calls). The player draws them in `GameCanvas.DrawSprite` (aux).
+
+**Screen effects.** The camera object 0x632ce8 keeps one screen effect (+0x14c): 0xf1 type 1,
+0x0f2 type 2, 0xf3 type 9, 0xf4 type 10, each with counters +0x150 / +0x16c / +0x188. The main
+draw (0x47c0a4) turns it into a blit flag for the world picture (drawn again over the screen
+before the second pass, so the message window is not touched): type 1 0x10 at the value while
+below 256, type 2 0x20 at the value while above 0, type 9 0x400 with the colour of the three
+counters unless all are 255, type 10 0x800 with the colour unless all are 0. マジこい！ uses only
+0x0f2 (white flashes, value %; 100 is 256, which the Direct3D 0x20 draw turns into alpha 0 —
+the player draws it white as the software blit 0x174 does). 0x0f2 also opens the curtain when
+there is a background (0x44356e). 0x0b2 (time, value %, wait; 0x450510) gives the background
+sprite blit 0x10 (starting at 256 when it had another) and fades its value; a new background
+resets it (0x4500e1).
+
+**0x0f6 and 0x0fc** are read by the main draw (0x47c2c7 …) with a dozen other counters of
+0x632ce8 that make the world picture be drawn again in pieces (0x47cc21 …): 0x0fc (time,
+pattern, strength %, distance, copies; 0x4344d0: +0x4e0 at once, counters +0x4e4 × 256 / 100,
++0x500, +0x51c) draws it, then for k = 1 … copies each direction of the pattern (table 0x57d678:
+0 the four diagonals, 1 all eight and the centre, 2 the four sides, 3 left / right, 4 up / down)
+again moved by k · distance / (copies + 1) with blit 0x80 at strength - (k - 1) · strength /
+(copies + 1) (0x47d13c). 0x0f6 (time, amplitude, frequency, speed; 0x4338d0: counters +0x370,
++0x38c, +0x3a8 at once) then redraws it row by row through surface +0xa0 (0x510260, arguments
+pushed at 0x47d3ff): row y shifted by (cos[(phase + 8 · frequency · y) & 0xffff] · amplitude +
+0x200) >> 10 and stretched over the width plus the amplitude on each side; the phase +0x3ac moves
+by speed << 6 every frame (0x4277d1). Surface +0xac (0x50ffc0) is the column twin; both take a
+second wave on the source rows / columns and a random jitter (MSVC rand, seed 0x57c4a4) that
+マジこい！ never sets. `Game::screen_blend` does both.
+
 ## Not from the exe yet
 
 Measured against screenshots of the original, or not understood; each is a task:
@@ -208,13 +245,19 @@ Measured against screenshots of the original, or not understood; each is a task:
 - `@w` units, image effects 4 and 10, the hover callback (System.bin function 4).
 - The fade-in time of 0x180 PlayBgm is taken in 1/100 s like the fades read in the exe (0x182
   0x41c8d0, 0x184 0x41c940, 0x177 0x4204d0); the BGM constructor's own conversion is not traced.
-- The draw groups (see "Draw order"): every sprite is drawn in the one pass; a 0x40 layer
-  (System.bin function 8) is not yet drawn outside the screen zoom and moved by the camera.
-- 0x064 / 0x13a (layer, time, mode, value, queued, wait) set the sprite's blit flag (+0xcc) from
-  the mode: 0, 0x10, 0x20, 0x80, 0x100, 0x200, 0x100000 for 0-6 (0x448947), and fade the value
-  (counter +0x544) to value × 256 / 100. OpenNeXAS draws every mode as mode 3 (0x80, an alpha
-  fade); マジこい！ also uses 2 (towards white, 6 calls), 4 (added, 4) and 6 on stands (7). How the
-  flags combine with a sprite's own alpha (the +0x154 flag ORed in at 0x473cc6) is not read.
+- The draw groups (see "Draw order"): every sprite is drawn in the one pass. A 0x40 layer (the
+  title buttons, System.bin function 2 → 8, flags 0x49) belongs in the second pass at (0x57eed4,
+  0x57eed8) minus +0xe4 / +0xe8 (camera parallax off with flag 8); those offsets come from
+  0x427310 (bits 0x1000 / 0x2000), and where the transitions' group 1 is drawn is not read.
+- Sprite effects not drawn: 0x05c (layer, 0x447f70), 0x134 (stand, 0x44d060 → sprite 0x477dd0:
+  +0x400 kind, counters +0x40c / +0x428, +0x444) and 0x139 (0x44d6f0) drive the sprite's own
+  waves, drawn through surface +0xc0 / +0xcc (sprite draw 0x474087); not followed yet.
+- 0x102's effect (+0x2d8 below 256, with +0x2f4, +0x310, angle +0x32c) is not read: マジこい！'s
+  only call, (50, 0, 0), sets +0x2d8 to 256, which draws nothing (0x103 with all its arguments
+  is never called).
+- 0x064 / 0x13a: the exe's Direct3D draw (0x5177c0) takes only the opacity v as alpha for
+  0x80 / 0x20 / 0x100 / 0x100000 (texture stage alpha = diffuse), where the player keeps the
+  picture's own alpha as well; 0x200 (subtract) and 0 (copy) are drawn as 0x80.
 - The depth counter's own animation (sprite 0x4771e0) is not driven by any builtin found.
 - 3D turns (0x058, 0x12e, 0x130, 0x101) are drawn flat: width × |cos yaw|, height × |cos pitch|.
 - CTurnFade (0x0e7 / 0x0e8, draw 0x497f70) is drawn flat like the other 3D turns; its angle,

@@ -142,9 +142,9 @@ constexpr uint32_t JumpFwd38 = 59;
     /* The background sprite (0x64110c, made again by every 0x0ae): zoom and effects (0x100), waited for by 0x0b5 / 0x0b7. */                                      \
     X(ClearBackground, 0x0af)        /* () — exe 0x450310: frees the background sprite, background row (0x632280) = -1 */                                          \
     X(BackgroundZoom, 0x0b0)         /* (time, sx%, sy%, cx, cy, wait) — exe 0x450340, type 1; cx/cy -999999 = the middle */                                       \
-    X(BackgroundEffect0b2, 0x0b2)    /* (time, a, wait) — exe 0x450510, type 3 */                                                                                  \
+    X(BackgroundDarken, 0x0b2)       /* (easing<<16 | time, value %, wait) — exe 0x450510: the background sprite drawn with blit 0x10 (colour × value), starting at 100 when it was not; type 3 */                                                       \
     X(WaitBackgroundZoom, 0x0b5)     /* () — type 1 */                                                                                                             \
-    X(WaitBackgroundEffect0b2, 0x0b7) /* () — type 3 */                                                                                                            \
+    X(WaitBackgroundDarken, 0x0b7)   /* () — type 3 (0x0b2) */                                                                                                                                                                                           \
     /* Screen transitions (time, …, noWait), 0x80 type 0: noWait 0 = the script waits. */                                                                          \
     /* Opening to the new picture: 0x0ba 0x0bc 0x0c0 0x0c3 0x0cf 0x0d6 0x0dc 0x0e0-0x0e5 0x0e7 0x0eb 0x0ed; */                                                     \
     /* closing to black (0x6311b8 = 1): 0x0bb 0x0c4 0x0d0 0x0d7 0x0e1 0x0e8 0x0ec 0x0ee. */                                                                              \
@@ -175,17 +175,17 @@ constexpr uint32_t JumpFwd38 = 59;
     X(Transition0ee, 0x0ee)          /* (time, a, b, noWait) — exe 0x445420, closes */                                                                             \
     X(WaitTransition, 0x0f0)         /* () — waits for the screen transition (0x80 type 0) */                                                                      \
     /* Screen effects (time, …, wait), 0x80 + type: the last argument set = the script waits. */                                                                   \
-    X(BackgroundEffect0f2, 0x0f2)    /* (time, value, wait) — exe 0x443560 (background sprite), type 1 */                                                          \
+    X(ScreenWhite, 0x0f2)            /* (easing<<16 | time, value %, wait) — exe 0x443560: screen effect type 2 (0x632ce8 +0x14c), the picture under the window whitened by value (blit 0x20, 0x47c0f0); opens the curtain when there is a background */ \
     X(ScreenShake, 0x0f5)            /* (time, ampX, ampY, period, wait) — exe 0x443f70, type 2 */                                                                 \
-    X(ScreenEffect0f6, 0x0f6)        /* (time, a, b, c, wait) — exe 0x444000, type 3 */                                                                            \
+    X(ScreenWave, 0x0f6)             /* (easing<<16 | time, amplitude px, frequency, speed, wait) — exe 0x444000 → 0x4338d0: the picture's rows sway sideways (surface +0xa0); type 3 */                                                                 \
     X(ScreenShake0f8, 0x0f8)         /* (time, ampX, ampY, period, wait) — exe 0x444080, type 5; drawn as 0x0f5 */                                                 \
-    X(ScreenEffect0fc, 0x0fc)        /* (time, a, b, c, d, wait) — exe 0x444100, type 9 */                                                                         \
+    X(ScreenBlur, 0x0fc)             /* (easing<<16 | time, pattern 0-4, strength %, distance px, copies, wait) — exe 0x444100 → 0x4344d0: copies of the picture shifted along the pattern's directions (0x47cf3f, table 0x57d678); type 9 */            \
     X(ScreenZoom0ff, 0x0ff)          /* (time, sx%, sy%, cx, cy, wait) — exe 0x4441a0 → 0x434ac0, type 0xc */                                                      \
     X(ScreenTurn, 0x101)             /* (time, yaw°, pitch°, wait) — exe 0x444260 → 0x434fa0, type 0xe */                                                          \
     X(ScreenEffect102, 0x102)        /* (time, a, wait) — exe 0x4442d0, type 0xf */                                                                                \
     X(ScreenScroll, 0x105)           /* (time, x, y, wait) — exe 0x4354c0, type 0x10: offset of the whole picture */                                               \
-    X(WaitBackgroundEffect0f2, 0x10b) /* () — type 1 (0x0f2) */                                                                                                    \
-    X(WaitScreenEffect3, 0x10d)      /* () — type 3 (0x0f6) */                                                                                                     \
+    X(WaitScreenWhite, 0x10b)        /* () — type 1 (0x0f2) */                                                                                                                                                                             \
+    X(WaitScreenWave, 0x10d)         /* () — type 3 (0x0f6) */                                                                                                                                                                                           \
     X(WaitScreenZoom0ff, 0x116)      /* () — type 0xc (0x0ff) */                                                                                                   \
     X(WaitScreenScroll, 0x11a)       /* () — type 0x10 (0x105) */                                                                                                  \
     /* Stands: show/hide (…, noWait) wait when noWait is 0; motions (…, wait) when the last */                                                                     \

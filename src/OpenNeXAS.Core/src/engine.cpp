@@ -317,6 +317,7 @@ Json Engine::layer_to_json(const ImageLayer& l) {
     j["Opacity"] = l.opacity;
     j["FadeMs"] = l.fade_ms;
     j["FadeEasing"] = l.fade_easing;
+    j["Blit"] = l.blit;
     j["MoveMs"] = l.move_ms;
     j["Easing"] = l.easing;
     j["ScaleX"] = l.scale_x;
@@ -345,6 +346,7 @@ ImageLayer Engine::layer_from_json(const Json& j) {
     l.opacity = j["Opacity"].as_double(1);
     l.fade_ms = j["FadeMs"].as_int();
     l.fade_easing = j["FadeEasing"].as_int();
+    l.blit = j["Blit"].as_int(0x80);
     l.move_ms = j["MoveMs"].as_int();
     l.easing = j["Easing"].as_int();
     l.scale_x = j["ScaleX"].as_double(1);
@@ -430,6 +432,7 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
         layer.effect = s.effect;
         layer.pulse = s.pulse;
         layer.depth = s.depth;
+        layer.blit = s.blit;
         result.emplace_back(s.slot, layer);
     }
     return result;
@@ -1084,6 +1087,7 @@ Json Engine::capture(bool at_choice) {
         sj["Effect"] = effect_to_json(st.effect);
         sj["Pulse"] = pulse_to_json(st.pulse);
         sj["Depth"] = st.depth;
+        sj["Blit"] = st.blit;
         stands_json.push_back(sj);
     }
     sc["Stands"] = stands_json;
@@ -1169,6 +1173,7 @@ bool Engine::restore(const Json& save) {
                          st.has("Effect") ? effect_from_json(st["Effect"]) : ImageEffect{}};
         if (st.has("Pulse")) state.pulse = pulse_from_json(st["Pulse"]);
         state.depth = st["Depth"].as_int(100);
+        state.blit = st["Blit"].as_int(0x80);
         scene_.stands[state.slot] = state;
     }
     for (const auto& [slot, o] : sc["StandOffsets"].members())

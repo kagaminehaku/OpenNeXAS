@@ -90,6 +90,7 @@ struct StandState {
     ImageEffect effect;
     int alpha_ms = 0; // time of the last opacity change by 0x13a
     int alpha_easing = 0; // its easing (see ImageLayer::fade_easing)
+    int blit = 0x80;      // 0x13a's mode as a blit flag (see ImageLayer::blit)
     Pulse pulse;      // 0x13b
     // 0x121's fifth argument, % (0x120: 100), kept while the slot is filled (0x44b217): the
     // sprite's depth counter +0x240 (× 256 / 100), which sets its scale (0x473a8e) and its
@@ -114,6 +115,9 @@ struct ImageLayer {
     // 0x064's easing: its time with 0x10000 accelerates, 0x20000 decelerates (sprite 0x478544
     // compares the high half to each exactly).
     int fade_easing = 0;
+    // The blit flag the sprite is drawn with (+0xcc): 0x064's mode 0-6 picks 0, 0x10, 0x20, 0x80,
+    // 0x100, 0x200, 0x100000 (0x448947); stands start at 0x80 (0x4217f0). Its opacity is the value.
+    int blit = 0x80;
     double scale_x = 1, scale_y = 1;
     int scale_ms = 0;
     double angle = 0;   // degrees, around the layer's position (0x055 / 0x056)
@@ -192,6 +196,23 @@ struct ScreenView {
     int scroll_ms = 0;
     double bg_zoom_x = 1, bg_zoom_y = 1, bg_cx = 400, bg_cy = 300; // the background alone (0x0b0)
     int bg_zoom_ms = 0;
+    // 0x0f2: the picture whitened by this much (0-1, screen effect type 2: blit flag 0x20 at the
+    // counter +0x150 when it is above 0, 0x47c0f0), over its time and easing.
+    double white = 0;
+    int white_ms = 0, white_easing = 0;
+    // 0x0b2: the background sprite's blit flag (0 until 0x0b2 makes it 0x10, colour × value;
+    // a new background resets it, 0x4500e1) and its value 0-1 over its time and easing.
+    int bg_blit = 0;
+    double bg_value = 1;
+    int bg_value_ms = 0, bg_value_easing = 0;
+    // 0x0f6: rows of the picture swaying sideways (0x4338d0: counters +0x370 amplitude px and
+    // +0x38c speed, +0x3a8 frequency at once), over its time and easing.
+    int wave_amp = 0, wave_freq = 0, wave_speed = 0;
+    int wave_ms = 0, wave_easing = 0;
+    // 0x0fc: copies of the picture shifted along a pattern's directions (0x4344d0: +0x4e0 pattern
+    // at once, counters +0x4e4 strength %, +0x500 distance px, +0x51c copies), over time / easing.
+    int blur_pattern = 0, blur_strength = 0, blur_distance = 0, blur_copies = 0;
+    int blur_ms = 0, blur_easing = 0;
 };
 
 // What the script has put on screen, independent of any UI toolkit.

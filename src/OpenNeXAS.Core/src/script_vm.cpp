@@ -22,6 +22,12 @@ static int fade_easing(int time) {
     return high == 0x10000 ? 1 : high == 0x20000 ? 2 : 0;
 }
 
+// 0x064 / 0x13a's mode → the sprite's blit flag (table at 0x448947; other modes read past it).
+static int fade_blit(int mode) {
+    static const int table[] = {0, 0x10, 0x20, 0x80, 0x100, 0x200, 0x100000};
+    return mode >= 0 && mode < 7 ? table[mode] : 0x80;
+}
+
 static std::string hex(uint32_t v) {
     char buf[16];
     snprintf(buf, sizeof(buf), "%x", v);
@@ -438,6 +444,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
             it->second.opacity = std::clamp(I(3), 0, 100) / 100.0;
             it->second.fade_ms = time_ms(I(1));
             it->second.fade_easing = fade_easing(I(1));
+            it->second.blit = fade_blit(I(2));
         }
         if (start_effect(Busy::Layer, I(0), 0x10, time_ms(I(1)), I(5) != 0, wait)) return true;
         break;
@@ -649,28 +656,70 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         scene_.screen.scroll_ms = time_ms(I(0));
         if (start_effect(Busy::Screen, 0, 0x10, time_ms(I(0)), I(3) != 0, wait)) return true;
         break;
+    case builtin::ScreenWhite: {
+        // exe 0x443560: screen effect type 2 at value % (counter +0x150, × 256 / 100); a picture
+        // under the curtain (background row 0x632280 ≥ 0) opens it (0x6311b8 = 0).
+        if (scene_.background_row >= 0) scene_.curtain_closed = false;
+        scene_.screen.white = std::max(0, I(1)) / 100.0;
+        scene_.screen.white_ms = time_ms(I(0));
+        scene_.screen.white_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0; // bits (0x4435fe)
+        if (start_effect(Busy::Screen, 0, 1, time_ms(I(0)), n > 0 && I(n - 1) != 0, wait)) return true;
+        break;
+    }
+    case builtin::ScreenWave: {
+        // exe 0x444000 → 0x4338d0 (time, amplitude px, frequency, speed, wait): the amplitude and
+        // speed counters go to their values (easing: the time's 0x10000 / 0x20000 bits), the
+        // frequency is set at once.
+        ScreenView& v = scene_.screen;
+        v.wave_amp = I(1);
+        v.wave_freq = I(2);
+        v.wave_speed = I(3);
+        v.wave_ms = time_ms(I(0));
+        v.wave_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0;
+        if (start_effect(Busy::Screen, 0, 3, v.wave_ms, n > 0 && I(n - 1) != 0, wait)) return true;
+        break;
+    }
+    case builtin::ScreenBlur: {
+        // exe 0x444100 → 0x4344d0 (time, pattern, strength %, distance px, copies, wait): the
+        // pattern is set at once, the other three are counters (easing: the time's bits).
+        ScreenView& v = scene_.screen;
+        v.blur_pattern = I(1);
+        v.blur_strength = I(2);
+        v.blur_distance = I(3);
+        v.blur_copies = I(4);
+        v.blur_ms = time_ms(I(0));
+        v.blur_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0;
+        if (start_effect(Busy::Screen, 0, 9, v.blur_ms, n > 0 && I(n - 1) != 0, wait)) return true;
+        break;
+    }
     // Not drawn yet: only their time.
-    case builtin::BackgroundEffect0f2:
-    case builtin::ScreenEffect0f6:
-    case builtin::ScreenEffect0fc:
     case builtin::ScreenEffect102: {
-        int type = id == builtin::BackgroundEffect0f2 ? 1 : id == builtin::ScreenEffect0f6 ? 3 : id == builtin::ScreenEffect0fc ? 9 : 0xf;
+        int type = 0xf;
         if (start_effect(Busy::Screen, 0, type, time_ms(I(0)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
     }
-    case builtin::WaitBackgroundEffect0f2:
-    case builtin::WaitScreenEffect3:
+    case builtin::WaitScreenWhite:
+    case builtin::WaitScreenWave:
     case builtin::WaitScreenZoom0ff:
     case builtin::WaitScreenScroll: {
-        int type = id == builtin::WaitBackgroundEffect0f2 ? 1 : id == builtin::WaitScreenEffect3 ? 3 : id == builtin::WaitScreenZoom0ff ? 0xc : 0x10;
+        int type = id == builtin::WaitScreenWhite ? 1 : id == builtin::WaitScreenWave ? 3 : id == builtin::WaitScreenZoom0ff ? 0xc : 0x10;
         if (wait_effects(Busy::Screen, 0, type, false, wait)) return true;
         break;
     }
-    case builtin::BackgroundEffect0b2:
-        if (start_effect(Busy::Zoom, 0, 3, time_ms(I(0)), n > 0 && I(n - 1) != 0, wait)) return true;
+    case builtin::BackgroundDarken: {
+        // exe 0x450510: the background sprite's blit becomes 0x10 at full value if it was not,
+        // then its value fades to value % (sprite 0x478530: easing when the time's high half is
+        // exactly 0x10000 / 0x20000).
+        ScreenView& v = scene_.screen;
+        v.bg_blit = 0x10; // Game starts it at full value when it changes
+        v.bg_value = std::max(0, I(1)) / 100.0;
+        v.bg_value_ms = time_ms(I(0));
+        v.bg_value_easing = fade_easing(I(0));
+        if (start_effect(Busy::Zoom, 0, 3, v.bg_value_ms, n > 0 && I(n - 1) != 0, wait)) return true;
         break;
+    }
     case builtin::WaitBackgroundZoom:
-    case builtin::WaitBackgroundEffect0b2:
+    case builtin::WaitBackgroundDarken:
         if (wait_effects(Busy::Zoom, 0, id == builtin::WaitBackgroundZoom ? 1 : 3, false, wait)) return true;
         break;
 
@@ -737,6 +786,9 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         // a new background sprite: not zoomed (0x0b0)
         scene_.screen.bg_zoom_x = scene_.screen.bg_zoom_y = 1;
         scene_.screen.bg_zoom_ms = 0;
+        scene_.screen.bg_blit = 0; // and drawn as it is (0x4500e1)
+        scene_.screen.bg_value = 1;
+        scene_.screen.bg_value_ms = 0;
         scene_.background_effect = effect_args(1);
         global_.seen_visuals.insert(I(0));
         log("bg " + std::to_string(I(0)));
@@ -837,6 +889,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
             it->second.opacity = std::clamp(I(3), 0, 100) / 100.0;
             it->second.alpha_ms = time_ms(I(1));
             it->second.alpha_easing = fade_easing(I(1));
+            it->second.blit = fade_blit(I(2));
         }
         if (start_effect(Busy::Stand, I(0), 0xe, time_ms(I(1)), I(5) != 0, wait)) return true;
         break;

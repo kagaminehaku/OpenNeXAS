@@ -67,6 +67,7 @@ public:
     // transition's picture `pic` and, for CCrossFade, the group named by the item's length, `old`.
     void transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t* old, uint8_t* dst, int pixels);
     static constexpr int ExeBlend = 0x40000000;
+    static constexpr int BlendScreen = 10; // 0x0fc / 0x0f6 on the world picture, next to SceneState's transitions
 
     // --- Used by the screens ---
     int64_t now() const { return now_; }
@@ -268,13 +269,19 @@ private:
     std::vector<uint8_t> wave_frame_; // CWaveFade keeps the pixels it does not write between frames
     int wave_for_ = 0;
     void wave_blend(int mode, int cut, int amp_arg, int freq, const uint8_t* pic, uint8_t* dst, int n);
+    void screen_blend(int phase, const uint8_t* pic, uint8_t* dst, int n);
     int64_t shake_start_ = -1;
     int shake_ms_ = 0, shake_ax_ = 0, shake_ay_ = 0, shake_period_ = 16;
     // The whole picture (SceneState::screen): zoom around (cx, cy), 3D turn, offset.
     struct ScreenTweens {
-        Tween zoom_x, zoom_y, yaw, pitch, dx, dy, bg_zoom_x, bg_zoom_y;
+        Tween zoom_x, zoom_y, yaw, pitch, dx, dy, bg_zoom_x, bg_zoom_y, white, bg_value, wave_amp, wave_speed;
+        Tween blur_strength, blur_distance, blur_copies; // 0x0fc
+        int blur_pattern = 0;
+        int bg_blit = 0;
+        int wave_freq = 0, wave_phase = 0; // 0x0f6: +0x3a8, +0x3ac
+        int64_t wave_frame = 0;            // the 1/60 s frames the phase has advanced through
         double cx = 400, cy = 300, bg_cx = 400, bg_cy = 300;
-        ScreenTweens() { zoom_x.set(1); zoom_y.set(1); bg_zoom_x.set(1); bg_zoom_y.set(1); }
+        ScreenTweens() { zoom_x.set(1); zoom_y.set(1); bg_zoom_x.set(1); bg_zoom_y.set(1); bg_value.set(1); }
     } view_;
     bool curtain_ = false;
     uint32_t curtain_color_ = 0; // 0xRRGGBB

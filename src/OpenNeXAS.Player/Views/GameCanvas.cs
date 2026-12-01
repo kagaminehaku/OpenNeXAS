@@ -137,8 +137,47 @@ public sealed class GameCanvas : Control
         if (src.Width <= 0 || src.Height <= 0) return;
         using var clip = PushItemClip(ctx, item);
         using var rotate = Rotate(ctx, item);
+        var dest = new Rect(item.X, item.Y, item.W, item.H);
+        double v = Math.Min(1.0, item.Opacity);
+        // aux = the exe's blit flag (draw.h): how the picture meets the screen at opacity v.
+        switch (item.Aux)
+        {
+            case 0x10: // opaque, colour × v
+            case 0x20: // opaque, then white at v
+                ctx.DrawImage(bitmap, src, dest);
+                Tint(ctx, bitmap, src, dest, item.Aux == 0x10 ? Colors.Black : Colors.White, item.Aux == 0x10 ? 1 - v : v);
+                return;
+            case 0x100: // added at v
+                DrawPlus(ctx, bitmap, src, dest, v);
+                return;
+            case 0x100000: // alpha v, then added at v
+                using (ctx.PushOpacity(v)) ctx.DrawImage(bitmap, src, dest);
+                DrawPlus(ctx, bitmap, src, dest, v);
+                return;
+        }
         using var opacity = item.Opacity < 1 ? ctx.PushOpacity(item.Opacity) : (IDisposable?)null;
-        ctx.DrawImage(bitmap, src, new Rect(item.X, item.Y, item.W, item.H));
+        ctx.DrawImage(bitmap, src, dest);
+    }
+
+    private static void DrawPlus(DrawingContext ctx, Bitmap bitmap, Rect src, Rect dest, double v)
+    {
+        using var mode = ctx.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BitmapBlendingMode.Plus });
+        using var opacity = ctx.PushOpacity(v);
+        ctx.DrawImage(bitmap, src, dest);
+    }
+
+    // A colour at the given strength over the picture, where the picture is (its own alpha as the mask).
+    private static void Tint(DrawingContext ctx, Bitmap bitmap, Rect src, Rect dest, Color color, double strength)
+    {
+        if (strength <= 0) return;
+        var mask = new ImageBrush(bitmap)
+        {
+            SourceRect = new RelativeRect(src, RelativeUnit.Absolute),
+            DestinationRect = new RelativeRect(dest, RelativeUnit.Absolute),
+            Stretch = Stretch.Fill,
+        };
+        using var masked = ctx.PushOpacityMask(mask, dest);
+        ctx.FillRectangle(new SolidColorBrush(color, strength), dest);
     }
 
     private static void DrawFill(DrawingContext ctx, in DrawItem item)

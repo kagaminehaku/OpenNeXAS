@@ -500,6 +500,30 @@ void Game::present() {
     follow(view_.bg_zoom_y, sv.bg_zoom_y, sv.bg_zoom_ms);
     view_.bg_cx = sv.bg_cx;
     view_.bg_cy = sv.bg_cy;
+    if (view_.bg_blit != sv.bg_blit) { // 0x0b2 switches the sprite at full value (0x450588)
+        view_.bg_blit = sv.bg_blit;
+        view_.bg_value.set(1);
+    }
+    if (view_.bg_value.to != sv.bg_value) {
+        if (fast() || sv.bg_value_ms <= 0) view_.bg_value.set(sv.bg_value);
+        else view_.bg_value.go(sv.bg_value, now_, sv.bg_value_ms, sv.bg_value_easing);
+    }
+    auto follow_eased = [&](Tween& t, double target, int ms, int easing) {
+        if (t.to == target) return;
+        if (fast() || ms <= 0) t.set(target);
+        else t.go(target, now_, ms, easing);
+    };
+    follow_eased(view_.wave_amp, sv.wave_amp, sv.wave_ms, sv.wave_easing);
+    follow_eased(view_.wave_speed, sv.wave_speed, sv.wave_ms, sv.wave_easing);
+    view_.wave_freq = sv.wave_freq;
+    follow_eased(view_.blur_strength, sv.blur_strength * 256 / 100, sv.blur_ms, sv.blur_easing); // × 256 / 100 (0x444100)
+    follow_eased(view_.blur_distance, sv.blur_distance, sv.blur_ms, sv.blur_easing);
+    follow_eased(view_.blur_copies, sv.blur_copies, sv.blur_ms, sv.blur_easing);
+    view_.blur_pattern = sv.blur_pattern;
+    if (view_.white.to != sv.white) {
+        if (fast() || sv.white_ms <= 0) view_.white.set(sv.white);
+        else view_.white.go(sv.white, now_, sv.white_ms, sv.white_easing);
+    }
     curtain_ = scene.curtain_closed;
     curtain_color_ = scene.curtain_color;
     if (starting) begin_transition(*starting, std::move(before));
@@ -804,6 +828,10 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
         dst[i * 4 + 2] = static_cast<uint8_t>(r);
         dst[i * 4 + 3] = 255;
     };
+    if (kind == BlendScreen) {
+        screen_blend(cut, pic, dst, n);
+        return;
+    }
     switch (kind) {
     case SceneState::TransitionFade: {
         // CFade (draw 0x495b60): mode 0 flag 0x10 at the counter, 1 flag 0x20 at 256 - counter,
@@ -1042,6 +1070,62 @@ const ExeTrig& exe_trig() {
 // The pixel is darkened by p (black modes, as flag 0x10) or whitened by p (white modes, as 0x20);
 // when the source falls outside the picture the screen keeps the pixel it had — the first frame
 // is black (mode 0), white (1) or the screen before (2, 3).
+// 0x0fc (0x47cf3f): with copies d, distance c, strength b (× 256 / 100) and pattern a ≤ 4, the
+// picture is drawn, then for k = 1 … d and each direction (x, y) of the pattern's list (table
+// 0x57d678, ten pairs per pattern, ended by -999) again moved by -(x, y) × (k · c / (d + 1)) with
+// blit 0x80 at b - (k - 1) · b / (d + 1) (where the copy covers the screen). Then 0x0f6 (surface
+// +0xa0, 0x510260, rows, same-size pictures): row y is the picture's row y stretched over
+// x0 = -dx - a … W - dx + a (a = amplitude, the strip's margin), dx = (cos[(phase + 8 · frequency
+// · y) & 0xffff] · a + 0x200) >> 10; the stretch blit (0x51e320) takes pixel i of the strip from
+// source i × W / (W + 2a). The other row and column waves the exe has there (counters +0x3b0 …
+// +0x4c4) are not used by マジこい！.
+void Game::screen_blend(int phase, const uint8_t* pic, uint8_t* dst, int n) {
+    static const int patterns[5][10][2] = {
+        {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}, {-999, -999}},
+        {{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {0, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}, {-999, -999}},
+        {{0, -1}, {-1, 0}, {0, 1}, {1, 0}, {-999, -999}},
+        {{-1, 0}, {1, 0}, {-999, -999}},
+        {{0, -1}, {0, 1}, {-999, -999}},
+    };
+    const int w = ScreenWidth, h = std::min(ScreenHeight, n / ScreenWidth);
+    std::vector<uint8_t> blurred;
+    const uint8_t* src = pic;
+    int pattern = view_.blur_pattern, b = static_cast<int>(view_.blur_strength.at(now_));
+    int c = static_cast<int>(view_.blur_distance.at(now_)), count = static_cast<int>(view_.blur_copies.at(now_)) + 1;
+    if (pattern >= 0 && pattern <= 4 && b != 0 && c != 0 && count > 1) {
+        blurred.assign(pic, pic + static_cast<size_t>(w) * h * 4);
+        for (int k = 1; k < count; ++k) {
+            int step = k * c / count, v = b - (k - 1) * b / count;
+            for (int j = 0; j < 10 && patterns[pattern][j][0] != -999; ++j) {
+                int ox = -patterns[pattern][j][0] * step, oy = -patterns[pattern][j][1] * step;
+                for (int y = std::max(0, oy); y < std::min(h, h + oy); ++y)
+                    for (int x = std::max(0, ox); x < std::min(w, w + ox); ++x) {
+                        const uint8_t* s = pic + (static_cast<size_t>(y - oy) * w + (x - ox)) * 4;
+                        uint8_t* d = blurred.data() + (static_cast<size_t>(y) * w + x) * 4;
+                        for (int ch = 0; ch < 3; ++ch) d[ch] = static_cast<uint8_t>(blit_blend(d[ch], s[ch], v));
+                    }
+            }
+        }
+        src = blurred.data();
+    }
+    const ExeTrig& T = exe_trig();
+    int a = static_cast<int>(view_.wave_amp.at(now_)), freq = view_.wave_freq;
+    int strip = w + 2 * std::max(0, a);
+    for (int y = 0; y < h; ++y) {
+        int dx = a > 0 ? (T.cos[(phase + 8 * freq * y) & 0xffff] * a + 0x200) >> 10 : 0;
+        int x0 = a > 0 ? -dx - a : 0;
+        const uint8_t* row = src + static_cast<size_t>(y) * w * 4;
+        uint8_t* out = dst + static_cast<size_t>(y) * w * 4;
+        for (int x = 0; x < w; ++x) {
+            int i = x - x0;
+            uint8_t* o = out + x * 4;
+            if (i < 0 || i >= strip) { o[0] = o[1] = o[2] = 0; o[3] = 255; continue; }
+            const uint8_t* s = row + static_cast<size_t>(static_cast<int64_t>(i) * w / strip) * 4;
+            o[0] = s[0]; o[1] = s[1]; o[2] = s[2]; o[3] = 255;
+        }
+    }
+}
+
 void Game::wave_blend(int mode, int cut, int amp_arg, int freq, const uint8_t* pic, uint8_t* dst, int n) {
     const ExeTrig& T = exe_trig();
     const int w = ScreenWidth, h = ScreenHeight;
@@ -1169,6 +1253,11 @@ void Game::advance() {
 
 void Game::step(int dt_ms, bool voice_playing, bool bgm_playing) {
     now_ += std::max(0, dt_ms);
+    // 0x0f6's phase moves by speed << 6 every frame (0x4277d1), wrapping at a full turn.
+    for (int64_t frame = now_ * 60 / 1000; view_.wave_frame < frame; ++view_.wave_frame) {
+        view_.wave_phase += static_cast<int>(view_.wave_speed.at(view_.wave_frame * 1000 / 60)) << 6;
+        while (view_.wave_phase >= 0x10000) view_.wave_phase -= 0x10000;
+    }
     voice_playing_ = voice_playing;
     bgm_playing_ = bgm_playing;
     if (!engine_.is_open()) return;
@@ -1698,6 +1787,7 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
         item.angle = static_cast<float>(angle);
         item.ox = static_cast<float>(x + cx);
         item.oy = static_cast<float>(y + cy);
+        item.aux = layer.blit;
     }
 
     // The camera (0x4739d5): sprites without flag 0x80 / 0x40 are scaled by (zoom << 8) / depth
@@ -1761,6 +1851,11 @@ void Game::draw_world(DrawList& list) {
             draw_texture(list, {background_->patch.archive, background_->patch.file, true, background_->effect},
                          background_->patch_x, background_->patch_y, w, h, 1, DrawWorld);
     }
+    if (view_.bg_blit != 0) // 0x0b2
+        for (size_t i = first; i < list.items.size(); ++i) {
+            list.items[i].aux = view_.bg_blit;
+            list.items[i].opacity = static_cast<float>(std::clamp(view_.bg_value.at(now_), 0.0, 1.0));
+        }
     // 0x0b0 zooms the background sprite alone
     double bzx = view_.bg_zoom_x.at(now_), bzy = view_.bg_zoom_y.at(now_);
     if (bzx != 1 || bzy != 1)
@@ -1821,6 +1916,23 @@ void Game::draw_world(DrawList& list) {
         }
     }
 
+    // 0x0fc / 0x0f6: the picture so far drawn again with shifted copies (0x47cf3f) and swaying
+    // rows (0x47d3ff → surface +0xa0, 0x510260), computed by screen_blend.
+    bool blurred = view_.blur_pattern <= 4 && static_cast<int>(view_.blur_strength.at(now_)) != 0 &&
+                   static_cast<int>(view_.blur_distance.at(now_)) != 0 && static_cast<int>(view_.blur_copies.at(now_)) > 0;
+    if ((static_cast<int>(view_.wave_amp.at(now_)) > 0 || blurred) && list.items.size() > first) {
+        DrawItem begin{};
+        begin.kind = static_cast<int32_t>(DrawKind::GroupBegin);
+        begin.texture = 0x3E000000 | static_cast<int32_t>(view_.wave_frame & 0xFFFFFF); // a new picture each frame
+        begin.flags = DrawWorld;
+        begin.aux = ExeBlend | (BlendScreen << 24);
+        begin.aux2 = view_.wave_phase;
+        list.items.insert(list.items.begin() + static_cast<std::ptrdiff_t>(first), begin);
+        list.add(DrawKind::GroupEnd).flags = DrawWorld;
+    }
+    // 0x0f2 whitens the composed picture (0x20: white at the value over it), before the curtain.
+    if (double w = std::clamp(view_.white.at(now_), 0.0, 1.0); w > 0)
+        fill(list, 0, 0, ScreenWidth, ScreenHeight, (static_cast<uint32_t>(w * 255 + 0.5) << 24) | 0xFFFFFFu, DrawWorld);
     if (curtain_) fill(list, 0, 0, ScreenWidth, ScreenHeight, 0xFF000000u | curtain_color_, DrawWorld);
 
     if (transition_ && transition_->kind == SceneState::TransitionPlain) {
