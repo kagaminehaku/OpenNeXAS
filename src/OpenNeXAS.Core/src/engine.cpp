@@ -112,6 +112,11 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
     bgm_ = load_table("Bgm.dat");
     buttons_ = load_table("Button.dat");
     event_table_ = load_table("Event.dat");
+    cg_visuals_.clear();
+    if (auto cg = load_table("CGMode.dat"))
+        for (int r = 0; r < cg->count(); ++r)
+            for (int c = 0; c < cg->columns() && !cg->is_string(c); ++c)
+                if (cg->get_int(r, c) >= 0) cg_visuals_.insert(cg->get_int(r, c));
     load_global();
     return true;
 }

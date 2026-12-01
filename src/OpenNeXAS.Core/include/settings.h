@@ -25,6 +25,7 @@ public:
     static constexpr int HelpRow = 78;         // 簡易ヘルプ: 表示 / 非表示
     static constexpr int SkipModeRow = 121;    // 全文 / 既読文のみ
     static constexpr int UnderlineRow = 125;   // 表示 / 非表示
+    static constexpr int SimpleCgWindowRow = 151; // CG表示中はシンプルなウィンドウを使用する (checkbox)
     static constexpr int RightClickRow = 176, WheelRow = 180, BButtonRow = 184, CButtonRow = 188,
                          CtrlRow = 192, ShiftRow = 196;
     static constexpr int ScreenEffectRow = 92, StandEffectRow = 93;

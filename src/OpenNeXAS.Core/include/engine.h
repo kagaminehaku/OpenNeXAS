@@ -75,6 +75,8 @@ public:
     bool size_of(const AssetRef& ref, int& width, int& height);
     Json process_audio(bool skipping, bool bgm_playing);
     const DatTable* visual_table() const { return visual_.get(); }
+    // The background is an event CG: a Visual.dat row CGMode.dat lists (for the simple window).
+    bool background_is_cg() const { return cg_visuals_.count(scene_.background_row) != 0; }
 
     // --- UI queries (JSON) ---
     // Render state plus the one-shot events since the last frame (transitions, shakes, audio).
@@ -144,7 +146,8 @@ private:
     int bgm_row_ = -1;
     float bgm_request_volume_ = 1;
     int auto_se_channel_ = 0;
-    std::set<std::string> se_channels_; // SE channels played, for a stop of all (-1)
+    std::set<std::string> se_channels_;
+    std::set<int> cg_visuals_; // Visual.dat rows in CGMode.dat // SE channels played, for a stop of all (-1)
     bool stop_all_audio_ = false;
     float bgm_volume_ = 0.6f, se_volume_ = 0.9f, voice_volume_ = 1;
 };

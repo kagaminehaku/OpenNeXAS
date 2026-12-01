@@ -1330,7 +1330,10 @@ void Game::draw_message(DrawList& list) {
     const SceneState& scene = engine_.scene();
     if (!scene.window_visible || window_hidden_ || backlog_open_) return;
 
-    draw_frame(list, 0, WindowX, WindowY, settings_.window_opacity);
+    // With 「CG表示中はシンプルなウィンドウを使用する」 on, an event CG gets the plain window
+    // (Interface.spm frame 1, System.dat column 115) and no name, as the original draws it.
+    bool simple = settings_.option(Settings::SimpleCgWindowRow) == 1 && engine_.background_is_cg();
+    draw_frame(list, simple ? 1 : 0, WindowX, WindowY, settings_.window_opacity);
     AssetRef face = engine_.face();
     int fw, fh;
     if (face.valid() && engine_.size_of(face, fw, fh)) draw_texture(list, {face.archive, face.file, false, {}}, FaceX, FaceY, fw, fh);
@@ -1341,7 +1344,7 @@ void Game::draw_message(DrawList& list) {
         int rows = text_rows(m.text, m.sizes, style);
         for (int r = 0; r < rows; ++r) draw_frame(list, 2, RuleX, RuleY + r * style.row_pitch);
     }
-    if (!scene.speaker.empty()) draw_text(list, scene.speaker, style, SpeakerX, SpeakerY);
+    if (!scene.speaker.empty() && !simple) draw_text(list, scene.speaker, style, SpeakerX, SpeakerY);
     int visible = typing_ ? shown_chars_ : static_cast<int>(m.text.size());
     draw_text(list, m.text, m.sizes, style, TextX, TextY, visible);
 

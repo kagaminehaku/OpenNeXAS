@@ -16,6 +16,7 @@ static const std::map<int, int>& default_options() {
         {137, 2},                     // text gradient on
         {141, 1},                     // bold
         {144, 1},                     // outline
+        {Settings::SimpleCgWindowRow, 1}, // simple window while a CG shows
         {Settings::RightClickRow, 0}, {Settings::WheelRow, 1}, {Settings::BButtonRow, 0},
         {Settings::CButtonRow, 2}, {Settings::CtrlRow, 2}, {Settings::ShiftRow, 0},
     };
