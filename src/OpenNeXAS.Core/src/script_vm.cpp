@@ -524,6 +524,8 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         scene_.transition_easing = (I(0) >> 16) & 3;
         scene_.transition_dir = 0;
         scene_.transition_arg2 = 0;
+        scene_.transition_zoom_x = scene_.transition_zoom_y = 256;
+        scene_.transition_cx = scene_.transition_cy = 0;
         // The class each builtin creates (tools/re/classes.py) and the mode its handler passes
         // (0x431ce0 / 0x431d90 / 0x431e40 / 0x431ef0, 0x432d00 / 0x432da0 / 0x432e30 / 0x432ed0).
         scene_.transition_mode = 0;
@@ -535,6 +537,12 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
             scene_.transition_kind = SceneState::TransitionFade;
             scene_.transition_mode = id == builtin::Transition0ba ? 0 : id == builtin::Transition0bb ? 2
                                    : id == builtin::Transition0bc || id == builtin::Transition0c3 ? 1 : 3;
+            if (id == builtin::Transition0c3 || id == builtin::Transition0c4) {
+                scene_.transition_zoom_x = (I(1) << 8) / 100;
+                scene_.transition_zoom_y = (I(2) << 8) / 100;
+                scene_.transition_cx = I(3);
+                scene_.transition_cy = I(4);
+            }
             break;
         case builtin::Transition0c0:                                      // CCrossFade (time, noWait)
             scene_.transition_kind = SceneState::TransitionCross;
@@ -567,7 +575,16 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
             scene_.transition_dir = I(1);
             scene_.transition_arg2 = I(2);
             break;
-        default:                                                          // mosaic, turn
+        case builtin::Transition0cf: case builtin::Transition0d0:          // CMosaicFade (time, noWait)
+            scene_.transition_kind = SceneState::TransitionMosaic;
+            scene_.transition_mode = id == builtin::Transition0cf ? 0 : 2; // 0x4321c0 / 0x432260
+            break;
+        case builtin::Transition0e7: case builtin::Transition0e8:          // CTurnFade (time, direction 0-3, noWait)
+            scene_.transition_kind = SceneState::TransitionTurn;
+            scene_.transition_mode = id == builtin::Transition0e7 ? 0 : 1; // 0x433000 / 0x4330a0
+            scene_.transition_dir = I(1);
+            break;
+        default:
             scene_.transition_kind = SceneState::TransitionPlain;
             break;
         }

@@ -156,6 +156,7 @@ private:
         int mode = 0;        // the exe constructor's mode
         int dir = 0;         // scroll direction 1-8; CWaveFade amplitude argument
         int arg2 = 0;        // CWaveFade frequency argument
+        int zoom_x = 256, zoom_y = 256, cx = 0, cy = 0; // CFade's zoom
         int easing = 0;
         int rule_file = 0, rule_flags = 0; // CRuleFade: RuleNN.fil and flip x 1 / flip y 2 / invert 4
         bool closes = false;
@@ -170,7 +171,11 @@ private:
     void present();                 // after the VM stops: update views from the scene
     void update_stands();
     void update_images();
-    struct TransitionStart { int ms = 0, rule = 0, kind = 0, mode = 0, dir = 0, arg2 = 0, easing = 0; bool closes = false; };
+    struct TransitionStart {
+        int ms = 0, rule = 0, kind = 0, mode = 0, dir = 0, arg2 = 0, easing = 0;
+        int zoom_x = 256, zoom_y = 256, cx = 0, cy = 0;
+        bool closes = false;
+    };
     Picture take_picture();
     void begin_transition(const TransitionStart& s, Picture old);
     const std::vector<uint8_t>& rule_mask(int file, int flags);

@@ -220,11 +220,14 @@ public:
     // as a fade of the old picture.
     enum {
         TransitionPlain = 0, TransitionRule = 1, TransitionScroll = 2, TransitionCurtain = 3,
-        TransitionFade = 4, TransitionCross = 5, TransitionWave = 6, TransitionScrollCross = 7
+        TransitionFade = 4, TransitionCross = 5, TransitionWave = 6, TransitionScrollCross = 7,
+        TransitionMosaic = 8, TransitionTurn = 9
     };
     // transition_dir is also CWaveFade's first argument / CScrollCrossFade's direction of the new
     // picture, transition_arg2 the second / the direction of the old one.
     int transition_kind = 0, transition_mode = 0, transition_dir = 0, transition_arg2 = 0, transition_easing = 0;
+    // CFade's zoom (0x0c3 / 0x0c4): size in 1/256 (sx% × 256 / 100, ctor 0x495840) and centre.
+    int transition_zoom_x = 256, transition_zoom_y = 256, transition_cx = 0, transition_cy = 0;
     bool transition_closes = false;
     std::optional<ScreenShake> screen_shake;
     ScreenView screen;

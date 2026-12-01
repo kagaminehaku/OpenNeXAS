@@ -451,6 +451,10 @@ void Game::present() {
         s.mode = scene.transition_mode;
         s.dir = scene.transition_dir;
         s.arg2 = scene.transition_arg2;
+        s.zoom_x = scene.transition_zoom_x;
+        s.zoom_y = scene.transition_zoom_y;
+        s.cx = scene.transition_cx;
+        s.cy = scene.transition_cy;
         s.easing = scene.transition_easing;
         s.closes = scene.transition_closes;
         starting = s;
@@ -727,6 +731,10 @@ void Game::begin_transition(const TransitionStart& s, Picture old) {
     t.mode = s.mode;
     t.dir = s.dir;
     t.arg2 = s.arg2;
+    t.zoom_x = s.zoom_x;
+    t.zoom_y = s.zoom_y;
+    t.cx = s.cx;
+    t.cy = s.cy;
     t.easing = s.easing;
     t.closes = s.closes;
     if (s.kind == SceneState::TransitionRule) {
@@ -797,11 +805,33 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
     switch (kind) {
     case SceneState::TransitionFade: {
         // CFade (draw 0x495b60): mode 0 flag 0x10 at the counter, 1 flag 0x20 at 256 - counter,
-        // 2 flag 0x10 at 256 - counter, 3 flag 0x20 at the counter.
+        // 2 flag 0x10 at 256 - counter, 3 flag 0x20 at the counter. With a zoom (0x0c3 / 0x0c4,
+        // 0x495c91) the size goes from the zoom to 256 (modes 0, 1) or 256 to the zoom (2, 3); the
+        // picture is stretched into the rectangle cx - cx·s, … cx + (w - cx)·s (>> 8) — the
+        // screen cleared to black first when the size is below 256.
         int v = mode == 0 || mode == 3 ? cut : 256 - cut;
         bool white = mode & 1;
+        int zx = transition_ ? transition_->zoom_x : 256, zy = transition_ ? transition_->zoom_y : 256;
+        int cx = transition_ ? transition_->cx : 0, cy = transition_ ? transition_->cy : 0;
+        int sx = mode <= 1 ? zx + (256 - zx) * cut / 256 : 256 + (zx - 256) * cut / 256;
+        int sy = mode <= 1 ? zy + (256 - zy) * cut / 256 : 256 + (zy - 256) * cut / 256;
+        bool zoomed = zx != 256 || zy != 256;
+        int left = cx - ((cx * sx) >> 8), right = cx + (((w - cx) * sx) >> 8);
+        int top = cy - ((cy * sy) >> 8), bottom = cy + (((h - cy) * sy) >> 8);
+        int dw = std::max(1, right - left), dh = std::max(1, bottom - top);
+        // The stretch blit (0x51e320) clips the start and then steps source = start + j·w / dw.
+        int x0 = std::max(0, left), y0 = std::max(0, top);
+        int sx0 = (x0 - left) * w / dw, sy0 = (y0 - top) * h / dh;
         for (int i = 0; i < n; ++i) {
-            const uint8_t* s = pic + i * 4;
+            int x = i % w, y = i / w;
+            int px = x, py = y;
+            if (zoomed) {
+                if (x < left || x >= right || y < top || y >= bottom) { put(i, 0, 0, 0); continue; }
+                px = sx0 + (x - x0) * w / dw;
+                py = sy0 + (y - y0) * h / dh;
+                if (px >= w || py >= h) { put(i, 0, 0, 0); continue; }
+            }
+            const uint8_t* s = pic + (py * w + px) * 4;
             if (white) put(i, blit_white(s[0], v), blit_white(s[1], v), blit_white(s[2], v));
             else put(i, blit_black(s[0], v), blit_black(s[1], v), blit_black(s[2], v));
         }
@@ -882,6 +912,44 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
     case SceneState::TransitionWave:
         wave_blend(mode, cut, dir, (aux >> 8) & 0xf, pic, dst, n);
         break;
+    case SceneState::TransitionMosaic: {
+        // CMosaicFade (ctor 0x496300, draw 0x496690): k = 65 - P/4 (modes 0, 1) or P/4 + 1 (2, 3);
+        // the picture is stretched into a surface of (w / k) x (h / k) with flag 0x10 at P (mode 0)
+        // or 256 - P (mode 2), and that is stretched back over the screen. The stretch blit
+        // (0x51e320) takes for destination pixel i the source pixel i × source / destination.
+        int k = mode <= 1 ? 65 - cut / 4 : cut / 4 + 1;
+        int sw = std::max(1, w / k), sh = std::max(1, h / k);
+        int v = mode == 0 ? cut : 256 - cut;
+        for (int i = 0; i < n; ++i) {
+            int x = i % w, y = i / w;
+            int tx = x * sw / w, ty = y * sh / h;          // screen ← small surface
+            int px = tx * w / sw, py = ty * h / sh;        // small surface ← picture
+            const uint8_t* s = pic + (py * w + px) * 4;
+            put(i, blit_black(s[0], v), blit_black(s[1], v), blit_black(s[2], v));
+        }
+        break;
+    }
+    case SceneState::TransitionTurn: {
+        // CTurnFade (draw 0x497f70): screen cleared to black, the picture turned about the screen
+        // centre and drawn with flag 0x10. Mode 0 (0x0e7): value P, direction 0 yaw, 1 pitch,
+        // 2 yaw, 3 pitch of (P - 256), (P - 256), (256 - P), (256 - P) × 64; mode 1 (0x0e8): value
+        // 256 - P, angle P, P, -P, -P × 64 (65536 = a full turn). The turn is drawn flat as the
+        // other 3D turns: the picture's width × |cos yaw|, height × |cos pitch|.
+        int d = dir & 3;
+        int a = mode == 0 ? (d < 2 ? cut - 256 : 256 - cut) : (d < 2 ? cut : -cut);
+        double rad = a * 64 / 65536.0 * 2 * 3.141592653589793;
+        double kx = d % 2 == 0 ? std::fabs(std::cos(rad)) : 1.0;
+        double ky = d % 2 == 1 ? std::fabs(std::cos(rad)) : 1.0;
+        int v = mode == 0 ? cut : 256 - cut;
+        for (int i = 0; i < n; ++i) {
+            int x = i % w, y = i / w;
+            double fx = w / 2.0 + (x + 0.5 - w / 2.0) / kx, fy = h / 2.0 + (y + 0.5 - h / 2.0) / ky;
+            if (kx <= 0 || ky <= 0 || fx < 0 || fy < 0 || fx >= w || fy >= h) { put(i, 0, 0, 0); continue; }
+            const uint8_t* s = pic + (static_cast<int>(fy) * w + static_cast<int>(fx)) * 4;
+            put(i, blit_black(s[0], v), blit_black(s[1], v), blit_black(s[2], v));
+        }
+        break;
+    }
     case SceneState::TransitionScrollCross: {
         // CScrollCrossFade (ctor 0x497060, draw 0x497330; 0x0dc always fades): the screen cleared
         // to black; the old picture moves from 0 to its direction × screen size, drawn with flag

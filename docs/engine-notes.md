@@ -131,6 +131,20 @@ darkened (whitened) by P; a source outside the picture leaves the screen's pixel
 first frame is black for mode 0, white for 1). At 360° the index is 65536 and the exe reads the
 next table (cos[65536] = angle[0], sin[65536] = cos[0]).
 
+**CMosaicFade** (0x0cf mode 0, 0x0d0 mode 2; draw 0x496690): k = 65 - P/4 (modes 0, 1) or P/4 + 1
+(2, 3); the picture is stretched into (w / k) × (h / k) with flag 0x10 at P (0) or 256 - P (2) and
+stretched back over the screen. The stretch blit (0x51e320) maps destination pixel i to source
+i × source / destination (its DDA checked equal), after clipping the start.
+
+**CTurnFade** (0x0e7 mode 0, 0x0e8 mode 1; time, direction 0-3, noWait; draw 0x497f70): screen
+cleared, the picture turned about the centre and drawn with flag 0x10 at P (mode 0) or 256 - P
+(1); direction 0 / 2 turn the yaw, 1 / 3 the pitch, by (P - 256) or (256 - P) × 64 (mode 0) and P
+or -P × 64 (mode 1), 65536 a full turn.
+
+**CFade zoom** (0x0c3 / 0x0c4: time, sx%, sy%, cx, cy, noWait; size = % × 256 / 100): the size goes
+from the zoom to 256 opening, 256 to the zoom closing; the picture is stretched into cx - cx·s >> 8
+… cx + (w - cx)·s >> 8 (likewise y), the screen cleared to black when the size is below 256.
+
 **CScrollCrossFade** (0x0dc: time, new direction, old direction, noWait; ctor 0x497060, draw
 0x497330): screen cleared; the old picture moves from 0 to its direction × screen size with flag
 0x10 at 256 - counter (copied unchanged when its direction is 0), the new one from its direction ×
@@ -167,11 +181,8 @@ Measured against screenshots of the original, or not understood; each is a task:
 - 0x081's value pair (sprite +0x158 / +0x15c, copied into the draw parameters at 0x4224bb) is
   kept but not drawn; マジこい！ only writes the default 0, 0.
 - 3D turns (0x058, 0x12e, 0x130, 0x101) are drawn flat: width × |cos yaw|, height × |cos pitch|.
-- Transitions not read yet, drawn as plain fades of the old picture: CMosaicFade (0x0cf / 0x0d0,
-  draw 0x496690: the picture shrunk to screen / k, k = 65 - P/4 opening or P/4 + 1 closing, and
-  stretched back with point filtering — the stretch blit 0x51e320 for different sizes is not read)
-  and CTurnFade (0x0e7 / 0x0e8, draw 0x497f70). CFade's zoom (0x0c3 / 0x0c4 with a size other than
-  100%) is drawn without the zoom.
+- CTurnFade (0x0e7 / 0x0e8, draw 0x497f70) is drawn flat like the other 3D turns; its angle,
+  axis and darkening are the exe's.
 - The sprite blend flags above (+0x94) may be the blit flags of "Transitions"; not traced.
 - 0x065 / 0x13b / 0x130 with `queued` set start after the sprite's queued actions (0x479320);
   マジこい！ never sets it, and OpenNeXAS starts them at once.
