@@ -6,6 +6,8 @@
 //   nexas_tools datcheck <game>          every .dat and .spm parsed; System.dat by column
 //   nexas_tools opcheck <game>           every script loaded; opcodes and builtin ids the VM does not know
 //   nexas_tools exeinfo <game>           the game .exe: build date and its jump-table switches (builtin dispatcher)
+//   nexas_tools calls <game> <id hex> [n]          calls of one builtin with their arguments and the result's use
+//   nexas_tools code <game> <file> <from> [count]  a stretch of one script's code
 //   nexas_tools scenes <game>            every function with message lines: file, function, lines, title (for tests\sweep.ps1)
 //   nexas_tools extract <game> <file> <out folder>   one file as stored, decompressed
 //
@@ -364,6 +366,106 @@ int exeinfo(const Game& game) {
     return 0;
 }
 
+// Calls of one builtin id with their arguments as the script pushes them: numbers, "strings",
+// ? for a value computed at run time (a variable, an expression). Then what the script does with
+// the result: "-> var N" when the next op stores it, "-> if" when a jump tests it. For reading
+// a builtin's meaning next to its handler in the exe.
+int calls(const Game& game, uint32_t id, int max) {
+    const PacArchive* scripts = game.archive("Script");
+    if (!scripts) {
+        printf("no Script.pac\n");
+        return 2;
+    }
+    int shown = 0, total = 0;
+    std::map<int, int> argcs;
+    for (const auto& e : scripts->entries()) {
+        std::string name = sjis_to_utf8(e.name);
+        if (name.size() < 4 || lower(name.substr(name.size() - 4)) != ".bin") continue;
+        auto data = scripts->read_entry(e);
+        auto p = ScriptProgram::load(name, data.data(), data.size());
+        if (!p) continue;
+        struct Arg {
+            bool known;
+            int value;
+            bool is_string;
+        };
+        std::vector<Arg> args;
+        bool known = false;
+        int r0 = 0, function = -1;
+        for (size_t i = 0; i < p->ops.size(); ++i) {
+            uint32_t o = p->ops[i];
+            int v = static_cast<int>(p->operands[i]);
+            switch (o) {
+            case op::FuncStart: function = v; known = false; break;
+            case op::LoadImm: r0 = v; known = true; break;
+            case op::PushArg: args.push_back({known, r0, v == 1}); break;
+            case op::Line: case op::Label: case op::SourceLine: case op::Push: break;
+            case op::Call: {
+                uint32_t call_id = static_cast<uint32_t>(v) & 0xffff;
+                size_t argc = std::min(static_cast<size_t>(static_cast<uint32_t>(v) >> 16), args.size());
+                if (call_id == id) {
+                    ++total;
+                    ++argcs[static_cast<int>(argc)];
+                    if (shown < max) {
+                        std::string line;
+                        for (size_t a = args.size() - argc; a < args.size(); ++a) {
+                            const Arg& arg = args[a];
+                            line += line.empty() ? "" : ", ";
+                            line += !arg.known ? "?" : arg.is_string ? "\"" + p->str(arg.value) + "\"" : std::to_string(arg.value);
+                        }
+                        std::string use;
+                        if (i + 1 < p->ops.size()) {
+                            uint32_t next = p->ops[i + 1];
+                            if (next == op::StoreVar) use = " -> var " + std::to_string(p->operands[i + 1]);
+                            else if (next == op::JumpIfZero || next == op::JumpFwdIfZero || next == op::JumpFwd38IfZero) use = " -> if";
+                            else if (next == op::Push || next == op::Pop) use = " -> expression";
+                        }
+                        printf("%s #%d @%zu: (%s)%s\n", name.c_str(), function, i, line.c_str(), use.c_str());
+                        ++shown;
+                    }
+                }
+                args.resize(args.size() - argc);
+                known = false;
+                break;
+            }
+            default: known = false; break;
+            }
+        }
+    }
+    std::string counts;
+    for (const auto& [argc, n] : argcs) counts += (counts.empty() ? "" : ", ") + std::to_string(argc) + " args x" + std::to_string(n);
+    printf("0x%03x%s%s: %d calls (%s)\n", id, builtin::name(id) ? " " : "", builtin::name(id) ? builtin::name(id) : "", total, counts.c_str());
+    return 0;
+}
+
+// A stretch of one script's code: index, opcode, operand, and for op 7 the builtin and argc,
+// for op 5 with a string the string.
+int code(const Game& game, const std::string& file, int from, int count) {
+    auto data = game.find(file);
+    auto p = data ? ScriptProgram::load(file, data->data(), data->size()) : nullptr;
+    if (!p) {
+        printf("%s: not a script\n", file.c_str());
+        return 2;
+    }
+    int r0 = 0;
+    for (int i = std::max(0, from); i < std::min(from + count, static_cast<int>(p->ops.size())); ++i) {
+        uint32_t o = p->ops[i];
+        uint32_t v = p->operands[i];
+        printf("%6d  %2u %-10d", i, o, static_cast<int>(v));
+        if (o == op::Call) {
+            const char* name = builtin::name(v & 0xffff);
+            printf("  call 0x%03x/%u %s", v & 0xffff, v >> 16, name ? name : "");
+        } else if (o == op::PushArg && v == 1) {
+            printf("  \"%s\"", p->str(r0).c_str());
+        } else if (o == op::FuncStart) {
+            printf("  function %d", static_cast<int>(v));
+        }
+        if (o == op::LoadImm) r0 = static_cast<int>(v);
+        printf("\n");
+    }
+    return 0;
+}
+
 // The sweep's units: every function with message lines (0x159) that is not a subroutine (0x16c
 // target), with its Event.dat title when it is a story event. Tab-separated: file, function,
 // messages, title.
@@ -422,7 +524,8 @@ int main(int argc, char** argv) {
 #endif
     if (args.size() < 3) {
         fprintf(stderr, "usage: nexas_tools probe|arccheck|datcheck|opcheck [-a]|exeinfo|scenes <game>\n"
-                        "       nexas_tools dat <game> <file.dat>  |  nexas_tools extract <game> <file> <out folder>\n");
+                        "       nexas_tools dat <game> <file.dat>  |  nexas_tools extract <game> <file> <out folder>\n"
+                        "       nexas_tools calls <game> <id hex> [n]  |  nexas_tools code <game> <file> <from> [count]\n");
         return 1;
     }
     Game game;
@@ -435,6 +538,9 @@ int main(int argc, char** argv) {
     if (cmd == "opcheck") return opcheck(game, args.size() > 3 && args[3] == "-a");
     if (cmd == "exeinfo") return exeinfo(game);
     if (cmd == "scenes") return scenes(game);
+    if (cmd == "code" && args.size() > 4) return code(game, args[3], std::stoi(args[4]), args.size() > 5 ? std::stoi(args[5]) : 40);
+    if (cmd == "calls" && args.size() > 3)
+        return calls(game, static_cast<uint32_t>(std::stoul(args[3], nullptr, 16)), args.size() > 4 ? std::stoi(args[4]) : 20);
     if (cmd == "arccheck") return arccheck(game);
     if (cmd == "datcheck") return datcheck(game);
     if (cmd == "dat" && args.size() > 3) return dump_dat(game, args[3]);

@@ -7,6 +7,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -26,6 +27,8 @@ struct VmWait {
 // Shared by all saves: global flags (0x160/0x161), lines already read, CG unlocks.
 struct GlobalData {
     std::map<int, int> flags;
+    // The exe's four global lists, by the id of their setter (0x162, 0x164, 0x166, 0x168) → index → value.
+    std::map<int, std::map<int, int>> lists;
     std::unordered_set<std::string> read_lines;
     std::set<int> seen_visuals;
 };
@@ -72,6 +75,15 @@ public:
 
     std::function<void(const std::string&)> trace;
 
+    // Set while an event plays from the 回想 / event lists (0x034 returns it).
+    bool replay = false;
+    // Milliseconds since some start, for the effects the script waits for. When unset, the VM
+    // counts the time waits it hands out (the headless tools).
+    std::function<int64_t()> clock;
+
+    // What the exe can make the script wait for (its 0x57eeec states), with an effect type.
+    enum class Busy { Screen = 0x80, Zoom = 0x100, Stand = 0x200, Layer = 0x200000 };
+
     // Builtin id → calls the VM had no case for (they did nothing and returned 0). For the tools.
     const std::map<uint32_t, int>& unhandled() const { return unhandled_; }
 
@@ -93,7 +105,11 @@ private:
     void jump_local(const ScriptProgram& prog, int pc, uint32_t label);
     void jump_search(const ScriptProgram& prog, int from, uint32_t label_op, uint32_t label);
     bool call_builtin(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
-    bool wait_for(int slot, int ms, bool no_wait, VmWait& wait);
+    int64_t now() const { return clock ? clock() : own_clock_; }
+    // An effect of `ms` starts on target; the script waits for it when `wait` is set.
+    bool start_effect(Busy kind, int target, int type, int ms, bool wait, VmWait& out);
+    // Time left of the effects on target (-1: all) of type (-1: all); finish_now forgets them.
+    bool wait_effects(Busy kind, int target, int type, bool finish_now, VmWait& out);
     bool show_message(int face_row, const std::string& name, const std::string& text, VmWait& wait);
     bool append_message(const std::string& text, VmWait& wait);
     bool message_wait(const MessageText& message, VmWait& wait) const;
@@ -113,10 +129,11 @@ private:
     GlobalData global_;
     std::map<int, int> sys_vars_;
     int last_line_ = 0;
+    int64_t own_clock_ = 0;
+    // (kind, target (layer / slot, 0 for the screen), effect type) → clock time it ends
+    std::map<std::tuple<int, int, int>, int64_t> busy_;
     std::map<uint32_t, int> unhandled_;
     std::map<std::pair<const ScriptProgram*, int>, int> jump_cache_;
-    // Stand animations the script did not wait for, so a later 0x13c can wait for them.
-    std::map<int, int> stand_busy_ms_;
 
     const ScriptProgram* program_ = nullptr;
     int pc_ = 0;

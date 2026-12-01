@@ -252,6 +252,8 @@ Json Engine::layer_to_json(const ImageLayer& l) {
     j["ScaleX"] = l.scale_x;
     j["ScaleY"] = l.scale_y;
     j["ScaleMs"] = l.scale_ms;
+    j["Angle"] = l.angle;
+    j["RotateMs"] = l.rotate_ms;
     j["Effect"] = effect_to_json(l.effect);
     return j;
 }
@@ -269,6 +271,8 @@ ImageLayer Engine::layer_from_json(const Json& j) {
     l.scale_x = j["ScaleX"].as_double(1);
     l.scale_y = j["ScaleY"].as_double(1);
     l.scale_ms = j["ScaleMs"].as_int();
+    l.angle = j["Angle"].as_double();
+    l.rotate_ms = j["RotateMs"].as_int();
     if (j.has("Effect")) l.effect = effect_from_json(j["Effect"]);
     else l.effect = ImageEffect{0, 0, 0, 0};
     return l;
@@ -856,6 +860,7 @@ void Engine::load_global() {
         return;
     }
     g.flags = int_map(j["Flags"]);
+    for (const auto& [list, values] : j["Lists"].members()) g.lists[key_int(list)] = int_map(values);
     for (const auto& line : j["ReadLines"].items()) g.read_lines.insert(line.as_string());
     for (const auto& v : j["SeenVisuals"].items()) g.seen_visuals.insert(v.as_int());
 }
@@ -865,6 +870,9 @@ void Engine::save_global() {
     const GlobalData& g = vm_->global();
     Json j = Json::object();
     j["Flags"] = int_map(g.flags);
+    Json lists = Json::object();
+    for (const auto& [list, values] : g.lists) lists[std::to_string(list)] = int_map(values);
+    j["Lists"] = lists;
     Json lines = Json::array();
     std::vector<std::string> sorted(g.read_lines.begin(), g.read_lines.end());
     std::sort(sorted.begin(), sorted.end());

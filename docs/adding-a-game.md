@@ -134,8 +134,24 @@ most calls first: find its handler through the dispatcher table (`exeinfo`), nam
 `NEXAS_BUILTINS` and give it a case in `ScriptVm::call_builtin`, or, when it only matters to the
 original's own UI, a case that does nothing on purpose (so it no longer shows here).
 
-マジこい！ on 2026-12-01: every one of its 210 scenes ends; 85 builtins run without a case
-(most calls: 0x034, 0x168, 0x169, 0x16f, 0x07e, 0x0af, 0x17b, 0x13a).
+How to read one: `nexas_tools calls <game> <id>` shows its arguments and whether the script uses
+the result; the case at `[0x440cf0 + id*4]` in まじこい.exe shows which argument goes where, and
+the function it calls whether the script waits. A builtin returns a value only when its case
+leaves through 0x43d99a or 0x43d74d (`esi` → R0); every other case returns 0.
+
+The waits follow one scheme: the handler sets 0x57eeec to what the script waits for and an
+effect type next to it — screen 0x80 (type 0 = transitions, 2 = shake …), zoom 0x100, stand
+0x200 (+0xc0), layer 0x200000 (+0xc8, layer at +0xcc). Transitions and stand show/hide wait when
+their last argument is 0; the other effects when it is set. Builtins without arguments, or
+(target, finishNow), wait for one type (`WaitLayerFade` = layer type 0x10 …). `ScriptVm` keeps
+when each (kind, target, type) ends (`busy_`) on the game's frame clock, so these waits last as
+long as the exe's.
+
+マジこい！ on 2026-12-01: every one of its 210 scenes ends with the same lines as before; 28
+builtins run without a case (most calls: 0x16f, 0x0af, 0x17b ReleaseSe, 0x126, 0x18e, 0x014,
+0x054, 0x021). Of those with a case, several are timed but not drawn yet: ScreenEffect0f2/0f6/0fc/
+0ff, ScreenRotate, ScreenEffect102/105, ScreenZoom, LayerEffect058/05b/05c, StandEffect134/139/13a;
+the new transitions are drawn as a crossfade (or the rule wipe they name).
 
 ## When it plays through
 

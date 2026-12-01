@@ -94,6 +94,8 @@ struct ImageLayer {
     int fade_ms = 0, move_ms = 0, easing = 0;
     double scale_x = 1, scale_y = 1;
     int scale_ms = 0;
+    double angle = 0;   // degrees, around the layer's position (0x055 / 0x056)
+    int rotate_ms = 0;
     ImageEffect effect;
 
     bool is_spm() const;

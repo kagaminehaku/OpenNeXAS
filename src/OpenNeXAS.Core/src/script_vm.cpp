@@ -47,6 +47,7 @@ void ScriptVm::reset_state() {
     calls_.clear();
     expr_stack_.clear();
     args_.clear();
+    busy_.clear();
     ended_ = true;
 }
 
@@ -151,8 +152,10 @@ VmWait ScriptVm::run() {
             break;
         case op::Call: {
             VmWait wait;
-            if (call_builtin(prog, static_cast<uint32_t>(v) & 0xffff, static_cast<int>(static_cast<uint32_t>(v) >> 16), wait))
+            if (call_builtin(prog, static_cast<uint32_t>(v) & 0xffff, static_cast<int>(static_cast<uint32_t>(v) >> 16), wait)) {
+                if (wait.kind == WaitKind::Time) own_clock_ += wait.ms;
                 return wait;
+            }
             break;
         }
         case op::LoadVar: r_[v & 3] = get_var(r_[v & 3]); break;
@@ -206,6 +209,7 @@ VmWait ScriptVm::run() {
         }
     }
     // A long busy loop (usually polling UI state we don't emulate): yield a frame.
+    own_clock_ += 16;
     return {WaitKind::Time, 16};
 }
 
@@ -284,14 +288,32 @@ bool ScriptVm::return_from_function() {
     return false;
 }
 
-bool ScriptVm::wait_for(int slot, int ms, bool no_wait, VmWait& wait) {
-    if (ms <= 0) return false;
-    if (no_wait) {
-        stand_busy_ms_[slot] = ms;
+bool ScriptVm::start_effect(Busy kind, int target, int type, int ms, bool wait, VmWait& out) {
+    auto key = std::make_tuple(static_cast<int>(kind), target, type);
+    if (ms <= 0) {
+        busy_.erase(key);
         return false;
     }
-    stand_busy_ms_.erase(slot);
-    wait = {WaitKind::Time, ms};
+    busy_[key] = now() + ms;
+    if (!wait) return false;
+    out = {WaitKind::Time, ms};
+    return true;
+}
+
+bool ScriptVm::wait_effects(Busy kind, int target, int type, bool finish_now, VmWait& out) {
+    int64_t until = 0;
+    for (auto it = busy_.begin(); it != busy_.end();) {
+        const auto& [k, t, ty] = it->first;
+        if (k == static_cast<int>(kind) && (target < 0 || t == target) && (type < 0 || ty == type)) {
+            until = std::max(until, it->second);
+            it = busy_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    int64_t left = until - now();
+    if (finish_now || left <= 0) return false;
+    out = {WaitKind::Time, static_cast<int>(left)};
     return true;
 }
 
@@ -343,12 +365,15 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (it != scene_.images.end()) it->second.frame = I(1);
         break;
     }
+    // Layer animations (layer, time, …, wait): the exe waits (0x200000 + type) when the last
+    // argument is set; 0x06e/0x073/0x074/0x07e wait for them later.
     case builtin::FadeLayer: {
         auto it = scene_.images.find(I(0));
         if (it != scene_.images.end()) {
             it->second.opacity = std::clamp(I(3), 0, 100) / 100.0;
             it->second.fade_ms = time_ms(I(1));
         }
+        if (start_effect(Busy::Layer, I(0), 0x10, time_ms(I(1)), I(5) != 0, wait)) return true;
         break;
     }
     case builtin::MoveLayer: {
@@ -358,34 +383,111 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
             it->second.y = I(3);
             it->second.move_ms = time_ms(I(1));
         }
+        if (start_effect(Busy::Layer, I(0), 1, time_ms(I(1)), I(5) != 0, wait)) return true;
+        break;
+    }
+    case builtin::RotateLayer:
+    case builtin::SpinLayer: {
+        auto it = scene_.images.find(I(0));
+        if (it != scene_.images.end()) {
+            it->second.angle = (id == builtin::SpinLayer ? it->second.angle : 0) + I(2);
+            it->second.rotate_ms = time_ms(I(1));
+        }
+        if (start_effect(Busy::Layer, I(0), 6, time_ms(I(1)), I(4) != 0, wait)) return true;
+        break;
+    }
+    // Not drawn yet: only their time, so the script waits as long as the exe's.
+    case builtin::LayerEffect058:
+        if (start_effect(Busy::Layer, I(0), 8, time_ms(I(1)), I(5) != 0, wait)) return true;
+        break;
+    case builtin::LayerEffect05b:
+    case builtin::LayerEffect05c:
+        if (start_effect(Busy::Layer, I(0), id == builtin::LayerEffect05b ? 0xa : 0xb, time_ms(I(1)), I(6) != 0, wait)) return true;
+        break;
+    case builtin::WaitLayer:
+    case builtin::WaitLayerScale:
+    case builtin::WaitLayerRotate:
+    case builtin::WaitLayerFade: {
+        int type = id == builtin::WaitLayerScale ? 5 : id == builtin::WaitLayerRotate ? 6 : id == builtin::WaitLayerFade ? 0x10 : -1;
+        if (wait_effects(Busy::Layer, I(0), type, I(1) != 0, wait)) return true;
         break;
     }
 
+    // Screen transitions (time, …, noWait), 0x80 type 0 (exe 0x4444c0, 0x444510, …): the
+    // script waits when the last argument is 0. Some close the screen to black (0x6311b8 = 1),
+    // the others open it with the new picture. Drawn as a crossfade, or a rule wipe for those
+    // that take a Rule%02d.fil number.
     case builtin::Transition0ba:
     case builtin::Transition0bb:
+    case builtin::Transition0bc:
     case builtin::Transition0c0:
+    case builtin::Transition0c3:
+    case builtin::Transition0c4:
+    case builtin::Transition0cf:
+    case builtin::Transition0d0:
     case builtin::WipeIn:
     case builtin::WipeOut:
-    case 0x0e0: case 0x0e1: case 0x0e2: case 0x0e3: case 0x0e4: case 0x0e5: {
-        // Screen transitions (exe 0x4444c0 / 0x444510 / 0x4446c0 …). 0x0bb and 0x0d7 close the
-        // screen to black (flag 0x6311b8 = 1); the others open it with the new picture.
-        scene_.curtain_closed = id == builtin::Transition0bb || id == builtin::WipeOut;
+    case builtin::Transition0dc:
+    case builtin::TransitionE0: case builtin::TransitionE1: case builtin::TransitionE2:
+    case builtin::TransitionE3: case builtin::TransitionE4: case builtin::TransitionE5:
+    case builtin::Transition0e7:
+    case builtin::Transition0e8:
+    case builtin::Transition0eb:
+    case builtin::Transition0ec:
+    case builtin::Transition0ed:
+    case builtin::Transition0ee: {
+        scene_.curtain_closed = id == builtin::Transition0bb || id == builtin::WipeOut || id == builtin::Transition0c4 ||
+                                id == builtin::Transition0d0 || id == builtin::Transition0e8 || id == builtin::Transition0ec ||
+                                id == builtin::Transition0ee;
         int ms = I(0) > 0 ? time_ms(I(0)) : 0;
         scene_.transition_ms = std::max(ms, 1);
-        // (time, rule, …): the exe loads Rule%02d.fil for the type argument
-        bool wipe = id == builtin::WipeIn || id == builtin::WipeOut;
-        bool ruled = wipe || (id >= builtin::TransitionE0 && id <= builtin::TransitionE5);
+        bool ruled = id == builtin::WipeIn || id == builtin::WipeOut || (id >= builtin::TransitionE2 && id <= builtin::TransitionE5);
         scene_.transition_rule = ruled ? I(1) : 0;
-        bool no_wait = (wipe ? I(2) : I(1)) != 0;
-        if (ms > 0 && !no_wait) { wait = {WaitKind::Time, ms}; return true; }
+        if (start_effect(Busy::Screen, 0, 0, ms, n > 0 && I(n - 1) == 0, wait)) return true;
         break;
     }
-    case builtin::ScreenShake: {
+    case builtin::WaitTransition:
+        if (wait_effects(Busy::Screen, 0, 0, false, wait)) return true;
+        break;
+
+    // Screen effects (time, …, wait), 0x80 + type: the script waits when the last argument is set.
+    case builtin::ScreenShake:
+    case builtin::ScreenShake0f8: {
         int ms = time_ms(I(0));
         scene_.screen_shake = ScreenShake{ms, I(1), I(2), std::max(16, time_ms(I(3)))};
-        if (I(4) != 0 && ms > 0) { wait = {WaitKind::Time, ms}; return true; }
+        if (start_effect(Busy::Screen, 0, id == builtin::ScreenShake ? 2 : 5, ms, I(4) != 0, wait)) return true;
         break;
     }
+    // Not drawn yet: only their time.
+    case builtin::ScreenEffect0f2:
+    case builtin::ScreenEffect0f6:
+    case builtin::ScreenEffect0fc:
+    case builtin::ScreenEffect0ff:
+    case builtin::ScreenRotate:
+    case builtin::ScreenEffect102:
+    case builtin::ScreenEffect105: {
+        int type = id == builtin::ScreenEffect0f2 ? 1 : id == builtin::ScreenEffect0f6 ? 3 : id == builtin::ScreenEffect0fc ? 9
+                 : id == builtin::ScreenEffect0ff ? 0xc : id == builtin::ScreenRotate ? 0xe : id == builtin::ScreenEffect102 ? 0xf : 0x10;
+        if (start_effect(Busy::Screen, 0, type, time_ms(I(0)), n > 0 && I(n - 1) != 0, wait)) return true;
+        break;
+    }
+    case builtin::WaitScreenEffect1:
+    case builtin::WaitScreenEffect3:
+    case builtin::WaitScreenEffectC:
+    case builtin::WaitScreenEffect10: {
+        int type = id == builtin::WaitScreenEffect1 ? 1 : id == builtin::WaitScreenEffect3 ? 3 : id == builtin::WaitScreenEffectC ? 0xc : 0x10;
+        if (wait_effects(Busy::Screen, 0, type, false, wait)) return true;
+        break;
+    }
+    case builtin::ScreenZoom:
+    case builtin::ScreenZoom0b2:
+        if (start_effect(Busy::Zoom, 0, id == builtin::ScreenZoom ? 1 : 3, time_ms(I(0)), n > 0 && I(n - 1) != 0, wait)) return true;
+        break;
+    case builtin::WaitScreenZoom:
+    case builtin::WaitScreenZoom0b2:
+        if (wait_effects(Busy::Zoom, 0, id == builtin::WaitScreenZoom ? 1 : 3, false, wait)) return true;
+        break;
+
     case builtin::ScaleLayer: {
         auto it = scene_.images.find(I(0));
         if (it != scene_.images.end()) {
@@ -393,6 +495,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
             it->second.scale_y = I(3) / 100.0;
             it->second.scale_ms = time_ms(I(1));
         }
+        if (start_effect(Busy::Layer, I(0), 5, time_ms(I(1)), I(5) != 0, wait)) return true;
         break;
     }
     case builtin::RemoveImage:
@@ -435,7 +538,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (effect.flags == 0 && (scene_.background_effect.flags & ImageEffect::InheritFlag) != 0)
             effect = scene_.background_effect;
         scene_.stands[slot] = StandState{I(1), slot, ms, opacity, effect};
-        if (wait_for(slot, ms, no_wait, wait)) return true;
+        if (start_effect(Busy::Stand, slot, 0, ms, !no_wait, wait)) return true;
         break;
     }
     case builtin::HideStand: {
@@ -443,43 +546,49 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (I(0) < 0) scene_.stands.clear();
         else scene_.stands.erase(I(0));
         scene_.stand_hide_ms = ms;
-        if (wait_for(I(0), ms, I(3) != 0, wait)) return true;
+        if (start_effect(Busy::Stand, I(0), 0, ms, I(3) == 0, wait)) return true;
         break;
     }
-    case builtin::WaitStand: {
-        int ms = 0;
-        if (I(0) < 0) {
-            for (const auto& [slot, busy] : stand_busy_ms_) ms = std::max(ms, busy);
-            stand_busy_ms_.clear();
-        } else {
-            auto it = stand_busy_ms_.find(I(0));
-            if (it != stand_busy_ms_.end()) {
-                ms = it->second;
-                stand_busy_ms_.erase(it);
-            }
-        }
-        if (ms > 0) { wait = {WaitKind::Time, ms}; return true; }
+    // (slot | -1, finishNow): wait for that stand's motions (0x13c: any of them).
+    case builtin::WaitStand:
+    case builtin::WaitStandRotate:
+    case builtin::WaitStandSpin:
+    case builtin::WaitStandShake: {
+        int type = id == builtin::WaitStandRotate ? 4 : id == builtin::WaitStandSpin ? 6 : id == builtin::WaitStandShake ? 8 : -1;
+        if (wait_effects(Busy::Stand, I(0), type, I(1) != 0, wait)) return true;
         break;
     }
     case builtin::OffsetStand: {
         int timing = I(1);
         int ms = time_ms(timing);
         scene_.stand_offsets[I(0)] = StandOffset{I(2), I(3), ms, (timing >> 16) & 0xffff};
-        if (wait_for(I(0), ms, I(4) == 0, wait)) return true;
+        if (start_effect(Busy::Stand, I(0), 1, ms, I(4) != 0, wait)) return true;
         break;
     }
     case builtin::RotateStand:
         scene_.stand_rotations[I(0)] = {static_cast<double>(I(2)), time_ms(I(1))};
+        if (start_effect(Busy::Stand, I(0), 4, time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
     case builtin::SpinStand: {
         auto it = scene_.stand_rotations.find(I(0));
         double current = it != scene_.stand_rotations.end() ? it->second.first : 0;
         scene_.stand_rotations[I(0)] = {current + I(2), time_ms(I(1))};
+        if (start_effect(Busy::Stand, I(0), 6, time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
     }
     case builtin::ShakeStand:
         scene_.stand_shakes.push_back({I(0), I(1) == 0 ? 0 : time_ms(I(1)), I(2), I(3), std::max(16, time_ms(I(4)))});
+        // time 0 shakes until stopped: nothing to wait for
+        if (start_effect(Busy::Stand, I(0), 8, I(1) == 0 ? 0 : time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
+    // Not drawn yet: only their time.
+    case builtin::StandEffect134:
+    case builtin::StandEffect139:
+    case builtin::StandEffect13a: {
+        int type = id == builtin::StandEffect134 ? 0xa : id == builtin::StandEffect139 ? 0xd : 0xe;
+        if (start_effect(Busy::Stand, I(0), type, time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
+        break;
+    }
     case builtin::MoveStand: {
         auto it = scene_.stands.find(I(0));
         if (it != scene_.stands.end()) {
@@ -508,6 +617,25 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         r_[0] = it == sys_vars_.end() ? 0 : it->second;
         break;
     }
+    // The exe's four global lists (index, value, save) / (index) → value; global like the flags.
+    case builtin::SetGlobalList162:
+    case builtin::SetGlobalList164:
+    case builtin::SetGlobalList166:
+    case builtin::SetEventSeen:
+        global_.lists[static_cast<int>(id)][I(0)] = I(1);
+        break;
+    case builtin::GetGlobalList162:
+    case builtin::GetGlobalList164:
+    case builtin::GetGlobalList166:
+    case builtin::GetEventSeen: {
+        const auto& list = global_.lists[static_cast<int>(id) - 1];
+        auto it = list.find(I(0));
+        r_[0] = it == list.end() ? 0 : it->second;
+        break;
+    }
+    case builtin::IsReplay:
+        r_[0] = replay ? 1 : 0;
+        break;
     case builtin::SetFlag: global_.flags[I(0)] = I(2); break;
     case builtin::GetFlag: {
         auto it = global_.flags.find(I(0));
@@ -570,6 +698,9 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     case builtin::PlaySeChannel:
         scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(2), I(5) != 0, 0});
+        break;
+    case builtin::PlaySeChannelEx: // (channel, name, volume, ?, ?, ?, ?, loop)
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(2), I(7) != 0, 0});
         break;
     case builtin::StopSe: // (channel, fade ms, 0)
         scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 100, false, I(1)});

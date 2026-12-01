@@ -107,6 +107,7 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
         return false;
     }
     apply_settings();
+    engine_.vm().clock = [this] { return now_; }; // effects the script waits for end on the frame clock
 
     // The boot script System.dat names (System.bin function 0: logo, then the game's own title menu).
     Json names = engine_.script_names();
@@ -300,6 +301,7 @@ void Game::continue_vm(std::optional<int> result) {
     else engine_.resume();
     waiting_.reset();
 
+    engine_.vm().replay = playing_extra_; // 0x034: the event is not part of a play-through
     VmWait wait = engine_.run();
     SceneState& scene = engine_.scene();
     if (wait.kind == WaitKind::Click && skip_ && !settings_.skip_unread() && !skip_all_ && !scene.message_was_read)
@@ -540,6 +542,11 @@ void Game::update_images() {
             view.y.set(layer.y);
             view.scale_x.set(layer.scale_x);
             view.scale_y.set(layer.scale_y);
+            view.angle.set(layer.angle);
+        }
+        if (view.angle.to != layer.angle) {
+            if (!skip_ && layer.rotate_ms > 0) view.angle.go(layer.angle, now_, layer.rotate_ms);
+            else view.angle.set(layer.angle);
         }
         if (view.opacity.to != layer.opacity) {
             if (fade > 0) view.opacity.go(layer.opacity, now_, fade);
@@ -1193,7 +1200,7 @@ void Game::draw_world(DrawList& list) {
     for (const auto& g : ghosts_) draw_layer(list, g.layer, g.x, g.y, g.opacity.at(now_), g.angle, 1, 1, false);
 
     for (const auto& [id, v] : layer_views_)
-        draw_layer(list, v.layer, v.x.at(now_), v.y.at(now_), v.opacity.at(now_), 0, v.scale_x.at(now_),
+        draw_layer(list, v.layer, v.x.at(now_), v.y.at(now_), v.opacity.at(now_), v.angle.at(now_), v.scale_x.at(now_),
                    v.scale_y.at(now_), id == hovered_button_);
 
     if (curtain_) fill(list, 0, 0, ScreenWidth, ScreenHeight, 0xFF000000, DrawWorld);
