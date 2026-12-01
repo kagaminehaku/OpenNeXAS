@@ -19,7 +19,7 @@ public class MainActivity : AvaloniaMainActivity<App>
 {
     protected override void OnCreate(Bundle? savedInstanceState)
     {
-        MainView.AudioOutputFactory = mixer => new AndroidAudioOutput(mixer);
+        MainView.AudioOutputFactory = audio => new AndroidAudioOutput(audio);
         base.OnCreate(savedInstanceState);
         RequestStorageAccess();
     }

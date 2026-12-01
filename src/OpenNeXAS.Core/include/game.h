@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio_mixer.h"
 #include "draw.h"
 #include "engine.h"
 #include "movie.h"
@@ -33,8 +34,8 @@ class GameScreen; // engine screens: save/load, config, extras (game_ui.cpp)
 
 // The player: drives the VM in real time, animates the scene, lays out the message window, bars,
 // choices, backlog and the engine's own screens, handles input, and hands the frontend a list of
-// things to draw each frame plus requests (audio, window, cursor). The frontend only decodes
-// images, draws, forwards input and plays sound.
+// things to draw each frame plus requests (window, cursor). It decodes and mixes the sound; the
+// frontend only decodes images, draws, forwards input and sends the mixed sound to the device.
 class Game {
 public:
     static constexpr int ScreenWidth = Engine::ScreenWidth;
@@ -50,12 +51,14 @@ public:
     Settings& settings() { return settings_; }
 
     // --- Frontend loop ---
-    void step(int dt_ms, bool voice_playing, bool bgm_playing);
+    void step(int dt_ms);
     void pointer(int type, double x, double y, int button); // type 0 move, 1 press, 2 release; button 0 L, 1 R, 2 M
     void wheel(double dy);
     void key(const std::string& name, bool down);
     const DrawList& draw();
     Json take_events();
+    // The mixed sound, interleaved 44.1 kHz stereo; safe to call from the audio thread.
+    int read_audio(float* out, int count) { return audio_.read(out, count); }
     Json texture_info(int id) const;
     // The texture id the movie's picture is drawn with; its pixels come from movie_frame().
     static constexpr int MovieTexture = 1 << 30;
@@ -75,17 +78,23 @@ public:
     void draw_frame(DrawList& list, int frame, double x, double y, double opacity = 1, int32_t flags = 0,
                     const ImageEffect& effect = {});
     void draw_frame_stretched(DrawList& list, int frame, double x, double y, double w, double h, double opacity = 1);
+    // Like draw_frame, with only the rows between clip_top and clip_bottom (screen y) drawn.
+    void draw_frame_clipped(DrawList& list, int frame, double x, double y, double clip_top, double clip_bottom,
+                            double opacity = 1);
+    int interface_frame(int anim, int64_t ticks = 0); // the frame Interface animation `anim` shows, or -1
     void draw_texture(DrawList& list, const TextureKey& key, double x, double y, double w, double h,
                       double opacity = 1, int32_t flags = 0);
     void fill(DrawList& list, double x, double y, double w, double h, uint32_t argb, int32_t flags = 0);
     const std::vector<Engine::Piece>& frame_pieces(int frame);
-    Json button_def(int row) const { return engine_.button(row); }
+    Json button_def(int row) { return engine_.button(row); }
     void show_help(const std::string& text, double x, double y);
     void hide_help() { help_text_.clear(); }
     void status(const std::string& text);
     void apply_settings();
     void save_settings();
-    void request(Json event) { events_.push_back(std::move(event)); }
+    // An audio command (play / stop / stopall / setvolume / master) goes to the mixer, anything
+    // else to the frontend's events.
+    void request(Json event);
     void close_screen();
     void start_script(const std::string& file, int function);
     void return_to_title();
@@ -170,8 +179,10 @@ private:
         Picture second;      // CCrossFade: the old screen
     };
     struct BacklogEntry {
-        double y, height;
-        std::string speaker, text, voice;
+        double y, height;   // in the backlog's own space (screen y = y - backlog_scroll_)
+        std::string text;   // as the exe composes it: 【name】, a line break, the message
+        std::string voice;
+        int cursor = 0;     // the pointer box's counter +0x178: up a frame while under the pointer, else down
     };
 
     void present();                 // after the VM stops: update views from the scene
@@ -193,6 +204,9 @@ private:
     void schedule(int ms) { timer_at_ = now_ + std::max(1, ms); }
     void advance();
     void set_click_wait(bool on);
+    void step_wait_icon();
+    // Interface.spm animation `anim` as it stands `ticks` frames in, looping.
+    void draw_interface_anim(DrawList& list, int anim, int64_t ticks, double x, double y, double opacity);
     bool waits_for_voice() const;
     bool in_story() const;
     void toggle_auto();
@@ -211,6 +225,15 @@ private:
     void update_control_bar(double x, double y);
     bool handle_bar_click(double x, double y);
     bool handle_mode_bar_click(double x, double y);
+    // The auto / skip bar as the exe lays it out (0x481820): its frame and place, and its first
+    // Button.dat row (pin; then close, then the speed slider).
+    struct ModeBar {
+        int frame = -1;
+        double x = 0, y = 0, height = 0;
+        int row = 0;
+    };
+    ModeBar mode_bar();
+    void frame_size(int frame, double& width, double& height);
     void update_cursor();
 
     void draw_world(DrawList& list);
@@ -245,7 +268,7 @@ private:
     void draw_movie(DrawList& list);
     std::string settings_path_;
     int64_t now_ = 0;
-    bool voice_playing_ = false, bgm_playing_ = false;
+    AudioMixer audio_;
 
     std::optional<WaitKind> waiting_;
     int64_t timer_at_ = -1;
@@ -264,7 +287,13 @@ private:
     std::vector<int> char_times_;
     int shown_chars_ = 0;
     bool click_wait_ = false;
-    int64_t click_wait_since_ = 0;
+    // The click-wait icon as the exe steps it each frame (0x45ee80): alpha 0..256, the 1/60 s
+    // frame the stepping reached, and the animation counters of the unread / read icon.
+    struct WaitIcon {
+        int64_t frame = -1;
+        int alpha = 0;
+        int64_t ticks[2] = {0, 0};
+    } wait_icon_;
 
     // scene views
     std::map<int, LayerView> stand_views_, layer_views_;
@@ -300,6 +329,16 @@ private:
     bool backlog_open_ = false;
     std::vector<BacklogEntry> backlog_;
     double backlog_scroll_ = 0, backlog_height_ = 0;
+    int backlog_hover_ = -1;
+    int64_t backlog_opened_frame_ = 0; // the 1/60 s frame it opened on: the voice icons step from there
+    // Counters stepped once a frame (step_backlog): the system-screen backdrop (0x45eb60, +0x74) and
+    // the entries' fade (+0x74); they count up while open, down after closing, and the backlog is
+    // drawn until both are back at 0.
+    bool backlog_shown_ = false;
+    int64_t backlog_frame_ = -1;
+    int backlog_back_ = 0, backlog_fade_ = 0;
+    void step_backlog();
+    void draw_backlog_box(DrawList& list, int top, int middle, int bottom, double y, double height, double opacity);
 
     std::unique_ptr<GameScreen> screen_;
 

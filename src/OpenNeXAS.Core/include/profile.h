@@ -39,12 +39,39 @@ struct GameProfile {
         int window_x = 19, window_y = 426;   // 117, 118: the window frame (0x468788, 0x44f631)
         int text_x = 144, text_y = 28;       // 119, 120: text box, from the window (0x44f62b: box at window + this)
         int text_width = 616;                // 121: the box's width
+        int row_inset = 12;                  // 122: the first row's top below the box, messages of type 1 / 2 (0x4690a3)
+        // The message text's size group: the text object of a message (type 1, ctor 0x468d30
+        // called at 0x4458d3) takes group 2 of the exe's window-type table 0x57d288, columns
+        // 432-435 (0x468f5f): glyph width, glyph height (the CreateFontA cell, 0x46781c), spacing
+        // added to the width, gap added to the height. A row is height + gap below the last
+        // (0x46b916); a full-width glyph advances width + spacing, a half-width one half of it.
+        int font_width = 22, font_height = 30, font_spacing = 0, line_gap = 8;
+        int choice_char_width = 22;          // 456: a choice item's width per character (0x463d02)
+        std::string name_open = "【", name_close = "】"; // 36, 37: around the name in a backlog entry (0x4456a5)
+        int scroll_bar_width = 30;           // 42: the backlog's entries are the screen width less this (0x4657a3)
+        // 168-174: Interface animations of a backlog entry: box top / middle / bottom, the same
+        // for the entry under the pointer, the voice icon (0x4655d5-0x465860)
+        int backlog_top_anim = 19, backlog_middle_anim = 20, backlog_bottom_anim = 21;
+        int backlog_cursor_top_anim = 22, backlog_cursor_middle_anim = 23, backlog_cursor_bottom_anim = 24;
+        int backlog_voice_anim = 25;
+        int backlog_voice_x = 20, backlog_voice_y = -1; // 175, 176: the voice icon in the entry; y < 0 centres it (0x465f7f)
+        int backlog_text_x = 144;            // 179: the entry's text, from the entry (0x465719)
         int wait_anim_x = 734, wait_anim_y = 140; // 126, 127: click-wait animation, from the window (0x45f024)
-        int wait_icon_x = 732, wait_icon_y = -18; // 129, 130: click-wait icon, from the window (0x45f072)
+        int wait_icon_x = 732, wait_icon_y = -18; // 129, 130: read mark, from the window (0x45f072)
+        // 123-125, 128: Interface.spm animations (ids into its animation table, not frames) of the
+        // click-wait icon, the icon on a line read before, the @p ENTER mark and the read mark
+        // (0x45ef2d; 0x41afb0 looks an id up).
+        int wait_anim = 5, wait_anim_read = 6, enter_mark_anim = 7, read_mark_anim = 8;
         int face_x = -20, face_y = -46;      // 133, 134: face graphic, from the window (0x45d2f9)
         int control_bar_x = 195;             // 187: control bar (0x481d97)
         int system_bar_x = 505;              // 190: right-click system bar (0x4840c7)
-        int mode_bar_x = 430;                // 192: auto / skip bar (0x481867)
+        // 191-194: the auto / skip mode bar's Interface animation and x (0x481820 / 0x4835d7)
+        int auto_bar_anim = 35, mode_bar_x = 430, skip_bar_anim = 36, skip_bar_x = 430;
+        // 19-23: the backdrop of the backlog and the other system screens (object 0x45eb60, drawn at
+        // 0x45ed10): the screen filled with colour (19, 20, 21) × 16 each (at most 255) at alpha
+        // column 22 × 8 / 256, then System.pac's Interlace.png at alpha column 23 × 8 / 256. The exe
+        // copies them into the settings at start (0x40808a-0x4080ec).
+        int back_red = 0, back_green = 0, back_blue = 0, back_alpha = 16, interlace_alpha = 16;
     } layout;
     // The sprites' camera (object 0x632ce8, counters set from these columns each time a background
     // is made, 0x431aa4): sprites are scaled by zoom × 256 / depth about the eye point (0x4739d5).

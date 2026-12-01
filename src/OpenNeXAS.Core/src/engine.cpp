@@ -229,6 +229,12 @@ const SpmFile* Engine::load_spm(const std::string& name) {
     return (spms_[key] = std::move(spm)).get();
 }
 
+const SpmAnimation* Engine::spm_animation(const std::string& file, int id) {
+    const SpmFile* spm = load_spm(file);
+    if (!spm || id < 0 || id >= static_cast<int>(spm->animations.size())) return nullptr;
+    return &spm->animations[id];
+}
+
 bool Engine::size_of(const AssetRef& ref, int& width, int& height) {
     std::string key = lower_ascii(ref.archive + "/" + ref.file);
     auto it = sizes_.find(key);
@@ -814,9 +820,14 @@ bool Engine::event_seen(const std::string& file, int function) {
 
 // Button.dat row: centre (X, Y), slider track width (-1 = not a slider), its frames and help
 // text. Config controls use Interface.spm frame = Button.dat frame + 16.
-Json Engine::button(int row) const {
+Json Engine::button(int row) {
     if (!buttons_ || row < 0 || row >= buttons_->count()) return Json();
-    auto frame = [&](int col) { return buttons_->get_int(row, col) < 0 ? -1 : buttons_->get_int(row, col) + 16; };
+    // Columns 3-5 are Interface.spm animation ids (the exe looks them up with 0x41afb0); the UI
+    // gets the frame each one shows (all of マジこい！'s button animations have one step).
+    auto frame = [&](int col) {
+        const SpmAnimation* a = spm_animation("Interface.spm", buttons_->get_int(row, col));
+        return a ? a->frame_at(0, false) : -1;
+    };
     Json j = Json::object();
     j["X"] = buttons_->get_int(row, 0);
     j["Y"] = buttons_->get_int(row, 1);
@@ -1119,8 +1130,7 @@ Json Engine::capture(bool at_choice) {
     }
     sc["Choices"] = choices;
     Json hist = Json::array();
-    size_t first = scene_.history.size() > 200 ? scene_.history.size() - 200 : 0;
-    for (size_t i = first; i < scene_.history.size(); ++i) {
+    for (size_t i = 0; i < scene_.history.size(); ++i) {
         Json hj = Json::object();
         hj["Speaker"] = scene_.history[i].speaker;
         hj["Text"] = scene_.history[i].text;
@@ -1195,7 +1205,7 @@ bool Engine::restore(const Json& save) {
     for (const auto& c : sc["Choices"].items()) scene_.choices.push_back({c["Value"].as_int(), c["Text"].as_string()});
     scene_.history.clear();
     for (const auto& h : sc["History"].items())
-        scene_.history.push_back({h["Speaker"].as_string(), h["Text"].as_string(), h["Voice"].as_string()});
+        scene_.add_history({h["Speaker"].as_string(), h["Text"].as_string(), h["Voice"].as_string()});
     scene_.curtain_closed = sc["CurtainClosed"].as_bool();
     scene_.curtain_color = static_cast<uint32_t>(sc["CurtainColor"].as_int());
     scene_.no_fast_forward = sc["NoFastForward"].as_bool();

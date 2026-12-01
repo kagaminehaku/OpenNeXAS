@@ -61,6 +61,24 @@ const std::string& DatTable::get_str(int row, int col) const {
 
 // --- SpmFile ---
 
+int SpmAnimation::total_frames() const {
+    int total = 0;
+    for (const auto& s : steps) total += s.duration + 1;
+    return total;
+}
+
+int SpmAnimation::frame_at(int64_t ticks, bool loop) const {
+    int total = total_frames();
+    if (total <= 0) return -1;
+    int64_t t = ticks < 0 ? 0 : ticks;
+    t = loop ? t % total : std::min<int64_t>(t, total - 1);
+    for (const auto& s : steps) {
+        t -= s.duration + 1;
+        if (t < 0) return s.frame;
+    }
+    return steps.back().frame;
+}
+
 std::unique_ptr<SpmFile> SpmFile::parse(const uint8_t* data, size_t size) {
     static const char magic[] = "SPM VER-2.00";
     if (size < 17 || memcmp(data, magic, sizeof(magic) - 1) != 0) return nullptr;
@@ -126,6 +144,30 @@ std::unique_ptr<SpmFile> SpmFile::parse(const uint8_t* data, size_t size) {
         size_t len = static_cast<const uint8_t*>(nul) - (data + pos);
         spm->images.push_back(sjis_to_utf8(std::string_view(reinterpret_cast<const char*>(data + pos), len)));
         pos += len + 1;
+    }
+
+    // The animation table; a sprite without one (or a damaged one) keeps none.
+    if (pos + 8 <= size) {
+        I(); // version
+        int count = I();
+        std::vector<SpmAnimation> anims;
+        bool ok = count >= 0 && count <= 100000;
+        for (int a = 0; ok && a < count; ++a) {
+            const void* nul = pos < size ? memchr(data + pos, 0, size - pos) : nullptr;
+            if (!nul) { ok = false; break; }
+            size_t len = static_cast<const uint8_t*>(nul) - (data + pos);
+            SpmAnimation anim;
+            anim.name = sjis_to_utf8(std::string_view(reinterpret_cast<const char*>(data + pos), len));
+            pos += len + 1;
+            int steps = I();
+            I(); I();
+            if (overrun || steps < 0 || steps > 100000) { ok = false; break; }
+            anim.steps.resize(steps);
+            for (auto& s : anim.steps) { s.duration = I(); s.frame = I(); }
+            if (overrun) { ok = false; break; }
+            anims.push_back(std::move(anim));
+        }
+        if (ok) spm->animations = std::move(anims);
     }
     return spm;
 }

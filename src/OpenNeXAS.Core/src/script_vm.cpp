@@ -1220,7 +1220,7 @@ bool ScriptVm::show_message(int face_row, const std::string& name, const std::st
     scene_.speaker = name;
     scene_.face_row = face_row;
     scene_.face_file = message.face;
-    scene_.history.push_back({name, utf32_to_utf8(message.text), message.voice});
+    scene_.add_history({name, utf32_to_utf8(message.text), message.voice});
     scene_.message = std::move(message);
     ++scene_.message_serial;
     return message_wait(scene_.message, wait);
@@ -1242,7 +1242,7 @@ bool ScriptVm::append_message(const std::string& text, VmWait& wait) {
         last.text = all;
         if (!message.voice.empty()) last.voice = message.voice;
     } else {
-        scene_.history.push_back({scene_.speaker, all, message.voice});
+        scene_.add_history({scene_.speaker, all, message.voice});
     }
     scene_.message = std::move(message);
     ++scene_.message_serial;

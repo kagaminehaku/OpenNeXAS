@@ -13,23 +13,23 @@ namespace OpenNeXAS.Player.Views;
 
 /// <summary>
 /// The frontend shell around the C++ player (nexas_game_*): each frame it steps the game, redraws
-/// the canvas from the game's draw list, carries out the game's requests (audio, cursor, window,
-/// thumbnails) and forwards pointer, wheel and key input. All game logic, layout and animation
-/// live in nexas_core.
+/// the canvas from the game's draw list, carries out the game's requests (cursor, window,
+/// thumbnails), sends the game's sound to the platform's audio output and forwards pointer, wheel
+/// and key input. All game logic, layout, animation and sound decoding and mixing live in nexas_core.
 /// </summary>
 public partial class MainView : UserControl
 {
     public const int ScreenWidth = GameCanvas.ScreenWidth, ScreenHeight = GameCanvas.ScreenHeight;
 
-    /// <summary>Set by the platform head: starts sound output pulling from the mixer.</summary>
-    public static Func<AudioMixer, IDisposable?>? AudioOutputFactory { get; set; }
+    /// <summary>Set by the platform head: starts sound output pulling the game's sound.</summary>
+    public static Func<GameAudio, IDisposable?>? AudioOutputFactory { get; set; }
 
     /// <summary>Asks the platform head to switch between full screen and a window.</summary>
     public event Action<bool>? FullScreenRequested;
 
     public double MenuHeight => MainMenu.Bounds.Height;
 
-    private readonly AudioMixer _mixer = new();
+    private readonly GameAudio _audio = new();
     private IDisposable? _audioOutput;
     private NativeGame? _game;
     private string _gamePath = "";
@@ -85,7 +85,7 @@ public partial class MainView : UserControl
         Focus();
         try
         {
-            _audioOutput ??= AudioOutputFactory?.Invoke(_mixer);
+            _audioOutput ??= AudioOutputFactory?.Invoke(_audio);
         }
         catch (Exception ex)
         {
@@ -104,6 +104,7 @@ public partial class MainView : UserControl
         _game?.Call("{\"Op\":\"SaveSettings\"}");
         _audioOutput?.Dispose();
         _audioOutput = null;
+        _audio.Attach(null);
         Canvas.Game = null;
         _game?.Dispose(); // saves the global data
         _game = null;
@@ -119,7 +120,7 @@ public partial class MainView : UserControl
         _lastFrame = time;
         if (_game != null)
         {
-            _game.Step(dt, _mixer.IsPlaying("voice"), _mixer.IsPlaying("bgm"));
+            _game.Step(dt);
             HandleEvents();
             Canvas.InvalidateVisual();
         }
@@ -138,16 +139,6 @@ public partial class MainView : UserControl
             {
                 switch (op)
                 {
-                    case "play":
-                        if (_game.ReadFile(Str(ev, "Archive"), Str(ev, "File")) is { } ogg)
-                            _mixer.Play(Str(ev, "Channel"), ogg, (float)Num(ev, "Volume", 1),
-                                ev.TryGetProperty("Loop", out var loop) && loop.ValueKind == JsonValueKind.True,
-                                (int)Num(ev, "FadeMs"));
-                        break;
-                    case "stop": _mixer.Stop(Str(ev, "Channel"), (int)Num(ev, "FadeMs")); break;
-                    case "stopall": _mixer.StopAll(); break;
-                    case "setvolume": _mixer.SetVolume(Str(ev, "Channel"), (float)Num(ev, "Volume", 1), (int)Num(ev, "FadeMs")); break;
-                    case "master": _mixer.MasterVolume = (float)Num(ev, "Volume", 1); break;
                     case "fullscreen": FullScreenRequested?.Invoke(ev.GetProperty("On").GetBoolean()); break;
                     case "cursor": SetCursor((int)Num(ev, "Type")); break;
                     case "quit":
@@ -229,10 +220,11 @@ public partial class MainView : UserControl
     {
         try
         {
-            _mixer.StopAll();
+            _audio.Attach(null);
             Canvas.Game = null;
             _game?.Dispose();
             _game = new NativeGame();
+            _audio.Attach(_game);
             _cursors.Clear();
             string title = Path.GetFileName(path.TrimEnd('/', '\\'));
             string saveDir = Path.Combine(AppData, string.Concat(title.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)));
@@ -240,6 +232,7 @@ public partial class MainView : UserControl
             {
                 string error = NativeApi.GetLastError();
                 TxtWelcome.Text = string.IsNullOrEmpty(error) ? "No .pac archives found in " + path : error;
+                _audio.Attach(null);
                 _game.Dispose();
                 _game = null;
                 return;

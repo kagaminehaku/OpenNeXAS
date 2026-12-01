@@ -93,7 +93,7 @@ public:
     Json event_entries(bool replay);
     Json events() const;
     Json script_names() const;
-    Json button(int row) const;
+    Json button(int row);
     Json visual_images(int row);
     Json visual_thumbnail(int row) const;
     Json voice_file(const std::string& voice) const;
@@ -126,6 +126,9 @@ public:
     // The UI's entry point (C API nexas_engine_call): {"Op": name, ...arguments} → result.
     // See engine_call.cpp for the operations.
     Json call(const Json& request);
+
+    // Animation `id` of an SPM's animation table, or null.
+    const SpmAnimation* spm_animation(const std::string& file, int id);
 
 private:
     struct Archive {

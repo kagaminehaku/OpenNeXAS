@@ -9,7 +9,7 @@ param(
 #
 #   .\tests\newgame.ps1 -Folder "E:\NeXAS\<game>" [-Out newgame-<game>] [-NoSweep]
 #
-# Steps: nexas_tools probe (generation and System.dat profile), arccheck, datcheck, opcheck,
+# Steps: nexas_tools probe (generation and System.dat profile), arccheck, oggcheck, datcheck, opcheck,
 # exeinfo; then, for a generation that plays, nexas_run from the boot script for $BootWaits waits
 # and tests\sweep.ps1 (not with -NoSweep). Each tool's output is kept in $Out\<step>.txt.
 # The script ends with exit code 2 when there is something to do. Nothing is written to the game
@@ -67,6 +67,11 @@ Step 'Archives (nexas_tools arccheck)'
 $arc = Run 'arccheck' $tools @('arccheck', $Folder)
 $arc.Lines | ForEach-Object { Note ($_ -replace '\s+', ' ') }
 if ($arc.Code -ne 0) { Finding "Entries that do not read ($($arc.File)) - adding-a-game.md, ""Archives""." }
+
+Step 'Sound files (nexas_tools oggcheck)'
+$ogg = Run 'oggcheck' $tools @('oggcheck', $Folder)
+$ogg.Lines | Where-Object { $_ -match 'files, .* hours|FAILED| ch ' } | ForEach-Object { Note $_.Trim() }
+if ($ogg.Code -ne 0) { Finding "Sound files that do not decode exactly ($($ogg.File)) - adding-a-game.md, ""Archives""." }
 
 # 3. Tables and sprites
 Step 'Tables and sprites (nexas_tools datcheck)'

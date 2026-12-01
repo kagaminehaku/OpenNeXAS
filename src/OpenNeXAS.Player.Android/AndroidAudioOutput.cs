@@ -3,18 +3,18 @@ using OpenNeXAS.Player.Audio;
 
 namespace OpenNeXAS.Player.Android;
 
-/// <summary>Streams the shared <see cref="AudioMixer"/> to an AudioTrack (float stereo) from a background thread.</summary>
+/// <summary>Streams the game's sound (<see cref="GameAudio"/>) to an AudioTrack (float stereo) from a background thread.</summary>
 public sealed class AndroidAudioOutput : IDisposable
 {
     private readonly AudioTrack _track;
-    private readonly AudioMixer _mixer;
+    private readonly GameAudio _audio;
     private readonly Thread _thread;
     private volatile bool _running = true;
 
-    public AndroidAudioOutput(AudioMixer mixer)
+    public AndroidAudioOutput(GameAudio audio)
     {
-        _mixer = mixer;
-        int minBytes = AudioTrack.GetMinBufferSize(AudioMixer.SampleRate, ChannelOut.Stereo, Encoding.PcmFloat);
+        _audio = audio;
+        int minBytes = AudioTrack.GetMinBufferSize(GameAudio.SampleRate, ChannelOut.Stereo, Encoding.PcmFloat);
         _track = new AudioTrack.Builder()
             .SetAudioAttributes(new AudioAttributes.Builder()
                 .SetUsage(AudioUsageKind.Game)!
@@ -22,7 +22,7 @@ public sealed class AndroidAudioOutput : IDisposable
                 .Build()!)
             .SetAudioFormat(new AudioFormat.Builder()
                 .SetEncoding(Encoding.PcmFloat)!
-                .SetSampleRate(AudioMixer.SampleRate)!
+                .SetSampleRate(GameAudio.SampleRate)!
                 .SetChannelMask(ChannelOut.Stereo)!
                 .Build()!)
             .SetBufferSizeInBytes(Math.Max(minBytes, 4096 * sizeof(float)))
@@ -35,10 +35,10 @@ public sealed class AndroidAudioOutput : IDisposable
 
     private void Pump()
     {
-        var buffer = new float[1024 * AudioMixer.Channels];
+        var buffer = new float[1024 * GameAudio.Channels];
         while (_running)
         {
-            _mixer.Read(buffer);
+            _audio.Read(buffer);
             // Blocking write paces the loop to the hardware.
             if (_track.Write(buffer, 0, buffer.Length, WriteMode.Blocking) < 0) break;
         }

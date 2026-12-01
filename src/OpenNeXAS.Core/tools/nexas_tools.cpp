@@ -2,6 +2,7 @@
 //
 //   nexas_tools probe <game>             the game's generation and System.dat profile (what the player reads)
 //   nexas_tools arccheck <game>          every entry of every .pac read and decompressed
+//   nexas_tools oggcheck <game>          every .ogg decoded; its sample count against its last page's granule position
 //   nexas_tools dat <game> <file.dat>    a Config table, every row and column
 //   nexas_tools datcheck <game>          every .dat and .spm parsed; System.dat by column
 //   nexas_tools opcheck <game>           every script loaded; opcodes and builtin ids the VM does not know
@@ -12,6 +13,7 @@
 //   nexas_tools extract <game> <file> <out folder>   one file as stored, decompressed
 //
 // Output is UTF-8 text; the exit code is 0 when nothing failed, 2 when something did.
+#include "audio_mixer.h"
 #include "formats.h"
 #include "movie.h"
 #include "opcodes.h"
@@ -32,6 +34,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -149,6 +152,85 @@ int arccheck(const Game& game) {
     return failures ? 2 : 0;
 }
 
+// Every Ogg Vorbis file decoded by the core's decoder (stb_vorbis). The stream's own count of
+// samples is exact: the granule position of its last page (end of stream). The decoder must give
+// that many samples per channel.
+int oggcheck(const Game& game) {
+    struct Item {
+        std::string name;
+        std::vector<uint8_t> data;
+        std::string error;
+        int channels = 0, rate = 0;
+    };
+    std::map<std::string, int> formats;
+    size_t total = 0, failed = 0;
+    double seconds = 0;
+    unsigned workers = std::max(1u, std::thread::hardware_concurrency());
+    for (const auto& [arc_name, arc] : game.archives) {
+        std::vector<const PacEntry*> oggs;
+        for (const auto& e : arc->entries()) {
+            std::string n = lower(sjis_to_utf8(e.name));
+            if (n.size() > 4 && n.compare(n.size() - 4, 4, ".ogg") == 0) oggs.push_back(&e);
+        }
+        if (oggs.empty()) continue;
+        size_t arc_failed = 0;
+        for (size_t at = 0; at < oggs.size(); at += 512) {
+            std::vector<Item> batch;
+            for (size_t i = at; i < std::min(oggs.size(), at + 512); ++i)
+                batch.push_back({sjis_to_utf8(oggs[i]->name), arc->read_entry(*oggs[i]), {}, 0, 0});
+            std::vector<double> lengths(batch.size());
+            auto work = [&](size_t first) {
+                for (size_t i = first; i < batch.size(); i += workers) {
+                    Item& it = batch[i];
+                    const auto& d = it.data;
+                    // The last page: "OggS", version 0, header type with bit 2 (end of stream).
+                    int64_t granule = -1;
+                    for (size_t p = d.size() >= 27 ? d.size() - 27 : 0; p + 27 <= d.size(); --p) {
+                        if (memcmp(&d[p], "OggS", 4) == 0 && d[p + 4] == 0) {
+                            granule = 0;
+                            for (int b = 7; b >= 0; --b) granule = (granule << 8) | d[p + 6 + b];
+                            break;
+                        }
+                        if (p == 0) break;
+                    }
+                    std::vector<float> samples;
+                    if (!decode_vorbis(d.data(), d.size(), samples, it.channels, it.rate)) {
+                        it.error = "does not decode";
+                    } else if (granule < 0) {
+                        it.error = "no Ogg page";
+                    } else if (static_cast<int64_t>(samples.size() / it.channels) != granule) {
+                        it.error = std::to_string(samples.size() / it.channels) + " samples, the stream says " + std::to_string(granule);
+                    } else {
+                        lengths[i] = static_cast<double>(granule) / it.rate;
+                    }
+                    it.data.clear();
+                    it.data.shrink_to_fit();
+                }
+            };
+            std::vector<std::thread> threads;
+            for (unsigned w = 0; w < workers; ++w) threads.emplace_back(work, w);
+            for (auto& t : threads) t.join();
+            for (size_t i = 0; i < batch.size(); ++i) {
+                const Item& it = batch[i];
+                ++total;
+                seconds += lengths[i];
+                if (!it.error.empty()) {
+                    if (arc_failed < 10) printf("    %s/%s: %s\n", arc_name.c_str(), it.name.c_str(), it.error.c_str());
+                    ++arc_failed;
+                } else {
+                    ++formats[std::to_string(it.channels) + " ch " + std::to_string(it.rate) + " Hz"];
+                }
+            }
+        }
+        printf("%-12s %6zu .ogg  %s\n", arc_name.c_str(), oggs.size(), arc_failed ? "FAILED" : "ok");
+        if (arc_failed) printf("    %zu files failed\n", arc_failed);
+        failed += arc_failed;
+    }
+    for (const auto& [f, n] : formats) printf("  %s: %d\n", f.c_str(), n);
+    printf("%zu files, %.1f hours, %zu failed\n", total, seconds / 3600, failed);
+    return failed ? 2 : 0;
+}
+
 // Entries of every archive whose name contains `part` (case-insensitive; empty: all), with
 // their archive and unpacked size.
 int list(const Game& game, const std::string& part) {
@@ -251,6 +333,8 @@ int probe(const Game& game) {
                l.window_y, l.text_x, l.text_y, l.text_width, l.wait_anim_x, l.wait_anim_y, l.wait_icon_x, l.wait_icon_y,
                l.face_x, l.face_y);
         printf("bars        control x %d, system x %d, auto/skip x %d\n", l.control_bar_x, l.system_bar_x, l.mode_bar_x);
+        printf("backdrop    colour %d,%d,%d x16 alpha %d x8, Interlace.png alpha %d x8\n", l.back_red, l.back_green,
+               l.back_blue, l.back_alpha, l.interlace_alpha);
         printf("camera      zoom %d%%, eye %d, %d\n", p.camera.zoom, p.camera.eye_x, p.camera.eye_y);
         printf("tables      %s\n", join(p.tables).c_str());
         printf("sprites     %s\n", join(p.sprites).c_str());
@@ -592,7 +676,7 @@ int main(int argc, char** argv) {
     std::vector<std::string> args(argv, argv + argc);
 #endif
     if (args.size() < 3) {
-        fprintf(stderr, "usage: nexas_tools probe|arccheck|datcheck|opcheck [-a]|exeinfo|scenes <game>\n"
+        fprintf(stderr, "usage: nexas_tools probe|arccheck|oggcheck|datcheck|opcheck [-a]|exeinfo|scenes <game>\n"
                         "       nexas_tools dat <game> <file.dat>  |  nexas_tools extract <game> <file> <out folder>\n"
                         "       nexas_tools calls <game> <id hex> [n]  |  nexas_tools code <game> <file> <from> [count]\n");
         return 1;
@@ -613,6 +697,7 @@ int main(int argc, char** argv) {
     if (cmd == "calls" && args.size() > 3)
         return calls(game, static_cast<uint32_t>(std::stoul(args[3], nullptr, 16)), args.size() > 4 ? std::stoi(args[4]) : 20);
     if (cmd == "arccheck") return arccheck(game);
+    if (cmd == "oggcheck") return oggcheck(game);
     if (cmd == "list") return list(game, args.size() > 3 ? args[3] : "");
     if (cmd == "datcheck") return datcheck(game);
     if (cmd == "dat" && args.size() > 3) return dump_dat(game, args[3]);

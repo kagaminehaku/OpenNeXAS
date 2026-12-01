@@ -5,6 +5,7 @@
 #include "pac_archive.h"
 #include "grp_image.h"
 #include "script.h"
+#include <algorithm>
 #include <functional>
 #include <string>
 #include <cstring>
@@ -386,12 +387,26 @@ NEXAS_API int32_t nexas_game_open(NexasGame* g, const char* game_dir, const char
     }
 }
 
-NEXAS_API void nexas_game_step(NexasGame* g, int32_t dt_ms, int32_t voice_playing, int32_t bgm_playing) {
+NEXAS_API void nexas_game_step(NexasGame* g, int32_t dt_ms) {
     if (!g) return;
     try {
-        g->game.step(dt_ms, voice_playing != 0, bgm_playing != 0);
+        g->game.step(dt_ms);
     } catch (const std::exception& e) {
         set_error(e.what());
+    }
+}
+
+NEXAS_API int32_t nexas_game_audio_read(NexasGame* g, float* out, int32_t count) {
+    if (!out || count <= 0) return 0;
+    if (!g) {
+        std::fill(out, out + count, 0.0f);
+        return count;
+    }
+    try {
+        return g->game.read_audio(out, count);
+    } catch (...) { // the audio thread: no error state of its own
+        std::fill(out, out + count, 0.0f);
+        return count;
     }
 }
 

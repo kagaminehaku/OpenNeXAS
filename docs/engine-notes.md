@@ -39,18 +39,91 @@ message window object [0x64a424], whose methods +0x4c / +0x50 return its x / y:
 | 117, 118 | 19, 426 | 0x468788, 0x44f631 | message window |
 | 119, 120 | 144, 28 | 0x44f647, 0x44f636 | text box, from the window: 0x44f660 creates it at window + (144, 28) |
 | 121 | 616 | 0x44f62b | text box width |
-| 126, 127 | 734, 140 | 0x45f024 | click-wait animation, from the window |
-| 129, 130 | 732, -18 | 0x45f072 | click-wait icon, from the window |
+| 122 | 12 | 0x4690a3 | first row's top below the text box (messages, type & 3) |
+| 123, 124 | 5, 6 | 0x45ef2d, 0x45ef4d | click-wait icon animation, unread / read line |
+| 125 | 7 | 0x45f0ea | ENTER mark animation (@p; マジこい！ has none) |
+| 126, 127 | 734, 140 | 0x45f024 | click-wait icon, from the window |
+| 128 | 8 | 0x45f085 | read-mark animation |
+| 129, 130 | 732, -18 | 0x45f072 | read mark, from the window |
 | 133, 134 | -20, -46 | 0x45d2f9 | face graphic, from the window |
 | 187 | 195 | 0x481d97 | control bar x |
 | 190 | 505 | 0x4840c7 | system bar (right click) x |
-| 192 | 430 | 0x481867 | auto / skip bar x |
+| 191-194 | 35, 430, 36, 430 | 0x4818e0, 0x481867, 0x483650, 0x4835d7 | auto / skip bar animation, x |
+| 432-435 | 22, 30, 0, 8 | 0x468f5f | message text size group 2: glyph width, height, spacing, line gap |
+| 456 | 22 | 0x463d02 | choice item width per character |
 
-Read but not yet used by OpenNeXAS: 122 (12, added to the text y at a line break, 0x4690a3),
-123-125 and 128 (Interface frames of the click-wait marks, 0x45ee4b-0x45ef4d), 135-137 (window
-slide-in, 0x41ea8c), 140-143 (a 140-410 range, 0x43aeb2), 146-149 (46, 26 twice: offsets from an
-object at 0x64a43c, 0x43a928), 163-167 (choices, 0x4297a7), 168-179 (backlog, 0x4655d5-0x465719),
-180-200 (bar button frames and positions, 0x481e10-0x484140).
+Read but not yet used by OpenNeXAS: 135-137 (window slide-in, 0x41ea8c), 140-143 (a 140-410 range, 0x43aeb2), 146-149 (46, 26 twice: offsets from an
+object at 0x64a43c, 0x43a928), 163-167 (0x4297a7), 168-179 (backlog, 0x4655d5-0x465719, see
+"Interface layout"), 180-190 and 195-200 (the other bars, 0x481e10-0x484140).
+
+## Interface layout
+
+**UI ids are animations.** Every Interface id in System.dat and in Button.dat columns 3-5 is an
+index into Interface.spm's animation table, not a frame: 0x41afb0 looks one up. The table follows
+the image names: u32 version (1), u32 count, then per animation a cp932 name, u32 step count, two
+i32 (0 here) and steps of (i32 duration, i32 frame). Interface.spm stores it twice, identically.
+0x529c80 steps an animation: the counter moves on by 1 a frame, each step lasts duration + 1
+frames (0x529b40 sums them), looping wraps it. `SpmAnimation`, `Engine::spm_animation`. A fixed
+offset does not work: animations 9-123 are frames + 19, 124-162 + 16, then they vary (163 / 164
+and 225 / 226 are swapped pairs).
+
+**Message text** (text object type 1, ctor 0x468d30 from 0x4458d3): size group 2 of the window-type
+table 0x57d288 (0x1c-byte entries, [2] the group), columns 432-435: CreateFontA cell 30 high, 22
+wide (0x46781c), a row 30 + 8 below the last (0x46b916). The first row is column 122 below the
+text box (0x4690a3); MessageLine (column 116) is 2 below each row's cell (0x46c660, 0x46c81f).
+
+**Click wait** (object updated at 0x45ee80, drawn at 0x45efe0): while the game is in play
+(0x632cec & 1), its sub-state (0x57eeec) is 4 (click wait), the window exists and the message is
+finished, the icon fades in by 32/256 a frame and its animation (123, or 124 if the line was read
+before) moves on a frame; otherwise it fades out by 32 on the frame it stopped. It is drawn at the
+window + (126, 127). A line read before also gets the read mark (128) at the window + (129, 130)
+with the window's opacity. @p (sub-state 8, 0x46b040) shows the ENTER mark (125) after the next
+glyph, its alpha going 0 → 256 → 0 by 8 a frame.
+
+**Auto / skip bar** (0x481820 / 0x4835d7): animation 191 / 193 at x 192 / 194; fully open its top
+is column 12 less the frame's height (0x481cdc, 600 - 30), sliding up as it opens over (32 -
+[0x632ac8]) / 2 frames. Its pin and close buttons are Button.dat rows 30-31 (skip 33-34), the speed
+slider row 32 (35: x 130, y 15, width 175, knob animation 228), all placed from the bar.
+
+**Choices** (0x463d02 lays them out, item ctor 0x462e80, draw 0x463850): the item width is the
+longest choice's cp932 bytes × column 456 / 2 + 20, at least 300; x = (800 - width) / 2; the items
+are 50 apart and centred on y = 600 × 180 / 600 (260 when no message window exists). Each item is
+a texture drawn with its top-left there, built in the ctor from animations 245-250 (box left /
+middle / right, the selected box; frame heights 47 and 40). How the box and text are composed
+inside the texture (0x4630a5-0x463400) is not read yet.
+
+**Backlog** (built at 0x4663b7, entries ctor 0x4653d0, update 0x465950, draw 0x465a10;
+`Game::open_backlog` / `draw_backlog`):
+- Record (0x43b530, from 0x4456a4): the text is column 36 + name + column 37 + "@n" + the message
+  (the message alone without a name), kept with the voice; one text object shows it all.
+- The newest entry's bottom is y 600 (column 12); each older entry's bottom is the next one's top
+  (0x466564), no gap. Entries are 800 - column 42 (770) wide, at x 0.
+- The text is a text object of type 0x10: bit 4 → window-type entry 4 → size group 2, the
+  message font (22 × 30, rows 38 apart); at the entry + column 179 (144), column 121 (616) wide.
+- Height = the text's extent (first row's top to the last row's cell bottom) + 22, the text centred
+  (so 11 below the top) (0x4657ca). A minimum of column 61 + 24 applies only with the picture of
+  columns 177 / 178, which マジこい！ turns off (x -800).
+- Box: animation 169 (middle) repeated from below 168 (top) to above 170 (bottom) inside a clip
+  rectangle, then the top and bottom; the entry under the pointer gets 171-173 over it the same way,
+  with the alpha of its counter +0x178.
+- Voice icon (only with a voice): animation 174 at the entry + (column 175, 20), y column 176, or
+  the entry's middle when that is below 0; its frames are centred. Every entry steps it once when
+  made and once a frame (0x4659df), looping.
+- Fades (counters of vtable 0x551808: pos 0..frames, value = from + (to - from) × pos / frames,
+  0x41e120): an entry's box and voice icon are drawn at its counter +0x74 (0 → 256), which counts
+  up a frame from when it is made (state 3 → 2) and down after the backlog closes (state 6, deleted
+  at 0); the pointer box at its own counter +0x178, up while the entry is under the pointer, else
+  down. Both run over (32 - [0x632ac8]) × 8 / 16 frames, at least 1; [0x632ac8] is 16 (0x4080c6),
+  so 8 frames. `Game::step_backlog`.
+- History: [0x632878] lines, 200 (0x4084ce); adding one past that drops the oldest (0x43b58a).
+
+**System-screen backdrop** (object 0x45eb60, made by 0x439cf0 when the backlog or another system
+screen opens, order 103006; update 0x45ecc0, draw 0x45ed10): the screen filled with the colour of
+System.dat columns 19, 20, 21 (red, green, blue; each × 16, at most 255) at alpha column 22 × 8,
+then System.pac's Interlace.png (800 × 600) at alpha column 23 × 8, both × pos / frames of its
+counter. The counter counts up (state 2) over 32 - [0x632ac8] frames (16) and down after the
+screen closes (state 5), then the object is deleted. The exe copies columns 19-23 into the
+settings at start (0x40808b-0x4080ec: 0x632acc-0x632adc). マジこい！: black at 128, Interlace at 128.
 
 ## Scripts
 
@@ -268,10 +341,17 @@ Measured against screenshots of the original, or not understood; each is a task:
 
 - The name of the speaker: `SpeakerDX/DY` (168, 12 from the window) in `game.cpp`. The original
   shows the name in some places only; to be tested.
-- The first text row's top inside the text box (`TextTopInset` 14) and the underline under each
-  row (`RuleDY` 30, row pitch 46, font 26 / 22 advance in `TextStyle`).
-- Click-wait animation frames 5-12 at 90 ms, the bars' y (570), the auto / skip bar's slider.
-- The choice menu, backlog and screen layouts in `game_ui.cpp`.
+- Where the glyphs sit inside the 30 px cell (`GlyphTop` 2): the exe places each
+  GetGlyphOutline bitmap by its own metrics.
+- The auto bar's speed: the slider maps to 500-4000 ms of `auto_delay_ms`, not to the exe's value.
+- Inside a choice item: the box caps, the unselected box's offset and the text's place.
+- The backlog text's own fade: the text object (type 0x10) draws itself; the player gives it the
+  entry's fade. The backlog's scroll bar (0x4829e0, [0x64116c]) and its thumb; @s sizes in the
+  backlog text (the history keeps the plain text).
+- The other system screens (save, load, config, …) get the same backdrop in the exe (0x439cf0 is
+  called for each); the screens in `game_ui.cpp` still fill their own colour.
+- The screen layouts in `game_ui.cpp`.
+- The bars' slide-in and the choice items' staggered entry.
 - The hover callback (System.bin function 4).
 - The fade-in time of 0x180 PlayBgm is taken in 1/100 s like the fades read in the exe (0x182
   0x41c8d0, 0x184 0x41c940, 0x177 0x4204d0); the BGM constructor's own conversion is not traced.

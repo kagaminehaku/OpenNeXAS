@@ -3,24 +3,24 @@ using OpenNeXAS.Player.Audio;
 
 namespace OpenNeXAS.Player.Desktop;
 
-/// <summary>Plays the shared <see cref="AudioMixer"/> through the Windows waveOut API.</summary>
+/// <summary>Plays the game's sound (<see cref="GameAudio"/>) through the Windows waveOut API.</summary>
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed class WaveOutAudio : IDisposable
 {
     private readonly WaveOut _output;
 
-    private sealed class MixerProvider(AudioMixer mixer) : ISampleProvider
+    private sealed class AudioProvider(GameAudio audio) : ISampleProvider
     {
         public WaveFormat WaveFormat { get; } =
-            WaveFormat.CreateIeeeFloatWaveFormat(AudioMixer.SampleRate, AudioMixer.Channels);
+            WaveFormat.CreateIeeeFloatWaveFormat(GameAudio.SampleRate, GameAudio.Channels);
 
-        public int Read(Span<float> buffer) => mixer.Read(buffer);
+        public int Read(Span<float> buffer) => audio.Read(buffer);
     }
 
-    public WaveOutAudio(AudioMixer mixer)
+    public WaveOutAudio(GameAudio audio)
     {
         _output = new WaveOut();
-        _output.Init(new MixerProvider(mixer));
+        _output.Init(new AudioProvider(audio));
         _output.Play();
     }
 

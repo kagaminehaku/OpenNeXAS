@@ -4,7 +4,7 @@ using OpenNeXAS.Player.Audio;
 namespace OpenNeXAS.Player.Desktop;
 
 /// <summary>
-/// Linux sound: streams the shared <see cref="AudioMixer"/> to PulseAudio (or PipeWire's
+/// Linux sound: streams the game's sound (<see cref="GameAudio"/>) to PulseAudio (or PipeWire's
 /// Pulse server) through libpulse-simple, from a background thread.
 /// </summary>
 public sealed partial class PulseAudioOutput : IDisposable
@@ -38,15 +38,15 @@ public sealed partial class PulseAudioOutput : IDisposable
     private static partial void pa_simple_free(nint s);
 
     private readonly nint _stream;
-    private readonly AudioMixer _mixer;
+    private readonly GameAudio _audio;
     private readonly Thread _thread;
     private volatile bool _running = true;
 
-    public PulseAudioOutput(AudioMixer mixer)
+    public PulseAudioOutput(GameAudio audio)
     {
-        _mixer = mixer;
-        var spec = new SampleSpec { Format = SampleFloat32Le, Rate = AudioMixer.SampleRate, Channels = AudioMixer.Channels };
-        uint bytesPerSecond = AudioMixer.SampleRate * AudioMixer.Channels * sizeof(float);
+        _audio = audio;
+        var spec = new SampleSpec { Format = SampleFloat32Le, Rate = GameAudio.SampleRate, Channels = GameAudio.Channels };
+        uint bytesPerSecond = GameAudio.SampleRate * GameAudio.Channels * sizeof(float);
         // About 100 ms of buffering; uint.MaxValue = "server default" for the rest.
         var attr = new BufferAttr
         {
@@ -65,10 +65,10 @@ public sealed partial class PulseAudioOutput : IDisposable
 
     private unsafe void Pump()
     {
-        var buffer = new float[1024 * AudioMixer.Channels]; // ~23 ms per write
+        var buffer = new float[1024 * GameAudio.Channels]; // ~23 ms per write
         while (_running)
         {
-            _mixer.Read(buffer);
+            _audio.Read(buffer);
             fixed (float* p = buffer)
             {
                 // Blocks until the server has room, which paces the loop.

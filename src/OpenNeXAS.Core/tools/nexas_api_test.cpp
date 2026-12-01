@@ -1,8 +1,10 @@
 // Smoke test for the engine C API: nexas_api_test <game folder> <save folder> [max waits]
 // Boots System.bin, presses はじめから on the title (layer 14), plays a few lines through the
-// JSON API, then exercises saves, layer pieces and asset reads.
+// JSON API, then exercises saves, layer pieces and asset reads; last, runs the player for 20 s and
+// checks that its mixed sound (nexas_game_audio_read) is not silent.
 #include "nexas_api.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -114,5 +116,38 @@ int main() {
     }
     call(e, "{\"Op\":\"Close\"}");
     nexas_engine_destroy(e);
-    return 0;
+
+    // The player's sound: 20 s of 16 ms frames, a click each second (through the logos, then on
+    // はじめから, the title's layer 14 at 294, 464, into the first lines with their SE and voice), the
+    // mixed sound read after each frame as an audio callback would.
+    NexasGame* g = nexas_game_create();
+    std::string game_saves = args[2] + "/game";
+    if (nexas_game_open(g, args[1].c_str(), game_saves.c_str(), (game_saves + "/settings.json").c_str()) != 0) {
+        printf("game open failed: %s\n", nexas_last_error());
+        nexas_game_destroy(g);
+        return 2;
+    }
+    std::vector<float> buffer(44100 * 2 * 16 / 1000);
+    int frames = 0, sounding = 0, first = -1;
+    float peak = 0;
+    for (int ms = 0; ms < 20000; ms += 16, ++frames) {
+        nexas_game_step(g, 16);
+        if (ms % 1000 == 0) {
+            nexas_game_pointer(g, 0, 320, 475, 0);
+            nexas_game_pointer(g, 1, 320, 475, 0);
+            nexas_game_pointer(g, 2, 320, 475, 0);
+        }
+        nexas_game_events(g);
+        nexas_game_audio_read(g, buffer.data(), static_cast<int32_t>(buffer.size()));
+        float frame_peak = 0;
+        for (float s : buffer) frame_peak = std::max(frame_peak, s < 0 ? -s : s);
+        if (frame_peak > 0) {
+            ++sounding;
+            if (first < 0) first = ms;
+        }
+        peak = std::max(peak, frame_peak);
+    }
+    printf("game audio: %d of %d frames with sound (first at %d ms), peak %.3f\n", sounding, frames, first, peak);
+    nexas_game_destroy(g);
+    return sounding > 0 ? 0 : 2;
 }

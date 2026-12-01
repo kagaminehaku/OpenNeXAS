@@ -1,0 +1,50 @@
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace nexas {
+
+// Software mixer for the game's sounds: Ogg Vorbis tracks (stb_vorbis) and 16-bit PCM RIFF WAVE
+// ones (a movie's sound), on named channels ("bgm", "voice", "se3", "movie", …), output as
+// interleaved 44.1 kHz stereo floats. The game plays and stops tracks from its thread; the
+// platform's audio callback pulls samples with read() from its own.
+class AudioMixer {
+public:
+    static constexpr int SampleRate = 44100;
+    static constexpr int Channels = 2;
+
+    AudioMixer();
+    ~AudioMixer();
+    AudioMixer(const AudioMixer&) = delete;
+    AudioMixer& operator=(const AudioMixer&) = delete;
+
+    // Starts a track on a channel, replacing what was playing there. False when the data cannot
+    // be decoded (the channel is then left as it was).
+    bool play(const std::string& channel, std::vector<uint8_t> data, float volume, bool loop, int fade_in_ms);
+    // Changes the volume of what plays on a channel over fade_ms (nothing when nothing plays).
+    void set_volume(const std::string& channel, float volume, int fade_ms);
+    void stop(const std::string& channel, int fade_out_ms);
+    void stop_all();
+    bool is_playing(const std::string& channel) const;
+    void set_master(float volume);
+
+    // Fills `count` floats (interleaved stereo) and returns count; finished tracks are dropped.
+    int read(float* out, int count);
+
+    class Track;
+
+private:
+    mutable std::mutex lock_;
+    std::map<std::string, std::unique_ptr<Track>> tracks_;
+    float master_ = 1;
+};
+
+// The whole of an Ogg Vorbis file as interleaved floats; false when it cannot be decoded.
+bool decode_vorbis(const uint8_t* data, size_t size, std::vector<float>& samples, int& channels, int& sample_rate);
+
+} // namespace nexas

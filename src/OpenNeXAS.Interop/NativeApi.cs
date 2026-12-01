@@ -50,7 +50,10 @@ public static partial class NativeApi
     public static partial int nexas_game_open(nint game, string gameDir, string saveDir, string settingsPath);
 
     [LibraryImport(Lib)]
-    public static partial void nexas_game_step(nint game, int dtMs, int voicePlaying, int bgmPlaying);
+    public static partial void nexas_game_step(nint game, int dtMs);
+
+    [LibraryImport(Lib)]
+    public static unsafe partial int nexas_game_audio_read(nint game, float* output, int count);
 
     [LibraryImport(Lib)]
     public static partial void nexas_game_pointer(nint game, int type, float x, float y, int button);

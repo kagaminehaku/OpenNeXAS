@@ -40,8 +40,24 @@ struct SpmFrame {
     std::vector<SpmPart> parts;
 };
 
+// A named frame sequence from an SPM's animation table. The exe steps one a frame (60 a second,
+// 0x529c80): each step shows its frame for duration + 1 frames (0x529b40 sums them); a looping
+// animation wraps around the total, another stays on its last frame.
+struct SpmAnimation {
+    struct Step { int duration, frame; };
+    std::string name; // UTF-8
+    std::vector<Step> steps;
+
+    int total_frames() const;
+    // The frame shown `ticks` frames in, or -1 for an empty animation.
+    int frame_at(int64_t ticks, bool loop) const;
+};
+
 // "SPM VER-2.00" sprite file:
-//   "SPM VER-2.00\0", u32 frame count, frames, u32 image count, NUL-terminated image names, (animation tables).
+//   "SPM VER-2.00\0", u32 frame count, frames, u32 image count, NUL-terminated image names,
+//   animation table: u32 version (1), u32 count, per animation a NUL-terminated cp932 name,
+//   u32 step count, 2 x i32 (0 in マジこい！), steps of i32 duration, i32 frame. Interface.spm
+//   stores the table twice, identical; the first is read.
 // Frame: u32 part count, u32 w, u32 h, i32 left, top, right, bottom, 3 × u32 reserved,
 //        u32 extra count, an extra block of varying size, then parts.
 // Part:  u32 image, i32 dest left, top, right, bottom, u32 w, h, src left, top, right, bottom, 3 × u32.
@@ -52,6 +68,7 @@ public:
 
     std::vector<SpmFrame> frames;
     std::vector<std::string> images; // UTF-8 file names
+    std::vector<SpmAnimation> animations;
 };
 
 } // namespace nexas

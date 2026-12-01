@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(OpenNeXAS_Core LANGUAGES CXX)
+project(OpenNeXAS_Core LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -7,8 +7,8 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 find_package(ZLIB REQUIRED)
 
-# The movie decoders (MPEG-1 video, minimp3) are built optimised in Debug as well: unoptimised,
-# opening the 91 s opening takes 7.5 s. /RTC (Debug default) cannot go with /O2, so it is taken
+# The movie decoders (MPEG-1 video, minimp3) and the sound mixer (stb_vorbis) are built optimised in
+# Debug as well: unoptimised, opening the 91 s opening takes 7.5 s. /RTC (Debug default) cannot go with /O2, so it is taken
 # out of the Debug flags and given back to the other targets.
 if(MSVC)
     string(REGEX REPLACE "/RTC[1csu]+" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
@@ -18,10 +18,15 @@ add_library(nexas_codecs_obj OBJECT
     src/mpeg_video.cpp
     src/movie.cpp
     src/minimp3.cpp
+    src/audio_mixer.cpp
+    third_party/stb_vorbis/stb_vorbis.c
 )
+set_source_files_properties(third_party/stb_vorbis/stb_vorbis.c PROPERTIES
+    COMPILE_DEFINITIONS "STB_VORBIS_NO_STDIO;STB_VORBIS_NO_PUSHDATA_API")
 target_include_directories(nexas_codecs_obj PUBLIC include PRIVATE third_party)
 if(MSVC)
-    target_compile_options(nexas_codecs_obj PRIVATE /utf-8 $<$<CONFIG:Debug>:/O2 /Ob2>)
+    target_compile_options(nexas_codecs_obj PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8> $<$<CONFIG:Debug>:/O2 /Ob2>
+                           $<$<COMPILE_LANGUAGE:C>:/wd4244 /wd4245 /wd4456 /wd4457 /wd4701>)
 endif()
 
 # The engine sources are compiled once and used by the shared library (C API) and by the tools.

@@ -215,7 +215,8 @@ class CgScreen : public HitScreen {
 public:
     explicit CgScreen(Game& game) : HitScreen(game) {
         const auto& seen = game.engine().vm().global().seen_visuals;
-        for (const auto& e : game.engine().cg_entries().items()) {
+        const Json cgs = game.engine().cg_entries();
+        for (const auto& e : cgs.items()) {
             std::vector<int> rows;
             for (const auto& v : e["Visuals"].items())
                 if (seen.count(v.as_int())) rows.push_back(v.as_int());

@@ -39,19 +39,17 @@ void Tween::go(double target, int64_t now, int duration, int ease) {
 
 static const char* const InterfaceSpm = "Interface.spm";
 static constexpr double SpeakerDX = 168, SpeakerDY = 12;  // name, from the window
-static constexpr double TextTopInset = 14;                // first row's top inside the exe's text box
-static constexpr double RuleDY = 30;                      // MessageLine (frame 2) under each row, from its top
-static constexpr int FlowerFirstFrame = 5, FlowerFrames = 8, FlowerMs = 90;
-static constexpr double ModeBarY = 570, SliderX = 130, SliderLength = 175;
-static constexpr double ChoicePitch = 58, ChoiceAreaBottom = 420;
-static constexpr double BacklogWidth = 770, BacklogGap = 6;
+// Where the player's 26 px glyphs sit inside the exe's 30 px glyph cell (measured on screenshots:
+// the exe places each GetGlyphOutline bitmap by its own metrics, not read).
+static constexpr double GlyphTop = 2;
 
-static TextStyle backlog_style() {
+// A backlog entry's text is a text object of type 0x10: bit 4 → window-type entry 4 → size group 2,
+// the message's own font (0x468f2f), column 121 wide (0x465706).
+static TextStyle backlog_style(const GameProfile::Layout& l) {
     TextStyle s;
-    s.font_size = 20;
-    s.char_width = 18;
-    s.row_pitch = 26;
-    s.max_row_width = 640;
+    s.char_width = l.font_width + l.font_spacing;
+    s.row_pitch = l.font_height + l.line_gap;
+    s.max_row_width = l.text_width;
     return s;
 }
 
@@ -372,13 +370,15 @@ void Game::open_system_menu(int id) {
     case builtin::OpenMusicMode: {
         std::vector<std::tuple<std::string, bool, std::function<void()>>> items;
         int i = 0;
-        for (const auto& t : engine_.music_entries().items()) {
+        const Json music = engine_.music_entries();
+        for (const auto& t : music.items()) {
             char num[16];
             snprintf(num, sizeof(num), "%02d.  ", ++i);
             int row = t["BgmRow"].as_int();
             items.emplace_back(num + t["Title"].as_string(), true, [this, row] {
                 engine_.play_bgm(row);
-                for (const auto& c : engine_.process_audio(false, bgm_playing_).items()) request(c);
+                const Json audio = engine_.process_audio(false, audio_.is_playing("bgm"));
+                for (const auto& c : audio.items()) request(c);
             });
         }
         screen_ = make_list_screen(*this, "音楽モード", std::move(items));
@@ -396,7 +396,8 @@ void Game::open_system_menu(int id) {
     case builtin::OpenEventMode: {
         bool replay = static_cast<uint32_t>(id) == builtin::OpenReplayMode;
         std::vector<std::tuple<std::string, bool, std::function<void()>>> items;
-        for (const auto& ev : engine_.event_entries(replay).items()) {
+        const Json events = engine_.event_entries(replay);
+        for (const auto& ev : events.items()) {
             std::string evfile = ev["File"].as_string();
             int fn = ev["Function"].as_int();
             bool seen = engine_.event_seen(evfile, fn);
@@ -433,7 +434,8 @@ void GameScreen::close() { game_.close_screen(); }
 
 // After the VM stops: update the views from the scene, start transitions and typing.
 void Game::present() {
-    for (const auto& c : engine_.process_audio(fast(), bgm_playing_).items()) request(c);
+    const Json audio = engine_.process_audio(fast(), audio_.is_playing("bgm"));
+    for (const auto& c : audio.items()) request(c);
     SceneState& scene = engine_.scene();
 
     // A transition draws pictures of the screen taken when it starts (exe: texture +0x3c, and +0x100
@@ -1286,8 +1288,25 @@ bool Game::waits_for_voice() const {
 }
 
 void Game::set_click_wait(bool on) {
-    if (on && !click_wait_) click_wait_since_ = now_;
     click_wait_ = on;
+}
+
+// 0x45ee80, once a frame: while the game waits for a click on a finished message the icon fades
+// in by 32/256 a frame and its animation (column 123, or 124 on a line read before) moves on a
+// frame; otherwise it fades out on the frame it stopped at. Each animation keeps its own counter.
+void Game::step_wait_icon() {
+    if (click_wait_) {
+        if (wait_icon_.alpha < 256) wait_icon_.alpha += 32;
+        ++wait_icon_.ticks[engine_.scene().message_was_read ? 1 : 0];
+    } else if (wait_icon_.alpha > 0) {
+        wait_icon_.alpha -= 32;
+    }
+}
+
+void Game::draw_interface_anim(DrawList& list, int anim, int64_t ticks, double x, double y, double opacity) {
+    const SpmAnimation* a = engine_.spm_animation(InterfaceSpm, anim);
+    int frame = a ? a->frame_at(ticks, true) : -1;
+    if (frame >= 0) draw_frame(list, frame, x, y, opacity);
 }
 
 void Game::advance() {
@@ -1305,7 +1324,7 @@ void Game::advance() {
     if (waiting_ == WaitKind::Click || waiting_ == WaitKind::Time) continue_vm();
 }
 
-void Game::step(int dt_ms, bool voice_playing, bool bgm_playing) {
+void Game::step(int dt_ms) {
     now_ += std::max(0, dt_ms);
     for (auto& [id, v] : stand_views_) advance_wave(v);
     for (auto& [id, v] : layer_views_) advance_wave(v);
@@ -1314,9 +1333,11 @@ void Game::step(int dt_ms, bool voice_playing, bool bgm_playing) {
         view_.wave_phase += static_cast<int>(view_.wave_speed.at(view_.wave_frame * 1000 / 60)) << 6;
         while (view_.wave_phase >= 0x10000) view_.wave_phase -= 0x10000;
     }
-    voice_playing_ = voice_playing;
-    bgm_playing_ = bgm_playing;
     if (!engine_.is_open()) return;
+    if (wait_icon_.frame < 0) wait_icon_.frame = now_ * 60 / 1000;
+    for (int64_t frame = now_ * 60 / 1000; wait_icon_.frame < frame; ++wait_icon_.frame) step_wait_icon();
+    if (backlog_frame_ < 0) backlog_frame_ = now_ * 60 / 1000;
+    for (int64_t frame = now_ * 60 / 1000; backlog_frame_ < frame; ++backlog_frame_) step_backlog();
     update_movie();
 
     if (typing_) {
@@ -1328,7 +1349,7 @@ void Game::step(int dt_ms, bool voice_playing, bool bgm_playing) {
     }
     if (timer_at_ >= 0 && now_ >= timer_at_ && !screen_) {
         timer_at_ = -1;
-        if (waiting_ == WaitKind::Click && waits_for_voice() && !fast() && voice_playing_) schedule(250);
+        if (waiting_ == WaitKind::Click && waits_for_voice() && !fast() && audio_.is_playing("voice")) schedule(250);
         else if (waiting_ == WaitKind::Time || waiting_ == WaitKind::Click) continue_vm();
         else if (waiting_ == WaitKind::Movie && !movie_ && !movie_loading_.valid()) continue_vm(); // no movie to show
         else if (waiting_ == WaitKind::Choice) { // a timed choice ran out: -2, the choices stay
@@ -1430,6 +1451,8 @@ void Game::show_restored(bool at_choice) {
     timer_at_ = -1;
     typing_ = false;
     backlog_open_ = false;
+    backlog_shown_ = false;
+    backlog_.clear();
     system_bar_ = false;
     window_hidden_ = false;
     stand_views_.clear();
@@ -1470,14 +1493,22 @@ void Game::show_choices() {
     choices_.clear();
     hovered_choice_ = -1;
     const auto& choices = engine_.scene().choices;
-    TextStyle style;
-    double text_w = 0;
-    for (const auto& c : choices) text_w = std::max(text_w, text_width(utf8_to_utf32(c.text), style));
-    double width = std::max(420.0, text_w + 80);
-    double left = std::round((ScreenWidth - width) / 2);
-    double top = std::round((ChoiceAreaBottom - choices.size() * ChoicePitch) / 2);
+    // As the exe lays the items out (0x463d02): all as wide as the longest text's cp932 bytes x
+    // column 456 / 2 + 20, at least 300, centred; 50 apart, centred on y 180 of 600 (260 when no
+    // message window exists, which a choice always has here). Each item's box is a texture with
+    // its top-left there (0x463850).
+    const GameProfile::Layout& l = layout();
+    double width = 300;
+    for (const auto& c : choices) {
+        double bytes = 0; // cp932: one byte for ASCII and half-width kana, two otherwise
+        for (char32_t ch : utf8_to_utf32(c.text)) bytes += ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F) ? 1 : 2;
+        width = std::max(width, std::floor(bytes * l.choice_char_width / 2) + 20);
+    }
+    double left = std::floor((ScreenWidth - width) / 2);
+    double span = 50.0 * (static_cast<double>(choices.size()) - 1);
+    double top = ScreenHeight * 180 / 600 - std::trunc(span / 2);
     for (size_t i = 0; i < choices.size(); ++i)
-        choices_.push_back({left, top + i * ChoicePitch, width, 47, choices[i].value, choices[i].text});
+        choices_.push_back({left, top + 50.0 * i, width, 47, choices[i].value, choices[i].text});
 }
 
 void Game::pick_choice(double x, double y) {
@@ -1571,22 +1602,66 @@ void Game::run_bar_action(BarAction action) {
     control_bar_ = false;
 }
 
-// Clicks on the mode bar: the end button stops auto/skip, the track sets the auto speed.
+void Game::frame_size(int frame, double& width, double& height) {
+    width = height = 0;
+    for (const auto& p : frame_pieces(frame)) {
+        width = std::max(width, p.dx + p.dw);
+        height = std::max(height, p.dy + p.dh);
+    }
+}
+
+// The auto bar (0x481820; skip 0x4835d7): Interface animation column 191 / 193 at x column 192 /
+// 194; fully shown its top is the screen height (column 12) less its frame's height (0x481cdc;
+// it slides up from the bottom as it opens). Its buttons are Button.dat rows 30-31 (skip 33-34:
+// pin, close) and the speed slider row 32 (skip 35), placed from the bar (0x4819a0, 0x481a20).
+Game::ModeBar Game::mode_bar() {
+    const GameProfile::Layout& l = layout();
+    ModeBar b;
+    const SpmAnimation* a = engine_.spm_animation(InterfaceSpm, skip_ ? l.skip_bar_anim : l.auto_bar_anim);
+    b.frame = a ? a->frame_at(0, false) : -1;
+    double width;
+    frame_size(b.frame, width, b.height);
+    b.x = skip_ ? l.skip_bar_x : l.mode_bar_x;
+    b.y = ScreenHeight - b.height;
+    b.row = skip_ ? 33 : 30;
+    return b;
+}
+
+// Clicks on the mode bar: the close button stops auto/skip, the track sets the auto speed.
 bool Game::handle_mode_bar_click(double px, double py) {
     if (!(auto_ || skip_)) return false;
-    double x = px - layout().mode_bar_x, y = py - ModeBarY;
-    if (y < 0 || y > 30 || x < 0) return false;
-    if (x >= 55 && x < 95) {
+    ModeBar b = mode_bar();
+    double x = px - b.x, y = py - b.y;
+    if (y < 0 || y >= b.height || x < 0) return false;
+    Json close = engine_.button(b.row + 1), slider = engine_.button(b.row + 2);
+    double cw, ch;
+    frame_size(close["On"].as_int(-1), cw, ch);
+    double cx = close["X"].as_double(), sx = slider["X"].as_double(), sw = slider["Width"].as_double();
+    if (x >= cx && x < cx + cw) {
         auto_ = skip_ = false;
         timer_at_ = -1;
-    } else if (x >= SliderX - 9 && x <= SliderX + SliderLength + 9 && auto_) {
-        double speed = std::clamp((x - SliderX) / SliderLength, 0.0, 1.0);
+    } else if (x >= sx - 9 && x <= sx + sw + 9 && auto_ && sw > 0) {
+        double speed = std::clamp((x - sx) / sw, 0.0, 1.0);
         settings_.auto_delay_ms = static_cast<int>(500 + (1 - speed) * 3500);
     }
     return true;
 }
 
-// --- Backlog (Backlog.png entry boxes, voice icon 39, scroll bar 43) ---
+// --- Backlog ---
+
+// As the exe builds it (0x4663b7; entries 0x4653d0): the newest entry's bottom is the screen's
+// bottom (column 12) and each older entry sits right above the one after it (its top, 0x466564).
+// An entry is the text's height + 22 tall (0x4657ca: from the first row's top to the last row's
+// cell bottom) with the text centred in it, i.e. 11 below the entry's top. The text is
+// "【name】@n" + the message (0x4456a4, columns 36 / 37; the message alone without a name) at
+// the entry + column 179.
+//
+// The interface's fades run at [0x632ac8], 16 (0x4080c6), out of 32: the system-screen backdrop
+// over 32 - that frames (0x45ec40), an entry and its pointer box over half of it (0x465524 /
+// 0x46557d), at least 1 frame each.
+static constexpr int InterfaceFadeSpeed = 16;
+static int backdrop_frames() { return std::max(32 - InterfaceFadeSpeed, 1); }
+static int backlog_entry_frames() { return std::max((32 - InterfaceFadeSpeed) * 8 / 16, 1); }
 
 void Game::open_backlog() {
     if (backlog_open_) {
@@ -1596,36 +1671,75 @@ void Game::open_backlog() {
     const auto& history = engine_.scene().history;
     if (history.empty()) return;
     backlog_.clear();
-    TextStyle style = backlog_style();
-    double y = BacklogGap;
-    size_t first = history.size() > 150 ? history.size() - 150 : 0;
-    for (size_t i = first; i < history.size(); ++i) {
+    const GameProfile::Layout& l = layout();
+    TextStyle style = backlog_style(l);
+    double total = 0;
+    for (size_t i = 0; i < history.size(); ++i) {
         const auto& h = history[i];
-        int rows = text_rows(utf8_to_utf32(h.text), {}, style) + (h.speaker.empty() ? 0 : 1);
-        double height = 30 + rows * style.row_pitch;
-        backlog_.push_back({y, height, h.speaker, h.text, h.voice});
-        y += height + BacklogGap;
+        std::string text = h.speaker.empty() ? h.text : l.name_open + h.speaker + l.name_close + "\n" + h.text;
+        int rows = std::max(1, text_rows(utf8_to_utf32(text), {}, style));
+        double height = (rows - 1) * style.row_pitch + l.font_height + 22;
+        backlog_.push_back({total, height, text, h.voice});
+        total += height;
     }
-    backlog_height_ = y;
-    backlog_scroll_ = std::max(0.0, backlog_height_ - ScreenHeight); // newest at the bottom
+    // Fewer entries than fill the screen still end at its bottom.
+    double base = std::max(0.0, ScreenHeight - total);
+    for (auto& e : backlog_) e.y += base;
+    backlog_height_ = base + total;
+    backlog_scroll_ = backlog_height_ - ScreenHeight; // newest at the bottom
+    backlog_hover_ = -1;
+    backlog_opened_frame_ = now_ * 60 / 1000;
     backlog_open_ = true;
+    backlog_shown_ = true;
+    backlog_fade_ = 0; // new entries; a backdrop still fading out goes on from where it is (0x439d19)
 }
 
 void Game::close_backlog() { backlog_open_ = false; }
 
+// Once a frame. Open: the backdrop counts up (state 2, 0x45ecf9) and each entry too until it is
+// full (state 3 → 2, 0x465989). Closed: both count down (states 5 / 6) and are deleted at 0. The
+// pointer box's counter counts up while its entry is under the pointer and not closing, else
+// down (0x4659ac).
+void Game::step_backlog() {
+    if (!backlog_shown_) return;
+    int back = backdrop_frames(), fade = backlog_entry_frames();
+    int dir = backlog_open_ ? 1 : -1;
+    backlog_back_ = std::clamp(backlog_back_ + dir, 0, back);
+    backlog_fade_ = std::clamp(backlog_fade_ + dir, 0, fade);
+    for (size_t i = 0; i < backlog_.size(); ++i) {
+        bool on = backlog_open_ && static_cast<int>(i) == backlog_hover_;
+        backlog_[i].cursor = std::clamp(backlog_[i].cursor + (on ? 1 : -1), 0, fade);
+    }
+    if (!backlog_open_ && backlog_back_ == 0 && backlog_fade_ == 0) {
+        backlog_shown_ = false;
+        backlog_.clear();
+    }
+}
+
 void Game::backlog_pointer(int type, double x, double y, int button) {
-    if (type != 1) return;
-    if (button == 1) {
+    if (type != 0 && type != 1) return;
+    if (type == 1 && button == 1) {
         close_backlog();
         return;
     }
     double cy = y + backlog_scroll_;
+    if (type == 0) {
+        backlog_hover_ = -1;
+        if (x < ScreenWidth - layout().scroll_bar_width)
+            for (size_t i = 0; i < backlog_.size(); ++i)
+                if (cy >= backlog_[i].y && cy < backlog_[i].y + backlog_[i].height) backlog_hover_ = static_cast<int>(i);
+        return;
+    }
+    // A click on an entry's voice icon (the frame's rectangle about its centre) plays the voice.
+    const GameProfile::Layout& l = layout();
     for (const auto& e : backlog_) {
         if (e.voice.empty()) continue;
-        double vx = BacklogWidth - 52, vy = e.y + 8;
-        if (x >= vx && x < vx + 28 && cy >= vy && cy < vy + 30) {
-            play_voice(e.voice);
-            return;
+        double vx = l.backlog_voice_x, vy = e.y + (l.backlog_voice_y < 0 ? std::trunc(e.height / 2) : l.backlog_voice_y);
+        for (const auto& p : frame_pieces(interface_frame(l.backlog_voice_anim))) {
+            if (x >= vx + p.dx && x < vx + p.dx + p.dw && cy >= vy + p.dy && cy < vy + p.dy + p.dh) {
+                play_voice(e.voice);
+                return;
+            }
         }
     }
 }
@@ -2159,7 +2273,9 @@ void Game::draw_message(DrawList& list) {
     bool simple = settings_.option(Settings::SimpleCgWindowRow) == 1 && engine_.background_is_cg();
     const GameProfile::Layout& l = layout();
     double wx = l.window_x, wy = l.window_y;
-    double text_x = wx + l.text_x, text_y = wy + l.text_y + TextTopInset;
+    // The first row's top (box + column 122), and the glyphs inside their cell.
+    double row_top = wy + l.text_y + l.row_inset;
+    double text_x = wx + l.text_x, text_y = row_top + GlyphTop;
     draw_frame(list, simple ? 1 : 0, wx, wy, settings_.window_opacity);
     AssetRef face = engine_.face();
     int fw, fh;
@@ -2168,29 +2284,41 @@ void Game::draw_message(DrawList& list) {
 
     TextStyle style;
     style.max_row_width = l.text_width;
+    style.char_width = l.font_width + l.font_spacing;
+    style.row_pitch = l.font_height + l.line_gap;
     const MessageText& m = scene.message;
     if (!m.text.empty() && settings_.option(Settings::UnderlineRow) == 0) {
+        // MessageLine (Interface frame 2, column 116) 2 below the row's glyphs, i.e. the cell's
+        // bottom + 2 (0x43a242 → 0x46c660, 0x46c81f).
         int rows = text_rows(m.text, m.sizes, style);
-        for (int r = 0; r < rows; ++r) draw_frame(list, 2, text_x, text_y + RuleDY + r * style.row_pitch);
+        for (int r = 0; r < rows; ++r) draw_frame(list, 2, text_x, row_top + l.font_height + 2 + r * style.row_pitch);
     }
     if (!scene.speaker.empty() && !simple) draw_text(list, scene.speaker, style, wx + SpeakerDX, wy + SpeakerDY);
     int visible = typing_ ? shown_chars_ : static_cast<int>(m.text.size());
     draw_text(list, m.text, m.sizes, style, text_x, text_y, visible);
 
-    if (click_wait_) {
-        draw_frame(list, 22, wx + l.wait_icon_x, wy + l.wait_icon_y);
-        int frame = static_cast<int>(((now_ - click_wait_since_) / FlowerMs) % FlowerFrames);
-        draw_frame(list, FlowerFirstFrame + frame, wx + l.wait_anim_x, wy + l.wait_anim_y);
-    }
+    // The click-wait icon (0x45efe0) at the window + columns 126 / 127 with its own alpha; the read
+    // mark on a line read before at the window + 129 / 130 with the window's opacity (+0x90).
+    // The @p ENTER mark (column 125) is not drawn: マジこい！ has no @p.
+    bool read = scene.message_was_read;
+    if (wait_icon_.alpha > 0)
+        draw_interface_anim(list, read ? l.wait_anim_read : l.wait_anim, wait_icon_.ticks[read ? 1 : 0],
+                            wx + l.wait_anim_x, wy + l.wait_anim_y, wait_icon_.alpha / 256.0);
+    if (read) draw_interface_anim(list, l.read_mark_anim, 0, wx + l.wait_icon_x, wy + l.wait_icon_y, settings_.window_opacity);
 
-    // Auto / skip mode bar: frame 55, pin 137 at x 25, end 139 at x 55, speed knob 244 on the track.
+    // Auto / skip mode bar (see mode_bar): the bar, its pin and close buttons, and the speed
+    // slider's knob on its track.
     if (auto_ || skip_) {
-        double bx = l.mode_bar_x;
-        draw_frame(list, 55, bx, ModeBarY);
-        draw_frame(list, 137, bx + 25, ModeBarY);
-        draw_frame(list, 139, bx + 55, ModeBarY);
+        ModeBar b = mode_bar();
+        draw_frame(list, b.frame, b.x, b.y);
+        for (int row : {b.row, b.row + 1}) {
+            Json d = engine_.button(row);
+            draw_frame(list, d["On"].as_int(-1), b.x + d["X"].as_double(), b.y + d["Y"].as_double());
+        }
+        Json slider = engine_.button(b.row + 2);
         double speed = skip_ ? 1 : 1 - (settings_.auto_delay_ms - 500) / 3500.0;
-        draw_frame(list, 244, bx + SliderX + std::clamp(speed, 0.0, 1.0) * SliderLength, ModeBarY + 15);
+        draw_frame(list, slider["On"].as_int(-1), b.x + slider["X"].as_double() + std::clamp(speed, 0.0, 1.0) * slider["Width"].as_double(),
+                   b.y + slider["Y"].as_double());
     }
     if (control_bar_) draw_bar(list, control_bar_x(), 52, control_buttons(), bar_hover_);
 }
@@ -2212,25 +2340,81 @@ void Game::draw_choices(DrawList& list) {
     }
 }
 
-void Game::draw_backlog(DrawList& list) {
-    if (!backlog_open_) return;
-    fill(list, 0, 0, ScreenWidth, ScreenHeight, 0xA0000000);
-    TextStyle style = backlog_style();
-    for (const auto& e : backlog_) {
-        double y = e.y - backlog_scroll_;
-        if (y + e.height < 0 || y > ScreenHeight) continue;
-        draw_frame_stretched(list, 33, 0, y, BacklogWidth, 15);
-        draw_frame_stretched(list, 34, 0, y + 15, BacklogWidth, e.height - 30);
-        draw_frame_stretched(list, 35, 0, y + e.height - 15, BacklogWidth, 15);
-        double text_top = y + 13;
-        if (!e.speaker.empty()) {
-            draw_text(list, e.speaker, style, 40, text_top);
-            text_top += style.row_pitch;
-        }
-        draw_text(list, utf8_to_utf32(e.text), {}, style, 40, text_top);
-        if (!e.voice.empty()) draw_frame(list, 39, BacklogWidth - 40, y + 22);
+int Game::interface_frame(int anim, int64_t ticks) {
+    const SpmAnimation* a = engine_.spm_animation(InterfaceSpm, anim);
+    return a ? a->frame_at(ticks, true) : -1;
+}
+
+void Game::draw_frame_clipped(DrawList& list, int frame, double x, double y, double clip_top, double clip_bottom,
+                              double opacity) {
+    for (const auto& p : frame_pieces(frame)) {
+        double top = y + p.dy, y0 = std::max(top, clip_top), y1 = std::min(top + p.dh, clip_bottom);
+        if (y1 <= y0 || p.dh <= 0) continue;
+        double scale = p.sh / p.dh;
+        DrawItem& item = list.add(DrawKind::Sprite);
+        item.texture = texture({p.ref.archive, p.ref.file, false, p.effect});
+        item.sx = static_cast<float>(p.sx); item.sy = static_cast<float>(p.sy + (y0 - top) * scale);
+        item.sw = static_cast<float>(p.sw); item.sh = static_cast<float>((y1 - y0) * scale);
+        item.x = static_cast<float>(x + p.dx); item.y = static_cast<float>(y0);
+        item.w = static_cast<float>(p.dw); item.h = static_cast<float>(y1 - y0);
+        item.opacity = static_cast<float>(opacity);
     }
-    draw_frame(list, 43, 770, 0);
+}
+
+// An entry's box as 0x465a10 draws it: the middle frame repeated down from below the top frame to
+// above the bottom frame, the last copy cut there (a clip rectangle, 0x465b92), then the top and
+// bottom frames.
+void Game::draw_backlog_box(DrawList& list, int top, int middle, int bottom, double y, double height, double opacity) {
+    double tw, th, mw, mh, bw, bh;
+    frame_size(top, tw, th);
+    frame_size(middle, mw, mh);
+    frame_size(bottom, bw, bh);
+    double from = y + th, to = y + height - bh;
+    if (mh > 0)
+        for (double ty = from; ty < to; ty += mh) draw_frame_clipped(list, middle, 0, ty, from, to, opacity);
+    draw_frame(list, top, 0, y, opacity);
+    draw_frame(list, bottom, 0, to, opacity);
+}
+
+void Game::draw_backlog(DrawList& list) {
+    if (!backlog_shown_) return;
+    const GameProfile::Layout& l = layout();
+    // The backdrop (0x45ed10): the colour of columns 19-21, then Interlace.png, each at its
+    // column's alpha × the counter (0x41e050: alpha × pos / frames).
+    int back = backdrop_frames();
+    auto channel = [](int v) { return static_cast<uint32_t>(std::clamp(v * 16, 0, 255)); };
+    int fill_alpha = l.back_alpha * 8 * backlog_back_ / back;
+    if (fill_alpha > 0)
+        fill(list, 0, 0, ScreenWidth, ScreenHeight,
+             static_cast<uint32_t>(std::min(fill_alpha, 255)) << 24 | channel(l.back_red) << 16 |
+                 channel(l.back_green) << 8 | channel(l.back_blue));
+    int interlace_alpha = l.interlace_alpha * 8 * backlog_back_ / back;
+    if (AssetRef il = engine_.find("Interlace.png", {"System"}); il.valid() && interlace_alpha > 0)
+        draw_texture(list, {il.archive, il.file, false, {}}, 0, 0, ScreenWidth, ScreenHeight, interlace_alpha / 256.0);
+    // The entries' box, voice icon (and here their text) at the entry's counter; the pointer box
+    // at its own counter (0x465a10).
+    int fade = backlog_entry_frames();
+    double opacity = static_cast<double>(256 * backlog_fade_ / fade) / 256;
+    TextStyle style = backlog_style(l);
+    // Each entry steps its voice icon's animation once when made and once a frame after (0x4659df).
+    int64_t ticks = now_ * 60 / 1000 - backlog_opened_frame_ + 1;
+    for (size_t i = 0; i < backlog_.size(); ++i) {
+        const auto& e = backlog_[i];
+        double y = e.y - backlog_scroll_;
+        if (y >= ScreenHeight || y + e.height < 0) continue; // 0x465a44
+        draw_backlog_box(list, interface_frame(l.backlog_top_anim), interface_frame(l.backlog_middle_anim),
+                         interface_frame(l.backlog_bottom_anim), y, e.height, opacity);
+        if (e.cursor > 0)
+            draw_backlog_box(list, interface_frame(l.backlog_cursor_top_anim), interface_frame(l.backlog_cursor_middle_anim),
+                             interface_frame(l.backlog_cursor_bottom_anim), y, e.height,
+                             static_cast<double>(256 * e.cursor / fade) / 256);
+        if (!e.voice.empty() && l.backlog_voice_x >= 0) {
+            double vy = l.backlog_voice_y < 0 ? std::trunc(e.height / 2) : l.backlog_voice_y;
+            draw_frame(list, interface_frame(l.backlog_voice_anim, ticks), l.backlog_voice_x, y + vy, opacity);
+        }
+        draw_text(list, utf8_to_utf32(e.text), {}, style, l.backlog_text_x, y + 11 + GlyphTop, 1 << 30, opacity);
+    }
+    draw_frame(list, 43, ScreenWidth - l.scroll_bar_width, 0);
 }
 
 void Game::draw_overlay(DrawList& list) {
@@ -2377,6 +2561,30 @@ const DrawList& Game::draw() {
     if (screen_) screen_->draw(list_);
     draw_overlay(list_);
     return list_;
+}
+
+void Game::request(Json event) {
+    const Json& e = event; // read without adding keys
+    const std::string op = e["Op"].as_string();
+    const std::string channel = e["Channel"].as_string();
+    int fade = e["FadeMs"].as_int();
+    if (op == "play") {
+        auto data = engine_.read_file(e["Archive"].as_string(), e["File"].as_string());
+        if (!data || !audio_.play(channel, std::move(*data), static_cast<float>(e["Volume"].as_double(1)),
+                                  e["Loop"].as_bool(), fade))
+            fprintf(stderr, "[Audio] cannot play %s/%s on %s\n", e["Archive"].as_string().c_str(),
+                    e["File"].as_string().c_str(), channel.c_str());
+    } else if (op == "stop") {
+        audio_.stop(channel, fade);
+    } else if (op == "stopall") {
+        audio_.stop_all();
+    } else if (op == "setvolume") {
+        audio_.set_volume(channel, static_cast<float>(e["Volume"].as_double(1)), fade);
+    } else if (op == "master") {
+        audio_.set_master(static_cast<float>(e["Volume"].as_double(1)));
+    } else {
+        events_.push_back(std::move(event));
+    }
 }
 
 Json Game::take_events() {

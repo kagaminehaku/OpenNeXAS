@@ -38,7 +38,8 @@ public readonly ref struct DrawFrame(ReadOnlySpan<DrawItem> items, ReadOnlySpan<
 
 /// <summary>
 /// The C++ player (nexas_game_*): it runs the game, animates it and draws its screens; this side
-/// steps it every frame, draws its items, plays its audio requests and forwards input.
+/// steps it every frame, draws its items, carries out its requests, sends its mixed sound to the
+/// device and forwards input.
 /// </summary>
 public sealed class NativeGame : IDisposable
 {
@@ -53,8 +54,14 @@ public sealed class NativeGame : IDisposable
     public bool Open(string gameDir, string saveDir, string settingsPath) =>
         NativeApi.nexas_game_open(_handle, gameDir, saveDir, settingsPath) == 0;
 
-    public void Step(int dtMs, bool voicePlaying, bool bgmPlaying) =>
-        NativeApi.nexas_game_step(_handle, dtMs, voicePlaying ? 1 : 0, bgmPlaying ? 1 : 0);
+    public void Step(int dtMs) => NativeApi.nexas_game_step(_handle, dtMs);
+
+    /// <summary>The game's mixed sound (interleaved 44.1 kHz stereo); called from the audio thread.</summary>
+    public unsafe void ReadAudio(Span<float> buffer)
+    {
+        fixed (float* p = buffer)
+            NativeApi.nexas_game_audio_read(_handle, p, buffer.Length);
+    }
 
     public void Pointer(int type, double x, double y, int button) =>
         NativeApi.nexas_game_pointer(_handle, type, (float)x, (float)y, button);

@@ -12,13 +12,14 @@ these steps; the sections below say what each finding of `tests/newgame.ps1` mea
 
 `tests/newgame.ps1` runs every step below that needs no one at the keyboard and writes
 `newgame-<folder>\report.md`: what passed, and for each finding the section of this page to read.
-Each tool's own output is kept next to it (`probe.txt`, `arccheck.txt`, `datcheck.txt`,
+Each tool's own output is kept next to it (`probe.txt`, `arccheck.txt`, `oggcheck.txt`, `datcheck.txt`,
 `opcheck.txt`, `exeinfo.txt`, `boot.txt`, `sweep.txt`, `sweep\summary.tsv`). `-NoSweep` stops
 before the sweep. Nothing is written into the game folder. The tools are described in
 [tools.md](tools.md).
 
 1. **The game** (`nexas_tools probe`): its NeXAS generation and the profile the player reads.
-2. **Archives** (`nexas_tools arccheck`): every entry of every .pac comes out whole.
+2. **Archives** (`nexas_tools arccheck`): every entry of every .pac comes out whole; then
+   `nexas_tools oggcheck`: every .ogg decodes to exactly the samples its stream says.
 3. **Tables and sprites** (`nexas_tools datcheck`): every .dat and .spm parses.
 4. **Scripts** (`nexas_tools opcheck`): every script loads; opcodes and builtins the VM does not know.
 5. **The executable** (`nexas_tools exeinfo`): build date and the builtin dispatcher's size.
@@ -95,6 +96,11 @@ Every entry of every .pac is read and decompressed; `FAILED` names the entries t
 empty or of the wrong size. All entries of the three games in E:\NeXAS read. A failure is a
 compression or a .pac layout the reader does not know: compare with GARbro's NeXAS code
 (`E:\GrandCrossMove\source\GARbro\ArcFormats\Nexas\`).
+
+`oggcheck` then decodes every .ogg with the core's decoder (stb_vorbis): each must give exactly
+the samples per channel that its last Ogg page's granule position says. マジこい！'s 56,929 files
+(62.5 hours) all do. A failure is a file the decoder cannot read, or one that is not Ogg Vorbis
+under an .ogg name.
 
 ## 3. Tables and sprites
 

@@ -13,13 +13,13 @@ class Program
         if (OperatingSystem.IsWindows())
             MainView.AudioOutputFactory = CreateWaveOut;
         else if (OperatingSystem.IsLinux())
-            MainView.AudioOutputFactory = mixer => new PulseAudioOutput(mixer);
+            MainView.AudioOutputFactory = audio => new PulseAudioOutput(audio);
 
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
     [SupportedOSPlatform("windows")]
-    private static IDisposable CreateWaveOut(AudioMixer mixer) => new WaveOutAudio(mixer);
+    private static IDisposable CreateWaveOut(GameAudio audio) => new WaveOutAudio(audio);
 
     public static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<App>()

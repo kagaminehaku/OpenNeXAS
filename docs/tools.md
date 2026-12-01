@@ -13,6 +13,7 @@ They read a game folder (the folder with the .pac files) and never write to it. 
 |---|---|
 | `probe` | The generation (Parfait, Aozora, Majikoi) and the profile the player reads from System.dat: exe, title, screen, font, boot script, tables, sprites, message window and bar layout. Exit 2 when the game does not play or a `note:` was printed. |
 | `arccheck` | Every entry of every .pac read and decompressed: entries, compression, size, ok/FAILED. |
+| `oggcheck` | Every .ogg decoded by the core's decoder (stb_vorbis); each must give exactly the samples its last Ogg page's granule position says. Per archive ok/FAILED, then the formats and total length. マジこい！: 56,929 files, 62.5 hours, none failed. |
 | `datcheck` | Every .dat and .spm parsed (a .dat System.dat does not name that is not a table is ignored), then System.dat by column. |
 | `dat <file.dat>` | One table, every row and column (System.dat: one value per line with its column number). |
 | `opcheck [-a]` | Every script loaded; opcodes past the known 60; builtin ids without a name in `NEXAS_BUILTINS`, most used first (`-a`: every id with its name). |

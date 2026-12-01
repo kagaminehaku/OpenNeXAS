@@ -253,7 +253,14 @@ public:
 
     std::vector<Choice> choices;
     std::set<int> buttons;      // image layers registered as clickable (0x06c) for 0x0ab
+    // The backlog's lines, newest last. The exe keeps [0x632878] of them (200, set at 0x4084ce) and
+    // drops the oldest when a line is added past that (0x43b58a).
+    static constexpr size_t HistoryLimit = 200;
     std::vector<HistoryEntry> history;
+    void add_history(HistoryEntry entry) {
+        history.push_back(std::move(entry));
+        if (history.size() > HistoryLimit) history.erase(history.begin(), history.end() - HistoryLimit);
+    }
     std::vector<AudioRequest> pending_audio; // issued since the UI last drained them
 
     int transition_ms = 0;      // crossfade from the previous screen (0 = none); the UI resets it

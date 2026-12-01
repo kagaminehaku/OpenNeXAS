@@ -130,8 +130,8 @@ NEXAS_API void nexas_image_apply_effect(uint8_t* bgra, int32_t width, int32_t he
 //
 // The game drives the VM in real time, animates the scene, lays out the message window, bars,
 // choices, backlog and the engine's own screens (save/load, config, extras), and handles input.
-// Each frame the frontend calls step, then draw, then events; it draws the items, plays the audio
-// commands, and forwards pointer / wheel / key input (coordinates in the 800x600 game screen,
+// Each frame the frontend calls step, then draw, then events; it draws the items, carries out the
+// requests, and forwards pointer / wheel / key input (coordinates in the 800x600 game screen,
 // key names as in Avalonia's Key enum: "Space", "Return", "F5", "LeftCtrl", …).
 
 typedef struct NexasGame NexasGame;
@@ -155,15 +155,17 @@ NEXAS_API NexasGame* nexas_game_create(void);
 NEXAS_API void nexas_game_destroy(NexasGame* game);
 // Opens the game folder and starts its boot script. Returns 0 on success.
 NEXAS_API int32_t nexas_game_open(NexasGame* game, const char* game_dir, const char* save_dir, const char* settings_path);
-NEXAS_API void nexas_game_step(NexasGame* game, int32_t dt_ms, int32_t voice_playing, int32_t bgm_playing);
+NEXAS_API void nexas_game_step(NexasGame* game, int32_t dt_ms);
+// The game's sound, decoded and mixed by the core: fills `count` floats of interleaved 44.1 kHz
+// stereo and returns count. Called from the frontend's audio thread; the game must outlive it.
+NEXAS_API int32_t nexas_game_audio_read(NexasGame* game, float* out, int32_t count);
 // type 0 move, 1 press, 2 release; button 0 left, 1 right, 2 middle.
 NEXAS_API void nexas_game_pointer(NexasGame* game, int32_t type, float x, float y, int32_t button);
 NEXAS_API void nexas_game_wheel(NexasGame* game, float dy);
 NEXAS_API void nexas_game_key(NexasGame* game, const char* name, int32_t down);
 // The frame's draw items; valid until the next call into the game.
 NEXAS_API int32_t nexas_game_draw(NexasGame* game, const NexasDrawItem** items, const char** strings, int32_t* strings_size);
-// Requests since the last call (JSON array): audio play / stop / stopall / setvolume / master,
-// fullscreen, cursor, quit, thumbnail {Path}, screenshot {Dir}.
+// Requests since the last call (JSON array): fullscreen, cursor, quit, thumbnail {Path}, screenshot {Dir}.
 NEXAS_API const char* nexas_game_events(NexasGame* game);
 // A texture id → {Archive, File, Keyed, Effect} or {Path, Keyed, Effect}.
 NEXAS_API const char* nexas_game_texture(NexasGame* game, int32_t id);
