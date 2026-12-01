@@ -134,7 +134,9 @@ CButton, CCheckWindow, CSaveEditBox, CConfigMenu.
 
 **Save list** (`SaveScreen` in game_ui.cpp draws what is below; open items are listed under
 "Not from the exe yet"):
-- CSaveBar (0x482450, [0x64a364]): animation column 188 (33, SaveBar.png 30 × 600) at x 800 -
+- CSaveBar (0x482450, [0x64a364]; made at start, 0x44e9d9, and closed while a system screen is open,
+  so the save list shows the scroll bar instead, see "Scroll bar"): animation column 188 (33,
+  SaveBar.png 30 × 600, all transparent) at x 800 -
   30 × its counter (0 → 1 over (32 - [0x632ac8]) / 2 frames), alpha × the counter (0x482760). In
   play it opens while the pointer is in the screen's right 30 px (column 42) and closes otherwise
   unless pinned (+0x100). Buttons: Button.dat 14 up (animation 111) at y 0, 25 down (112) at 535,
@@ -180,6 +182,44 @@ CButton, CCheckWindow, CSaveEditBox, CConfigMenu.
   colour 9) at (145, 50). Outside the save menu (the save bar in play) an empty slot's text sits
   at (145, 13) under the help 「■左クリックでセーブ / 右クリックでロード / ホイールでデータ保護」
   (or the A / B / C button version, [0x57eecb]) in colour 10 at (145, 41).
+**Config menu** (CConfigMenu 0x45a600, update 0x45aa50, draw 0x45aae0; `ConfigScreen`): the four
+pages (System.dat columns 233-236: animations 68-71, 770 wide, 690 / 970 / 427 / 607 high) are
+one column drawn one page below the other at (+0xa0, 35 - [0x63282c]), [0x63282c] being the
+scroll position kept between openings, clipped to y 35-535. Its counter (linear, (32 -
+[0x632ac8]) × 8 / 16 = 8 frames) slides it from x -48 to 0 and its alpha from 0 to 256. Every
+Button.dat row with a picture (column 3 or 5 set) becomes a CButton (0x458a90) or a CSlider
+(0x464970) on it, by a value at the head of the exe's 72-byte Button entry (12 / 13): the
+loader (0x411350) puts the file's 7 columns at +0x14 and the head is not filled there, so where
+that value comes from is not read. The title bar is CTitleBar column 237 + 2 (74, CONFIG MENU)
+and the tab bar column 202 (38) with rows 44-48 on it (0x4843c9), both as in the save list.
+
+**Scroll bar** (CScrollBar, ctor 0x4829e0, update 0x482f10, draw 0x483050, textures 0x483390;
+`ScrollBar` in game.h / game_ui.cpp; one at a time, [0x64116c]): made with (total, shown, pos)
+by the backlog (its height in pixels, 600, the bottom; 0x4665b5), the save / load list (119,
+10, [0x632828]; 0x4396a5) and the config column (its height, 600 - column 42 - 70 = 500,
+[0x63282c]; 0x439721). Button.dat row 0 is the bar, rows 1 / 2 its arrow buttons (CButton
+children, 0x458a90, animations 111 / 112 at y 0 / 535). Counter +0x74 (linear, 8 frames)
+slides it: x = 800 - column 42 × c, alpha 256 × c (state 3 → 2; closing, state 6 back and
+deleted). Draw: the track column 180 (26, ScrollBar.png 30 × 600) at (x, 0); the thumb texture
+(+0x164, column 42 wide, thumb long), composed of column 181 (27, top) at 0, column 182 (28)
+repeated from the top piece's height while below thumb - the bottom's height, column 183 (29) at
+thumb - its height, drawn at (x, top); then, while pos > 0, column 184 (30, up glow) at (x + row
+1's X, row 14's Y), and while pos < total - shown column 185 (31) at (x + row 2's X, row 25's Y),
+both at the alpha of counter +0x1a0 (mode 4, 64 frames, 0 → 256, stepped in state 2 only).
+Track: y 35 to 35 + (600 - column 42 - 70) = 535; thumb = max(column 43 (64), track × shown /
+total), top = 35 + (track - thumb) × pos / (total - shown) (35 when total = shown); shown is
+kept ≤ total. Input, in the button switch (0x42958f, table 0x42c6e4 / 0x42c610): rows 1 and 14
+scroll up (0x42ec60), 2 and 25 down (0x42edd0), as does a wheel notch (0x4287ca): pos ∓ 2 ×
+the step of the open screen's entry in 0x57a800 (0x28-byte entries: mask, cursor rows, cursor
+and scroll variables, step +0x14 = 40 px backlog / 1 row save and load / 40 px config, the menu
++0x1c refreshed after). Row 0 (the bar, hit 0x483350 on the track's rectangle): above the thumb
+pos - shown (0x42ef20), below it pos + shown (0x42f150), on it (top ≤ y ≤ bottom) a drag: while
+the left button is held ([0x57ef03] & 4; the three bytes 0x57ef01-03 are middle / right / left,
+bits 1 pressed, 4 held, 2 released, 0x10 double, 0x4fff60), pos = pos at the press + (total -
+shown) × (y - y at the press) / (track - thumb) (0x428624). The setter 0x483320 keeps pos in
+[0, total - shown]. The save bar (CSaveBar) closes while a system screen is open ([0x632cec] =
+0x40 is not in 0x401 and has no 8, 0x482889), so in the save list the right edge is this bar.
+
 - Interface colours (0x4022c7): the exe builds 21 colours at 0x57ee70 (in .bss: the .data
   section's file part ends at 0x57e200, so nothing there is a constant) from System.dat columns
   361 + 3i, 362 + 3i, 363 + 3i as 0xRRGGBB. マジこい！: 0 (192, 128, 0) the save glow, 7 and 8
@@ -406,17 +446,22 @@ Measured against screenshots of the original, or not understood; each is a task:
 - The auto bar's speed: the slider maps to 500-4000 ms of `auto_delay_ms`, not to the exe's value.
 - Inside a choice item: the box caps, the unselected box's offset and the text's place.
 - The backlog text's own fade: the text object (type 0x10) draws itself; the player gives it the
-  entry's fade. The backlog's scroll bar (0x4829e0, [0x64116c]) and its thumb; @s sizes in the
-  backlog text (the history keeps the plain text).
-- The config screen gets the system-screen backdrop in the exe too; `ConfigScreen` still fills
-  its own colour, and its layout (CConfigMenu 0x45a600) is not read. The extras lists and the CG
-  gallery in `game_ui.cpp` are stand-ins as well.
+  entry's fade. @s sizes in the backlog text (the history keeps the plain text). The wheel
+  closing the backlog at its bottom: 0x42edd0 only scrolls (the in-play wheel handlers at
+  0x427371-0x42817d are not read).
+- The config menu: which Button.dat rows are on which page and of which kind (the entries'
+  head, see "Config menu"; `ConfigScreen` keeps its row ranges and reads a track width as a
+  slider); the radio, check and
+  key-box controls' own behaviour (CButton) and what each slider sets (the auto speed, the window
+  opacity mapping); the controls' hit areas. The extras lists and the CG gallery in
+  `game_ui.cpp` are stand-ins.
 - The save list: the items sliding in from the bar (counter +0x74 set by 0x41e0f0, mode not
   read), the NEW icon's fade-in and the panel's fade-out; moving, deleting and editing a slot
   (Button.dat 41-43, CSaveEditBox) and the overwrite / load confirmations (CCheckWindow); the
   buttons' own hover look (CButton 0x458a90); the outline of its texts (window-type field 4: 6 or
   1); the comment's colour from the slot's FontColor (+0xd418 / +0xd588: saves do not keep it,
-  colour 7 is used); the save bar in play (the panel's help text, saving with a click there);
+  colour 7 is used); the save bar in play (opening by the right edge, pinning, the panel's help
+  text, saving with a click there);
   autosaves are not written, so rows 100-119 stay empty; "119 rows" is the scroll bar's argument
   at 0x4396a5, read as the row count.
 - The bars' slide-in and the choice items' staggered entry.

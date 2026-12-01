@@ -58,16 +58,19 @@ Status (1 Dec 2026): 210 / 210 scenes played end to end, 112,661 message lines, 
 - Inside a choice item: box caps, unselected offset, text position
 - Slide-in of the bars and staggered entry of choice items
 - Auto-mode speed slider value
-- Backlog scroll bar, the text's own fade, `@s` sizes in the backlog
+- ~~Scroll bar (backlog, save / load list, config): track, thumb, arrows and their glows, slide-in, clicks, wheel, dragging~~
+- Backlog: the text's own fade, `@s` sizes
 
 ## System screens
 
-- ~~Save / load list: 99 slots + autosave rows, 10 shown, number digits, NO DATA / comment / date, hover glow, NEW icon, title bar, tab bar jumps, save bar~~
+- ~~Save / load list: 99 slots + autosave rows, 10 shown, number digits, NO DATA / comment / date, hover glow, NEW icon, title bar, tab bar jumps~~
 - ~~The shared backdrop under the backlog and the save / load list~~
 - ~~Save / load: the hovered slot's panel with the thumbnail (CSaveInfo)~~
 - Save / load: slide-in, move / delete / edit comment, overwrite and load confirmations, button hover look
+- The save bar in play (right edge: opening, pinning, saving from it)
 - Autosaves (the rows exist; the game does not write them yet)
-- Config menu (CConfigMenu: SYSTEM / MESSAGE / SOUND / KEY pages, sliders, check buttons) on the shared backdrop
+- ~~Config menu: the four pages as one scrolling column, tabs jumping to each page, slide-in, title and tab bars, the shared backdrop~~
+- Config menu: which rows are buttons or sliders and on which page, each control's behaviour and value range
 - Confirmation dialogs (return to title, quit)
 - Extras: CG gallery, music room, scene replay, character mode
 

@@ -1704,7 +1704,12 @@ void Game::open_backlog() {
     double base = std::max(0.0, ScreenHeight - total);
     for (auto& e : backlog_) e.y += base;
     backlog_height_ = base + total;
-    backlog_scroll_ = backlog_height_ - ScreenHeight; // newest at the bottom
+    // The scroll bar: the backlog's height, 600 shown, 40 px a step (0x57a800), at the bottom
+    // (the newest entry; 0x4665b5).
+    backlog_bar_ = std::make_unique<ScrollBar>(*this, &backlog_scroll_, static_cast<int>(backlog_height_), ScreenHeight, 40);
+    backlog_bar_->set(static_cast<int>(backlog_height_));
+    backlog_bar_slide_ = 0;
+    backlog_bar_pulse_ = 0;
     backlog_hover_ = -1;
     backlog_opened_frame_ = now_ * 60 / 1000;
     backlog_open_ = true;
@@ -1721,6 +1726,17 @@ void Game::close_backlog() { backlog_open_ = false; }
 void Game::step_backlog() {
     bool system = backlog_open_ || (screen_ && screen_->backdrop());
     backdrop_ = std::clamp(backdrop_ + (system ? 1 : -1), 0, backdrop_frames());
+    // The scroll bar slides in (state 3), then pulses its arrow glows (state 2); after closing it
+    // slides back out (state 6) and is deleted (0x482f10).
+    if (backlog_bar_) {
+        if (!backlog_open_) {
+            if (--backlog_bar_slide_ <= 0) backlog_bar_.reset();
+        } else if (backlog_bar_slide_ < ScrollBar::SlideFrames) {
+            ++backlog_bar_slide_;
+        } else {
+            ++backlog_bar_pulse_;
+        }
+    }
     if (!backlog_shown_) return;
     int fade = backlog_entry_frames();
     int dir = backlog_open_ ? 1 : -1;
@@ -1736,13 +1752,21 @@ void Game::step_backlog() {
 }
 
 void Game::backlog_pointer(int type, double x, double y, int button) {
+    double bar_c = static_cast<double>(backlog_bar_slide_) / ScrollBar::SlideFrames;
+    if (type == 2) {
+        if (backlog_bar_) backlog_bar_->release();
+        return;
+    }
     if (type != 0 && type != 1) return;
     if (type == 1 && button == 1) {
         close_backlog();
         return;
     }
+    if (type == 1 && button == 0 && backlog_bar_ && backlog_bar_->press(x, y, bar_c)) return;
     double cy = y + backlog_scroll_;
     if (type == 0) {
+        if (backlog_bar_ && backlog_bar_->drag(y)) return;
+        if (backlog_bar_) show_help(backlog_bar_->help(x, y, bar_c), x, y);
         backlog_hover_ = -1;
         if (x < ScreenWidth - layout().scroll_bar_width)
             for (size_t i = 0; i < backlog_.size(); ++i)
@@ -1841,9 +1865,9 @@ void Game::wheel(double dy) {
         if (dy > 0 && in_story()) open_backlog();
         return;
     }
-    double max = std::max(0.0, backlog_height_ - ScreenHeight);
-    if (dy < 0 && backlog_scroll_ >= max) close_backlog();
-    else backlog_scroll_ = std::clamp(backlog_scroll_ - dy * 60, 0.0, max);
+    // Not from the exe: the wheel closing the backlog at its bottom (0x42edd0 only scrolls).
+    if (dy < 0 && backlog_bar_ && backlog_scroll_ >= backlog_bar_->max()) close_backlog();
+    else if (backlog_bar_) backlog_bar_->wheel(dy);
 }
 
 bool Game::handle_bound_key(const std::string& name) {
@@ -1904,10 +1928,10 @@ void Game::key(const std::string& name, bool down) {
         return;
     }
     if (backlog_open_) {
-        double max = std::max(0.0, backlog_height_ - ScreenHeight);
         if (name == "Escape" || name == "H") close_backlog();
-        else if (name == "Up" || name == "PageUp") backlog_scroll_ = std::max(0.0, backlog_scroll_ - (name == "Up" ? 60 : 500));
-        else if (name == "Down" || name == "PageDown") backlog_scroll_ = std::min(max, backlog_scroll_ + (name == "Down" ? 60 : 500));
+        else if (!backlog_bar_) return;
+        else if (name == "Up" || name == "PageUp") backlog_bar_->set(backlog_scroll_ - (name == "Up" ? 60 : 500));
+        else if (name == "Down" || name == "PageDown") backlog_bar_->set(backlog_scroll_ + (name == "Down" ? 60 : 500));
         return;
     }
     if (handle_bound_key(name)) return;
@@ -2413,7 +2437,15 @@ void Game::draw_backdrop(DrawList& list) {
 }
 
 void Game::draw_backlog(DrawList& list) {
-    if (!backlog_shown_) return;
+    auto draw_bar = [&] {
+        if (backlog_bar_)
+            backlog_bar_->draw(list, static_cast<double>(backlog_bar_slide_) / ScrollBar::SlideFrames,
+                               backlog_bar_pulse_ + ScrollBar::SlideFrames);
+    };
+    if (!backlog_shown_) {
+        draw_bar();
+        return;
+    }
     const GameProfile::Layout& l = layout();
     // The entries' box, voice icon (and here their text) at the entry's counter; the pointer box
     // at its own counter (0x465a10).
@@ -2438,7 +2470,7 @@ void Game::draw_backlog(DrawList& list) {
         }
         draw_text(list, utf8_to_utf32(e.text), {}, style, l.backlog_text_x, y + 11 + GlyphTop, 1 << 30, opacity);
     }
-    draw_frame(list, 43, ScreenWidth - l.scroll_bar_width, 0);
+    draw_bar();
 }
 
 void Game::draw_overlay(DrawList& list) {

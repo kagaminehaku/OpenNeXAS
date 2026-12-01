@@ -31,6 +31,7 @@ struct Tween {
 };
 
 class GameScreen; // engine screens: save/load, config, extras (game_ui.cpp)
+class ScrollBar;  // the exe's scroll bar (game_ui.cpp)
 
 // The value of an exe counter in mode 4 (vtable 0x551808, 0x41e15f) at pos of frames: from at 0,
 // to at half way, along the exe's cos table: to - (to - from) × (cos × frames / 1024 + frames) /
@@ -339,7 +340,13 @@ private:
     // backlog
     bool backlog_open_ = false;
     std::vector<BacklogEntry> backlog_;
-    double backlog_scroll_ = 0, backlog_height_ = 0;
+    int backlog_scroll_ = 0;
+    double backlog_height_ = 0;
+    // Its scroll bar (made with the backlog, 0x4665c6): the slide counter (0 → SlideFrames while
+    // open, back to 0 after closing) and the frames the arrow glows have pulsed.
+    std::unique_ptr<ScrollBar> backlog_bar_;
+    int backlog_bar_slide_ = 0;
+    int64_t backlog_bar_pulse_ = 0;
     int backlog_hover_ = -1;
     int64_t backlog_opened_frame_ = 0; // the 1/60 s frame it opened on: the voice icons step from there
     // The entries' fade (+0x74), stepped once a frame (step_backlog): up while open, down after
@@ -389,6 +396,59 @@ public:
 protected:
     void close();
     Game& game_;
+};
+
+// --- The scroll bar (CScrollBar 0x4829e0; docs/engine-notes.md, "Scroll bar") ---
+//
+// One bar on the screen's right edge, made by the backlog (its height in pixels, 600 shown, 40 px
+// a step), the save / load list (119 rows, 10 shown, 1 row) and the config column (its height,
+// 500 shown, 40 px). It slides in like the other bars: x = 800 - 30 × c, alpha c, c going 0 → 1
+// over (32 - [0x632ac8]) × 8 / 16 = 8 frames (0x482f10). Drawn (0x483050): its arrow buttons
+// (CButton children, Button.dat rows 1 and 2), the track (column 180) at (x, 0), the thumb, then
+// the arrow glows (columns 184 / 185 at row 1 / 2's x and row 14 / 25's y) at a pulse (mode 4, 64
+// frames, 0 → 256, counted once the slide is over) while the list can still scroll that way. The
+// thumb (0x483390) is columns 181 / 182 / 183: the top piece, the middle one repeated, the bottom
+// one at the end, max(column 43, track × shown / total) long; the track is y 35 to 600 - column
+// 42 - 35 (+0xbc = 500), the thumb at 35 + (track - thumb) × pos / (total - shown). Clicks (the
+// button switch at 0x42958f): an arrow (rows 1 / 14 up, 2 / 25 down) or a wheel notch moves 2
+// steps (the screen's entry in 0x57a800, +0x14; 0x42ec60, 0x42edd0); the track above or below the
+// thumb one page (0x42ef20, 0x42f150); a press on the thumb drags it while the left button is
+// held: pos = pos at the press + (total - shown) × (y - y at the press) / (track - thumb)
+// (0x428624). The position stays in [0, total - shown] (0x483320).
+class ScrollBar {
+public:
+    ScrollBar(Game& game, int* pos, int total, int shown, int step);
+    int max() const { return total_ - shown_; }
+    void set(int v);
+    void wheel(double dy);
+    // c: the slide counter (0 → 1); frames: frames since the bar was made.
+    void draw(DrawList& list, double c, int64_t frames);
+    // A left press: true when it hit the bar (an arrow, the track or the thumb).
+    bool press(double px, double py, double c);
+    // A pointer move: true while the thumb is dragged.
+    bool drag(double py);
+    void release() { dragging_ = false; }
+    // The help line (Button.dat column 6) of the arrow under the pointer, or "".
+    std::string help(double px, double py, double c);
+
+    static constexpr int SlideFrames = (32 - 16) * 8 / 16; // [0x632ac8] = 16
+
+private:
+    static constexpr int TrackTop = 35;
+    int width() const;
+    double x(double c) const;
+    int track() const;
+    int thumb_length() const;
+    int thumb_top() const;
+    int height(int frame);
+    bool in_button(int row, double x, double px, double py);
+    void draw_glow(DrawList& list, int anim, int x_row, int y_row, double x, double alpha);
+
+    Game& game_;
+    int* pos_;
+    int total_, shown_, step_;
+    bool dragging_ = false;
+    int drag_pos_ = 0, drag_y_ = 0;
 };
 
 std::unique_ptr<GameScreen> make_save_screen(Game& game, bool save);

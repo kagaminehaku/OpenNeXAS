@@ -164,6 +164,45 @@ int main() {
         drawn = nexas_game_draw(g, &items, &strings, &size);
     }
     printf("load list: %s, %d items drawn\n", opened.c_str(), drawn);
+    nexas_game_pointer(g, 1, 300, 300, 1); // right click closes the list
+    nexas_game_pointer(g, 2, 300, 300, 1);
+
+    // The config column: open it, let it slide in, jump to the SOUND page's tab, count the draw.
+    std::string config = nexas_game_call(g, R"({"Op":"OpenScreen","Screen":"Config"})");
+    int config_drawn = 0;
+    for (int f = 0; f < 20; ++f) {
+        nexas_game_step(g, 16);
+        if (f == 12) {
+            nexas_game_pointer(g, 1, 210, 545, 0);
+            nexas_game_pointer(g, 2, 210, 545, 0);
+        }
+        const NexasDrawItem* items = nullptr;
+        const char* strings = nullptr;
+        int32_t size = 0;
+        config_drawn = nexas_game_draw(g, &items, &strings, &size);
+    }
+    printf("config: %s, %d items drawn\n", config.c_str(), config_drawn);
+    drawn = std::min(drawn, config_drawn);
+    nexas_game_pointer(g, 1, 300, 300, 1); // right click closes the config
+    nexas_game_pointer(g, 2, 300, 300, 1);
+
+    // The backlog: a wheel notch up opens it; let its scroll bar slide in, press its up arrow
+    // (Button.dat row 1 at the right edge) and count the draw.
+    for (int f = 0; f < 30; ++f) nexas_game_step(g, 16);
+    nexas_game_wheel(g, 1);
+    int backlog_drawn = 0;
+    for (int f = 0; f < 20; ++f) {
+        nexas_game_step(g, 16);
+        if (f == 12) {
+            nexas_game_pointer(g, 1, 785, 15, 0);
+            nexas_game_pointer(g, 2, 785, 15, 0);
+        }
+        const NexasDrawItem* items = nullptr;
+        const char* strings = nullptr;
+        int32_t size = 0;
+        backlog_drawn = nexas_game_draw(g, &items, &strings, &size);
+    }
+    printf("backlog: %d items drawn\n", backlog_drawn);
     nexas_game_destroy(g);
     return sounding > 0 && drawn > 0 ? 0 : 2;
 }

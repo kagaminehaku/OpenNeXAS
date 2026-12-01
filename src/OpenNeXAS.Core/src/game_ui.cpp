@@ -92,12 +92,114 @@ protected:
     double px_ = -1, py_ = -1;
 };
 
+} // namespace
+
+// --- The scroll bar (CScrollBar 0x4829e0): what it does is described in game.h ---
+
+ScrollBar::ScrollBar(Game& game, int* pos, int total, int shown, int step)
+    : game_(game), pos_(pos), total_(std::max(1, total)), shown_(std::min(shown, std::max(1, total))), step_(step) {
+    set(*pos_);
+}
+
+void ScrollBar::set(int v) { *pos_ = std::clamp(v, 0, max()); }
+
+void ScrollBar::wheel(double dy) {
+    if (dy > 0) set(*pos_ - 2 * step_);
+    else if (dy < 0) set(*pos_ + 2 * step_);
+}
+
+void ScrollBar::draw(DrawList& list, double c, int64_t frames) {
+    const GameProfile& p = game_.profile();
+    double x = this->x(c);
+    for (int row : {1, 2}) {
+        Json b = game_.button_def(row);
+        if (!b.is_null()) game_.draw_frame(list, b["On"].as_int(), x + b["X"].as_int(), b["Y"].as_int(), c);
+    }
+    game_.draw_frame(list, game_.interface_frame(p.number(180, 26)), x, 0, c);
+
+    int top_frame = game_.interface_frame(p.number(181, 27)), mid_frame = game_.interface_frame(p.number(182, 28)),
+        bottom_frame = game_.interface_frame(p.number(183, 29));
+    int len = thumb_length(), y0 = thumb_top(), top_h = height(top_frame), mid_h = height(mid_frame),
+        bottom_h = height(bottom_frame);
+    game_.draw_frame(list, top_frame, x, y0, c);
+    for (int y = top_h; mid_h > 0 && y < len - bottom_h; y += mid_h) game_.draw_frame(list, mid_frame, x, y0 + y, c);
+    game_.draw_frame(list, bottom_frame, x, y0 + len - bottom_h, c);
+
+    int pulse = static_cast<int>(std::max<int64_t>(0, frames - SlideFrames) % 64);
+    double glow = counter_cos(pulse, 64, 0, 256) / 256.0;
+    if (*pos_ != 0) draw_glow(list, p.number(184, 30), 1, 14, x, glow);
+    if (*pos_ != max()) draw_glow(list, p.number(185, 31), 2, 25, x, glow);
+}
+
+bool ScrollBar::press(double px, double py, double c) {
+    double x = this->x(c);
+    for (int row : {1, 2})
+        if (in_button(row, x, px, py)) {
+            set(*pos_ + (row == 1 ? -2 : 2) * step_);
+            return true;
+        }
+    if (px < x || px >= x + width() || py < TrackTop || py >= TrackTop + track()) return false;
+    int top = thumb_top();
+    if (py < top) set(*pos_ - shown_);
+    else if (py > top + thumb_length()) set(*pos_ + shown_);
+    else {
+        dragging_ = true;
+        drag_pos_ = *pos_;
+        drag_y_ = static_cast<int>(py);
+    }
+    return true;
+}
+
+bool ScrollBar::drag(double py) {
+    if (!dragging_) return false;
+    int range = track() - thumb_length();
+    if (range > 0) set(drag_pos_ + max() * (static_cast<int>(py) - drag_y_) / range);
+    return true;
+}
+
+std::string ScrollBar::help(double px, double py, double c) {
+    for (int row : {1, 2})
+        if (in_button(row, x(c), px, py)) return game_.button_def(row)["Help"].as_string();
+    return "";
+}
+
+int ScrollBar::width() const { return game_.profile().number(42, 30); }
+double ScrollBar::x(double c) const { return Game::ScreenWidth - width() * c; }
+int ScrollBar::track() const { return Game::ScreenHeight - width() - 70; }
+int ScrollBar::thumb_length() const { return std::max(game_.profile().number(43, 64), track() * shown_ / total_); }
+int ScrollBar::thumb_top() const { return TrackTop + (max() == 0 ? 0 : (track() - thumb_length()) * *pos_ / max()); }
+
+int ScrollBar::height(int frame) {
+    double h = 0;
+    for (const auto& piece : game_.frame_pieces(frame)) h = std::max(h, piece.dy + piece.dh);
+    return static_cast<int>(h);
+}
+
+bool ScrollBar::in_button(int row, double x, double px, double py) {
+    Json b = game_.button_def(row);
+    if (b.is_null()) return false;
+    double bx = x + b["X"].as_int(), by = b["Y"].as_int(), w = 0, h = 0;
+    for (const auto& piece : game_.frame_pieces(b["On"].as_int())) {
+        w = std::max(w, piece.dx + piece.dw);
+        h = std::max(h, piece.dy + piece.dh);
+    }
+    return px >= bx && px < bx + w && py >= by && py < by + h;
+}
+
+void ScrollBar::draw_glow(DrawList& list, int anim, int x_row, int y_row, double x, double alpha) {
+    Json bx = game_.button_def(x_row), by = game_.button_def(y_row);
+    if (bx.is_null() || by.is_null() || alpha <= 0) return;
+    game_.draw_frame(list, game_.interface_frame(anim), x + bx["X"].as_int(), by["Y"].as_int(), alpha);
+}
+
+namespace {
+
 // --- Save / load: the exe's save list (docs/engine-notes.md, "Save list") ---
 //
 // The title bar (CTabBar-like CTitleBar 0x484690) at the top, ten items (CSaveMenu 0x460ca0) of
 // Button.dat rows 15-24 below it, the tab bar (CTabBar 0x484510) with rows 36-43 at the bottom,
-// the save bar (CSaveBar) with rows 14 / 25 / 26 on the right, over the system-screen backdrop.
-// Not read yet: the hovered slot's panel (CSaveInfo: thumbnail and details), the items' slide in
+// the scroll bar on the right, over the system-screen backdrop. The save bar (CSaveBar) closes
+// while a system screen is open (0x482889: [0x632cec] = 0x40). Not read yet: the items' slide in
 // from the bar, moving / deleting / editing a slot, the overwrite and load confirmations.
 
 // The scroll position, kept between openings like the exe's [0x632828].
@@ -105,8 +207,8 @@ int g_save_scroll = 0;
 
 class SaveScreen : public HitScreen {
 public:
-    SaveScreen(Game& game, bool save) : HitScreen(game), save_(save), opened_frame_(game.now() * 60 / 1000) {
-        g_save_scroll = std::clamp(g_save_scroll, 0, Rows - Shown);
+    SaveScreen(Game& game, bool save)
+        : HitScreen(game), save_(save), opened_frame_(game.now() * 60 / 1000), bar_(game, &g_save_scroll, Rows, Shown, 1) {
         newest_ = newest_slot();
     }
 
@@ -127,12 +229,8 @@ public:
         // The items (0x460ca0), at x 0 with the list open.
         for (int i = 0; i < Shown; ++i) draw_item(list, engine, p, i);
 
-        // Save bar (0x482760): column 188 at x 800 - 30 × c; buttons up 14, down 25, pin 26.
-        double bar_x = W - p.number(42, 30) * c;
-        game_.draw_frame(list, game_.interface_frame(p.number(188, 33)), bar_x, 0, c);
-        bar_button(list, 14, bar_x, 0, c, [] { g_save_scroll = std::max(0, g_save_scroll - 1); });
-        bar_button(list, 25, bar_x, 0, c, [] { g_save_scroll = std::min(Rows - Shown, g_save_scroll + 1); });
-        bar_button(list, 26, bar_x, 0, c, nullptr);
+        // The scroll bar (CScrollBar, made for the list at 0x4396a5).
+        bar_.draw(list, c, frame - opened_frame_);
 
         // Tab bar (0x484510): column 201 at (30 × c - 30, 600 - 30 - 35), its buttons 36-43 on it:
         // the first slot shown becomes 1, 25, 50, 75 or the first autosave.
@@ -140,18 +238,22 @@ public:
         game_.draw_frame(list, game_.interface_frame(p.number(201, 37)), tab_x, tab_y, c);
         static const int jumps[] = {0, 24, 49, 74, 99};
         for (int r = 0; r < 5; ++r)
-            bar_button(list, 36 + r, tab_x, tab_y, c, [r] { g_save_scroll = std::min(Rows - Shown, jumps[r]); });
+            bar_button(list, 36 + r, tab_x, tab_y, c, [this, r] { bar_.set(jumps[r]); });
         for (int r = 41; r <= 43; ++r) bar_button(list, r, tab_x, tab_y, c, nullptr, true);
 
         draw_panel(list, engine, p, frame);
     }
 
-    void wheel(double dy) override {
-        if (dy > 0) g_save_scroll = std::max(0, g_save_scroll - 1);
-        else if (dy < 0) g_save_scroll = std::min(Rows - Shown, g_save_scroll + 1);
-    }
+    void wheel(double dy) override { bar_.wheel(dy); }
 
 private:
+    bool pressed(double x, double y) override {
+        int64_t frame = game_.now() * 60 / 1000;
+        return bar_.press(x, y, std::min(1.0, static_cast<double>(frame - opened_frame_) / BarFrames));
+    }
+    void moved(double, double y) override { bar_.drag(y); }
+    void released() override { bar_.release(); }
+
     // 99 slots, then 20 autosaves: the scroll bar is made for 119 rows, 10 shown (0x4396a5); a
     // row of 100 or more is drawn as an autosave (0x460ed5).
     static constexpr int Shown = 10, Rows = 119, FirstAuto = 100;
@@ -430,6 +532,7 @@ private:
     static constexpr double ItemWidth = 770;
     bool save_;
     int64_t opened_frame_, frame_ = -1;
+    ScrollBar bar_;
     int newest_ = -1;
     Glow glow_[Shown];
     int thumb_version_ = 0;     // bumped on each save, so the thumbnail is read again
@@ -547,22 +650,31 @@ private:
     int index_ = 0, page_ = 0;
 };
 
-// --- Config (Interface.spm 87-90 = ConfigMenu01-04: SYSTEM, MESSAGE, SOUND, KEY) ---
+// --- Config (CConfigMenu 0x45a600; docs/engine-notes.md, "Config menu") ---
 //
-// Built from Button.dat like the exe: each row is a control centred at (X, Y) on the page image.
-// Rows with a track width are sliders, rows sharing a Y are one radio group (lit frame = chosen),
-// CheckButton frames are checkboxes, and the KEY page's boxes take a key binding. Layout measured
-// on the original: CONFIG MENU banner (93) at (0, 0), page at (0, 35) scrolled inside y 35-535,
-// scroll bar at x 770 (arrows 50/51, a fixed 90 px thumb 44-46), tab buttons (rows 44-47) and
-// デフォルトに戻す (row 48) at y 535, and the system bar (TITLE / EXIT / BACK) at (505, 570).
+// The four pages (System.dat columns 233-236: animations 68-71, SYSTEM 690, MESSAGE 970, SOUND
+// 427, KEY 607 high) are one column, scrolled inside y 35-535 from y 35 - the scroll position
+// ([0x63282c], kept between openings); it slides in from x -48 at alpha 0 over 8 frames (0x45aa50).
+// Each Button.dat row is a control centred at (X, Y) on its page (the exe makes a CButton or a
+// CSlider per row, 0x45a7df). The title bar (column 239: CONFIG MENU) and the tab bar (column 202,
+// rows 44-48 on it) slide in like the save list's; the scroll bar (ScrollBar above) is made for the
+// column's height, 600 - column 42 - 70 = 500 px shown, 40 px a step (0x439721). Not from the exe
+// yet: how a row's kind and page are chosen (the 0x14-byte head of the exe's Button entries), the
+// radio / check / key-box behaviour and the setting each slider maps to (the auto speed, the
+// window opacity).
 
 class ConfigScreen : public GameScreen {
 public:
-    explicit ConfigScreen(Game& game) : GameScreen(game) { build(); }
+    explicit ConfigScreen(Game& game)
+        : GameScreen(game), opened_frame_(game.now() * 60 / 1000), scroll_(last_scroll_),
+          bar_(game, &scroll_, static_cast<int>(page_top(4)), static_cast<int>(H) - game.profile().number(42, 30) - 70, 40) {
+        build();
+    }
+    bool backdrop() const override { return true; }
 
     void draw(DrawList& list) override;
     void pointer(int type, double x, double y, int button) override;
-    void wheel(double dy) override { scroll_to(scroll_ - dy * 60); }
+    void wheel(double dy) override { bar_.wheel(dy); }
     bool key(const std::string& name) override;
 
 private:
@@ -573,8 +685,9 @@ private:
         Kind kind;
         int group;
         int index;
+        double top; // the page's top in the column
         double x() const { return def["X"].as_double(); }
-        double y() const { return def["Y"].as_double(); }
+        double y() const { return top + def["Y"].as_double(); }
         double width() const { return def["Width"].as_double(); }
         int on() const { return def["On"].as_int(-1); }
         int off() const { return def["Off"].as_int(-1); }
@@ -584,42 +697,38 @@ private:
 
     static constexpr int CheckedFrame = 237, KeyBoxFrame = 235;
     static constexpr double PageTop = 35, PageBottom = 535, TabY = 535;
-    static constexpr double ScrollX = 770, TrackTop = 36, TrackBottom = 528, ThumbHeight = 90;
+    static constexpr double ScrollX = 770;
 
     void build();
-    double page_height();
-    double max_scroll() { return std::max(0.0, page_height() - (PageBottom - PageTop)); }
-    double thumb_top() {
-        double m = max_scroll();
-        return TrackTop + (m <= 0 ? 0 : (TrackBottom - TrackTop - ThumbHeight) * scroll_ / m);
-    }
-    void scroll_to(double v) { scroll_ = std::clamp(v, 0.0, max_scroll()); }
+    void scroll_to(double v) { bar_.set(static_cast<int>(v)); }
     const Control* control_at(double px, double py) const; // page coordinates
     double slider_value(int row) const;
     void set_slider(int row, double v);
     void press_button(int row);
-    void arrow(DrawList& list, int frame, double top);
     void close_config() {
         capturing_ = -1;
+        last_scroll_ = scroll_;
         game_.save_settings();
         close();
     }
+    double page_top(int page);   // a page's top in the column
+    double slide() const {       // the bars' and the column's counter, 0 → 1 over 8 frames
+        return std::min(1.0, static_cast<double>(game_.now() * 60 / 1000 - opened_frame_) / 8);
+    }
 
-    int page_ = 1;
+    int64_t opened_frame_;
+    int scroll_;
+    ScrollBar bar_;
     std::vector<Control> controls_;
-    double scroll_ = 0;
     int capturing_ = -1;
     const Control* dragging_ = nullptr;
-    bool dragging_thumb_ = false;
-    double thumb_grab_ = 0;
     int system_hover_ = -1;
-    static int last_page_;
+    static int last_scroll_;
 };
 
-int ConfigScreen::last_page_ = 1;
+int ConfigScreen::last_scroll_ = 0;
 
 void ConfigScreen::build() {
-    page_ = last_page_;
     controls_.clear();
     static const std::vector<std::vector<std::pair<int, int>>> page_rows = {
         {{68, 119}},              // SYSTEM
@@ -627,8 +736,10 @@ void ConfigScreen::build() {
         {{152, 160}, {244, 272}}, // SOUND (+ character voice switches)
         {{161, 199}},             // KEY
     };
+    for (int page = 0; page < 4; ++page) {
+    double top = page_top(page);
     std::vector<std::pair<int, Json>> defs;
-    for (const auto& [from, to] : page_rows[page_])
+    for (const auto& [from, to] : page_rows[page])
         for (int row = from; row <= to; ++row) {
             Json d = game_.button_def(row);
             if (d.is_null() || (d["X"].as_int() == 0 && d["Y"].as_int() == 0)) continue;
@@ -638,9 +749,9 @@ void ConfigScreen::build() {
         return d["Width"].as_int() <= 0 && d["On"].as_int(-1) >= 0 && d["Off"].as_int(-1) >= 0 && d["On"].as_int() != CheckedFrame;
     };
     for (const auto& [row, d] : defs) {
-        if (d["Width"].as_int() > 0) controls_.push_back({row, d, Kind::Slider, row, 0});
-        else if (d["On"].as_int() == CheckedFrame) controls_.push_back({row, d, Kind::Check, row, 0});
-        else if (d["On"].as_int(-1) < 0 && d["Extra"].as_int(-1) == KeyBoxFrame) controls_.push_back({row, d, Kind::Key, row, 0});
+        if (d["Width"].as_int() > 0) controls_.push_back({row, d, Kind::Slider, row, 0, top});
+        else if (d["On"].as_int() == CheckedFrame) controls_.push_back({row, d, Kind::Check, row, 0, top});
+        else if (d["On"].as_int(-1) < 0 && d["Extra"].as_int(-1) == KeyBoxFrame) controls_.push_back({row, d, Kind::Key, row, 0, top});
         else if (radio(d)) {
             // A radio group: the rows of this page with both frames on the same line.
             int first = -1, index = 0, n = 0;
@@ -650,14 +761,20 @@ void ConfigScreen::build() {
                 if (r2 == row) index = n;
                 ++n;
             }
-            controls_.push_back({row, d, Kind::Radio, first, index});
-        } else if (d["On"].as_int(-1) >= 0) controls_.push_back({row, d, Kind::Button, row, 0});
+            controls_.push_back({row, d, Kind::Radio, first, index, top});
+        } else if (d["On"].as_int(-1) >= 0) controls_.push_back({row, d, Kind::Button, row, 0, top});
+    }
     }
 }
 
-double ConfigScreen::page_height() {
-    const auto& p = game_.frame_pieces(87 + page_);
-    return p.empty() ? 0 : p[0].dh;
+// The pages' heights from their frames (System.dat columns 233-236); the column is all four.
+double ConfigScreen::page_top(int page) {
+    double top = 0;
+    for (int k = 0; k < page; ++k) {
+        const auto& p = game_.frame_pieces(game_.interface_frame(game_.profile().number(233 + k, 68 + k)));
+        if (!p.empty()) top += p[0].dh;
+    }
+    return top;
 }
 
 double ConfigScreen::slider_value(int row) const {
@@ -717,27 +834,6 @@ const ConfigScreen::Control* ConfigScreen::control_at(double px, double py) cons
     return nullptr;
 }
 
-// The arrows are the white ScrollBarButton sprites enlarged to 28x31, drawn as a pale outline with
-// a smaller teal fill on top (measured on the original).
-void ConfigScreen::arrow(DrawList& list, int frame, double top) {
-    const auto& pieces = game_.frame_pieces(frame);
-    if (pieces.empty()) return;
-    const auto& p = pieces[0];
-    const double passes[2][4] = {{1.4, 178, 222, 212}, {1.0, 22, 160, 165}};
-    for (const auto& pass : passes) {
-        double scale = pass[0], w = p.dw * scale, h = p.dh * scale;
-        ImageEffect tint{9, static_cast<int>(pass[1]), static_cast<int>(pass[2]), static_cast<int>(pass[3])};
-        DrawItem& item = list.add(DrawKind::Sprite);
-        item.texture = game_.texture({p.ref.archive, p.ref.file, false, tint});
-        item.sx = static_cast<float>(p.sx); item.sy = static_cast<float>(p.sy);
-        item.sw = static_cast<float>(p.sw); item.sh = static_cast<float>(p.sh);
-        item.x = static_cast<float>(ScrollX + 1 + (28 - w) / 2);
-        item.y = static_cast<float>(top + (31 - h) / 2);
-        item.w = static_cast<float>(w);
-        item.h = static_cast<float>(h);
-    }
-}
-
 static std::string key_label(const std::string& key) {
     if (key.empty()) return "未設定";
     if (key == "Return") return "Enter";
@@ -747,14 +843,17 @@ static std::string key_label(const std::string& key) {
 
 void ConfigScreen::draw(DrawList& list) {
     Settings& s = game_.settings();
-    game_.fill(list, 0, 0, W, H, 0xFF000000);
+    const GameProfile& prof = game_.profile();
+    double c_open = slide();
 
-    // The page, scrolled and clipped to y 35-535.
+    // The column (0x45aae0): the four pages one below the other, clipped to y 35-535, at x -48 + 48
+    // × the counter and its alpha.
     size_t first = list.items.size();
-    double top = PageTop - scroll_;
-    game_.draw_frame(list, 87 + page_, 0, top);
+    double top = PageTop - scroll_, left = -48 + 48 * c_open;
+    for (int page = 0; page < 4; ++page)
+        game_.draw_frame(list, game_.interface_frame(prof.number(233 + page, 68 + page)), left, top + page_top(page));
     for (const auto& c : controls_) {
-        double x = c.x(), y = top + c.y();
+        double x = left + c.x(), y = top + c.y();
         switch (c.kind) {
         case Kind::Slider: game_.draw_frame(list, c.on(), x + std::clamp(slider_value(c.row), 0.0, 1.0) * c.width(), y); break;
         case Kind::Radio: game_.draw_frame(list, s.option(c.group) == c.index ? c.on() : c.off(), x, y); break;
@@ -769,37 +868,27 @@ void ConfigScreen::draw(DrawList& list) {
         }
     }
     for (size_t i = first; i < list.items.size(); ++i) {
+        if (list.items[i].kind == static_cast<int32_t>(DrawKind::Sprite)) list.items[i].opacity *= static_cast<float>(c_open);
         list.items[i].clip_x = 0;
         list.items[i].clip_y = static_cast<float>(PageTop);
         list.items[i].clip_w = static_cast<float>(ScrollX);
         list.items[i].clip_h = static_cast<float>(PageBottom - PageTop);
     }
 
-    // Scroll bar: the 600 px track shown down to the bottom arrow, arrows, and the thumb.
-    for (const auto& p : game_.frame_pieces(43)) {
-        DrawItem& item = list.add(DrawKind::Sprite);
-        item.texture = game_.texture({p.ref.archive, p.ref.file, false, p.effect});
-        item.sx = static_cast<float>(p.sx); item.sy = static_cast<float>(p.sy);
-        item.sw = static_cast<float>(p.sw); item.sh = static_cast<float>(p.sh);
-        item.x = static_cast<float>(ScrollX + p.dx);
-        item.y = static_cast<float>(p.dy * 566.0 / 600);
-        item.w = static_cast<float>(p.dw);
-        item.h = static_cast<float>(p.dh * 566.0 / 600);
-    }
-    arrow(list, 50, 2);
-    arrow(list, 51, 534);
-    double tt = thumb_top();
-    game_.draw_frame(list, 44, ScrollX, tt);
-    game_.draw_frame_stretched(list, 45, ScrollX + 5, tt + 10, 20, ThumbHeight - 20);
-    game_.draw_frame(list, 46, ScrollX, tt + ThumbHeight - 10);
+    // The scroll bar (made for the column at 0x43973e).
+    bar_.draw(list, c_open, game_.now() * 60 / 1000 - opened_frame_);
 
-    // Tabs (rows 44-47), デフォルトに戻す (row 48), system bar, banner.
+    // The tab bar (CTabBar 0x484510, column 202) at (30 × c - 30, 535) with rows 44-48 on it: the
+    // pages' tabs and デフォルトに戻す; the system bar; the title bar (column 237 + 2) at
+    // (0, 35 × c - 35).
+    double tab_x = 30 * c_open - 30;
+    game_.draw_frame(list, game_.interface_frame(prof.number(202, 38)), tab_x, TabY, c_open);
     for (int row = 44; row <= 48; ++row) {
         Json d = game_.button_def(row);
-        if (!d.is_null()) game_.draw_frame(list, d["On"].as_int(), d["X"].as_double(), TabY);
+        if (!d.is_null()) game_.draw_frame(list, d["On"].as_int(), tab_x + d["X"].as_double(), TabY, c_open);
     }
     game_.draw_bar(list, game_.system_bar_x(), 54, Game::system_buttons(), system_hover_);
-    game_.draw_frame(list, 93, 0, 0);
+    game_.draw_frame(list, game_.interface_frame(prof.number(239, 74)), 0, 35 * c_open - 35, c_open);
 }
 
 void ConfigScreen::pointer(int type, double x, double y, int button) {
@@ -807,7 +896,7 @@ void ConfigScreen::pointer(int type, double x, double y, int button) {
     bool in_page = y >= PageTop && y < PageBottom && x < ScrollX;
     if (type == 2) {
         dragging_ = nullptr;
-        dragging_thumb_ = false;
+        bar_.release();
         return;
     }
     if (type == 0) {
@@ -815,11 +904,7 @@ void ConfigScreen::pointer(int type, double x, double y, int button) {
             set_slider(dragging_->row, std::clamp((x - dragging_->x()) / dragging_->width(), 0.0, 1.0));
             return;
         }
-        if (dragging_thumb_) {
-            double range = TrackBottom - TrackTop - ThumbHeight;
-            if (range > 0) scroll_to((y - thumb_grab_ - TrackTop) / range * max_scroll());
-            return;
-        }
+        if (bar_.drag(y)) return;
         system_hover_ = Game::bar_button_at(x, y, game_.system_bar_x(), Game::system_buttons());
         std::string help;
         if (in_page) {
@@ -832,6 +917,8 @@ void ConfigScreen::pointer(int type, double x, double y, int button) {
                 if (!d.is_null() && x >= d["X"].as_double() && x < d["X"].as_double() + (row == 48 ? 158 : 100))
                     help = d["Help"].as_string();
             }
+        } else {
+            help = bar_.help(x, y, slide());
         }
         game_.show_help(help, x, y);
         return;
@@ -872,10 +959,8 @@ void ConfigScreen::pointer(int type, double x, double y, int button) {
             if (row == 48) {
                 game_.settings().reset_to_defaults();
                 game_.apply_settings();
-            } else if (row - 44 != page_) {
-                last_page_ = row - 44;
-                scroll_ = 0;
-                build();
+            } else {
+                scroll_to(page_top(row - 44)); // a tab scrolls the column to its page
             }
             return;
         }
@@ -890,17 +975,7 @@ void ConfigScreen::pointer(int type, double x, double y, int button) {
         return;
     }
 
-    if (x >= ScrollX) {
-        double tt = thumb_top();
-        if (y < TrackTop) scroll_to(scroll_ - 60);
-        else if (y >= TrackBottom) scroll_to(scroll_ + 60);
-        else if (y < tt) scroll_to(scroll_ - (PageBottom - PageTop));
-        else if (y >= tt + ThumbHeight) scroll_to(scroll_ + (PageBottom - PageTop));
-        else {
-            dragging_thumb_ = true;
-            thumb_grab_ = y - tt;
-        }
-    }
+    bar_.press(x, y, slide());
 }
 
 bool ConfigScreen::key(const std::string& name) {
