@@ -85,69 +85,223 @@ protected:
     double px_ = -1, py_ = -1;
 };
 
-// --- Save / load (SaveMenu.png rows 61/62, SaveMenuNo digits 63-72, NoData 86) ---
+// --- Save / load: the exe's save list (docs/engine-notes.md, "Save list") ---
+//
+// The title bar (CTabBar-like CTitleBar 0x484690) at the top, ten items (CSaveMenu 0x460ca0) of
+// Button.dat rows 15-24 below it, the tab bar (CTabBar 0x484510) with rows 36-43 at the bottom,
+// the save bar (CSaveBar) with rows 14 / 25 / 26 on the right, over the system-screen backdrop.
+// Not read yet: the hovered slot's panel (CSaveInfo: thumbnail and details), the items' slide in
+// from the bar, moving / deleting / editing a slot, the overwrite and load confirmations.
+
+// The scroll position, kept between openings like the exe's [0x632828].
+int g_save_scroll = 0;
 
 class SaveScreen : public HitScreen {
 public:
-    SaveScreen(Game& game, bool save) : HitScreen(game), save_(save) {}
+    SaveScreen(Game& game, bool save) : HitScreen(game), save_(save), opened_frame_(game.now() * 60 / 1000) {
+        g_save_scroll = std::clamp(g_save_scroll, 0, Rows - Shown);
+        newest_ = newest_slot();
+    }
+
+    bool backdrop() const override { return true; }
 
     void draw(DrawList& list) override {
         hits_.clear();
-        game_.fill(list, 0, 0, W, H, 0xC8000000);
-        draw_text(list, save_ ? "セーブ" : "ロード", style(22, 20), 20, 8);
+        int64_t frame = game_.now() * 60 / 1000;
+        step(frame);
+        const GameProfile& p = game_.profile();
         Engine& engine = game_.engine();
-        for (int i = 0; i < SlotsPerPage; ++i) {
-            int slot = page_ * SlotsPerPage + i + 1;
-            Json info = engine.save_info(slot);
-            double rx = 15, ry = 40 + i * 54;
-            bool enabled = save_ || !info.is_null();
-            double opacity = enabled ? 1 : 0.6;
-            game_.draw_frame(list, enabled && hot(rx, ry, 770, 50) ? 62 : 61, rx, ry, opacity);
+        // A bar's counter: (32 - [0x632ac8]) × 8 / 16 frames from opening (0x4845b5), linear.
+        double c = std::min(1.0, static_cast<double>(frame - opened_frame_) / BarFrames);
 
-            std::string digits = std::to_string(slot);
-            double x = 14 - (digits.size() - 1) * 4.5;
-            for (char c : digits) {
-                game_.draw_frame(list, 63 + (c - '0'), rx + x, ry + 25, opacity);
-                x += 9;
-            }
-            std::string thumb = game_.thumbnail_path(slot);
-            std::error_code ec;
-            if (!info.is_null() && std::filesystem::exists(std::filesystem::u8path(thumb), ec))
-                game_.draw_texture(list, {"", thumb + "|" + std::to_string(thumb_version_), false, {}}, rx + 40, ry + 4, 56, 42, opacity);
-            else if (!game_.frame_pieces(86).empty())
-                game_.draw_frame_stretched(list, 86, rx + 40, ry + 4, 56, 42, opacity);
+        // Title bar (0x484690): column 237 + 0 save / 1 load at (0, 35 × c - 35), alpha c.
+        game_.draw_frame(list, game_.interface_frame(p.number(237 + (save_ ? 0 : 1), 72)), 0, 35 * c - 35, c);
 
-            std::string time = info.is_null() ? "NO DATA" : format_time(info["Time"].as_string());
-            draw_text(list, time, style(16, 14), rx + 110, ry + 5, opacity);
-            if (!info.is_null()) {
-                TextStyle s = style(16, 14);
-                s.max_row_width = 620;
-                draw_text(list, info["Summary"].as_string(), s, rx + 110, ry + 26, opacity);
-            }
-            hits_.push_back({rx, ry, 770, 50, [this, slot] { choose(slot); }, "", enabled});
-        }
+        // The items (0x460ca0), at x 0 with the list open.
+        for (int i = 0; i < Shown; ++i) draw_item(list, engine, p, i);
 
-        // Page tabs and back
-        for (int p = 0; p < Pages; ++p) {
-            TextStyle s = style(18, 16);
-            s.top = p == page_ ? 0xFFFFE6F0 : 0xFFC8C8C8;
-            s.bottom = p == page_ ? 0xFFF096BE : 0xFF787878;
-            double x = 300 + p * 80;
-            draw_text(list, std::to_string(p * SlotsPerPage + 1) + "-" + std::to_string((p + 1) * SlotsPerPage), s, x, 8);
-            hits_.push_back({x, 8, 70, 24, [this, p] { page_ = p; }});
-        }
-        text_button(list, "戻る", 18, 720, 8, [this] { close(); });
+        // Save bar (0x482760): column 188 at x 800 - 30 × c; buttons up 14, down 25, pin 26.
+        double bar_x = W - p.number(42, 30) * c;
+        game_.draw_frame(list, game_.interface_frame(p.number(188, 33)), bar_x, 0, c);
+        bar_button(list, 14, bar_x, 0, c, [] { g_save_scroll = std::max(0, g_save_scroll - 1); });
+        bar_button(list, 25, bar_x, 0, c, [] { g_save_scroll = std::min(Rows - Shown, g_save_scroll + 1); });
+        bar_button(list, 26, bar_x, 0, c, nullptr);
+
+        // Tab bar (0x484510): column 201 at (30 × c - 30, 600 - 30 - 35), its buttons 36-43 on it:
+        // the first slot shown becomes 1, 25, 50, 75 or the first autosave.
+        double tab_x = p.number(42, 30) * c - p.number(42, 30), tab_y = H - p.number(42, 30) - 35;
+        game_.draw_frame(list, game_.interface_frame(p.number(201, 37)), tab_x, tab_y, c);
+        static const int jumps[] = {0, 24, 49, 74, 99};
+        for (int r = 0; r < 5; ++r)
+            bar_button(list, 36 + r, tab_x, tab_y, c, [r] { g_save_scroll = std::min(Rows - Shown, jumps[r]); });
+        for (int r = 41; r <= 43; ++r) bar_button(list, r, tab_x, tab_y, c, nullptr, true);
     }
 
-    void wheel(double dy) override { page_ = std::clamp(page_ - (dy > 0 ? 1 : dy < 0 ? -1 : 0), 0, Pages - 1); }
+    void wheel(double dy) override {
+        if (dy > 0) g_save_scroll = std::max(0, g_save_scroll - 1);
+        else if (dy < 0) g_save_scroll = std::min(Rows - Shown, g_save_scroll + 1);
+    }
 
 private:
-    static constexpr int SlotsPerPage = 10, Pages = 5;
+    // 99 slots, then 20 autosaves: the scroll bar is made for 119 rows, 10 shown (0x4396a5); a
+    // row of 100 or more is drawn as an autosave (0x460ed5).
+    static constexpr int Shown = 10, Rows = 119, FirstAuto = 100;
+    static constexpr int BarFrames = (32 - 16) * 8 / 16;  // [0x632ac8] = 16
+    static constexpr int GlowFrames = (32 - 16) * 8 / 16; // +0xd5a8: 8 frames (0x46053c)
+    static constexpr int PulseFrames = 64;               // +0xd5c4: mode 4, 64 frames (0x460556)
+
+    struct Glow {
+        int on = 0, pulse = 0;
+    };
+
+    // The slot a row shows: rows 0-98 are slots 1-99, rows 99-118 the autosaves (slots 100-119 here).
+    static int slot_of(int row) { return row + 1; }
+
+    // The last slot saved ([0x632844]): here the one with the newest time.
+    int newest_slot() {
+        int best = -1;
+        std::string best_time;
+        for (int row = 0; row < Rows; ++row) {
+            Json info = game_.engine().save_info(slot_of(row));
+            if (info.is_null()) continue;
+            std::string t = info["Time"].as_string();
+            if (best < 0 || t > best_time) best = slot_of(row), best_time = t;
+        }
+        return best;
+    }
+
+    // Once a frame (0x460b7e): the glow counter up while the item is under the pointer, else
+    // down; the pulse counter always moves on, wrapping at 64 (0x41def3).
+    void step(int64_t frame) {
+        if (frame_ < 0) frame_ = frame;
+        for (; frame_ < frame; ++frame_)
+            for (int i = 0; i < Shown; ++i) {
+                bool on = hot(0, 35 + 50.0 * i, ItemWidth, 50) && px_ < W - 30;
+                glow_[i].on = std::clamp(glow_[i].on + (on ? 1 : -1), 0, GlowFrames);
+                glow_[i].pulse = (glow_[i].pulse + 1) % PulseFrames;
+            }
+    }
+
+    // The glow's colour (0x460bb0): the pulse between 0 and the glow counter's value, times
+    // columns 361-363 / 255 per channel.
+    uint32_t glow_color(int i, const GameProfile& p) const {
+        int v = 256 * glow_[i].on / GlowFrames;
+        int g = counter_cos(glow_[i].pulse, PulseFrames, 0, v);
+        auto ch = [&](int col, int fallback) {
+            return static_cast<uint32_t>(std::clamp(g * p.number(col, fallback) / 255, 0, 255));
+        };
+        return ch(361, 192) << 16 | ch(362, 128) << 8 | ch(363, 0);
+    }
+
+    // A text type's size group (window-type table 0x57d288, field 2): 0x20 → 9, 0x80 → 12,
+    // 0x100 → 13; group g is columns 424 + 4g (width) and 425 + 4g (height).
+    static TextStyle group_style(const GameProfile& p, int group, uint32_t rgb) {
+        TextStyle s;
+        s.char_width = p.number(424 + 4 * group, 22);
+        s.font_size = p.number(425 + 4 * group, 30);
+        s.row_pitch = s.font_size + p.number(427 + 4 * group, 0);
+        s.max_row_width = W;
+        s.top = s.bottom = 0xFF000000u | rgb;
+        s.gradient = false;
+        s.outline = 0;
+        return s;
+    }
+
+    // A number from one digit set (columns `first` + 0-9): one digit at x + 15, two at x + 10
+    // and x + 19 (0x460dc6). Drawn plain, then again added in the glow's colour.
+    void draw_number(DrawList& list, const GameProfile& p, int first, int n, double y, uint32_t glow) {
+        auto digit = [&](int d, double x) {
+            int f = game_.interface_frame(p.number(first + d, 44 + d));
+            game_.draw_frame(list, f, x, y);
+            game_.draw_frame_blit(list, f, x, y, 0x2000, glow);
+        };
+        if (n < 10) {
+            digit(n, 15);
+        } else {
+            digit(n / 10, 10);
+            digit(n % 10, 19);
+        }
+    }
+
+    void draw_item(DrawList& list, Engine& engine, const GameProfile& p, int i) {
+        int row = g_save_scroll + i, slot = slot_of(row);
+        double y = 35 + 50.0 * i;
+        Json info = engine.save_info(slot);
+        bool saved = !info.is_null();
+        uint32_t glow = glow_color(i, p);
+
+        // Box: column 203 empty, 204 saved (770 × 50), then added in the glow's colour.
+        int box = game_.interface_frame(p.number(saved ? 204 : 203, saved ? 43 : 42));
+        game_.draw_frame(list, box, 0, y);
+        game_.draw_frame_blit(list, box, 0, y, 0x2000, glow);
+
+        // The item's picture (0x4611a0): its texts centred in the box's height.
+        double box_h = 50;
+        if (!saved) {
+            // 「<<　ＮＯ　ＤＡＴＡ　>>」, size group 9, centred between x 30 and 770.
+            static const char* const no_data = "<<　ＮＯ　ＤＡＴＡ　>>";
+            TextStyle s = group_style(p, 9, 0xCDCCCC);
+            int bytes = 0; // its cp932 length: 1 byte for ASCII and half-width kana, 2 for the rest
+            for (char32_t ch : utf8_to_utf32(no_data)) bytes += ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F) ? 1 : 2;
+            double x = (W - 2 * p.number(42, 30) - bytes * s.char_width / 2) / 2 + p.number(42, 30);
+            draw_text(list, no_data, s, std::floor(x), y + std::floor((box_h - s.font_size) / 2) + Game::GlyphTop);
+        } else {
+            // The comment at column 231 (group 12), the date at column 232 (group 13).
+            if (int x = p.number(231, 64); x >= 0) {
+                TextStyle s = group_style(p, 12, 0xD5332B);
+                draw_text(list, info["Summary"].as_string(), s, x, y + std::floor((box_h - s.font_size) / 2) + Game::GlyphTop);
+            }
+            if (int x = p.number(232, 560); x >= 0) {
+                TextStyle s = group_style(p, 13, 0x84201C);
+                draw_text(list, format_time(info["Time"].as_string()), s, x,
+                          y + std::floor((box_h - s.font_size) / 2) + Game::GlyphTop);
+            }
+        }
+
+        // The number: slots 1-99 from columns 205-214 at y + 25; autosaves the AUTO label (column
+        // 225) at (15, y + 19) and their number from columns 215-224 at y + 33.
+        int n = row + 1;
+        if (n < FirstAuto) {
+            draw_number(list, p, 205, n, y + 25, glow);
+        } else {
+            int f = game_.interface_frame(p.number(225, 64));
+            game_.draw_frame(list, f, 15, y + 19);
+            game_.draw_frame_blit(list, f, 15, y + 19, 0x2000, glow);
+            draw_number(list, p, 215, n - (FirstAuto - 1), y + 33, glow);
+        }
+
+        // NEW on the last saved slot (CNewIcon 0x45f3c0): column 227 at (15, y + 25), bobbing
+        // between -4 and 4 over 48 frames (counter +0x100, mode 4).
+        if (slot == newest_) {
+            int bob = counter_cos(static_cast<int>(frame_ % 48), 48, -4, 4);
+            game_.draw_frame(list, game_.interface_frame(p.number(227, 66)), 15, y + 25 + bob);
+        }
+
+        bool enabled = save_ ? row + 1 < FirstAuto : saved;
+        hits_.push_back({0, y, ItemWidth, 50, [this, slot] { choose(slot); }, "", enabled});
+    }
+
+    // A Button.dat row on a bar at (bx, by): column 3's frame (column 4's for the move / delete /
+    // edit switches, which show it while off).
+    void bar_button(DrawList& list, int row, double bx, double by, double opacity, std::function<void()> click,
+                    bool off_frame = false) {
+        Json b = game_.button_def(row);
+        if (b.is_null()) return;
+        int frame = off_frame && b["Off"].as_int() >= 0 ? b["Off"].as_int() : b["On"].as_int();
+        double x = bx + b["X"].as_int(), y = by + b["Y"].as_int();
+        game_.draw_frame(list, frame, x, y, opacity);
+        double w = 0, h = 0;
+        for (const auto& piece : game_.frame_pieces(frame)) {
+            w = std::max(w, piece.dx + piece.dw);
+            h = std::max(h, piece.dy + piece.dh);
+        }
+        hits_.push_back({x, y, w, h, std::move(click), b["Help"].as_string(), click != nullptr});
+    }
 
     static std::string format_time(const std::string& iso) {
-        // "2026-11-30T18:13:41…" → "2026/11/30 18:13"
-        if (iso.size() < 16) return iso;
-        std::string s = iso.substr(0, 16);
+        // "2026-11-30T18:13:41…" → "2026/11/30 18:13:41" ("%d/%02d/%02d %02d:%02d:%02d", 0x461694)
+        if (iso.size() < 19) return iso;
+        std::string s = iso.substr(0, 19);
         s[4] = '/';
         s[7] = '/';
         s[10] = ' ';
@@ -157,7 +311,7 @@ private:
     void choose(int slot) {
         if (save_) {
             game_.save_slot(slot);
-            ++thumb_version_;
+            newest_ = slot;
             return;
         }
         on_close = nullptr; // loading replaces the script position; the caller is not resumed
@@ -166,9 +320,11 @@ private:
         game.load_slot(slot);
     }
 
+    static constexpr double ItemWidth = 770;
     bool save_;
-    int page_ = 0;
-    int thumb_version_ = 0;
+    int64_t opened_frame_, frame_ = -1;
+    int newest_ = -1;
+    Glow glow_[Shown];
 };
 
 // --- Extras lists (music room, event / 回想 lists) on Backlog.png boxes ---

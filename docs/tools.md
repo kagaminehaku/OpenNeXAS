@@ -16,6 +16,7 @@ They read a game folder (the folder with the .pac files) and never write to it. 
 | `oggcheck` | Every .ogg decoded by the core's decoder (stb_vorbis); each must give exactly the samples its last Ogg page's granule position says. Per archive ok/FAILED, then the formats and total length. マジこい！: 56,929 files, 62.5 hours, none failed. |
 | `datcheck` | Every .dat and .spm parsed (a .dat System.dat does not name that is not a table is ignored), then System.dat by column. |
 | `dat <file.dat>` | One table, every row and column (System.dat: one value per line with its column number). |
+| `spm <file.spm> [anim]` | One sprite file: each animation (the ids System.dat and Button.dat use) with its name and steps, then each frame with its box and parts; with an id, that animation and its frames only. |
 | `opcheck [-a]` | Every script loaded; opcodes past the known 60; builtin ids without a name in `NEXAS_BUILTINS`, most used first (`-a`: every id with its name). |
 | `exeinfo` | The game .exe's build date and its switch statements with 40 cases or more: the largest is the builtin dispatcher, the 60-case one the VM. |
 | `calls <id hex> [n]` | The first n calls of one builtin with their arguments as pushed (numbers, "strings", ? for computed values) and what the script does with the result (`-> var`, `-> if`, `-> expression`). |

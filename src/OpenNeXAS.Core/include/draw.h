@@ -29,6 +29,8 @@ enum class DrawKind : int32_t {
 //   0x100: added: dst + src × v (SRCALPHA, ONE)
 //   0x200: subtracted (not drawn differently yet)
 //   0x100000: 0x80, then 0x100, both at v
+//   0x2000: added: dst + src × color (ONE, ONE; texture × diffuse = color, 0xRRGGBB): the save
+//           list's glow
 enum DrawFlags : int32_t {
     DrawWorld = 1,    // part of the game world (thumbnails, screenshots draw only these)
     DrawBold = 2,     // text: bold

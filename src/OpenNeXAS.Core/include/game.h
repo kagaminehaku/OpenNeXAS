@@ -32,6 +32,11 @@ struct Tween {
 
 class GameScreen; // engine screens: save/load, config, extras (game_ui.cpp)
 
+// The value of an exe counter in mode 4 (vtable 0x551808, 0x41e15f) at pos of frames: from at 0,
+// to at half way, along the exe's cos table: to - (to - from) × (cos × frames / 1024 + frames) /
+// (2 × frames). The counter's pos wraps to 0 at frames (0x41def3).
+int counter_cos(int pos, int frames, int from, int to);
+
 // The player: drives the VM in real time, animates the scene, lays out the message window, bars,
 // choices, backlog and the engine's own screens, handles input, and hands the frontend a list of
 // things to draw each frame plus requests (window, cursor). It decodes and mixes the sound; the
@@ -39,6 +44,9 @@ class GameScreen; // engine screens: save/load, config, extras (game_ui.cpp)
 class Game {
 public:
     static constexpr int ScreenWidth = Engine::ScreenWidth;
+    // Where the player's glyphs sit inside the exe's glyph cell (measured on screenshots: the exe
+    // places each GetGlyphOutline bitmap by its own metrics, not read).
+    static constexpr double GlyphTop = 2;
     static constexpr int ScreenHeight = Engine::ScreenHeight;
 
     Game();
@@ -77,6 +85,8 @@ public:
     int texture(const TextureKey& key);
     void draw_frame(DrawList& list, int frame, double x, double y, double opacity = 1, int32_t flags = 0,
                     const ImageEffect& effect = {});
+    // draw_frame with the exe's blit flag (DrawItem::aux) and its colour (0x2000: 0xRRGGBB).
+    void draw_frame_blit(DrawList& list, int frame, double x, double y, int32_t blit, uint32_t color, double opacity = 1);
     void draw_frame_stretched(DrawList& list, int frame, double x, double y, double w, double h, double opacity = 1);
     // Like draw_frame, with only the rows between clip_top and clip_bottom (screen y) drawn.
     void draw_frame_clipped(DrawList& list, int frame, double x, double y, double clip_top, double clip_bottom,
@@ -119,6 +129,7 @@ public:
     static const std::vector<BarButton>& system_buttons();
     static constexpr double BarY = 570, BarHeight = 30;
     const GameProfile::Layout& layout() const { return engine_.profile().layout; }
+    const GameProfile& profile() const { return engine_.profile(); }
     // Skipping that fast-forwards: the skip mode, unless the script blocks it (0x029 / 0x027,
     // exe 0x4272ef clears the frame's fast-forward 0x57eee0).
     bool fast() const { return skip_ && !engine_.scene().no_fast_forward && !engine_.scene().skip_jump; }
@@ -331,13 +342,16 @@ private:
     double backlog_scroll_ = 0, backlog_height_ = 0;
     int backlog_hover_ = -1;
     int64_t backlog_opened_frame_ = 0; // the 1/60 s frame it opened on: the voice icons step from there
-    // Counters stepped once a frame (step_backlog): the system-screen backdrop (0x45eb60, +0x74) and
-    // the entries' fade (+0x74); they count up while open, down after closing, and the backlog is
-    // drawn until both are back at 0.
+    // The entries' fade (+0x74), stepped once a frame (step_backlog): up while open, down after
+    // closing; the backlog is drawn until it is back at 0.
     bool backlog_shown_ = false;
     int64_t backlog_frame_ = -1;
-    int backlog_back_ = 0, backlog_fade_ = 0;
+    int backlog_fade_ = 0;
     void step_backlog();
+    // The system-screen backdrop (0x45eb60, counter +0x74): up while the backlog or a system
+    // screen is open, down after (step_backlog); drawn while above 0.
+    int backdrop_ = 0;
+    void draw_backdrop(DrawList& list);
     void draw_backlog_box(DrawList& list, int top, int middle, int bottom, double y, double height, double opacity);
 
     std::unique_ptr<GameScreen> screen_;
@@ -368,6 +382,8 @@ public:
     virtual void pointer(int type, double x, double y, int button) = 0;
     virtual void wheel(double dy) { (void)dy; }
     virtual bool key(const std::string& name) { (void)name; return false; }
+    // A system screen of the exe (save, load, config): drawn over the system-screen backdrop.
+    virtual bool backdrop() const { return false; }
     std::function<void()> on_close;
 
 protected:

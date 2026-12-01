@@ -80,6 +80,12 @@ struct GameProfile {
         int eye_x = 400, eye_y = 150; // 55, 56: counters +0x1c0 / +0x1dc
     } camera;
     std::vector<std::string> notes;              // what could not be read, for the tools' reports
+    // Every number column of System.dat, for the screens that read many of them (game_ui.cpp);
+    // number(column, fallback) gives the fallback for a missing or string column.
+    std::vector<std::optional<int>> numbers;
+    int number(int column, int fallback) const {
+        return column >= 0 && column < static_cast<int>(numbers.size()) && numbers[column] ? *numbers[column] : fallback;
+    }
 
     bool playable() const { return generation == Generation::Majikoi && !boot_script.empty(); }
 

@@ -148,6 +148,22 @@ int main() {
         peak = std::max(peak, frame_peak);
     }
     printf("game audio: %d of %d frames with sound (first at %d ms), peak %.3f\n", sounding, frames, first, peak);
+
+    // The save list: save slot 3, open the load list, let it slide in, point at the third item,
+    // scroll, and count what it draws.
+    nexas_game_call(g, R"({"Op":"SaveSlot","Slot":3})");
+    std::string opened = nexas_game_call(g, R"({"Op":"OpenScreen","Screen":"Load"})");
+    int drawn = 0;
+    for (int f = 0; f < 30; ++f) {
+        nexas_game_step(g, 16);
+        if (f == 10) nexas_game_pointer(g, 0, 300, 35 + 50 * 2 + 10, 0);
+        if (f == 20) nexas_game_wheel(g, -1);
+        const NexasDrawItem* items = nullptr;
+        const char* strings = nullptr;
+        int32_t size = 0;
+        drawn = nexas_game_draw(g, &items, &strings, &size);
+    }
+    printf("load list: %s, %d items drawn\n", opened.c_str(), drawn);
     nexas_game_destroy(g);
-    return sounding > 0 ? 0 : 2;
+    return sounding > 0 && drawn > 0 ? 0 : 2;
 }

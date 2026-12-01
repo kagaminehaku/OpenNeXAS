@@ -4,6 +4,7 @@
 //   nexas_tools arccheck <game>          every entry of every .pac read and decompressed
 //   nexas_tools oggcheck <game>          every .ogg decoded; its sample count against its last page's granule position
 //   nexas_tools dat <game> <file.dat>    a Config table, every row and column
+//   nexas_tools spm <game> <file.spm> [anim]  animations (the UI ids) with their steps, frames with their parts
 //   nexas_tools datcheck <game>          every .dat and .spm parsed; System.dat by column
 //   nexas_tools opcheck <game>           every script loaded; opcodes and builtin ids the VM does not know
 //   nexas_tools exeinfo <game>           the game .exe: build date and its jump-table switches (builtin dispatcher)
@@ -248,6 +249,46 @@ int list(const Game& game, const std::string& part) {
             ++n;
         }
     printf("%d entries\n", n);
+    return 0;
+}
+
+// One .spm: each animation (the ids System.dat and Button.dat use) with its steps, then each frame
+// with its bounding box and parts. With an id, only that animation and the frames it shows.
+int dump_spm(const Game& game, const std::string& name, int only) {
+    std::string where;
+    auto data = game.find(name, &where);
+    if (!data) {
+        printf("%s: not found\n", name.c_str());
+        return 2;
+    }
+    auto spm = SpmFile::parse(data->data(), data->size());
+    if (!spm) {
+        printf("%s (%s): not an SPM\n", name.c_str(), where.c_str());
+        return 2;
+    }
+    printf("%s (%s.pac): %zu frames, %zu images, %zu animations\n", name.c_str(), where.c_str(), spm->frames.size(),
+           spm->images.size(), spm->animations.size());
+    auto frame = [&](int f) {
+        if (f < 0 || f >= static_cast<int>(spm->frames.size())) return;
+        const SpmFrame& fr = spm->frames[f];
+        printf("    frame %d: %d,%d - %d,%d (%dx%d)\n", f, fr.left, fr.top, fr.right, fr.bottom, fr.right - fr.left,
+               fr.bottom - fr.top);
+        for (const auto& p : fr.parts)
+            printf("      %s src %d,%d-%d,%d dest %d,%d-%d,%d\n",
+                   p.image >= 0 && p.image < static_cast<int>(spm->images.size()) ? spm->images[p.image].c_str() : "?",
+                   p.src_left, p.src_top, p.src_right, p.src_bottom, p.dest_left, p.dest_top, p.dest_right, p.dest_bottom);
+    };
+    for (size_t i = 0; i < spm->animations.size(); ++i) {
+        if (only >= 0 && static_cast<int>(i) != only) continue;
+        const SpmAnimation& a = spm->animations[i];
+        printf("anim %zu \"%s\":", i, a.name.c_str());
+        for (const auto& s : a.steps) printf(" %d(+%d)", s.frame, s.duration);
+        printf("\n");
+        if (only >= 0)
+            for (const auto& s : a.steps) frame(s.frame);
+    }
+    if (only < 0)
+        for (size_t f = 0; f < spm->frames.size(); ++f) frame(static_cast<int>(f));
     return 0;
 }
 
@@ -677,7 +718,8 @@ int main(int argc, char** argv) {
 #endif
     if (args.size() < 3) {
         fprintf(stderr, "usage: nexas_tools probe|arccheck|oggcheck|datcheck|opcheck [-a]|exeinfo|scenes <game>\n"
-                        "       nexas_tools dat <game> <file.dat>  |  nexas_tools extract <game> <file> <out folder>\n"
+                        "       nexas_tools dat <game> <file.dat>  |  nexas_tools spm <game> <file.spm> [anim]\n"
+                        "       nexas_tools extract <game> <file> <out folder>\n"
                         "       nexas_tools calls <game> <id hex> [n]  |  nexas_tools code <game> <file> <from> [count]\n");
         return 1;
     }
@@ -701,6 +743,7 @@ int main(int argc, char** argv) {
     if (cmd == "list") return list(game, args.size() > 3 ? args[3] : "");
     if (cmd == "datcheck") return datcheck(game);
     if (cmd == "dat" && args.size() > 3) return dump_dat(game, args[3]);
+    if (cmd == "spm" && args.size() > 3) return dump_spm(game, args[3], args.size() > 4 ? std::stoi(args[4]) : -1);
     if (cmd == "extract" && args.size() > 4) {
         auto data = game.find(args[3]);
         if (!data) {

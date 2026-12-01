@@ -125,6 +125,49 @@ counter. The counter counts up (state 2) over 32 - [0x632ac8] frames (16) and do
 screen closes (state 5), then the object is deleted. The exe copies columns 19-23 into the
 settings at start (0x40808b-0x4080ec: 0x632acc-0x632adc). マジこい！: black at 128, Interlace at 128.
 
+**System screens** (0x4395d0, mode in [0x57eef4]): 1 backlog (CBackLogManager 0x466380), 2 save
+and 4 load (the CSaveMenuManager [0x64a3dc] made at start, +0x100 = the mode), 8 config
+(CConfigMenu 0x45a600); every mode first makes the backdrop (0x439cf0) and, for 2 / 4 / 8, a
+title bar (CTabBar 0x484590: animation column 237 + 0 save / 1 load / 2 config = 72 / 73 / 74,
+280 × 35). RTTI names: CSaveMenu, CSaveInfo, CNewIcon, CSaveBar, CTabBar, CScrollBar, CSlider,
+CButton, CCheckWindow, CSaveEditBox, CConfigMenu.
+
+**Save list** (`SaveScreen` in game_ui.cpp draws what is below; open items are listed under
+"Not from the exe yet"):
+- CSaveBar (0x482450, [0x64a364]): animation column 188 (33, SaveBar.png 30 × 600) at x 800 -
+  30 × its counter (0 → 1 over (32 - [0x632ac8]) / 2 frames), alpha × the counter (0x482760). In
+  play it opens while the pointer is in the screen's right 30 px (column 42) and closes otherwise
+  unless pinned (+0x100). Buttons: Button.dat 14 up (animation 111) at y 0, 25 down (112) at 535,
+  26 pin (113 / 114) at 570.
+- Ten CSaveMenu (ctor 0x460330, objects [0x64a2e0 + 12 i]): item i is Button.dat row 15 + i
+  (x 0, y 35 + 50 i) from the save bar, so at x 770 only its left 30 px show inside the bar; the
+  save and load menus slide it to x 0 (states 2 / 3 / 4 of +0x90, counter +0x74 from the bar's
+  x to 0 and back). Slot = i + [0x632828] (the scroll position).
+- Draw (0x460ca0): box animation column 203 (42, empty) or 204 (43, saved; 770 × 50), then the
+  item's composed picture +0x3c at the box, then the number: slots 1-99 from the digits of columns
+  205-214 (44-53, 8 × 10, centred) at y + 25, one digit at x + 15, two at x + 10 and x + 19;
+  slot 100 on (autosaves) the AUTO label column 225 (64) at (x + 15, y + 19) and the number less
+  99 from columns 215-224 (54-63) at y + 33. Each piece is drawn again with blit 0x2000 (added,
+  vertex colour = the glow) for the glow.
+- Glow (update 0x460830): counter +0xd5a8 (8 frames, 0 → 256) up while the item is under the
+  pointer, else down; counter +0xd5c4 (mode 4, 64 frames: from + (to - from) × (1 - cos) / 2)
+  pulses between 0 and it; colour = that × columns 361-363 (192, 128, 0) / 255 per channel. The
+  item marked for a move ([0x57ee68] = 1, [0x57ee64]) glows at the first counter, not pulsing.
+- The picture (0x4611a0, texts drawn into it by 0x469a10): an empty slot shows
+  「<<　ＮＯ　ＤＡＴＡ　>>」 (text type 0x20 → size group 9, columns 460-463: 14 × 17) centred
+  between x 30 and 770, y (50 - 17) / 2, colour 0xCDCCCC ([0x57ee94]); a saved one its comment
+  (column 229: at most 44 bytes; type 0x80 → group 12: 22 × 30) at x column 231 (64), y (50 - 30)
+  / 2, in the comment's FontColor or 0xD5332B, and "%d/%02d/%02d %02d:%02d:%02d" (type 0x100 →
+  group 13: 18 × 24) at x column 232 (560), y (50 - 24) / 2, colour 0x84201C. Column 230 (-1
+  here) would add an in-game "%d/%d" date. Text types pick their size group through the
+  window-type table 0x57d288 (entry = the type's bit, field 2 = the group; group g is columns
+  424 + 4g … 427 + 4g).
+- The last saved slot ([0x632844]) gets a NEW icon (CNewIcon 0x45f3c0): animation column 226
+  (65) or 227 (66) at (15, 25) of the item, fading in over 36 frames, bobbing ±4 px over 48.
+- CSaveInfo (0x45f640): the hovered slot's panel, a box column 41 (340) wide and 110 or 140 high
+  (column 40) with the 133 × 100 thumbnail (columns 38 / 39; animation column 228 = 67 "NoData"
+  when empty) and its texts (0x45fae0); not read further yet.
+
 ## Scripts
 
 See the comments in `src/script.cpp` (container and opcodes) and `src/script_vm.cpp` (each
@@ -348,9 +391,16 @@ Measured against screenshots of the original, or not understood; each is a task:
 - The backlog text's own fade: the text object (type 0x10) draws itself; the player gives it the
   entry's fade. The backlog's scroll bar (0x4829e0, [0x64116c]) and its thumb; @s sizes in the
   backlog text (the history keeps the plain text).
-- The other system screens (save, load, config, …) get the same backdrop in the exe (0x439cf0 is
-  called for each); the screens in `game_ui.cpp` still fill their own colour.
-- The screen layouts in `game_ui.cpp`.
+- The config screen gets the system-screen backdrop in the exe too; `ConfigScreen` still fills
+  its own colour, and its layout (CConfigMenu 0x45a600) is not read. The extras lists and the CG
+  gallery in `game_ui.cpp` are stand-ins as well.
+- The save list: the hovered slot's panel (CSaveInfo 0x45f640, with the 133 × 100 thumbnail);
+  the items sliding in from the bar (counter +0x74 set by 0x41e0f0, mode not read) and the NEW
+  icon's fade-in; moving, deleting and editing a slot (Button.dat 41-43, CSaveEditBox) and the
+  overwrite / load confirmations (CCheckWindow); the buttons' own hover look (CButton 0x458a90);
+  the outline of its texts (window-type field 4: 6 or 1) and the top byte of their colours
+  (0xDACDCCCC, 0x00D5332B, 0x0084201C as stored); autosaves are not written, so rows 100-119
+  stay empty; "119 rows" is the scroll bar's argument at 0x4396a5, read as the row count.
 - The bars' slide-in and the choice items' staggered entry.
 - The hover callback (System.bin function 4).
 - The fade-in time of 0x180 PlayBgm is taken in 1/100 s like the fades read in the exe (0x182

@@ -39,9 +39,6 @@ void Tween::go(double target, int64_t now, int duration, int ease) {
 
 static const char* const InterfaceSpm = "Interface.spm";
 static constexpr double SpeakerDX = 168, SpeakerDY = 12;  // name, from the window
-// Where the player's 26 px glyphs sit inside the exe's 30 px glyph cell (measured on screenshots:
-// the exe places each GetGlyphOutline bitmap by its own metrics, not read).
-static constexpr double GlyphTop = 2;
 
 // A backlog entry's text is a text object of type 0x10: bit 4 → window-type entry 4 → size group 2,
 // the message's own font (0x468f2f), column 121 wide (0x465706).
@@ -202,6 +199,20 @@ void Game::draw_frame(DrawList& list, int frame, double x, double y, double opac
         DrawItem& item = list.add(DrawKind::Sprite);
         item.texture = texture({p.ref.archive, p.ref.file, false, e});
         item.flags = flags;
+        item.sx = static_cast<float>(p.sx); item.sy = static_cast<float>(p.sy);
+        item.sw = static_cast<float>(p.sw); item.sh = static_cast<float>(p.sh);
+        item.x = static_cast<float>(x + p.dx); item.y = static_cast<float>(y + p.dy);
+        item.w = static_cast<float>(p.dw); item.h = static_cast<float>(p.dh);
+        item.opacity = static_cast<float>(opacity);
+    }
+}
+
+void Game::draw_frame_blit(DrawList& list, int frame, double x, double y, int32_t blit, uint32_t color, double opacity) {
+    for (const auto& p : frame_pieces(frame)) {
+        DrawItem& item = list.add(DrawKind::Sprite);
+        item.texture = texture({p.ref.archive, p.ref.file, false, p.effect});
+        item.aux = blit;
+        item.color = color;
         item.sx = static_cast<float>(p.sx); item.sy = static_cast<float>(p.sy);
         item.sw = static_cast<float>(p.sw); item.sh = static_cast<float>(p.sh);
         item.x = static_cast<float>(x + p.dx); item.y = static_cast<float>(y + p.dy);
@@ -1118,6 +1129,12 @@ const ExeTrig& exe_trig() {
 }
 }
 
+int counter_cos(int pos, int frames, int from, int to) {
+    if (frames <= 0) return from;
+    int c = exe_trig().cos[((pos << 16) / frames) & 0xffff];
+    return to - (to - from) * (((c * frames + 0x200) >> 10) + frames) / (2 * frames);
+}
+
 // CWaveFade (ctor 0x498830, draw 0x498ad0): counter p 0 → 256 (modes 0, 3) or 256 → 0 (1, 2).
 // Every pixel (x, y) of the screen, from the centre (X, Y) = (x - w/2, y - h/2), takes the
 // picture's pixel moved back along its radius by sin(((r - p·1024) << frequency) & ~7) × 8 / 360)
@@ -1453,6 +1470,7 @@ void Game::show_restored(bool at_choice) {
     backlog_open_ = false;
     backlog_shown_ = false;
     backlog_.clear();
+    backdrop_ = 0;
     system_bar_ = false;
     window_hidden_ = false;
     stand_views_.clear();
@@ -1696,21 +1714,22 @@ void Game::open_backlog() {
 
 void Game::close_backlog() { backlog_open_ = false; }
 
-// Once a frame. Open: the backdrop counts up (state 2, 0x45ecf9) and each entry too until it is
-// full (state 3 → 2, 0x465989). Closed: both count down (states 5 / 6) and are deleted at 0. The
-// pointer box's counter counts up while its entry is under the pointer and not closing, else
-// down (0x4659ac).
+// Once a frame. The backdrop counts up while the backlog or a system screen is open (state 2,
+// 0x45ecf9) and down after (state 5). Open, each entry counts up until it is full (state 3 → 2,
+// 0x465989); closed, it counts down (state 6) and is deleted at 0. The pointer box's counter
+// counts up while its entry is under the pointer and not closing, else down (0x4659ac).
 void Game::step_backlog() {
+    bool system = backlog_open_ || (screen_ && screen_->backdrop());
+    backdrop_ = std::clamp(backdrop_ + (system ? 1 : -1), 0, backdrop_frames());
     if (!backlog_shown_) return;
-    int back = backdrop_frames(), fade = backlog_entry_frames();
+    int fade = backlog_entry_frames();
     int dir = backlog_open_ ? 1 : -1;
-    backlog_back_ = std::clamp(backlog_back_ + dir, 0, back);
     backlog_fade_ = std::clamp(backlog_fade_ + dir, 0, fade);
     for (size_t i = 0; i < backlog_.size(); ++i) {
         bool on = backlog_open_ && static_cast<int>(i) == backlog_hover_;
         backlog_[i].cursor = std::clamp(backlog_[i].cursor + (on ? 1 : -1), 0, fade);
     }
-    if (!backlog_open_ && backlog_back_ == 0 && backlog_fade_ == 0) {
+    if (!backlog_open_ && backlog_fade_ == 0) {
         backlog_shown_ = false;
         backlog_.clear();
     }
@@ -2376,21 +2395,26 @@ void Game::draw_backlog_box(DrawList& list, int top, int middle, int bottom, dou
     draw_frame(list, bottom, 0, to, opacity);
 }
 
-void Game::draw_backlog(DrawList& list) {
-    if (!backlog_shown_) return;
+// The system-screen backdrop (0x45ed10): the colour of columns 19-21, then Interlace.png, each at
+// its column's alpha × the counter (0x41e050: alpha × pos / frames).
+void Game::draw_backdrop(DrawList& list) {
+    if (backdrop_ <= 0) return;
     const GameProfile::Layout& l = layout();
-    // The backdrop (0x45ed10): the colour of columns 19-21, then Interlace.png, each at its
-    // column's alpha × the counter (0x41e050: alpha × pos / frames).
     int back = backdrop_frames();
     auto channel = [](int v) { return static_cast<uint32_t>(std::clamp(v * 16, 0, 255)); };
-    int fill_alpha = l.back_alpha * 8 * backlog_back_ / back;
+    int fill_alpha = l.back_alpha * 8 * backdrop_ / back;
     if (fill_alpha > 0)
         fill(list, 0, 0, ScreenWidth, ScreenHeight,
              static_cast<uint32_t>(std::min(fill_alpha, 255)) << 24 | channel(l.back_red) << 16 |
                  channel(l.back_green) << 8 | channel(l.back_blue));
-    int interlace_alpha = l.interlace_alpha * 8 * backlog_back_ / back;
+    int interlace_alpha = l.interlace_alpha * 8 * backdrop_ / back;
     if (AssetRef il = engine_.find("Interlace.png", {"System"}); il.valid() && interlace_alpha > 0)
         draw_texture(list, {il.archive, il.file, false, {}}, 0, 0, ScreenWidth, ScreenHeight, interlace_alpha / 256.0);
+}
+
+void Game::draw_backlog(DrawList& list) {
+    if (!backlog_shown_) return;
+    const GameProfile::Layout& l = layout();
     // The entries' box, voice icon (and here their text) at the entry's counter; the pointer box
     // at its own counter (0x465a10).
     int fade = backlog_entry_frames();
@@ -2556,6 +2580,7 @@ const DrawList& Game::draw() {
     draw_world(list_);
     draw_message(list_);
     if (system_bar_) draw_bar(list_, system_bar_x(), 54, system_buttons(), system_hover_);
+    draw_backdrop(list_);
     draw_backlog(list_);
     draw_choices(list_);
     if (screen_) screen_->draw(list_);
@@ -2603,6 +2628,13 @@ Json Game::call(const Json& r) {
     if (op == "ToggleAuto") { toggle_auto(); return ok; }
     if (op == "ToggleSkip") { toggle_skip(); return ok; }
     if (op == "Backlog") { open_backlog(); return ok; }
+    if (op == "OpenScreen") { // "Save", "Load" or "Config", as the bar buttons open them
+        std::string which = r["Screen"].as_string();
+        if (which == "Save" && can_save()) screen_ = make_save_screen(*this, true);
+        else if (which == "Load") screen_ = make_save_screen(*this, false);
+        else if (which == "Config") screen_ = make_config_screen(*this);
+        return screen_ ? ok : Json();
+    }
     if (op == "SaveSlot") { save_slot(r["Slot"].as_int()); return ok; }
     if (op == "LoadSlot") { load_slot(r["Slot"].as_int()); return ok; }
     if (op == "SkipUnread") {

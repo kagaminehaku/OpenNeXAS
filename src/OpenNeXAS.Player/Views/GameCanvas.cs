@@ -65,6 +65,8 @@ public sealed class GameCanvas : Control
 
     public override void Render(DrawingContext context)
     {
+        foreach (var b in _tinted) b.Dispose(); // the last frame's 0x2000 pictures
+        _tinted.Clear();
         context.FillRectangle(Brushes.Black, new Rect(0, 0, ScreenWidth, ScreenHeight));
         if (_game == null) return;
         var (items, strings) = _game.Draw();
@@ -155,6 +157,9 @@ public sealed class GameCanvas : Control
                 using (ctx.PushOpacity(v)) ctx.DrawImage(bitmap, src, dest);
                 DrawPlus(ctx, bitmap, src, dest, v);
                 return;
+            case 0x2000: // added (ONE, ONE): the picture × item.Color (0xRRGGBB), nothing when black
+                DrawAddTinted(ctx, bitmap, src, dest, item.Color);
+                return;
         }
         using var opacity = item.Opacity < 1 ? ctx.PushOpacity(item.Opacity) : (IDisposable?)null;
         ctx.DrawImage(bitmap, src, dest);
@@ -190,6 +195,38 @@ public sealed class GameCanvas : Control
         using var transform = ctx.PushTransform(Matrix.CreateScale(1 / src.Width, 1 / src.Height) * quad);
         using var opacity = item.Opacity < 1 ? ctx.PushOpacity(item.Opacity) : (IDisposable?)null;
         ctx.DrawImage(bitmap, src, new Rect(0, 0, src.Width, src.Height));
+    }
+
+    // The exe's blit 0x2000 (0x5177c0: SRCBLEND / DESTBLEND ONE, texture × diffuse = the colour):
+    // each pixel of the picture times the colour, added to the screen. Made per draw from the
+    // texture's pixels; it only ever covers the save list item under the pointer.
+    private readonly List<WriteableBitmap> _tinted = new();
+
+    private unsafe void DrawAddTinted(DrawingContext ctx, Bitmap bitmap, Rect src, Rect dest, uint color)
+    {
+        uint r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF, b = color & 0xFF;
+        if ((r | g | b) == 0 || bitmap is not WriteableBitmap wb) return;
+        int sx = (int)src.X, sy = (int)src.Y, w = (int)src.Width, h = (int)src.Height;
+        if (w <= 0 || h <= 0) return;
+        var tinted = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using (var from = wb.Lock())
+        using (var to = tinted.Lock())
+        {
+            for (int y = 0; y < h; ++y)
+            {
+                byte* s = (byte*)from.Address + (sy + y) * from.RowBytes + sx * 4;
+                byte* d = (byte*)to.Address + y * to.RowBytes;
+                for (int x = 0; x < w; ++x, s += 4, d += 4)
+                {
+                    byte nb = (byte)(s[0] * b / 255), ng = (byte)(s[1] * g / 255), nr = (byte)(s[2] * r / 255);
+                    d[0] = nb; d[1] = ng; d[2] = nr;
+                    d[3] = Math.Max(nb, Math.Max(ng, nr));
+                }
+            }
+        }
+        using (ctx.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BitmapBlendingMode.Plus }))
+            ctx.DrawImage(tinted, new Rect(0, 0, w, h), dest);
+        _tinted.Add(tinted);
     }
 
     private static void DrawPlus(DrawingContext ctx, Bitmap bitmap, Rect src, Rect dest, double v)
