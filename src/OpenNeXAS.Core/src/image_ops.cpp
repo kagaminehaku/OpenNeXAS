@@ -88,14 +88,18 @@ static void recolour_row(uint8_t* row, int width, const ImageEffect& effect) {
             r = grey * cr / 255; g = grey * cg / 255; b = grey * cb / 255;
             break;
         }
-        case 9: // multiply
+        case 4: // grey: blit flag 2, pixel shader dp3 with (0.299, 0.587, 0.114) (0x632d18)
+            r = g = b = static_cast<int>(0.299 * r + 0.587 * g + 0.114 * b);
+            break;
+        case 9: // multiply: blit flag 0x400, the colour as the vertices' diffuse (0x517b17)
             r = r * cr / 255; g = g * cg / 255; b = b * cb / 255;
             break;
-        case 10: // add (scaled by alpha, as the pixels are premultiplied)
+        case 10: // add: blit flag 0x800, the colour as the vertices' specular (0x517bd7); scaled by
+                 // alpha, as the pixels are premultiplied
             r += cr * a / 255; g += cg * a / 255; b += cb * a / 255;
             break;
-        case 11: // greyscale
-            r = g = b = static_cast<int>(0.299 * r + 0.587 * g + 0.114 * b);
+        case 11: // negative: blit flag 0x8000, a white quad over it with INVDESTCOLOR / ZERO (0x517c58)
+            r = a - r; g = a - g; b = a - b;
             break;
         default:
             break;

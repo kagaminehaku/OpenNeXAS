@@ -86,7 +86,8 @@ MessageText MessageText::parse(const std::string& utf8) {
             break;
         case U'w':
             if (digits(s, i + 2, 4)) {
-                pending_pause += number(s, i + 2, 4);
+                // The exe adds N × 24 / 5 to the next glyph's start (0x46a0a4); see schedule().
+                pending_pause += number(s, i + 2, 4) * 24 / 5;
                 i += 5;
             } else {
                 add(c);
@@ -126,12 +127,23 @@ MessageText MessageText::append(const std::string& more) const {
     return all;
 }
 
-std::vector<int> MessageText::schedule(int delay_ms) const {
+// As the exe times its glyphs: each glyph starts at the message's running count (+0x1e4) and
+// shows once that has gone down to 0 by 8 a frame (0x4673a1, 60 frames a second); after each
+// glyph the count grows by 32 - speed, half of it for a half-width character (0x46ac53 /
+// 0x46acb4), and by N x 24 / 5 for @wN (pause[]). So @w is in 1/100 s, and at speed 16 a
+// full-width character takes 2 frames.
+std::vector<int> MessageText::schedule(int speed) const {
     std::vector<int> times(text.size(), 0);
-    int t = 0;
+    int units = 0;
+    int step = 32 - std::clamp(speed, 0, 32);
     for (size_t i = shown_before; i < text.size(); ++i) {
-        t += pause[i] + (text[i] == U'\n' ? 0 : delay_ms);
-        times[i] = t;
+        units += pause[i];
+        int frames = units > 0 ? (units + 7) / 8 : 0;
+        times[i] = frames * 1000 / 60;
+        char32_t c = text[i];
+        if (c == U'\n') continue;
+        bool half = c < 0x80 || (c >= 0xFF61 && c <= 0xFF9F);
+        units += half ? step / 2 : step;
     }
     return times;
 }

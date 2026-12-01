@@ -28,7 +28,7 @@ struct CharSize {
 // A message string with its inline codes resolved (switch at 0x469d80 in まじこい.exe):
 //   @vB00010001 / @v00250001  voice file id (route letter included when present)
 //   @n  line break            @sWWHH  character size from here on
-//   @wNNNN  pause             @HNAME / @hNAME  face graphic F_NAME.png
+//   @wNNNN  pause, 1/100 s    @HNAME / @hNAME  face graphic F_NAME.png
 //   @k  no click wait, the script continues    @a  auto-advance    @e  advance after the voice
 // Other codes the exe knows (@p @i @m @f @c @o @t @r @g @d @l) are not used by マジこい！.
 class MessageText {
@@ -40,11 +40,12 @@ public:
     MessageText append(const std::string& more) const;
 
     // Time in ms at which each character appears, for a per-character delay.
-    std::vector<int> schedule(int delay_ms) const;
+    // When each character shows, ms after typing starts, at text speed 0..32 (Settings::text_speed).
+    std::vector<int> schedule(int speed) const;
 
     std::u32string text;       // one entry per character the UI draws
     std::string source;        // the raw script string, with codes (kept for saves)
-    std::vector<int> pause;    // per character: extra pause before it (from @w), ms
+    std::vector<int> pause;    // per character: extra wait before it (from @w), in the exe's glyph units (see schedule)
     std::vector<CharSize> sizes; // per character, empty when the message has no @s
     std::string voice;         // empty = none
     std::string face;          // F_*.png, empty = none
@@ -55,8 +56,9 @@ public:
 // Colour effect of a background (0x0ae), stand (0x120/0x121) or image layer (0x044): the exe's
 // effect switch at 0x422847. The low word picks the effect, with v1..v3 as its parameters:
 //   1 darken to v1 %          2 whiten by v1 %          3 sepia (grey × #FFF0C8)
-//   5/6/7 grey × red/green/blue   8 grey × (v1,v2,v3)   9 multiply by (v1,v2,v3)
-//   10 add (v1,v2,v3)          11 greyscale
+//   4 grey                    5/6/7 grey × red/green/blue   8 grey × (v1,v2,v3)
+//   9 multiply by (v1,v2,v3)  10 add (v1,v2,v3)         11 negative
+// (each a blit flag of the Direct3D draw 0x5177c0; see docs/engine-notes.md "Image effects")
 // Bits 0x10000 / 0x20000 flip horizontally / vertically (they swap the quad's texture coordinates).
 // Bit 0x40000 on the background makes stands without an effect of their own take its effect.
 struct ImageEffect {

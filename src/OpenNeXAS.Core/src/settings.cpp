@@ -2,6 +2,7 @@
 #include "json.h"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -66,7 +67,9 @@ bool Settings::load(const std::string& path) {
     Json j = Json::parse(ss.str(), &ok);
     if (!ok) return false;
     *this = Settings{};
-    text_speed_ms = j["TextSpeedMs"].as_int(text_speed_ms);
+    if (j.has("TextSpeed")) text_speed = std::clamp(j["TextSpeed"].as_int(text_speed), 0, 32);
+    else if (j.has("TextSpeedMs")) // earlier settings: ms a character
+        text_speed = std::clamp(32 - static_cast<int>(std::lround(j["TextSpeedMs"].as_int() * 0.48)), 0, 32);
     auto_delay_ms = j["AutoDelayMs"].as_int(auto_delay_ms);
     window_opacity = j["WindowOpacity"].as_double(window_opacity);
     master_volume = static_cast<float>(j["MasterVolume"].as_double(master_volume));
@@ -83,7 +86,7 @@ bool Settings::load(const std::string& path) {
 
 bool Settings::save(const std::string& path) const {
     Json j = Json::object();
-    j["TextSpeedMs"] = text_speed_ms;
+    j["TextSpeed"] = text_speed;
     j["AutoDelayMs"] = auto_delay_ms;
     j["WindowOpacity"] = window_opacity;
     j["MasterVolume"] = static_cast<double>(master_volume);

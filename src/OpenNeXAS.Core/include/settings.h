@@ -10,7 +10,9 @@ namespace nexas {
 // still keep their state.
 class Settings {
 public:
-    int text_speed_ms = 30;
+    // メッセージ速度 0..32 as the exe keeps it (0x63297c, default 16 at 0x407ffa): a full-width
+    // character waits (32 - speed) / 8 frames; 32 shows the text at once.
+    int text_speed = 16;
     int auto_delay_ms = 2200;
     double window_opacity = 1;
     float master_volume = 1, bgm_volume = 0.6f, se_volume = 0.8f, voice_volume = 1, system_volume = 0.8f;
@@ -25,6 +27,7 @@ public:
     static constexpr int HelpRow = 78;         // 簡易ヘルプ: 表示 / 非表示
     static constexpr int SkipModeRow = 121;    // 全文 / 既読文のみ
     static constexpr int UnderlineRow = 125;   // 表示 / 非表示
+    static constexpr int ReadTextAtOnceRow = 127; // 既読メッセージは最速表示する (checkbox): speed 32, no @w (0x469027)
     static constexpr int SimpleCgWindowRow = 151; // CG表示中はシンプルなウィンドウを使用する (checkbox)
     static constexpr int RightClickRow = 176, WheelRow = 180, BButtonRow = 184, CButtonRow = 188,
                          CtrlRow = 192, ShiftRow = 196;

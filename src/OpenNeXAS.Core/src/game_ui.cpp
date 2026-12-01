@@ -396,7 +396,7 @@ double ConfigScreen::page_height() {
 double ConfigScreen::slider_value(int row) const {
     const Settings& s = game_.settings();
     switch (row) {
-    case 120: return std::clamp(1 - s.text_speed_ms / 80.0, 0.0, 1.0);
+    case 120: return std::clamp(s.text_speed / 32.0, 0.0, 1.0);
     case 130: return std::clamp(1 - (s.auto_delay_ms - 500) / 3500.0, 0.0, 1.0);
     case 150: return s.window_opacity;
     case 152: return s.master_volume;
@@ -416,7 +416,7 @@ double ConfigScreen::slider_value(int row) const {
 void ConfigScreen::set_slider(int row, double v) {
     Settings& s = game_.settings();
     switch (row) {
-    case 120: s.text_speed_ms = static_cast<int>(std::round((1 - v) * 80)); break;
+    case 120: s.text_speed = static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * 32)); break;
     case 130: s.auto_delay_ms = static_cast<int>(500 + (1 - v) * 3500); break;
     case 150: s.window_opacity = std::max(0.2, v); break;
     case 152: s.master_volume = static_cast<float>(v); break;

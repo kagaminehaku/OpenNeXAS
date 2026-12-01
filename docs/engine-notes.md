@@ -12,7 +12,7 @@ are in [tools.md](tools.md) ("tools\re").
 | Script VM step | 0x51fa10, opcode table 0x5201fc (60 cases) | registers R0-R3 at VM+0x1f8, pc at +0x208 |
 | Builtin dispatcher | 0x43d620: `cmp eax,0x194; jmp [eax*4+0x440cf0]` | one slot per builtin id; result in R0 only via 0x43d99a / 0x43d74d |
 | Text codes (@k, @a, @e, @s…) | switch at 0x469d80 | @k mode 2 (no click wait), @a 0x10, @e 0x20, @sWWHH character size |
-| Image effects | switch at 0x422847 | 1 darken, 2 whiten, 3 sepia, 5-8 grey × colour, 9 multiply, 10 add, 11 grey; flags 0x10000 / 0x20000 flip, 0x40000 inherit |
+| Image effects | switch at 0x422847 → a blit flag for the Direct3D draw 0x5177c0 | 1 darken (0x10), 2 whiten (0x20), 3 sepia and 5-8 grey × colour (0x1000, pixel shader 0x632d14), 4 grey (2, shader 0x632d18), 9 multiply (0x400, diffuse), 10 add (0x800, specular), 11 negative (0x8000, white quad INVDESTCOLOR / ZERO); flags 0x10000 / 0x20000 flip, 0x40000 inherit |
 | What the script waits for | 0x57eeec + type | screen 0x80, zoom 0x100, stand 0x200, window 0x400, SE 0x1000, BGM 0x4000, movie 0x8000, layer 0x200000 |
 | Counters (tweens) | class CCounter, vtable 0x551808: step 0x41dea0, value 0x41e120 | mode 0 linear, 1 accelerate (total n(n+1)/2), 2 decelerate, 3/4 repeat (4: value from → to → from on the cos table 0x68b808, 0x41e15f), 5/6 one-shot |
 | Play state block | 0x57f148, 0xb34bc bytes, reset by 0x438430 (builtin 0x001) | layers 0x57f148 + 0x1c4 n, system variables 0x6311bc, skip flags 0x6311b9/ba, date 0x6323cc, save caption 0x630cb8 |
@@ -57,6 +57,16 @@ object at 0x64a43c, 0x43a928), 163-167 (choices, 0x4297a7), 168-179 (backlog, 0x
 See the comments in `src/script.cpp` (container and opcodes) and `src/script_vm.cpp` (each
 builtin's case names the exe handler it follows). Times are 1/100 s: the exe converts them ×3/5
 to frames at 60 fps, × (32 - speed) / 16.
+
+## Text timing
+
+Each glyph of a message gets the message's running count (+0x1e4) as its start (glyph ctor
+0x4671c0, field +0xd4); a glyph shows once its start has gone down to 0 by 8 a frame (0x4673a1,
+60 frames a second). After each glyph the count grows by 32 - speed, half of it for a half-width
+character (0x46ac53 / 0x46acb4); `@wNNNN` adds N × 24 / 5 (0x46a0a4), so it is in 1/100 s like
+the builtins' times. The speed is メッセージ速度, 0..32, default 16 (0x63297c, set at 0x407ffa):
+a full-width character takes 2 frames at the default. With 既読メッセージは最速表示する (Button.dat
+row 127) a line read before gets speed 32 and no @w (0x469027, +0x1d5). `MessageText::schedule`.
 
 ## Movies
 
@@ -262,7 +272,7 @@ Measured against screenshots of the original, or not understood; each is a task:
   row (`RuleDY` 30, row pitch 46, font 26 / 22 advance in `TextStyle`).
 - Click-wait animation frames 5-12 at 90 ms, the bars' y (570), the auto / skip bar's slider.
 - The choice menu, backlog and screen layouts in `game_ui.cpp`.
-- `@w` units, image effects 4 and 10, the hover callback (System.bin function 4).
+- The hover callback (System.bin function 4).
 - The fade-in time of 0x180 PlayBgm is taken in 1/100 s like the fades read in the exe (0x182
   0x41c8d0, 0x184 0x41c940, 0x177 0x4204d0); the BGM constructor's own conversion is not traced.
 - The draw groups (see "Draw order"): every sprite is drawn in the one pass. A 0x40 layer (the

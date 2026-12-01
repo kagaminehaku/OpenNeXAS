@@ -1251,11 +1251,12 @@ void Game::start_typing() {
     typed_serial_ = engine_.scene().message_serial;
     typing_ = false;
     set_click_wait(false);
-    if (fast() || m.text.empty() || settings_.text_speed_ms <= 0) {
+    bool read_at_once = settings_.option(Settings::ReadTextAtOnceRow) == 1 && engine_.scene().message_was_read;
+    if (fast() || m.text.empty() || settings_.text_speed >= 32 || read_at_once) {
         shown_chars_ = static_cast<int>(m.text.size());
         return;
     }
-    char_times_ = m.schedule(settings_.text_speed_ms);
+    char_times_ = m.schedule(settings_.text_speed);
     shown_chars_ = m.shown_before;
     type_start_ = now_;
     typing_ = true;
