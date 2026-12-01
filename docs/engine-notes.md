@@ -195,6 +195,13 @@ zoom (+0x1a4, 100 %), 55-56 the eye point (+0x1c0, +0x1dc: 400, 150), 57 on angl
 360). The eye point is those counters plus the scene group's +0xa4 / +0xa8, zeroed by the base
 constructor 0x47b0a0. マジこい！ puts two stands at another depth (150 and 75).
 
+**3D turns.** A sprite with an angle (counters +0x2cc 2D, +0x320 yaw, +0x374 pitch; 65536 a
+turn) is drawn by surface +0x44 (Direct3D 0x5185e0) with its rectangle, pivot and the three
+angles: D = 3 · max(w / 2, h / 2) (0x5186aa), each corner minus the pivot through
+D3DXMatrixRotationYawPitchRoll(-yaw, pitch, angle) and D3DXVec3TransformCoord, then put at
+x · D / (z + D) + pivot (rhw D / (z + D), 0x518847). The player sends such a sprite as a quad
+(DrawKind::SpriteQuad) and the frontend maps the picture onto it.
+
 **Sprite waves.** 0x05c (layer) and 0x134 (stand) (time, amplitude, frequency, speed) set a
 sprite's wave A (0x477c50: counters +0x3c8 amplitude, +0x3e4 speed, +0x404 frequency, phase +0x408
 = 0) or B (0x477dd0: +0x40c, +0x428, +0x444, phase +0x448 = 0), kind +0x400 = 0 (rows). The
@@ -271,7 +278,10 @@ Measured against screenshots of the original, or not understood; each is a task:
   0x80 / 0x20 / 0x100 / 0x100000 (texture stage alpha = diffuse), where the player keeps the
   picture's own alpha as well; 0x200 (subtract) and 0 (copy) are drawn as 0x80.
 - The depth counter's own animation (sprite 0x4771e0) is not driven by any builtin found.
-- 3D turns (0x058, 0x12e, 0x130, 0x101) are drawn flat: width × |cos yaw|, height × |cos pitch|.
+- The screen's 3D turn (0x101) is drawn flat (width × |cos yaw|, height × |cos pitch|); its
+  centre and draw in the main draw (counters +0x284 / +0x2a0 / +0x2bc) are not read. The sprites'
+  turns (0x058, 0x12e, 0x130) are drawn as the exe does (see "3D turns"); whether Direct3D's
+  default culling hides a sprite turned past 90° is not read, so it is drawn mirrored.
 - CTurnFade (0x0e7 / 0x0e8, draw 0x497f70) is drawn flat like the other 3D turns; its angle,
   axis and darkening are the exe's.
 - 0x065 / 0x13b / 0x130 with `queued` set start after the sprite's queued actions (0x479320);

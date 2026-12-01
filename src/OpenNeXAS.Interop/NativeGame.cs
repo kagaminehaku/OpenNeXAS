@@ -14,11 +14,12 @@ public struct DrawItem
     public float Outline;
     public float ClipX, ClipY, ClipW, ClipH;
     public int Aux, Aux2;
+    public float Q0x, Q0y, Q1x, Q1y, Q2x, Q2y, Q3x, Q3y; // SpriteQuad: TL TR BR BL
 }
 
 public static class DrawKinds
 {
-    public const int Sprite = 0, Fill = 1, Text = 2, GroupBegin = 3, GroupEnd = 4;
+    public const int Sprite = 0, Fill = 1, Text = 2, GroupBegin = 3, GroupEnd = 4, SpriteQuad = 5;
     public const int FlagWorld = 1, FlagBold = 2, FlagNoOutline = 4, FlagGradient = 8;
 }
 

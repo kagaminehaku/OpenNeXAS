@@ -1758,7 +1758,8 @@ void Game::key(const std::string& name, bool down) {
 // --- Drawing ---
 
 void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double y, double opacity, double angle,
-                      double scale_x, double scale_y, bool hovered, bool around_center, const LayerView* view) {
+                      double scale_x, double scale_y, bool hovered, bool around_center, const LayerView* view,
+                      double yaw, double pitch) {
     if (opacity <= 0) return;
     double sx = scale_x * (hovered ? 1.08 : 1), sy = scale_y * (hovered ? 1.08 : 1);
     x += layer.value081_a; // 0x081 (0x4737ca)
@@ -1832,6 +1833,39 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
         item.aux = layer.blit;
     }
 
+    // A 3D turn (yaw / pitch; the exe's 3D draw, surface +0x44, Direct3D 0x5185e0): each corner
+    // about the pivot through D3DXMatrixRotationYawPitchRoll(-yaw, pitch, the 2D angle), then
+    // seen from D = 3 · max(w, h) / 2 of the sprite's rectangle: x · D / (z + D) + pivot.
+    if (yaw != 0 || pitch != 0) {
+        double l = 1e9, t = 1e9, r = -1e9, b = -1e9;
+        for (size_t i = first; i < list.items.size(); ++i) {
+            const DrawItem& it = list.items[i];
+            l = std::min<double>(l, it.x); t = std::min<double>(t, it.y);
+            r = std::max<double>(r, it.x + it.w); b = std::max<double>(b, it.y + it.h);
+        }
+        double d = 3 * std::max(r - l, b - t) / 2;
+        const double rad = 3.14159265358979323846 / 180;
+        double cr = std::cos(angle * rad), sr = std::sin(angle * rad);
+        double cp = std::cos(pitch * rad), sp = std::sin(pitch * rad);
+        double cy = std::cos(-yaw * rad), sy = std::sin(-yaw * rad);
+        for (size_t i = first; i < list.items.size() && d > 0; ++i) {
+            DrawItem& it = list.items[i];
+            const double px[4] = {it.x, it.x + it.w, it.x + it.w, it.x};
+            const double py[4] = {it.y, it.y, it.y + it.h, it.y + it.h};
+            for (int c = 0; c < 4; ++c) {
+                double x = px[c] - it.ox, y = py[c] - it.oy, z = 0;
+                double x1 = x * cr - y * sr, y1 = x * sr + y * cr, z1 = z;     // roll (z)
+                double y2 = y1 * cp - z1 * sp, z2 = y1 * sp + z1 * cp;         // pitch (x)
+                double x3 = x1 * cy + z2 * sy, z3 = -x1 * sy + z2 * cy;        // yaw (y)
+                double k = d / (z3 + d);
+                it.quad[c * 2] = static_cast<float>(x3 * k + it.ox);
+                it.quad[c * 2 + 1] = static_cast<float>(y2 * k + it.oy);
+            }
+            it.kind = static_cast<int32_t>(DrawKind::SpriteQuad);
+            it.angle = 0;
+        }
+    }
+
     // The camera (0x4739d5): sprites without flag 0x80 / 0x40 are scaled by (zoom << 8) / depth
     // (counters, × 256 / 100) about the eye point, after their own scale. With まじこい！'s zoom
     // 100 only the stands 0x121 puts at another depth than 100 change.
@@ -1848,6 +1882,10 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
         it.h = static_cast<float>(it.h * k);
         it.ox = static_cast<float>(cam.eye_x + (it.ox - cam.eye_x) * k);
         it.oy = static_cast<float>(cam.eye_y + (it.oy - cam.eye_y) * k);
+        for (int c = 0; c < 4; ++c) {
+            it.quad[c * 2] = static_cast<float>(cam.eye_x + (it.quad[c * 2] - cam.eye_x) * k);
+            it.quad[c * 2 + 1] = static_cast<float>(cam.eye_y + (it.quad[c * 2 + 1] - cam.eye_y) * k);
+        }
     }
 }
 
@@ -1958,12 +1996,12 @@ void Game::draw_world(DrawList& list) {
         double sy = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ay, v.shake_period, true);
         double opacity = v.opacity.at(now_) * v.layer.pulse.at(now_ - v.pulse_start);
         if (e.kind == 0)
-            draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle.at(now_),
-                       turn_factor(v.yaw_at(now_)), turn_factor(v.pitch_at(now_)), false, false, &v);
+            draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle.at(now_), 1, 1, false,
+                       false, &v, v.yaw_at(now_), v.pitch_at(now_));
         else
             draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle.at(now_),
-                       v.scale_x.at(now_) * turn_factor(v.yaw.at(now_)), v.scale_y.at(now_) * turn_factor(v.pitch.at(now_)),
-                       e.key == hovered_button_, true, &v);
+                       v.scale_x.at(now_), v.scale_y.at(now_), e.key == hovered_button_, true, &v, v.yaw.at(now_),
+                       v.pitch.at(now_));
     }
 
     // Zoom / 3D turn / offset of the whole picture (0x0b0, 0x0ff, 0x101, 0x105), before the curtain
@@ -1981,6 +2019,10 @@ void Game::draw_world(DrawList& list) {
             it.h = static_cast<float>(it.h * ky);
             it.ox = static_cast<float>(cx + (it.ox - cx) * kx + dx);
             it.oy = static_cast<float>(cy + (it.oy - cy) * ky + dy);
+            for (int c = 0; c < 4; ++c) {
+                it.quad[c * 2] = static_cast<float>(cx + (it.quad[c * 2] - cx) * kx + dx);
+                it.quad[c * 2 + 1] = static_cast<float>(cy + (it.quad[c * 2 + 1] - cy) * ky + dy);
+            }
         }
     }
 
@@ -2030,6 +2072,10 @@ void Game::draw_world(DrawList& list) {
             list.items[i].y += static_cast<float>(wy);
             list.items[i].ox += static_cast<float>(wx);
             list.items[i].oy += static_cast<float>(wy);
+            for (int c = 0; c < 4; ++c) {
+                list.items[i].quad[c * 2] += static_cast<float>(wx);
+                list.items[i].quad[c * 2 + 1] += static_cast<float>(wy);
+            }
         }
 }
 

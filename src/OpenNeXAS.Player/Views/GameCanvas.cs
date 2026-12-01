@@ -96,6 +96,7 @@ public sealed class GameCanvas : Control
             switch (item.Kind)
             {
                 case DrawKinds.Sprite: DrawSprite(ctx, item); break;
+                case DrawKinds.SpriteQuad: DrawSpriteQuad(ctx, item); break;
                 case DrawKinds.Fill: DrawFill(ctx, item); break;
                 case DrawKinds.Text: DrawText(ctx, item, strings); break;
                 case DrawKinds.GroupBegin:
@@ -157,6 +158,38 @@ public sealed class GameCanvas : Control
         }
         using var opacity = item.Opacity < 1 ? ctx.PushOpacity(item.Opacity) : (IDisposable?)null;
         ctx.DrawImage(bitmap, src, dest);
+    }
+
+    // A sprite on four corners (a 3D turn): the source rectangle mapped onto the quad by the
+    // projective transform of the unit square (Heckbert), scaled to the rectangle's size.
+    private void DrawSpriteQuad(DrawingContext ctx, in DrawItem item)
+    {
+        if (item.Opacity <= 0) return;
+        var bitmap = Texture(item.Texture);
+        if (bitmap == null) return;
+        var size = bitmap.PixelSize;
+        var src = item.Sw < 0
+            ? new Rect(0, 0, size.Width, size.Height)
+            : new Rect(item.Sx, item.Sy, item.Sw, item.Sh).Intersect(new Rect(0, 0, size.Width, size.Height));
+        if (src.Width <= 0 || src.Height <= 0) return;
+        double x0 = item.Q0x, y0 = item.Q0y, x1 = item.Q1x, y1 = item.Q1y, x2 = item.Q2x, y2 = item.Q2y, x3 = item.Q3x, y3 = item.Q3y;
+        double dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3;
+        double dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+        double g = 0, h = 0;
+        if (Math.Abs(dx3) > 1e-9 || Math.Abs(dy3) > 1e-9)
+        {
+            double den = dx1 * dy2 - dx2 * dy1;
+            if (Math.Abs(den) < 1e-12) return;
+            g = (dx3 * dy2 - dx2 * dy3) / den;
+            h = (dx1 * dy3 - dx3 * dy1) / den;
+        }
+        var quad = new Matrix(x1 - x0 + g * x1, y1 - y0 + g * y1, g,
+                              x3 - x0 + h * x3, y3 - y0 + h * y3, h,
+                              x0, y0, 1);
+        using var clip = PushItemClip(ctx, item);
+        using var transform = ctx.PushTransform(Matrix.CreateScale(1 / src.Width, 1 / src.Height) * quad);
+        using var opacity = item.Opacity < 1 ? ctx.PushOpacity(item.Opacity) : (IDisposable?)null;
+        ctx.DrawImage(bitmap, src, new Rect(0, 0, src.Width, src.Height));
     }
 
     private static void DrawPlus(DrawingContext ctx, Bitmap bitmap, Rect src, Rect dest, double v)

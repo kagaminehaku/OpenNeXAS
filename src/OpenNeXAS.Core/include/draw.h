@@ -19,6 +19,7 @@ enum class DrawKind : int32_t {
     GroupBegin = 3,   // items up to GroupEnd form a picture drawn as one layer (transitions):
                       //   texture = group id (stable while it lasts), opacity, aux = rule (0 = fade), aux2 = cut
     GroupEnd = 4,
+    SpriteQuad = 5,   // as Sprite, drawn onto the quad's four corners (a 3D turn in perspective)
 };
 
 // A sprite's aux: how the exe's Direct3D draw (0x5177c0) puts it on the screen, with v = opacity:
@@ -52,6 +53,7 @@ struct DrawItem {
     float outline = 0;                     // text: outline width
     float clip_x = 0, clip_y = 0, clip_w = 0, clip_h = 0; // clip_w <= 0: none
     int32_t aux = 0, aux2 = 0;             // sprite: aux = the exe's blit flag (DrawItem blit below)
+    float quad[8] = {};                    // SpriteQuad: the source rect's corners on screen (TL, TR, BR, BL)
 };
 #pragma pack(pop)
 

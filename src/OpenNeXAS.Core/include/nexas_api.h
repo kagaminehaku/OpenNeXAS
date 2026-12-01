@@ -148,6 +148,7 @@ typedef struct NexasDrawItem {
     float outline;
     float clip_x, clip_y, clip_w, clip_h;
     int32_t aux, aux2;
+    float quad[8]; // kind 5 (sprite on a quad): the source rect's corners, TL TR BR BL
 } NexasDrawItem;
 
 NEXAS_API NexasGame* nexas_game_create(void);
