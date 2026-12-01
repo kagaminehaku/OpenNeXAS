@@ -519,20 +519,57 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         int ms = I(0) > 0 ? time_ms(I(0)) : 0;
         scene_.transition_ms = std::max(ms, 1);
         bool ruled = id >= builtin::TransitionE2 && id <= builtin::TransitionE5;
-        scene_.transition_rule = ruled ? I(1) : 0;
+        scene_.transition_rule = ruled ? I(1) : 0;  // the raw argument; Game derives file and flags
         scene_.transition_closes = closes;
         scene_.transition_easing = (I(0) >> 16) & 3;
         scene_.transition_dir = 0;
-        // The class each builtin creates (tools/re/classes.py).
-        if (ruled) {                                                      // CRuleFade
-            scene_.transition_kind = SceneState::TransitionRule;
-        } else if (id == builtin::WipeIn || id == builtin::WipeOut) {     // CScrollFade (time, direction, noWait)
-            scene_.transition_kind = SceneState::TransitionScroll;
-            scene_.transition_dir = I(1);
-        } else if (id == builtin::TransitionE0 || id == builtin::TransitionE1) { // CCurtainFade (time, noWait)
-            scene_.transition_kind = SceneState::TransitionCurtain;
-        } else {                                                          // CFade / CCrossFade
+        scene_.transition_arg2 = 0;
+        // The class each builtin creates (tools/re/classes.py) and the mode its handler passes
+        // (0x431ce0 / 0x431d90 / 0x431e40 / 0x431ef0, 0x432d00 / 0x432da0 / 0x432e30 / 0x432ed0).
+        scene_.transition_mode = 0;
+        switch (id) {
+        case builtin::Transition0ba: case builtin::Transition0bb: case builtin::Transition0bc:
+        case builtin::Transition0bd: case builtin::Transition0c3: case builtin::Transition0c4:
+            // CFade. 0x0c3 / 0x0c4 also take a zoom (sx%, sy%, cx, cy); マジこい！ passes 100%
+            // (no zoom) in all but two calls, and the zoomed draw is not read yet.
             scene_.transition_kind = SceneState::TransitionFade;
+            scene_.transition_mode = id == builtin::Transition0ba ? 0 : id == builtin::Transition0bb ? 2
+                                   : id == builtin::Transition0bc || id == builtin::Transition0c3 ? 1 : 3;
+            break;
+        case builtin::Transition0c0:                                      // CCrossFade (time, noWait)
+            scene_.transition_kind = SceneState::TransitionCross;
+            break;
+        case builtin::TransitionE2: case builtin::TransitionE3:           // CRuleFade (time, rule, noWait)
+        case builtin::TransitionE4: case builtin::TransitionE5:
+            scene_.transition_kind = SceneState::TransitionRule;
+            scene_.transition_mode = id == builtin::TransitionE2 ? 0 : id == builtin::TransitionE3 ? 2
+                                   : id == builtin::TransitionE4 ? 1 : 3;
+            break;
+        case builtin::WipeIn: case builtin::WipeOut:                      // CScrollFade (time, direction, noWait)
+            scene_.transition_kind = SceneState::TransitionScroll;
+            scene_.transition_mode = id == builtin::WipeIn ? 0 : 2;
+            scene_.transition_dir = I(1);
+            break;
+        case builtin::TransitionE0: case builtin::TransitionE1:           // CCurtainFade (time, noWait)
+            scene_.transition_kind = SceneState::TransitionCurtain;
+            scene_.transition_mode = id == builtin::TransitionE0 ? 0 : 2;
+            break;
+        case builtin::Transition0eb: case builtin::Transition0ec:          // CWaveFade (time, amplitude, frequency, noWait)
+        case builtin::Transition0ed: case builtin::Transition0ee:
+            scene_.transition_kind = SceneState::TransitionWave;
+            scene_.transition_mode = id == builtin::Transition0eb ? 0 : id == builtin::Transition0ec ? 2
+                                   : id == builtin::Transition0ed ? 1 : 3;
+            scene_.transition_dir = std::clamp(I(1), 0, 9);   // ctor 0x498830: both clamped to 0..9
+            scene_.transition_arg2 = std::clamp(I(2), 0, 9);
+            break;
+        case builtin::Transition0dc:                                      // CScrollCrossFade (time, newDir, oldDir, noWait)
+            scene_.transition_kind = SceneState::TransitionScrollCross;
+            scene_.transition_dir = I(1);
+            scene_.transition_arg2 = I(2);
+            break;
+        default:                                                          // mosaic, turn
+            scene_.transition_kind = SceneState::TransitionPlain;
+            break;
         }
         if (start_effect(Busy::Screen, 0, 0, ms, n > 0 && I(n - 1) == 0, wait)) return true;
         break;

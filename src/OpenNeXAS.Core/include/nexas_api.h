@@ -175,8 +175,10 @@ NEXAS_API int32_t nexas_game_movie_frame(NexasGame* game, const uint8_t** bgra, 
 NEXAS_API const char* nexas_game_call(NexasGame* game, const char* request_json);
 NEXAS_API int32_t nexas_game_read_file(NexasGame* game, const char* archive, const char* name,
                                        uint8_t** out_data, uint32_t* out_size);
-// Rule wipe: premultiplied BGRA src → dst, pixels fade out once cut passes their RuleNN.fil value.
-NEXAS_API void nexas_game_rule_blend(NexasGame* game, int32_t rule, int32_t cut, const uint8_t* src, uint8_t* dst, int32_t pixels);
+// One frame of a transition (a draw group's aux / aux2): BGRA src (and `second`, the group named by
+// the group's length, or null) → opaque dst, computed as the exe draws it (Game::transition_blend).
+NEXAS_API void nexas_game_transition_blend(NexasGame* game, int32_t aux, int32_t cut, const uint8_t* src,
+                                           const uint8_t* second, uint8_t* dst, int32_t pixels);
 
 // --- Utility ---
 

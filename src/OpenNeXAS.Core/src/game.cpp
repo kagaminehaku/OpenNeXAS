@@ -436,10 +436,11 @@ void Game::present() {
     for (const auto& c : engine_.process_audio(fast(), bgm_playing_).items()) request(c);
     SceneState& scene = engine_.scene();
 
-    // A transition draws a picture of the screen taken when it starts. CScrollFade and
-    // CCurtainFade opening (0x0d6, 0x0e0) show the new screen, so it is taken after the views
-    // below are updated; the other kinds remove the old picture, taken now.
-    std::optional<TransitionStart> opening;
+    // A transition draws pictures of the screen taken when it starts (exe: texture +0x3c, and +0x100
+    // for CCrossFade): the screen before the script's changes ("old", taken now) and after them
+    // ("new", taken once the views below are updated).
+    std::optional<TransitionStart> starting;
+    Picture before;
     if (scene.transition_ms > 0) {
         // SYSTEM page 画面 effect speed scales screen transitions.
         int ms = static_cast<int>(scene.transition_ms * settings_.effect_factor(Settings::ScreenEffectRow));
@@ -447,15 +448,18 @@ void Game::present() {
         s.ms = fast() ? 1 : std::max(1, ms);
         s.rule = scene.transition_rule;
         s.kind = scene.transition_kind;
+        s.mode = scene.transition_mode;
         s.dir = scene.transition_dir;
+        s.arg2 = scene.transition_arg2;
         s.easing = scene.transition_easing;
         s.closes = scene.transition_closes;
-        bool takes_new = s.kind == SceneState::TransitionScroll || s.kind == SceneState::TransitionCurtain;
-        if (takes_new && !s.closes) opening = s;
-        else begin_transition(s);
+        starting = s;
+        transition_.reset();
+        before = take_picture();
         scene.transition_ms = 0;
         scene.transition_rule = 0;
-        scene.transition_kind = scene.transition_dir = scene.transition_easing = 0;
+        scene.transition_kind = scene.transition_mode = scene.transition_dir = scene.transition_arg2 = 0;
+        scene.transition_easing = 0;
         scene.transition_closes = false;
     }
 
@@ -494,7 +498,7 @@ void Game::present() {
     view_.bg_cy = sv.bg_cy;
     curtain_ = scene.curtain_closed;
     curtain_color_ = scene.curtain_color;
-    if (opening) begin_transition(*opening);
+    if (starting) begin_transition(*starting, std::move(before));
     if (scene.stop_auto) { auto_ = false; scene.stop_auto = false; }   // 0x023
     if (scene.stop_skip) { skip_ = false; scene.stop_skip = false; }   // 0x025
     update_cursor();
@@ -702,74 +706,335 @@ void Game::update_images() {
     scene.layer_shakes.clear();
 }
 
-// Freezes the current picture on top and removes it while the new state shows below: a plain
-// fade, or a rule wipe (old pixels disappear once progress passes their mask value).
-void Game::begin_transition(const TransitionStart& s) {
+Game::Picture Game::take_picture() {
+    DrawList list;
+    draw_world(list);
+    return {std::move(list.items), std::move(list.strings)};
+}
+
+// The transition draws `picture` — the new screen when it opens, the old one when it closes —
+// and CCrossFade also the old one. A class not read yet (TransitionPlain) fades the old picture
+// out over the live screen.
+void Game::begin_transition(const TransitionStart& s, Picture old) {
     transition_.reset();
     if (s.ms <= 1) return;
-    DrawList snapshot;
-    draw_world(snapshot);
     Transition t;
     t.id = ++transition_serial_;
+    t.second_id = ++transition_serial_;
     t.start = now_;
     t.ms = s.ms;
-    t.rule = engine_.rule_mask(s.rule).empty() ? 0 : s.rule;
     t.kind = s.kind;
+    t.mode = s.mode;
     t.dir = s.dir;
+    t.arg2 = s.arg2;
     t.easing = s.easing;
     t.closes = s.closes;
-    t.items = std::move(snapshot.items);
-    t.strings = std::move(snapshot.strings);
+    if (s.kind == SceneState::TransitionRule) {
+        // 0x496e3b: Rule%02d.fil with (argument & 0xffff) + 1; bits 0x10000 / 0x20000 / 0x40000 flip
+        // x / y and invert the mask (0x514360), the last toggled for the white modes 1 and 3.
+        t.rule_file = (s.rule & 0xffff) + 1;
+        t.rule_flags = ((s.rule >> 16) & 7) ^ ((s.mode & 1) ? 4 : 0);
+        if (rule_mask(t.rule_file, t.rule_flags).empty()) t.kind = SceneState::TransitionPlain;
+    }
+    if (t.kind == SceneState::TransitionPlain) {
+        t.picture = std::move(old);
+    } else if (t.kind == SceneState::TransitionCross || t.kind == SceneState::TransitionScrollCross) {
+        t.picture = take_picture();
+        t.second = std::move(old);
+    } else {
+        t.picture = s.closes ? std::move(old) : take_picture();
+    }
     transition_ = std::move(t);
 }
 
-// CCurtainFade (exe draw 0x4955a0) on the picture `src` (BGRA, ScreenWidth x ScreenHeight), with
-// the software blits of CMemorySurface it uses read from the exe:
-//   P = counter value 0 .. ScreenWidth + 256; per 20 px column at x: v = 256 - P + x opening,
-//   P - x closing. v >= 256: the column is black (fill 0x519970); v <= 0: untouched;
-//   0 < v <= 128: each 20x20 tile subtracts CurtainFade.bmp scaled by 2v (flag 0x200, 0x50e0ad:
-//   dst = max(0, dst - (tile * 2v >> 8)) per channel);
-//   128 < v < 256: the tile is first brightened by 2v - 256 (flag 0x20, 0x50e538:
-//   t = tile + ((255 - tile) * w >> 8)) and then subtracted whole (flag 0x200, value 256).
-void Game::curtain_blend(int progress, bool closing, const uint8_t* src, uint8_t* dst, int pixels) {
-    const std::vector<uint8_t>& tile = engine_.curtain_tile();
-    const int w = ScreenWidth, h = ScreenHeight, n = std::min(pixels, w * h);
-    for (int i = 0; i < n; ++i) {
-        int px = i % w, py = i / w;
-        int x = px - px % 20;
-        int v = closing ? progress - x : 256 - progress + x;
-        int o = i * 4;
-        if (v >= 256) {
-            dst[o] = dst[o + 1] = dst[o + 2] = 0;
-        } else if (v <= 0 || tile.empty()) {
-            dst[o] = src[o]; dst[o + 1] = src[o + 1]; dst[o + 2] = src[o + 2];
-        } else {
-            const uint8_t* t = &tile[((py % 20) * 20 + px % 20) * 3];
-            for (int c = 0; c < 3; ++c) {
-                int sub = v <= 128 ? (t[c] * (2 * v)) >> 8 : t[c] + (((255 - t[c]) * (2 * v - 256)) >> 8);
-                dst[o + c] = static_cast<uint8_t>(std::max(0, src[o + c] - sub));
+const std::vector<uint8_t>& Game::rule_mask(int file, int flags) {
+    int key = file | (flags << 16);
+    auto it = rule_masks_.find(key);
+    if (it != rule_masks_.end()) return it->second;
+    const std::vector<uint8_t>& base = engine_.rule_mask(file);
+    std::vector<uint8_t> mask;
+    const int w = ScreenWidth, h = ScreenHeight;
+    if (static_cast<int>(base.size()) >= w * h) {
+        mask.resize(static_cast<size_t>(w) * h);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                uint8_t m = base[(flags & 2 ? h - 1 - y : y) * w + (flags & 1 ? w - 1 - x : x)];
+                mask[y * w + x] = flags & 4 ? static_cast<uint8_t>(255 - m) : m;
             }
+    }
+    return rule_masks_[key] = std::move(mask);
+}
+
+// The software blits of CMemorySurface (vtable 0x557c0c) the transitions draw with; they write the
+// destination per channel. Flag 0x10 (0x50e600): towards black; 0x20 (0x50e500): towards white;
+// 0x80 (0x50e330): blend src over dst by v (v = 128: the average of both, 0x50e480); 0x200
+// (0x50dfe0): subtract.
+static inline int blit_black(int c, int v) { return v <= 0 ? 0 : v >= 256 ? c : (c * v) >> 8; }
+static inline int blit_white(int c, int v) { return v <= 0 ? c : v >= 256 ? 255 : c + (((255 - c) * v) >> 8); }
+static inline int blit_blend(int d, int s, int v) {
+    if (v <= 0) return d;
+    if (v >= 256) return s;
+    if (v == 128) return (s >> 1) + (d >> 1);
+    return s + (((d - s) * (256 - v)) >> 8); // arithmetic shift: the exe's packed lanes floor too
+}
+
+// One frame of a transition read from the exe, on the pictures `pic` (and `old` for CCrossFade),
+// BGRA ScreenWidth x ScreenHeight, into `dst` (opaque): `aux` from Game::blend_aux, `cut` the
+// counter's value.
+void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t* old, uint8_t* dst, int pixels) {
+    const int w = ScreenWidth, h = ScreenHeight, n = std::min(pixels, w * h);
+    if (!(aux & ExeBlend)) {
+        std::copy(pic, pic + static_cast<size_t>(n) * 4, dst);
+        return;
+    }
+    int kind = (aux >> 24) & 0xf, mode = (aux >> 20) & 3, dir = (aux >> 16) & 0xf;
+    auto put = [&](int i, int b, int g, int r) {
+        dst[i * 4] = static_cast<uint8_t>(b);
+        dst[i * 4 + 1] = static_cast<uint8_t>(g);
+        dst[i * 4 + 2] = static_cast<uint8_t>(r);
+        dst[i * 4 + 3] = 255;
+    };
+    switch (kind) {
+    case SceneState::TransitionFade: {
+        // CFade (draw 0x495b60): mode 0 flag 0x10 at the counter, 1 flag 0x20 at 256 - counter,
+        // 2 flag 0x10 at 256 - counter, 3 flag 0x20 at the counter.
+        int v = mode == 0 || mode == 3 ? cut : 256 - cut;
+        bool white = mode & 1;
+        for (int i = 0; i < n; ++i) {
+            const uint8_t* s = pic + i * 4;
+            if (white) put(i, blit_white(s[0], v), blit_white(s[1], v), blit_white(s[2], v));
+            else put(i, blit_black(s[0], v), blit_black(s[1], v), blit_black(s[2], v));
         }
-        dst[o + 3] = 255;
+        break;
+    }
+    case SceneState::TransitionCross: {
+        // CCrossFade (draw 0x4949b0, 0x0c0's zoom arguments 100% / centre): the screen cleared to
+        // black, the old picture drawn with flag 0x10 at 256 - counter, the new one over it with
+        // flag 0x80 at the counter.
+        for (int i = 0; i < n; ++i) {
+            const uint8_t* s = pic + i * 4;
+            const uint8_t* o = old ? old + i * 4 : s;
+            int d[3];
+            for (int c = 0; c < 3; ++c) d[c] = blit_blend(blit_black(o[c], 256 - cut), s[c], cut);
+            put(i, d[0], d[1], d[2]);
+        }
+        break;
+    }
+    case SceneState::TransitionRule: {
+        // CRuleFade (draw 0x496f70, blits 0x503110 / 0x502fd0): the mask m per pixel and
+        // V = counter (modes 0, 3) or 256 - counter (1, 2); k = m + 2V - 256. Black (modes 0, 2):
+        // k <= 0 black, k >= 256 the picture, else picture × k >> 8. White (1, 3): k <= 0 the
+        // picture, k >= 256 white, else picture + ((255 - picture) × k >> 8).
+        const std::vector<uint8_t>& mask = rule_mask(aux & 0xff, (aux >> 8) & 7);
+        int v = mode == 0 || mode == 3 ? cut : 256 - cut;
+        bool white = mode & 1;
+        for (int i = 0; i < n; ++i) {
+            const uint8_t* s = pic + i * 4;
+            int k = (mask.empty() ? 255 : mask[i]) + 2 * v - 256;
+            if (white) put(i, blit_white(s[0], k), blit_white(s[1], k), blit_white(s[2], k));
+            else put(i, blit_black(s[0], k), blit_black(s[1], k), blit_black(s[2], k));
+        }
+        break;
+    }
+    case SceneState::TransitionScroll: {
+        // CScrollFade (draw 0x4978a0): the screen cleared to black, the picture drawn with flag
+        // 0x10, moved by direction × screen size: mode 0 from the full offset to 0 at the counter,
+        // mode 2 from 0 to the full offset at 256 - counter.
+        static const int DirX[9] = {0, 1, 1, 0, -1, -1, -1, 0, 1}; // 0x4977c8: 1 = right, clockwise
+        static const int DirY[9] = {0, 0, 1, 1, 1, 0, -1, -1, -1};
+        int d = dir <= 8 ? dir : 0;
+        int fx = DirX[d] * w, fy = DirY[d] * h;
+        int ox = mode == 0 ? fx - fx * cut / 256 : fx * cut / 256;
+        int oy = mode == 0 ? fy - fy * cut / 256 : fy * cut / 256;
+        int v = mode == 0 ? cut : 256 - cut;
+        for (int i = 0; i < n; ++i) {
+            int sx = i % w - ox, sy = i / w - oy;
+            if (sx < 0 || sy < 0 || sx >= w || sy >= h) { put(i, 0, 0, 0); continue; }
+            const uint8_t* s = pic + (sy * w + sx) * 4;
+            put(i, blit_black(s[0], v), blit_black(s[1], v), blit_black(s[2], v));
+        }
+        break;
+    }
+    case SceneState::TransitionCurtain: {
+        // CCurtainFade (draw 0x4955a0): P = counter 0 .. ScreenWidth + 256; per 20 px column at x,
+        // v = 256 - P + x opening (mode 0), P - x closing. v >= 256: the column is black (fill
+        // 0x519970); v <= 0: the picture; 0 < v <= 128: each 20 x 20 tile subtracts
+        // CurtainFade.bmp (flag 0x200 at 2v: max(0, dst - (tile × 2v >> 8))); 128 < v < 256: the
+        // tile is brightened first (flag 0x20 at 2v - 256) and subtracted whole (0x200 at 256).
+        const std::vector<uint8_t>& tile = engine_.curtain_tile();
+        for (int i = 0; i < n; ++i) {
+            int px = i % w, py = i / w;
+            int x = px - px % 20;
+            int v = mode == 0 ? 256 - cut + x : cut - x;
+            const uint8_t* s = pic + i * 4;
+            if (v >= 256) { put(i, 0, 0, 0); continue; }
+            if (v <= 0 || tile.empty()) { put(i, s[0], s[1], s[2]); continue; }
+            const uint8_t* t = &tile[((py % 20) * 20 + px % 20) * 3];
+            int out[3];
+            for (int c = 0; c < 3; ++c) {
+                int sub = v <= 128 ? (t[c] * (2 * v)) >> 8 : blit_white(t[c], 2 * v - 256);
+                out[c] = std::max(0, s[c] - sub);
+            }
+            put(i, out[0], out[1], out[2]);
+        }
+        break;
+    }
+    case SceneState::TransitionWave:
+        wave_blend(mode, cut, dir, (aux >> 8) & 0xf, pic, dst, n);
+        break;
+    case SceneState::TransitionScrollCross: {
+        // CScrollCrossFade (ctor 0x497060, draw 0x497330; 0x0dc always fades): the screen cleared
+        // to black; the old picture moves from 0 to its direction × screen size, drawn with flag
+        // 0x10 at 256 - counter (copied as it is when its direction is 0); the new one moves from
+        // its direction × screen size to 0 and is blended over with flag 0x80 at the counter.
+        static const int DirX[9] = {0, 1, 1, 0, -1, -1, -1, 0, 1}; // 0x4972dc / 0x497300
+        static const int DirY[9] = {0, 0, 1, 1, 1, 0, -1, -1, -1};
+        int nd = dir <= 8 ? dir : 0, od = ((aux >> 8) & 0xf) <= 8 ? (aux >> 8) & 0xf : 0;
+        int oox = DirX[od] * w * cut / 256, ooy = DirY[od] * h * cut / 256;
+        int nox = DirX[nd] * w - DirX[nd] * w * cut / 256, noy = DirY[nd] * h - DirY[nd] * h * cut / 256;
+        bool old_still = od == 0;
+        for (int i = 0; i < n; ++i) {
+            int x = i % w, y = i / w;
+            int d[3] = {0, 0, 0};
+            int sx = x - oox, sy = y - ooy;
+            if (old && sx >= 0 && sy >= 0 && sx < w && sy < h) {
+                const uint8_t* o = old + (sy * w + sx) * 4;
+                for (int c = 0; c < 3; ++c) d[c] = old_still ? o[c] : blit_black(o[c], 256 - cut);
+            }
+            sx = x - nox; sy = y - noy;
+            if (sx >= 0 && sy >= 0 && sx < w && sy < h) {
+                const uint8_t* s = pic + (sy * w + sx) * 4;
+                for (int c = 0; c < 3; ++c) d[c] = blit_blend(d[c], s[c], cut);
+            }
+            put(i, d[0], d[1], d[2]);
+        }
+        break;
+    }
+    default:
+        std::copy(pic, pic + static_cast<size_t>(n) * 4, dst);
+        break;
     }
 }
 
-void Game::rule_blend(int rule, int cut, const uint8_t* src, uint8_t* dst, int pixels) {
-    if (rule & CurtainRule) {
-        curtain_blend(cut, (rule & 1) != 0, src, dst, pixels);
-        return;
+namespace {
+// The tables まじこい.exe builds at start (0x527d80): sin / cos of i / 65536 turns × 1024,
+// sqrt(a² + b²) × 1024 and atan2(b, a) in degrees × 1024 for a, b in 0..255, truncated (_ftol).
+struct ExeTrig {
+    std::vector<int32_t> sin, cos, dist, angle;
+    ExeTrig() : sin(65536), cos(65536), dist(65536), angle(65536) {
+        for (int i = 0; i < 65536; ++i) {
+            double r = i * 1.52587890625e-05 * 360.0 * 0.017453292519943295;
+            sin[i] = static_cast<int32_t>(std::sin(r) * 1024.0);
+            cos[i] = static_cast<int32_t>(std::cos(r) * 1024.0);
+        }
+        for (int b = 0; b < 256; ++b)
+            for (int a = 0; a < 256; ++a) {
+                dist[b * 256 + a] = static_cast<int32_t>(std::sqrt(static_cast<double>(b * b) + a * a) * 1024.0);
+                angle[b * 256 + a] = static_cast<int32_t>(std::atan2(static_cast<double>(b), static_cast<double>(a)) /
+                                                          3.141592653589793 * 180.0 * 1024.0);
+            }
     }
-    const std::vector<uint8_t>& mask = engine_.rule_mask(rule);
-    const int soft = 32; // a 32-level band softens the edge
-    int n = std::min(pixels, static_cast<int>(mask.size()));
-    for (int i = 0; i < n; ++i) {
-        int a = std::clamp((mask[i] + soft - cut) * 255 / soft, 0, 255);
-        int o = i * 4;
-        dst[o] = static_cast<uint8_t>(src[o] * a / 255);
-        dst[o + 1] = static_cast<uint8_t>(src[o + 1] * a / 255);
-        dst[o + 2] = static_cast<uint8_t>(src[o + 2] * a / 255);
-        dst[o + 3] = static_cast<uint8_t>(src[o + 3] * a / 255);
+    // 0x431760: distance × 1024 through the 256 x 256 table.
+    int32_t distance(int32_t x, int32_t y) const {
+        int32_t ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
+        if (ax & ~0xff) {
+            int32_t c = ay * 255 / ax, s = 255;
+            if (c & ~0xff) { s = 0xfe01 / c; c = 255; }
+            return dist[c * 256 + s] / s * ax;
+        }
+        if (ay & ~0xff) {
+            int32_t e = dist[255 * 256 + ax * 255 / ay];
+            return e / 255 * ay;
+        }
+        return dist[ay * 256 + ax];
     }
+    // 0x4986e0: angle × 1024 in degrees, 0 .. 360 × 1024.
+    int32_t direction(int32_t x, int32_t y) const {
+        auto look = [&](int32_t a, int32_t b) {
+            if (a & ~0xff) { b = b * 255 / a; a = 255; }
+            if (b & ~0xff) { a = a * 255 / b; b = 255; }
+            return angle[b * 256 + a];
+        };
+        if (x >= 0) return y >= 0 ? look(x, y) : 0x5a000 - look(x, -y);
+        return y >= 0 ? 0x2d000 - look(-x, y) : look(-x, -y) + 0x2d000;
+    }
+};
+const ExeTrig& exe_trig() {
+    static const ExeTrig t;
+    return t;
+}
+}
+
+// CWaveFade (ctor 0x498830, draw 0x498ad0): counter p 0 → 256 (modes 0, 3) or 256 → 0 (1, 2).
+// Every pixel (x, y) of the screen, from the centre (X, Y) = (x - w/2, y - h/2), takes the
+// picture's pixel moved back along its radius by sin(((r - p·1024) << frequency) & ~7) × 8 / 360)
+// × amplitude: amplitude = 256 - p (modes 0, 2) or p (1, 3), shifted right by 9 - its argument.
+// The pixel is darkened by p (black modes, as flag 0x10) or whitened by p (white modes, as 0x20);
+// when the source falls outside the picture the screen keeps the pixel it had — the first frame
+// is black (mode 0), white (1) or the screen before (2, 3).
+void Game::wave_blend(int mode, int cut, int amp_arg, int freq, const uint8_t* pic, uint8_t* dst, int n) {
+    const ExeTrig& T = exe_trig();
+    const int w = ScreenWidth, h = ScreenHeight;
+    int id = transition_ ? transition_->id : 0;
+    if (wave_for_ != id || static_cast<int>(wave_frame_.size()) != w * h * 4) {
+        wave_for_ = id;
+        wave_frame_.assign(static_cast<size_t>(w) * h * 4, 0);
+        for (int i = 0; i < w * h; ++i) {
+            uint8_t* f = &wave_frame_[static_cast<size_t>(i) * 4];
+            if (mode == 1) f[0] = f[1] = f[2] = 255;
+            else if (mode >= 2) std::copy(pic + i * 4, pic + i * 4 + 3, f);
+            f[3] = 255;
+        }
+    }
+    bool white = mode & 1;
+    int scale = white ? cut : 256 - cut;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            int32_t X = x - w / 2, Y = y - h / 2;
+            int32_t r = T.distance(X, Y);
+            int32_t a = T.direction(X, Y);
+            uint32_t t = static_cast<uint32_t>(r - (cut << 10)) << freq;
+            t = (t & 0xfffffff8u) * 8u;
+            int32_t phase = static_cast<int32_t>(t) / 360;
+            int32_t amp = (T.sin[phase & 0xffff] * scale) >> (9 - amp_arg);
+            int32_t q = (a << 6) / 360;
+            // a = 360° gives q = 65536: the exe then reads the next table in memory (sin is
+            // followed by cos, cos by the angle table).
+            int32_t cq = q < 65536 ? T.cos[q] : T.angle[q - 65536];
+            int32_t sq = q < 65536 ? T.sin[q] : T.cos[q - 65536];
+            int32_t ox = (static_cast<int32_t>((static_cast<int64_t>(cq) * amp) >> 10) + 0x200) >> 10;
+            int32_t oy = (static_cast<int32_t>((static_cast<int64_t>(sq) * amp) >> 10) + 0x200) >> 10;
+            int sx = x - ox, sy = y - oy;
+            if (sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
+            const uint8_t* s = pic + (sy * w + sx) * 4;
+            uint8_t* f = &wave_frame_[(static_cast<size_t>(y) * w + x) * 4];
+            for (int c = 0; c < 3; ++c)
+                f[c] = static_cast<uint8_t>(white ? s[c] + (((255 - s[c]) * cut) >> 8) : (s[c] * cut) >> 8);
+        }
+    std::copy(wave_frame_.begin(), wave_frame_.begin() + std::min<size_t>(wave_frame_.size(), static_cast<size_t>(n) * 4), dst);
+}
+
+int Game::blend_aux(const Transition& t) {
+    bool two = t.kind == SceneState::TransitionWave || t.kind == SceneState::TransitionScrollCross;
+    int low = two ? (t.arg2 & 0xf) << 8 : (t.rule_flags << 8) | (t.rule_file & 0xff);
+    return ExeBlend | (t.kind << 24) | (t.mode << 20) | ((t.dir & 0xf) << 16) | low;
+}
+
+void Game::add_picture(DrawList& list, int id, const Picture& p, float opacity, int aux, int cut, int second) {
+    DrawItem& begin = list.add(DrawKind::GroupBegin);
+    begin.texture = id;
+    begin.flags = DrawWorld;
+    begin.opacity = opacity;
+    begin.aux = aux;
+    begin.aux2 = cut;
+    begin.length = second;
+    int32_t base = static_cast<int32_t>(list.strings.size());
+    list.strings += p.strings;
+    for (DrawItem item : p.items) {
+        if (item.kind == static_cast<int32_t>(DrawKind::Text)) item.texture += base;
+        list.items.push_back(item);
+    }
+    list.add(DrawKind::GroupEnd).flags = DrawWorld;
 }
 
 // --- Typewriter ---
@@ -1439,76 +1704,25 @@ void Game::draw_world(DrawList& list) {
 
     if (curtain_) fill(list, 0, 0, ScreenWidth, ScreenHeight, 0xFF000000u | curtain_color_, DrawWorld);
 
-    if (transition_ && transition_->kind == SceneState::TransitionScroll) {
-        // CScrollFade (exe 0x497520 / draw 0x4978a0): the picture moves by direction × screen
-        // size while its opacity follows the counter (0..256). Opening (mode 0): from the full
-        // offset to 0, opacity 0 → 1, over the curtain colour only. Closing (mode 2): from 0 to
-        // the full offset, opacity 1 → 0, over the closed curtain.
-        static const int DirX[9] = {0, 1, 1, 0, -1, -1, -1, 0, 1}; // 0x4977c8: 1 = right, clockwise
-        static const int DirY[9] = {0, 0, 1, 1, 1, 0, -1, -1, -1};
-        int d = transition_->dir >= 0 && transition_->dir <= 8 ? transition_->dir : 0;
-        Tween counter;
-        counter.from = 0;
-        counter.to = 1;
-        counter.start = transition_->start;
-        counter.ms = transition_->ms;
-        counter.easing = transition_->easing;
-        double p = counter.at(now_);
-        double k = transition_->closes ? p : 1 - p;
-        if (!transition_->closes) {
-            list.items.resize(first);
-            fill(list, 0, 0, ScreenWidth, ScreenHeight, 0xFF000000u | curtain_color_, DrawWorld);
-        }
-        DrawItem& begin = list.add(DrawKind::GroupBegin);
-        begin.texture = transition_->id;
-        begin.flags = DrawWorld;
-        begin.x = static_cast<float>(DirX[d] * ScreenWidth * k);
-        begin.y = static_cast<float>(DirY[d] * ScreenHeight * k);
-        begin.opacity = static_cast<float>(transition_->closes ? 1 - p : p);
-        int32_t base = static_cast<int32_t>(list.strings.size());
-        list.strings += transition_->strings;
-        for (DrawItem item : transition_->items) {
-            if (item.kind == static_cast<int32_t>(DrawKind::Text)) item.texture += base;
-            list.items.push_back(item);
-        }
-        list.add(DrawKind::GroupEnd).flags = DrawWorld;
-    } else if (transition_ && transition_->kind == SceneState::TransitionCurtain) {
-        // CCurtainFade: the whole screen is the picture worked on per pixel (curtain_blend),
-        // computed by the frontend through rule_blend with this aux.
-        Tween counter;
-        counter.from = 0;
-        counter.to = ScreenWidth + 256;
-        counter.start = transition_->start;
-        counter.ms = transition_->ms;
-        counter.easing = transition_->easing;
-        DrawItem& begin = list.add(DrawKind::GroupBegin);
-        begin.texture = transition_->id;
-        begin.flags = DrawWorld;
-        begin.aux = CurtainRule | (transition_->closes ? 1 : 0);
-        begin.aux2 = static_cast<int32_t>(counter.at(now_));
-        begin.opacity = 1;
-        int32_t base = static_cast<int32_t>(list.strings.size());
-        list.strings += transition_->strings;
-        for (DrawItem item : transition_->items) {
-            if (item.kind == static_cast<int32_t>(DrawKind::Text)) item.texture += base;
-            list.items.push_back(item);
-        }
-        list.add(DrawKind::GroupEnd).flags = DrawWorld;
-    } else if (transition_) {
+    if (transition_ && transition_->kind == SceneState::TransitionPlain) {
         double t = static_cast<double>(now_ - transition_->start) / transition_->ms;
-        DrawItem& begin = list.add(DrawKind::GroupBegin);
-        begin.texture = transition_->id;
-        begin.flags = DrawWorld;
-        begin.aux = transition_->rule;
-        begin.aux2 = static_cast<int32_t>(t * (256 + 32));
-        begin.opacity = static_cast<float>(transition_->rule ? 1 : 1 - t);
-        int32_t base = static_cast<int32_t>(list.strings.size());
-        list.strings += transition_->strings;
-        for (DrawItem item : transition_->items) {
-            if (item.kind == static_cast<int32_t>(DrawKind::Text)) item.texture += base;
-            list.items.push_back(item);
+        add_picture(list, transition_->id, transition_->picture, static_cast<float>(1 - t), 0, 0, 0);
+    } else if (transition_) {
+        // The exe draws only the transition until it ends: the frontend computes the frame with
+        // transition_blend from the picture(s).
+        Tween counter;
+        counter.from = 0;
+        counter.to = transition_->kind == SceneState::TransitionCurtain ? ScreenWidth + 256 : 256;
+        counter.start = transition_->start;
+        counter.ms = transition_->ms;
+        counter.easing = transition_->easing;
+        int cut = static_cast<int>(counter.at(now_));
+        int second = 0;
+        if (transition_->kind == SceneState::TransitionCross || transition_->kind == SceneState::TransitionScrollCross) {
+            add_picture(list, transition_->second_id, transition_->second, 0, 0, 0, 0); // cached, not shown
+            second = transition_->second_id;
         }
-        list.add(DrawKind::GroupEnd).flags = DrawWorld;
+        add_picture(list, transition_->id, transition_->picture, 1, blend_aux(*transition_), cut, second);
     }
 
     if (wx != 0 || wy != 0)

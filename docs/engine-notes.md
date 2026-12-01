@@ -94,10 +94,47 @@ destination, they do not blend with it:
 | 0 | +0x158 0x50e9d0 | copy |
 | 0x10 | +0x170 0x50e600 | src × v >> 8 per channel (towards black); v ≤ 0 black, v ≥ 256 copy |
 | 0x20 | +0x174 0x50e500 | src + ((255 - src) × v >> 8) (towards white); v ≤ 0 copy, v ≥ 256 white |
+| 0x80 | +0x17c 0x50e330 | src + ((dst - src) × (256 - v) >> 8); v = 128 (src >> 1) + (dst >> 1); v ≤ 0 dst, v ≥ 256 copy |
 | 0x200 | +0x184 0x50dfe0 | max(0, dst - (src × v >> 8)) per channel; v ≥ 256 max(0, dst - src) |
 
-So CFade modes 0 / 2 fade from / to black and 1 / 3 from / to white (flag 0x10 or 0x20 with the
-counter or 256 - counter).
+The constructors take a mode: 0 open from black, 1 open from white, 2 close to black, 3 close to
+white (CFade 0x0ba 0, 0x0bb 2, 0x0bc / 0x0c3 1, 0x0bd / 0x0c4 3; CRuleFade 0x0e2 0, 0x0e3 2, 0x0e4 1,
+0x0e5 3; CWaveFade 0x0eb 0, 0x0ec 2, 0x0ed 1, 0x0ee 3). The picture drawn is the screen as the
+script left it when the builtin ran: the new screen for the opening ones, the old one for the
+closing ones; CCrossFade and CScrollCrossFade have both. `Game::transition_blend` computes every
+frame per pixel from those pictures; the register tricks (per-byte multiply, saturated subtract,
+packed lerp, the divide by 360) were checked equal to its per-channel formulas on random values.
+
+**CFade** (draw 0x495b60): flag 0x10 at the counter (mode 0) or 256 - counter (2), flag 0x20 at
+256 - counter (1) or the counter (3). 0x0c3 / 0x0c4 also take a zoom (sx%, sy%, cx, cy); with 100%
+(all but two calls in マジこい！) the draw is the plain one.
+
+**CCrossFade** (0x0c0, draw 0x4949b0): screen cleared, old picture with flag 0x10 at 256 - counter,
+new picture over it with flag 0x80 at the counter — the old one is darkened twice, so the middle of
+a crossfade is darker than either picture.
+
+**CRuleFade** (time, rule, noWait; ctor 0x496c10, draw 0x496f70): the file is
+`Rule%02d.fil` with (rule & 0xffff) + 1 (System.pac has Rule01-17; the scripts pass 0-16), bits
+0x10000 / 0x20000 flip it in x / y and 0x40000 inverts it (loader 0x514360, mask kept in the
+picture's alpha), the last toggled for modes 1 and 3. With V the counter (modes 0, 3) or 256 -
+counter (1, 2) and k = mask + 2V - 256 (0x503110 / 0x502fd0): black modes k ≤ 0 black, k ≥ 256
+the picture, else picture × k >> 8; white modes k ≤ 0 the picture, k ≥ 256 white, else picture +
+((255 - picture) × k >> 8).
+
+**CWaveFade** (time, amplitude, frequency, noWait; both clamped to 0-9; ctor 0x498830, draw
+0x498ad0): tables built at start (0x527d80): sin / cos of i / 65536 turns × 1024, √(a² + b²) × 1024
+and atan2(b, a) in degrees × 1024 for a, b in 0-255 (distance 0x431760 and angle 0x4986e0 scale
+larger values into them). Per screen pixel, from the centre: r, angle; amp = sin[(((r - P × 1024)
+<< frequency) & ~7) × 8 / 360 & 0xffff] × (256 - P, or P in the white modes) >> (9 - amplitude);
+the source is the pixel moved back by (cos, sin)[angle × 64 / 360] × amp (>> 10, + 512, >> 10),
+darkened (whitened) by P; a source outside the picture leaves the screen's pixel as it was (the
+first frame is black for mode 0, white for 1). At 360° the index is 65536 and the exe reads the
+next table (cos[65536] = angle[0], sin[65536] = cos[0]).
+
+**CScrollCrossFade** (0x0dc: time, new direction, old direction, noWait; ctor 0x497060, draw
+0x497330): screen cleared; the old picture moves from 0 to its direction × screen size with flag
+0x10 at 256 - counter (copied unchanged when its direction is 0), the new one from its direction ×
+screen size to 0, blended over with flag 0x80 at the counter. Directions as CScrollFade.
 
 **CScrollFade** (time, direction, noWait): direction 1-8 clockwise from right (0x4977c8: 1 (1,0),
 2 (1,1), 3 (0,1), 4 (-1,1), 5 (-1,0), 6 (-1,-1), 7 (0,-1), 8 (1,-1)). Mode 0 (0x0d6) moves the
@@ -130,9 +167,11 @@ Measured against screenshots of the original, or not understood; each is a task:
 - 0x081's value pair (sprite +0x158 / +0x15c, copied into the draw parameters at 0x4224bb) is
   kept but not drawn; マジこい！ only writes the default 0, 0.
 - 3D turns (0x058, 0x12e, 0x130, 0x101) are drawn flat: width × |cos yaw|, height × |cos pitch|.
-- Transitions not read yet (see "Transitions"): CRuleFade (0x496f70) is drawn with a 32-level soft
-  edge, and CCrossFade, CMosaicFade, CScrollCrossFade, CTurnFade and CWaveFade as plain fades of
-  the old picture; CFade opening when the curtain was not closed should show black first.
+- Transitions not read yet, drawn as plain fades of the old picture: CMosaicFade (0x0cf / 0x0d0,
+  draw 0x496690: the picture shrunk to screen / k, k = 65 - P/4 opening or P/4 + 1 closing, and
+  stretched back with point filtering — the stretch blit 0x51e320 for different sizes is not read)
+  and CTurnFade (0x0e7 / 0x0e8, draw 0x497f70). CFade's zoom (0x0c3 / 0x0c4 with a size other than
+  100%) is drawn without the zoom.
 - The sprite blend flags above (+0x94) may be the blit flags of "Transitions"; not traced.
 - 0x065 / 0x13b / 0x130 with `queued` set start after the sprite's queued actions (0x479320);
   マジこい！ never sets it, and OpenNeXAS starts them at once.

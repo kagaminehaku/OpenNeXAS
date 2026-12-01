@@ -63,10 +63,10 @@ public:
     // it; false when no movie shows.
     bool movie_frame(const uint8_t** bgra, int* width, int* height, int* serial) const;
     Json call(const Json& request); // menu commands (see game_call in game.cpp)
-    // rule > 0: RuleNN.fil wipe at `cut`; rule with CurtainRule set: CCurtainFade at progress `cut`
-    // (bit 0 = closing).
-    void rule_blend(int rule, int cut, const uint8_t* src, uint8_t* dst, int pixels);
-    static constexpr int CurtainRule = 0x40000000;
+    // One frame of a transition (DrawKind::GroupBegin aux / aux2): computed per pixel from the
+    // transition's picture `pic` and, for CCrossFade, the group named by the item's length, `old`.
+    void transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t* old, uint8_t* dst, int pixels);
+    static constexpr int ExeBlend = 0x40000000;
 
     // --- Used by the screens ---
     int64_t now() const { return now_; }
@@ -144,17 +144,23 @@ private:
         int value;
         std::string text;
     };
-    struct Transition {
-        int id = 0;
-        int64_t start = 0;
-        int ms = 0;
-        int rule = 0;
-        int kind = 0;        // SceneState::transition_kind
-        int dir = 0;         // scroll direction 1-8
-        int easing = 0;
-        bool closes = false;
+    struct Picture {
         std::vector<DrawItem> items;
         std::string strings;
+    };
+    struct Transition {
+        int id = 0, second_id = 0;
+        int64_t start = 0;
+        int ms = 0;
+        int kind = 0;        // SceneState::Transition*
+        int mode = 0;        // the exe constructor's mode
+        int dir = 0;         // scroll direction 1-8; CWaveFade amplitude argument
+        int arg2 = 0;        // CWaveFade frequency argument
+        int easing = 0;
+        int rule_file = 0, rule_flags = 0; // CRuleFade: RuleNN.fil and flip x 1 / flip y 2 / invert 4
+        bool closes = false;
+        Picture picture;     // the new screen opening, the old one closing (TransitionPlain: old)
+        Picture second;      // CCrossFade: the old screen
     };
     struct BacklogEntry {
         double y, height;
@@ -164,9 +170,12 @@ private:
     void present();                 // after the VM stops: update views from the scene
     void update_stands();
     void update_images();
-    struct TransitionStart { int ms = 0, rule = 0, kind = 0, dir = 0, easing = 0; bool closes = false; };
-    void begin_transition(const TransitionStart& s);
-    void curtain_blend(int progress, bool closing, const uint8_t* src, uint8_t* dst, int pixels);
+    struct TransitionStart { int ms = 0, rule = 0, kind = 0, mode = 0, dir = 0, arg2 = 0, easing = 0; bool closes = false; };
+    Picture take_picture();
+    void begin_transition(const TransitionStart& s, Picture old);
+    const std::vector<uint8_t>& rule_mask(int file, int flags);
+    static int blend_aux(const Transition& t);
+    void add_picture(DrawList& list, int id, const Picture& p, float opacity, int aux, int cut, int second);
     void start_typing();
     void finish_typing();
     void on_typing_done();
@@ -245,6 +254,10 @@ private:
     std::optional<Engine::BackgroundDraw> background_;
     std::optional<Transition> transition_;
     int transition_serial_ = 0;
+    std::map<int, std::vector<uint8_t>> rule_masks_; // RuleNN.fil with its flip / invert flags
+    std::vector<uint8_t> wave_frame_; // CWaveFade keeps the pixels it does not write between frames
+    int wave_for_ = 0;
+    void wave_blend(int mode, int cut, int amp_arg, int freq, const uint8_t* pic, uint8_t* dst, int n);
     int64_t shake_start_ = -1;
     int shake_ms_ = 0, shake_ax_ = 0, shake_ay_ = 0, shake_period_ = 16;
     // The whole picture (SceneState::screen): zoom around (cx, cy), 3D turn, offset.

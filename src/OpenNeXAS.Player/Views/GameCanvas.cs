@@ -33,8 +33,8 @@ public sealed class GameCanvas : Control
     private sealed class Group
     {
         public required RenderTargetBitmap Picture;
-        public byte[]? Pixels;          // premultiplied BGRA of Picture, for rule wipes
-        public WriteableBitmap? Wiped;  // Picture with the rule applied for the current cut
+        public byte[]? Pixels;          // premultiplied BGRA of Picture, for transition frames
+        public WriteableBitmap? Wiped;  // the frame computed for the current cut
         public byte[]? Scratch;
         public int Cut = -1;
     }
@@ -184,8 +184,9 @@ public sealed class GameCanvas : Control
         }
     }
 
-    // A transition: the old picture (the group's items) drawn once into a bitmap, then faded or
-    // wiped away with a RuleNN.fil mask over the new picture below it.
+    // A transition: its picture (the group's items) drawn once into a bitmap. Without aux it is
+    // drawn faded over the live screen; with aux the core computes each frame from it (and from
+    // the picture of the group named by Length, for a crossfade) as the exe draws the transition.
     private void DrawGroup(DrawingContext ctx, in DrawItem begin, ReadOnlySpan<DrawItem> items, ReadOnlySpan<byte> strings)
     {
         if (!_groups.TryGetValue(begin.Texture, out var group))
@@ -195,33 +196,38 @@ public sealed class GameCanvas : Control
                 DrawItems(pctx, items, strings, worldOnly: false, null);
             _groups[begin.Texture] = group = new Group { Picture = picture };
         }
-        if (begin.Aux <= 0 || _game == null)
+        if (begin.Aux == 0 || _game == null)
         {
-            // X / Y move the picture (CScrollFade); 0 for every other transition.
+            if (begin.Opacity <= 0) return; // a picture kept only for another group
             using (ctx.PushOpacity(Math.Clamp(begin.Opacity, 0, 1)))
-                ctx.DrawImage(group.Picture, new Rect(begin.X, begin.Y, ScreenWidth, ScreenHeight));
+                ctx.DrawImage(group.Picture, new Rect(0, 0, ScreenWidth, ScreenHeight));
             return;
         }
-        if (group.Pixels == null)
-        {
-            group.Pixels = new byte[ScreenWidth * ScreenHeight * 4];
-            group.Scratch = new byte[group.Pixels.Length];
-            unsafe
-            {
-                fixed (byte* p = group.Pixels)
-                    group.Picture.CopyPixels(new PixelRect(0, 0, ScreenWidth, ScreenHeight), (nint)p, group.Pixels.Length, ScreenWidth * 4);
-            }
-            group.Wiped = new WriteableBitmap(new PixelSize(ScreenWidth, ScreenHeight), new Vector(96, 96),
-                PixelFormat.Bgra8888, AlphaFormat.Premul);
-        }
+        Pixels(group);
+        byte[]? second = begin.Length != 0 && _groups.TryGetValue(begin.Length, out var other) ? Pixels(other) : null;
         if (group.Cut != begin.Aux2)
         {
             group.Cut = begin.Aux2;
-            _game.RuleBlend(begin.Aux, begin.Aux2, group.Pixels, group.Scratch);
-            using var buf = group.Wiped!.Lock();
-            Marshal.Copy(group.Scratch!, 0, buf.Address, group.Scratch!.Length);
+            group.Scratch ??= new byte[group.Pixels!.Length];
+            group.Wiped ??= new WriteableBitmap(new PixelSize(ScreenWidth, ScreenHeight), new Vector(96, 96),
+                PixelFormat.Bgra8888, AlphaFormat.Premul);
+            _game.TransitionBlend(begin.Aux, begin.Aux2, group.Pixels, second, group.Scratch);
+            using var buf = group.Wiped.Lock();
+            Marshal.Copy(group.Scratch, 0, buf.Address, group.Scratch.Length);
         }
         ctx.DrawImage(group.Wiped!, new Rect(0, 0, ScreenWidth, ScreenHeight));
+    }
+
+    private static byte[] Pixels(Group group)
+    {
+        if (group.Pixels != null) return group.Pixels;
+        group.Pixels = new byte[ScreenWidth * ScreenHeight * 4];
+        unsafe
+        {
+            fixed (byte* p = group.Pixels)
+                group.Picture.CopyPixels(new PixelRect(0, 0, ScreenWidth, ScreenHeight), (nint)p, group.Pixels.Length, ScreenWidth * 4);
+        }
+        return group.Pixels;
     }
 
     // --- Textures ---

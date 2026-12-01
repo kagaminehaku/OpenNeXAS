@@ -80,7 +80,7 @@ public static partial class NativeApi
     public static unsafe partial int nexas_game_read_file(nint game, string archive, string name, byte** outData, uint* outSize);
 
     [LibraryImport(Lib)]
-    public static unsafe partial void nexas_game_rule_blend(nint game, int rule, int cut, byte* src, byte* dst, int pixels);
+    public static unsafe partial void nexas_game_transition_blend(nint game, int aux, int cut, byte* src, byte* second, byte* dst, int pixels);
 
     // --- Utility ---
 

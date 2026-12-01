@@ -211,13 +211,20 @@ public:
     std::vector<AudioRequest> pending_audio; // issued since the UI last drained them
 
     int transition_ms = 0;      // crossfade from the previous screen (0 = none); the UI resets it
-    int transition_rule = 0;    // RuleNN.fil for that transition, 0 = plain fade
-    // How the transition draws (the exe class each builtin makes, tools/re/classes.py):
-    // 0 fade / crossfade (CFade, CCrossFade), 1 rule (CRuleFade), 2 scroll (CScrollFade),
-    // 3 curtain (CCurtainFade); its direction (scroll: 1-8 clockwise from right), whether it closes
-    // the screen, and the easing bits of its time (0x10000 accelerate, 0x20000 decelerate).
-    enum { TransitionFade = 0, TransitionRule = 1, TransitionScroll = 2, TransitionCurtain = 3 };
-    int transition_kind = 0, transition_dir = 0, transition_easing = 0;
+    int transition_rule = 0;    // CRuleFade: the script's argument (Rule%02d.fil = low 16 bits + 1, flags 0x70000)
+    // How the transition draws: the exe class each builtin makes (tools/re/classes.py), the mode
+    // its constructor gets (CFade / CRuleFade 0 open from black, 1 open from white, 2 close to
+    // black, 3 close to white; CScrollFade / CCurtainFade 0 open, 2 close), the direction
+    // (scroll: 1-8 clockwise from right), whether it closes the screen, and the easing bits of its
+    // time (0x10000 accelerate, 0x20000 decelerate). TransitionPlain: a class not read yet, drawn
+    // as a fade of the old picture.
+    enum {
+        TransitionPlain = 0, TransitionRule = 1, TransitionScroll = 2, TransitionCurtain = 3,
+        TransitionFade = 4, TransitionCross = 5, TransitionWave = 6, TransitionScrollCross = 7
+    };
+    // transition_dir is also CWaveFade's first argument / CScrollCrossFade's direction of the new
+    // picture, transition_arg2 the second / the direction of the old one.
+    int transition_kind = 0, transition_mode = 0, transition_dir = 0, transition_arg2 = 0, transition_easing = 0;
     bool transition_closes = false;
     std::optional<ScreenShake> screen_shake;
     ScreenView screen;

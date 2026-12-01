@@ -97,11 +97,15 @@ public sealed class NativeGame : IDisposable
         return ok;
     }
 
-    public unsafe void RuleBlend(int rule, int cut, ReadOnlySpan<byte> src, Span<byte> dst)
+    /// <summary>One frame of a transition: <paramref name="second"/> is the picture of the group the
+    /// group's Length names (CCrossFade's old screen), empty otherwise.</summary>
+    public unsafe void TransitionBlend(int aux, int cut, ReadOnlySpan<byte> src, ReadOnlySpan<byte> second, Span<byte> dst)
     {
         fixed (byte* s = src)
+        fixed (byte* s2 = second)
         fixed (byte* d = dst)
-            NativeApi.nexas_game_rule_blend(_handle, rule, cut, s, d, Math.Min(src.Length, dst.Length) / 4);
+            NativeApi.nexas_game_transition_blend(_handle, aux, cut, s, second.IsEmpty ? null : s2, d,
+                                                  Math.Min(src.Length, dst.Length) / 4);
     }
 
     private static string Str(nint ptr) => ptr == nint.Zero ? "null" : Marshal.PtrToStringUTF8(ptr) ?? "null";

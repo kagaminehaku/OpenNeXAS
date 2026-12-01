@@ -483,9 +483,10 @@ NEXAS_API int32_t nexas_game_movie_frame(NexasGame* g, const uint8_t** bgra, int
     return 0;
 }
 
-NEXAS_API void nexas_game_rule_blend(NexasGame* g, int32_t rule, int32_t cut, const uint8_t* src, uint8_t* dst, int32_t pixels) {
+NEXAS_API void nexas_game_transition_blend(NexasGame* g, int32_t aux, int32_t cut, const uint8_t* src,
+                                           const uint8_t* second, uint8_t* dst, int32_t pixels) {
     if (!g || !src || !dst) return;
-    g->game.rule_blend(rule, cut, src, dst, pixels);
+    g->game.transition_blend(aux, cut, src, second, dst, pixels);
 }
 
 NEXAS_API const char* nexas_last_error(void) {
