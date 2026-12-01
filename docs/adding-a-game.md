@@ -147,11 +147,28 @@ their last argument is 0; the other effects when it is set. Builtins without arg
 when each (kind, target, type) ends (`busy_`) on the game's frame clock, so these waits last as
 long as the exe's.
 
-マジこい！ on 2026-12-01: every one of its 210 scenes ends with the same lines as before; 28
-builtins run without a case (most calls: 0x16f, 0x0af, 0x17b ReleaseSe, 0x126, 0x18e, 0x014,
-0x054, 0x021). Of those with a case, several are timed but not drawn yet: ScreenEffect0f2/0f6/0fc/
-0ff, ScreenRotate, ScreenEffect102/105, ScreenZoom, LayerEffect058/05b/05c, StandEffect134/139/13a;
-the new transitions are drawn as a crossfade (or the rule wipe they name).
+Two more things the handlers show: many effects act through one sprite method shared by
+layers and stands (0x064 and 0x13a both call 0x478530, 0x055 and 0x12b 0x4772b0 …), so an
+effect identified for one is identified for the other; and the method +0x2c of the exe's
+objects releases them (BGM 0x18e, SE 0x17b, stands 0x126).
+
+マジこい！ on 2026-12-01: every one of its 210 scenes ends with the same lines as before; 144
+builtins named; 8 run without a case:
+
+| Id | Name | Why not yet |
+|---|---|---|
+| 0x021 | ChoiceCaption | the text is stored next to the choices; where the exe shows it is not found |
+| 0x17c | WaitSe | needs the frontend to tell when an SE channel stops |
+| 0x00e | PlayMovie | needs an MPEG-1 decoder (Movie folder) |
+| 0x081 | LayerValue081 | a layer value pair (+0x158), meaning unknown |
+| 0x13b | StandValue13b | a second alpha-like stand tween (+0x560), meaning unknown |
+| 0x130 | TurnStandFrom | 3D turn with start angles, one call |
+| 0x01a | SetSkipKeyJump | one call, meaning unknown |
+| 0x184 | FadeBgmVolume | BGM volume fade, one call |
+
+Timed but not drawn: 0x0f2 / 0x0b2 (background effects), 0x0f6, 0x0fc, 0x102 (screen effects),
+0x05c (layer), 0x134 / 0x139 (stand). The transitions are drawn as a crossfade (or the rule
+wipe they name); 3D turns flat (|cos| of the angle).
 
 ## When it plays through
 

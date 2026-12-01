@@ -164,7 +164,7 @@ private:
 
     void draw_world(DrawList& list);
     void draw_layer(DrawList& list, const ImageLayer& layer, double x, double y, double opacity, double angle,
-                    double scale_x, double scale_y, bool hovered);
+                    double scale_x, double scale_y, bool hovered, bool around_center = false);
     void draw_message(DrawList& list);
     void draw_bars(DrawList& list);
     void draw_choices(DrawList& list);

@@ -258,6 +258,8 @@ Json Engine::layer_to_json(const ImageLayer& l) {
     j["ScaleY"] = l.scale_y;
     j["ScaleMs"] = l.scale_ms;
     j["Angle"] = l.angle;
+    j["CenterX"] = l.center_x;
+    j["CenterY"] = l.center_y;
     j["RotateMs"] = l.rotate_ms;
     j["Effect"] = effect_to_json(l.effect);
     return j;
@@ -277,6 +279,8 @@ ImageLayer Engine::layer_from_json(const Json& j) {
     l.scale_y = j["ScaleY"].as_double(1);
     l.scale_ms = j["ScaleMs"].as_int();
     l.angle = j["Angle"].as_double();
+    l.center_x = j["CenterX"].as_int(-999999);
+    l.center_y = j["CenterY"].as_int(-999999);
     l.rotate_ms = j["RotateMs"].as_int();
     if (j.has("Effect")) l.effect = effect_from_json(j["Effect"]);
     else l.effect = ImageEffect{0, 0, 0, 0};

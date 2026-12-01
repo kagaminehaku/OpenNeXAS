@@ -153,11 +153,12 @@ void Game::save_settings() { settings_.save(settings_path_); }
 
 void Game::update_cursor() {
     int type = std::clamp(settings_.option(Settings::CursorRow), 0, 2);
+    if (engine_.is_open() && engine_.scene().cursor_hidden) type = 3; // 0x012 (endings)
     if (type == cursor_type_) return;
     cursor_type_ = type;
     Json j = Json::object();
     j["Op"] = "cursor";
-    j["Type"] = type; // 0 TYPE1 (katana, Mouse.png right cell), 1 TYPE2 (rapier, left cell), 2 the OS cursor
+    j["Type"] = type; // 0 TYPE1 (katana, Mouse.png right cell), 1 TYPE2 (rapier, left cell), 2 the OS cursor, 3 none
     request(j);
 }
 
@@ -266,8 +267,10 @@ std::string Game::thumbnail_path(int slot) const {
 
 // --- Driving the VM ---
 
+// The player is in the story and the scripts allow the menus, bars and shortcut keys (0x013/0x014).
 bool Game::in_story() const {
-    return waiting_ && (*waiting_ == WaitKind::Click || *waiting_ == WaitKind::Choice || *waiting_ == WaitKind::Time);
+    return waiting_ && (*waiting_ == WaitKind::Click || *waiting_ == WaitKind::Choice || *waiting_ == WaitKind::Time) &&
+           const_cast<Engine&>(engine_).scene().menus_enabled;
 }
 
 bool Game::can_save() const {
@@ -334,6 +337,7 @@ void Game::continue_vm(std::optional<int> result) {
             if (choice_points_.size() > 50) choice_points_.erase(choice_points_.begin());
         }
         show_choices();
+        if (wait.ms > 0) schedule(wait.ms); // RunChoice with a time: -2 when it runs out
         break;
     }
     case WaitKind::Button:
@@ -464,6 +468,9 @@ void Game::present() {
     view_.bg_cx = sv.bg_cx;
     view_.bg_cy = sv.bg_cy;
     curtain_ = scene.curtain_closed;
+    if (scene.stop_auto) { auto_ = false; scene.stop_auto = false; }   // 0x023
+    if (scene.stop_skip) { skip_ = false; scene.stop_skip = false; }   // 0x025
+    update_cursor();
 
     if (!scene.message.voice.empty()) last_voice_ = scene.message.voice;
     if (scene.message_serial != typed_serial_) start_typing();
@@ -584,6 +591,7 @@ void Game::update_images() {
             view.scale_y.set(layer.scale_y);
             view.angle.set(layer.angle);
         }
+        if (!created && layer.rotate_serial != view.layer.rotate_serial) view.angle.set(layer.rotate_from); // 0x057
         if (view.angle.to != layer.angle) {
             if (!skip_ && layer.rotate_ms > 0) view.angle.go(layer.angle, now_, layer.rotate_ms);
             else view.angle.set(layer.angle);
@@ -742,6 +750,11 @@ void Game::step(int dt_ms, bool voice_playing, bool bgm_playing) {
         timer_at_ = -1;
         if (waiting_ == WaitKind::Click && waits_for_voice() && !skip_ && voice_playing_) schedule(250);
         else if (waiting_ == WaitKind::Time || waiting_ == WaitKind::Click) continue_vm();
+        else if (waiting_ == WaitKind::Choice) { // a timed choice ran out: -2, the choices stay
+            choices_.clear();
+            engine_.vm().resume(-2);
+            continue_vm();
+        }
     }
     ghosts_.erase(std::remove_if(ghosts_.begin(), ghosts_.end(), [&](const Ghost& g) { return g.opacity.done(now_); }),
                   ghosts_.end());
@@ -1107,7 +1120,7 @@ void Game::wheel(double dy) {
         return;
     }
     if (!backlog_open_) {
-        if (dy > 0) open_backlog();
+        if (dy > 0 && in_story()) open_backlog();
         return;
     }
     double max = std::max(0.0, backlog_height_ - ScreenHeight);
@@ -1188,6 +1201,8 @@ void Game::key(const std::string& name, bool down) {
         }
     } else if (name == "Space" || name == "Return" || name == "Enter" || name == "Down") {
         advance();
+    } else if (!in_story()) {
+        return; // the shortcuts below are menus the scripts can switch off (0x014)
     } else if (name == "F5") {
         save_slot(0);
     } else if (name == "F9") {
@@ -1206,23 +1221,36 @@ void Game::key(const std::string& name, bool down) {
 // --- Drawing ---
 
 void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double y, double opacity, double angle,
-                      double scale_x, double scale_y, bool hovered) {
+                      double scale_x, double scale_y, bool hovered, bool around_center) {
     if (opacity <= 0) return;
     double sx = scale_x * (hovered ? 1.08 : 1), sy = scale_y * (hovered ? 1.08 : 1);
-    for (const auto& p : engine_.pieces(layer)) {
+    auto pieces = engine_.pieces(layer);
+    // Scale and rotation pivot: the layer's position, or for image layers its centre (0x082;
+    // by default the middle of the picture, as the exe's sprites).
+    double cx = 0, cy = 0;
+    if (around_center && !pieces.empty()) {
+        double l = 1e9, t = 1e9, r = -1e9, b = -1e9;
+        for (const auto& p : pieces) {
+            l = std::min(l, p.dx); t = std::min(t, p.dy);
+            r = std::max(r, p.dx + p.dw); b = std::max(b, p.dy + p.dh);
+        }
+        cx = layer.center_x == -999999 ? (l + r) / 2 : l + layer.center_x;
+        cy = layer.center_y == -999999 ? (t + b) / 2 : t + layer.center_y;
+    }
+    for (const auto& p : pieces) {
         DrawItem& item = list.add(DrawKind::Sprite);
         item.texture = texture({p.ref.archive, p.ref.file, false, p.effect});
         item.flags = DrawWorld;
         item.sx = static_cast<float>(p.sx); item.sy = static_cast<float>(p.sy);
         item.sw = static_cast<float>(p.sw); item.sh = static_cast<float>(p.sh);
-        item.x = static_cast<float>(x + p.dx * sx);
-        item.y = static_cast<float>(y + p.dy * sy);
+        item.x = static_cast<float>(x + cx + (p.dx - cx) * sx);
+        item.y = static_cast<float>(y + cy + (p.dy - cy) * sy);
         item.w = static_cast<float>(p.dw * sx);
         item.h = static_cast<float>(p.dh * sy);
         item.opacity = static_cast<float>(opacity);
         item.angle = static_cast<float>(angle);
-        item.ox = static_cast<float>(x);
-        item.oy = static_cast<float>(y);
+        item.ox = static_cast<float>(x + cx);
+        item.oy = static_cast<float>(y + cy);
     }
 }
 
@@ -1277,7 +1305,7 @@ void Game::draw_world(DrawList& list) {
         double sy = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ay, v.shake_period, true);
         draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, v.opacity.at(now_), v.angle.at(now_),
                    v.scale_x.at(now_) * turn_factor(v.yaw.at(now_)), v.scale_y.at(now_) * turn_factor(v.pitch.at(now_)),
-                   id == hovered_button_);
+                   id == hovered_button_, true);
     }
 
     // Zoom / 3D turn / offset of the whole picture (0x0b0, 0x0ff, 0x101, 0x105), before the curtain

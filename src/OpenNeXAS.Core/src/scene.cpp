@@ -162,6 +162,10 @@ void SceneState::reset() {
     stand_turns.clear();
     layer_shakes.clear();
     screen = ScreenView{};
+    menus_enabled = true;
+    cursor_hidden = false;
+    all_text_read = false;
+    stop_auto = stop_skip = false;
     images.clear();
     window_visible = false;
     clear_message();

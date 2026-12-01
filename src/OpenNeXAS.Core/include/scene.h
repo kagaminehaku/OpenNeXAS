@@ -97,6 +97,11 @@ struct ImageLayer {
     int scale_ms = 0;
     double angle = 0;   // degrees, around the layer's position (0x055 / 0x056)
     int rotate_ms = 0;
+    double rotate_from = 0; // 0x057: the angle the rotation starts at, when rotate_serial changes
+    // Centre of scale and rotation, from the layer's top-left (0x082); the exe's -999999 (also
+    // the default) is the middle of the picture.
+    int center_x = -999999, center_y = -999999;
+    int rotate_serial = 0;
     double yaw = 0, pitch = 0; // 3D turn in degrees (0x058), drawn flat: width × |cos yaw|, height × |cos pitch|
     int turn_ms = 0;
     ImageEffect effect;
@@ -184,6 +189,10 @@ public:
     int transition_rule = 0;    // RuleNN.fil for that transition, 0 = plain fade
     std::optional<ScreenShake> screen_shake;
     ScreenView screen;
+    bool menus_enabled = true;   // 0x013 / 0x014: right-click menu, bars and shortcut keys
+    bool cursor_hidden = false;  // 0x012 / 0x011
+    bool all_text_read = false;  // 0x02b / 0x02a: every line counts as read (skip goes through)
+    bool stop_auto = false, stop_skip = false; // 0x023 / 0x025, for the UI to act on and reset
     bool curtain_closed = false; // closed to black (0x0d7) until a transition opens it
 
     void clear_message();

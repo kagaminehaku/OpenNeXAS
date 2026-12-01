@@ -175,7 +175,7 @@ public partial class MainView : UserControl
     {
         if (!_cursors.TryGetValue(type, out var cursor))
         {
-            cursor = null;
+            cursor = type == 3 ? new Cursor(StandardCursorType.None) : null; // 3: hidden (0x012, endings)
             if (type is 0 or 1 && _game?.ReadFile("System", "Mouse.png") is { } data && GameCanvas.Decode(data, false) is { } sheet)
             {
                 var cell = new RenderTargetBitmap(new PixelSize(45, 45));

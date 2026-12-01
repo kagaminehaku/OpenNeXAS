@@ -545,6 +545,33 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (wait_effects(Busy::Zoom, 0, id == builtin::WaitBackgroundZoom ? 1 : 3, false, wait)) return true;
         break;
 
+    case builtin::ScaleLayer2: { // (layer, time, sx0%, sy0%, sx%, sy%, ?): always from 100% in マジこい！
+        auto it = scene_.images.find(I(0));
+        if (it != scene_.images.end()) {
+            it->second.scale_x = I(4) / 100.0;
+            it->second.scale_y = I(5) / 100.0;
+            it->second.scale_ms = time_ms(I(1));
+        }
+        break;
+    }
+    case builtin::LayerCenter: { // (layer, cx, cy), -999999 = the middle (exe 0x4499f0)
+        auto it = scene_.images.find(I(0));
+        if (it != scene_.images.end()) {
+            it->second.center_x = I(1);
+            it->second.center_y = I(2);
+        }
+        break;
+    }
+    case builtin::RotateLayerFrom: { // (layer, time, from°, to°, ?)
+        auto it = scene_.images.find(I(0));
+        if (it != scene_.images.end()) {
+            it->second.angle = I(3);
+            it->second.rotate_from = I(2);
+            it->second.rotate_ms = time_ms(I(1));
+            ++it->second.rotate_serial;
+        }
+        break;
+    }
     case builtin::ScaleLayer: {
         auto it = scene_.images.find(I(0));
         if (it != scene_.images.end()) {
@@ -571,7 +598,9 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         scene_.choices.push_back({I(0), utf32_to_utf8(MessageText::parse(S(1)).text)});
         break;
     case builtin::RunChoice:
-        if (!scene_.choices.empty()) { wait = {WaitKind::Choice, 0}; return true; }
+        // (a, b, time, c): with a time the choice runs out and returns -2, the choices kept for
+        // the script's next round (timed choices loop on it with a timer animation).
+        if (!scene_.choices.empty()) { wait = {WaitKind::Choice, I(2) > 0 ? time_ms(I(2)) : 0}; return true; }
         break;
 
     case builtin::Background:
@@ -715,6 +744,24 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         r_[0] = it == list.end() ? 0 : it->second;
         break;
     }
+    // UI state the scripts switch around endings and timed choices.
+    case builtin::ShowCursor: scene_.cursor_hidden = false; break;
+    case builtin::HideCursor: scene_.cursor_hidden = true; break;
+    case builtin::EnableMenus: scene_.menus_enabled = true; break;
+    case builtin::DisableMenus: scene_.menus_enabled = false; break;
+    case builtin::StopAuto: scene_.stop_auto = true; break;
+    case builtin::StopSkip: scene_.stop_skip = true; break;
+    case builtin::AllTextReadOn: scene_.all_text_read = true; break;
+    case builtin::AllTextReadOff: scene_.all_text_read = false; break;
+    // A skip key press jumping to a function: every call in マジこい！ is (-1, 1), which never
+    // jumps (exe 0x425d1d), so there is nothing to keep.
+    case builtin::SetSkipJump:
+    case builtin::ClearSkipJump:
+        break;
+    // 前の選択肢 points: the game layer keeps one at every choice already.
+    case builtin::SaveChoicePoint:
+    case builtin::SaveChoicePointLater:
+        break;
     case builtin::IsReplay:
         r_[0] = replay ? 1 : 0;
         break;
@@ -829,7 +876,8 @@ bool ScriptVm::message_wait(const MessageText& message, VmWait& wait) const {
 // 0x159: voice ids already carry the route letter (@vB00010001 → B00010001.ogg).
 bool ScriptVm::show_message(int face_row, const std::string& name, const std::string& text, VmWait& wait) {
     // A message is identified by its file and the statement number (op 29) before it.
-    scene_.message_was_read = !global_.read_lines.insert(program_->name + ":" + std::to_string(last_line_)).second;
+    scene_.message_was_read = !global_.read_lines.insert(program_->name + ":" + std::to_string(last_line_)).second ||
+                              scene_.all_text_read;
 
     MessageText message = MessageText::parse(text);
     if (!message.voice.empty())
