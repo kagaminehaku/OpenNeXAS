@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -143,6 +144,7 @@ private:
     int bgm_row_ = -1;
     float bgm_request_volume_ = 1;
     int auto_se_channel_ = 0;
+    std::set<std::string> se_channels_; // SE channels played, for a stop of all (-1)
     bool stop_all_audio_ = false;
     float bgm_volume_ = 0.6f, se_volume_ = 0.9f, voice_volume_ = 1;
 };

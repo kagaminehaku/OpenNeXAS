@@ -106,6 +106,7 @@ private:
     void jump_search(const ScriptProgram& prog, int from, uint32_t label_op, uint32_t label);
     bool call_builtin(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     int64_t now() const { return clock ? clock() : own_clock_; }
+    void forget_stand_motion(int slot);
     // An effect of `ms` starts on target; the script waits for it when `wait` is set.
     bool start_effect(Busy kind, int target, int type, int ms, bool wait, VmWait& out);
     // Time left of the effects on target (-1: all) of type (-1: all); finish_now forgets them.

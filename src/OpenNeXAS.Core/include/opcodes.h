@@ -74,142 +74,144 @@ constexpr uint32_t JumpFwd38 = 59;
 // an effect type, which the Wait* builtins name (ScriptVm::busy_).
 // One list, X(name, id): the constants and builtin::name() (nexas_tools opcheck) both come from it.
 #define NEXAS_BUILTINS(X) \
-    X(OpenLoadMenu, 0x003)           /* engine's own load screen */                                                                                      \
-    X(OpenConfig, 0x004)             /* engine's own settings screen */                                                                                  \
-    X(OpenCgMode, 0x005)             /* CG gallery (CGMode.dat) */                                                                                       \
-    X(OpenMusicMode, 0x006)          /* music room (MusicMode.dat / Bgm.dat) */                                                                          \
-    X(OpenReplayMode, 0x007)         /* 回想 list (ReplayMode.dat / Scene.dat) */                                                                          \
-    X(OpenEventMode, 0x008)          /* event list (EventMode.dat / Event.dat) */                                                                        \
-    X(Quit, 0x00a)                   /* (0 = immediately, 1 = from the title) — exe 0x43d7e8 */                                                          \
-    X(PlayMovie, 0x00e)              /* (file.mpg, volume, ?) — exe 0x44f440, the script waits (0x8000); Movie folder */                                 \
-    X(Wait, 0x00f)                   /* (time, 0) — exe 0x44f570 */                                                                                      \
-    X(IsReplay, 0x034)               /* () → 1 while an event plays from the 回想/event lists (0x57ee4a) — skips the CharSelect jump */                    \
-    X(GetDate, 0x02e)                /* (6 sys var indices) ← year, month, day, hour, minute, second */                                                  \
-    X(ShowImage, 0x044)              /* (layer, file, x, y, ?, effect, v1, v2, v3) */                                                                    \
-    X(ShowSpm, 0x045)                /* (layer, spm file, frame, x, y, ?) */                                                                             \
-    X(RemoveImage, 0x04e)            /* (layer | -1, 0) */                                                                                               \
-    /* Layer animations (layer, time, …, wait): the last argument set = the script waits (0x200000 + type). */                                           \
-    X(MoveLayer, 0x04f)              /* (layer, time, x, y, ?, wait) — type 1 */                                                                         \
-    X(ScaleLayer, 0x053)             /* (layer, time, sx%, sy%, ?, wait) — type 5 */                                                                     \
-    X(RotateLayer, 0x055)            /* (layer, time, angle°, ?, wait) — exe 0x4476e0, type 6 */                                                         \
-    X(SpinLayer, 0x056)              /* (layer, time, +angle°, ?, wait) — exe 0x4477f0, type 6, relative */                                              \
-    X(TurnLayer, 0x058)              /* (layer, time, yaw°, pitch°, ?, wait) — exe 0x447a20, type 8: 3D turn (sprite 0x4775b0, as 0x12e) */              \
-    X(ShakeLayer, 0x05b)             /* (layer, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x447de0, type 0xa (sprite 0x477b90, as 0x131) */ \
-    X(LayerEffect05c, 0x05c)         /* (layer, time, a, b, c, ?, wait) — exe 0x447f70, type 0xb */                                                      \
-    X(FadeLayer, 0x064)              /* (layer, time, mode, alpha 0..100, ?, wait) — exe 0x448940, type 0x10 */                                          \
-    X(RegisterButton, 0x06c)         /* (layer, ?, enabled?, 0, 1) layer becomes clickable for 0x0ab */                                                  \
-    /* Waits for a layer animation (layer, finishNow): 0 = wait, else end it at once. */                                                                 \
-    X(WaitLayer, 0x06e)              /* (layer, finishNow) — any animation of the layer */                                                               \
-    X(RemoveImage2, 0x06f)           /* (layer, 0) */                                                                                                    \
-    X(WaitLayerScale, 0x073)         /* (layer, finishNow) — type 5 */                                                                                   \
-    X(WaitLayerRotate, 0x074)        /* (layer, finishNow) — type 6 */                                                                                   \
-    X(WaitLayerFade, 0x07e)          /* (layer, finishNow) — type 0x10 */                                                                                \
-    X(SetSpmFrame, 0x084)            /* (layer, frame, -1) */                                                                                            \
-    X(LayerExists, 0x08e)            /* (layer) → 1 if the image layer exists */                                                                         \
-    X(AddChoice, 0x0a8)              /* (value, text, 0) */                                                                                              \
-    X(RunChoice, 0x0a9)              /* (...) → chosen value */                                                                                          \
-    X(WaitButton, 0x0ab)             /* (...) → layer id of the clicked button, negative on cancel */                                                    \
-    X(Background, 0x0ae)             /* (Visual.dat row, effect, v1, v2, v3) */                                                                          \
-    /* The background sprite (0x64110c, made again by every 0x0ae): zoom and effects (0x100), waited for by 0x0b5 / 0x0b7. */                            \
-    X(ClearBackground, 0x0af)        /* () — exe 0x450310: frees the background sprite, background row (0x632280) = -1 */                                \
-    X(BackgroundZoom, 0x0b0)         /* (time, sx%, sy%, cx, cy, wait) — exe 0x450340, type 1; cx/cy -999999 = the middle */                             \
-    X(BackgroundEffect0b2, 0x0b2)    /* (time, a, wait) — exe 0x450510, type 3 */                                                                        \
-    X(WaitBackgroundZoom, 0x0b5)     /* () — type 1 */                                                                                                   \
-    X(WaitBackgroundEffect0b2, 0x0b7) /* () — type 3 */                                                                                                  \
-    /* Screen transitions (time, …, noWait), 0x80 type 0: noWait 0 = the script waits. */                                                                \
-    /* Opening to the new picture: 0x0ba 0x0bc 0x0c0 0x0c3 0x0cf 0x0d6 0x0dc 0x0e0-0x0e5 0x0e7 0x0eb 0x0ed; */                                           \
-    /* closing to black (0x6311b8 = 1): 0x0bb 0x0c4 0x0d0 0x0d7 0x0e8 0x0ec 0x0ee. */                                                                    \
-    /* 0x0d6/0x0d7 and 0x0e2-0x0e5 (time, rule, noWait) use Rule%02d.fil; 0x0e0/0x0e1 are (time, noWait). */                                             \
-    X(Transition0ba, 0x0ba)          /* (time, noWait) */                                                                                                \
-    X(Transition0bb, 0x0bb)          /* (time, noWait) */                                                                                                \
-    X(Transition0bc, 0x0bc)          /* (time, noWait) — exe 0x444570 */                                                                                 \
-    X(Transition0c0, 0x0c0)          /* (time, noWait) */                                                                                                \
-    X(Transition0c3, 0x0c3)          /* (time, sx%, sy%, cx, cy, noWait) — exe 0x4447d0 */                                                               \
-    X(Transition0c4, 0x0c4)          /* (time, sx%, sy%, cx, cy, noWait) — exe 0x444820, closes */                                                       \
-    X(Transition0cf, 0x0cf)          /* (time, noWait) — exe 0x444c10 */                                                                                 \
-    X(Transition0d0, 0x0d0)          /* (time, noWait) — exe 0x444c50, closes */                                                                         \
-    X(WipeIn, 0x0d6)                 /* (time, rule, noWait) */                                                                                          \
-    X(WipeOut, 0x0d7)                /* (time, rule, noWait) */                                                                                          \
-    X(Transition0dc, 0x0dc)          /* (time, a, b, noWait) — exe 0x444f70 */                                                                           \
-    X(TransitionE0, 0x0e0)           /* (time, noWait) */                                                                                                \
-    X(TransitionE1, 0x0e1)           /* (time, noWait) */                                                                                                \
-    X(TransitionE2, 0x0e2)           /* (time, rule, noWait) */                                                                                          \
-    X(TransitionE3, 0x0e3)           /* (time, rule, noWait) */                                                                                          \
-    X(TransitionE4, 0x0e4)           /* (time, rule, noWait) */                                                                                          \
-    X(TransitionE5, 0x0e5)           /* (time, rule, noWait) */                                                                                          \
-    X(Transition0e7, 0x0e7)          /* (time, a, noWait) — exe 0x445250 */                                                                              \
-    X(Transition0e8, 0x0e8)          /* (time, a, noWait) — exe 0x445290, closes */                                                                      \
-    X(Transition0eb, 0x0eb)          /* (time, a, b, noWait) — exe 0x445350 */                                                                           \
-    X(Transition0ec, 0x0ec)          /* (time, a, b, noWait) — exe 0x445390, closes */                                                                   \
-    X(Transition0ed, 0x0ed)          /* (time, a, b, noWait) — exe 0x4453e0 */                                                                           \
-    X(Transition0ee, 0x0ee)          /* (time, a, b, noWait) — exe 0x445420, closes */                                                                   \
-    X(WaitTransition, 0x0f0)         /* () — waits for the screen transition (0x80 type 0) */                                                            \
-    /* Screen effects (time, …, wait), 0x80 + type: the last argument set = the script waits. */                                                         \
-    X(BackgroundEffect0f2, 0x0f2)    /* (time, value, wait) — exe 0x443560 (background sprite), type 1 */                                                \
-    X(ScreenShake, 0x0f5)            /* (time, ampX, ampY, period, wait) — exe 0x443f70, type 2 */                                                       \
-    X(ScreenEffect0f6, 0x0f6)        /* (time, a, b, c, wait) — exe 0x444000, type 3 */                                                                  \
-    X(ScreenShake0f8, 0x0f8)         /* (time, ampX, ampY, period, wait) — exe 0x444080, type 5; drawn as 0x0f5 */                                       \
-    X(ScreenEffect0fc, 0x0fc)        /* (time, a, b, c, d, wait) — exe 0x444100, type 9 */                                                               \
-    X(ScreenZoom0ff, 0x0ff)          /* (time, sx%, sy%, cx, cy, wait) — exe 0x4441a0 → 0x434ac0, type 0xc */                                            \
-    X(ScreenTurn, 0x101)             /* (time, yaw°, pitch°, wait) — exe 0x444260 → 0x434fa0, type 0xe */                                                \
-    X(ScreenEffect102, 0x102)        /* (time, a, wait) — exe 0x4442d0, type 0xf */                                                                      \
-    X(ScreenScroll, 0x105)           /* (time, x, y, wait) — exe 0x4354c0, type 0x10: offset of the whole picture */                                     \
-    X(WaitBackgroundEffect0f2, 0x10b) /* () — type 1 (0x0f2) */                                                                                          \
-    X(WaitScreenEffect3, 0x10d)      /* () — type 3 (0x0f6) */                                                                                           \
-    X(WaitScreenZoom0ff, 0x116)      /* () — type 0xc (0x0ff) */                                                                                         \
-    X(WaitScreenScroll, 0x11a)       /* () — type 0x10 (0x105) */                                                                                        \
-    /* Stands: show/hide (…, noWait) wait when noWait is 0; motions (…, wait) when the last */                                                           \
-    /* argument is set (0x200 + type). 0x13c/0x140/0x142/0x144 (slot | -1, finishNow) wait for them. */                                                  \
-    X(ShowStand, 0x120)              /* (slot, row, ?, time, noWait, effect, v1, v2, v3) — exe 0x44b1e0 */                                               \
-    X(ShowStandEx, 0x121)            /* (slot, row, x, y, opacity%, ?, time, noWait, effect, v1, v2, v3) */                                              \
-    X(HideStand, 0x122)              /* (slot | -1, ?, time, noWait) — exe 0x44b610 */                                                                   \
-    X(MoveStand, 0x123)              /* (fromSlot, toSlot, ...) */                                                                                       \
-    /* (slot, easing<<16 | time, dx, dy, wait, ?) — exe 0x44bfe0: offset from StandPos, type 1, */                                                       \
-    /* easing 0x10000 accelerate / 0x20000 decelerate, time 0 = instant. */                                                                              \
-    X(OffsetStand, 0x127)                                                                                                                                \
-    X(RotateStand, 0x12b)            /* (slot, time, angle°, ?, wait) — exe 0x44c480, type 4 */                                                          \
-    X(TurnStand, 0x12e)              /* (slot, time, yaw°, pitch°, ?, wait) — exe 0x44c810, type 6: 3D turn (sprite 0x4775b0) */                         \
-    X(ShakeStand, 0x131)             /* (slot, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x44cc30, type 8 */                                \
-    X(StandEffect134, 0x134)         /* (slot, time, a, b, c, ?, wait) — exe 0x44d060, type 0xa */                                                       \
-    X(StandEffect139, 0x139)         /* (slot, time, … 11 args, wait) — exe 0x44d6f0, type 0xd */                                                        \
-    X(FadeStand, 0x13a)              /* (slot, time, mode, alpha 0..100, ?, wait) — exe 0x44d970, type 0xe (sprite 0x478530, as 0x064) */                \
-    X(WaitStand, 0x13c)              /* (slot | -1, finishNow) — any motion of the stand */                                                              \
-    X(WaitStandRotate, 0x140)        /* (slot, finishNow) — type 4 (0x12b) */                                                                            \
-    X(WaitStandTurn, 0x142)          /* (slot, finishNow) — type 6 (0x12e) */                                                                            \
-    X(WaitStandShake, 0x144)         /* (slot, finishNow) — type 8 (0x131) */                                                                            \
-    X(MessageWindow, 0x157)          /* (visible, 0) */                                                                                                  \
-    X(ClearMessage, 0x158)           /* (0) */                                                                                                           \
-    X(Message, 0x159)                /* (char, Stand.dat row for face | -1, name, text) */                                                               \
-    X(AppendMessage, 0x15a)          /* (text) — more text in the same window (exe 0x445900) */                                                          \
-    X(SetSysVar, 0x15e)              /* (index, value) — play-through state shared by all files */                                                       \
-    X(GetSysVar, 0x15f)              /* (index) → value */                                                                                               \
-    X(SetFlag, 0x160)                /* (index, ?, value) — global flags (unlocks), kept across saves */                                                 \
-    X(GetFlag, 0x161)                /* (index) → value */                                                                                               \
-    /* Four global lists (exe arrays 0x64b474, 0x64b4a4, 0x64b48c, 0x64b51c): set (index, value, save) */                                                \
-    /* writes the system data when save is set; get (index) → value. 0x168 is indexed by Event.dat row. */                                               \
-    X(SetGlobalList162, 0x162)                                                                                                                           \
-    X(GetGlobalList162, 0x163)                                                                                                                           \
-    X(SetGlobalList164, 0x164)                                                                                                                           \
-    X(GetGlobalList164, 0x165)                                                                                                                           \
-    X(SetGlobalList166, 0x166)                                                                                                                           \
-    X(GetGlobalList166, 0x167)                                                                                                                           \
-    X(SetEventSeen, 0x168)           /* (Event.dat row, value, save) */                                                                                  \
-    X(GetEventSeen, 0x169)           /* (Event.dat row) → value */                                                                                       \
-    X(JumpFile, 0x16a)               /* (file, function, ...) */                                                                                         \
-    X(CallLocal, 0x16c)              /* (function, params...) */                                                                                         \
-    X(CallFile, 0x16d)               /* (file, function, params...) — Effect.bin */                                                                      \
-    X(CallLocal2, 0x16e)             /* like 0x16c */                                                                                                    \
-    X(PlaySe, 0x174)                 /* (name, volume, ?, 100, loop) */                                                                                  \
-    X(PlaySeChannel, 0x175)          /* (channel, name, volume, ?, 100, loop) */                                                                         \
-    X(PlaySeChannelEx, 0x176)        /* (channel, name, volume, ?, ?, ?, ?, loop) — exe 0x44ab40 */                                                      \
-    X(StopSe, 0x177)                 /* (channel | -1, fade, 0) — exe 0x44ac80 */                                                                        \
-    /* Clears the channel record as 0x177 does and calls the sound's method +0x2c, without freeing it: */                                                \
-    /* stop or end of loop, not told apart yet (exe 0x44ad80). 0x17c waits for the channel (0x1000). */                                                  \
-    X(ReleaseSe, 0x17b)              /* (channel | -1) */                                                                                                \
-    X(WaitSe, 0x17c)                 /* (channel | -1) — exe 0x44adc0 */                                                                                 \
-    X(PlayBgmNow, 0x17e)             /* (Bgm.dat row, volume, 0, 100, 0) — no fade */                                                                    \
-    X(PlayBgm, 0x180)                /* (Bgm.dat row, fade, volume, ...) */                                                                              \
-    X(StopBgm, 0x182)                /* (fade, 0) */                                                                                                     \
+    X(OpenLoadMenu, 0x003)           /* engine's own load screen */                                                                                            \
+    X(OpenConfig, 0x004)             /* engine's own settings screen */                                                                                        \
+    X(OpenCgMode, 0x005)             /* CG gallery (CGMode.dat) */                                                                                             \
+    X(OpenMusicMode, 0x006)          /* music room (MusicMode.dat / Bgm.dat) */                                                                                \
+    X(OpenReplayMode, 0x007)         /* 回想 list (ReplayMode.dat / Scene.dat) */                                                                                \
+    X(OpenEventMode, 0x008)          /* event list (EventMode.dat / Event.dat) */                                                                              \
+    X(Quit, 0x00a)                   /* (0 = immediately, 1 = from the title) — exe 0x43d7e8 */                                                                \
+    X(PlayMovie, 0x00e)              /* (file.mpg, volume, ?) — exe 0x44f440, the script waits (0x8000); Movie folder */                                       \
+    X(Wait, 0x00f)                   /* (time, 0) — exe 0x44f570 */                                                                                            \
+    X(IsReplay, 0x034)               /* () → 1 while an event plays from the 回想/event lists (0x57ee4a) — skips the CharSelect jump */                          \
+    X(GetDate, 0x02e)                /* (6 sys var indices) ← year, month, day, hour, minute, second */                                                        \
+    X(ShowImage, 0x044)              /* (layer, file, x, y, ?, effect, v1, v2, v3) */                                                                          \
+    X(ShowSpm, 0x045)                /* (layer, spm file, frame, x, y, ?) */                                                                                   \
+    X(RemoveImage, 0x04e)            /* (layer | -1, 0) */                                                                                                     \
+    /* Layer animations (layer, time, …, wait): the last argument set = the script waits (0x200000 + type). */                                                 \
+    X(MoveLayer, 0x04f)              /* (layer, time, x, y, ?, wait) — type 1 */                                                                               \
+    X(ScaleLayer, 0x053)             /* (layer, time, sx%, sy%, ?, wait) — type 5 */                                                                           \
+    X(RotateLayer, 0x055)            /* (layer, time, angle°, ?, wait) — exe 0x4476e0, type 6 */                                                               \
+    X(SpinLayer, 0x056)              /* (layer, time, +angle°, ?, wait) — exe 0x4477f0, type 6, relative */                                                    \
+    X(TurnLayer, 0x058)              /* (layer, time, yaw°, pitch°, ?, wait) — exe 0x447a20, type 8: 3D turn (sprite 0x4775b0, as 0x12e) */                    \
+    X(ShakeLayer, 0x05b)             /* (layer, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x447de0, type 0xa (sprite 0x477b90, as 0x131) */       \
+    X(LayerEffect05c, 0x05c)         /* (layer, time, a, b, c, ?, wait) — exe 0x447f70, type 0xb */                                                            \
+    X(FadeLayer, 0x064)              /* (layer, time, mode, alpha 0..100, ?, wait) — exe 0x448940, type 0x10 */                                                \
+    X(RegisterButton, 0x06c)         /* (layer, ?, enabled?, 0, 1) layer becomes clickable for 0x0ab */                                                        \
+    /* Waits for a layer animation (layer, finishNow): 0 = wait, else end it at once. */                                                                       \
+    X(WaitLayer, 0x06e)              /* (layer, finishNow) — any animation of the layer */                                                                     \
+    X(RemoveImage2, 0x06f)           /* (layer, 0) */                                                                                                          \
+    X(WaitLayerScale, 0x073)         /* (layer, finishNow) — type 5 */                                                                                         \
+    X(WaitLayerRotate, 0x074)        /* (layer, finishNow) — type 6 */                                                                                         \
+    X(WaitLayerFade, 0x07e)          /* (layer, finishNow) — type 0x10 */                                                                                      \
+    X(SetSpmFrame, 0x084)            /* (layer, frame, -1) */                                                                                                  \
+    X(LayerExists, 0x08e)            /* (layer) → 1 if the image layer exists */                                                                               \
+    X(AddChoice, 0x0a8)              /* (value, text, 0) */                                                                                                    \
+    X(RunChoice, 0x0a9)              /* (...) → chosen value */                                                                                                \
+    X(WaitButton, 0x0ab)             /* (...) → layer id of the clicked button, negative on cancel */                                                          \
+    X(Background, 0x0ae)             /* (Visual.dat row, effect, v1, v2, v3) */                                                                                \
+    /* The background sprite (0x64110c, made again by every 0x0ae): zoom and effects (0x100), waited for by 0x0b5 / 0x0b7. */                                  \
+    X(ClearBackground, 0x0af)        /* () — exe 0x450310: frees the background sprite, background row (0x632280) = -1 */                                      \
+    X(BackgroundZoom, 0x0b0)         /* (time, sx%, sy%, cx, cy, wait) — exe 0x450340, type 1; cx/cy -999999 = the middle */                                   \
+    X(BackgroundEffect0b2, 0x0b2)    /* (time, a, wait) — exe 0x450510, type 3 */                                                                              \
+    X(WaitBackgroundZoom, 0x0b5)     /* () — type 1 */                                                                                                         \
+    X(WaitBackgroundEffect0b2, 0x0b7) /* () — type 3 */                                                                                                        \
+    /* Screen transitions (time, …, noWait), 0x80 type 0: noWait 0 = the script waits. */                                                                      \
+    /* Opening to the new picture: 0x0ba 0x0bc 0x0c0 0x0c3 0x0cf 0x0d6 0x0dc 0x0e0-0x0e5 0x0e7 0x0eb 0x0ed; */                                                 \
+    /* closing to black (0x6311b8 = 1): 0x0bb 0x0c4 0x0d0 0x0d7 0x0e8 0x0ec 0x0ee. */                                                                          \
+    /* 0x0d6/0x0d7 and 0x0e2-0x0e5 (time, rule, noWait) use Rule%02d.fil; 0x0e0/0x0e1 are (time, noWait). */                                                   \
+    X(Transition0ba, 0x0ba)          /* (time, noWait) */                                                                                                      \
+    X(Transition0bb, 0x0bb)          /* (time, noWait) */                                                                                                      \
+    X(Transition0bc, 0x0bc)          /* (time, noWait) — exe 0x444570 */                                                                                       \
+    X(Transition0c0, 0x0c0)          /* (time, noWait) */                                                                                                      \
+    X(Transition0c3, 0x0c3)          /* (time, sx%, sy%, cx, cy, noWait) — exe 0x4447d0 */                                                                     \
+    X(Transition0c4, 0x0c4)          /* (time, sx%, sy%, cx, cy, noWait) — exe 0x444820, closes */                                                             \
+    X(Transition0cf, 0x0cf)          /* (time, noWait) — exe 0x444c10 */                                                                                       \
+    X(Transition0d0, 0x0d0)          /* (time, noWait) — exe 0x444c50, closes */                                                                               \
+    X(WipeIn, 0x0d6)                 /* (time, rule, noWait) */                                                                                                \
+    X(WipeOut, 0x0d7)                /* (time, rule, noWait) */                                                                                                \
+    X(Transition0dc, 0x0dc)          /* (time, a, b, noWait) — exe 0x444f70 */                                                                                 \
+    X(TransitionE0, 0x0e0)           /* (time, noWait) */                                                                                                      \
+    X(TransitionE1, 0x0e1)           /* (time, noWait) */                                                                                                      \
+    X(TransitionE2, 0x0e2)           /* (time, rule, noWait) */                                                                                                \
+    X(TransitionE3, 0x0e3)           /* (time, rule, noWait) */                                                                                                \
+    X(TransitionE4, 0x0e4)           /* (time, rule, noWait) */                                                                                                \
+    X(TransitionE5, 0x0e5)           /* (time, rule, noWait) */                                                                                                \
+    X(Transition0e7, 0x0e7)          /* (time, a, noWait) — exe 0x445250 */                                                                                    \
+    X(Transition0e8, 0x0e8)          /* (time, a, noWait) — exe 0x445290, closes */                                                                            \
+    X(Transition0eb, 0x0eb)          /* (time, a, b, noWait) — exe 0x445350 */                                                                                 \
+    X(Transition0ec, 0x0ec)          /* (time, a, b, noWait) — exe 0x445390, closes */                                                                         \
+    X(Transition0ed, 0x0ed)          /* (time, a, b, noWait) — exe 0x4453e0 */                                                                                 \
+    X(Transition0ee, 0x0ee)          /* (time, a, b, noWait) — exe 0x445420, closes */                                                                         \
+    X(WaitTransition, 0x0f0)         /* () — waits for the screen transition (0x80 type 0) */                                                                  \
+    /* Screen effects (time, …, wait), 0x80 + type: the last argument set = the script waits. */                                                               \
+    X(BackgroundEffect0f2, 0x0f2)    /* (time, value, wait) — exe 0x443560 (background sprite), type 1 */                                                      \
+    X(ScreenShake, 0x0f5)            /* (time, ampX, ampY, period, wait) — exe 0x443f70, type 2 */                                                             \
+    X(ScreenEffect0f6, 0x0f6)        /* (time, a, b, c, wait) — exe 0x444000, type 3 */                                                                        \
+    X(ScreenShake0f8, 0x0f8)         /* (time, ampX, ampY, period, wait) — exe 0x444080, type 5; drawn as 0x0f5 */                                             \
+    X(ScreenEffect0fc, 0x0fc)        /* (time, a, b, c, d, wait) — exe 0x444100, type 9 */                                                                     \
+    X(ScreenZoom0ff, 0x0ff)          /* (time, sx%, sy%, cx, cy, wait) — exe 0x4441a0 → 0x434ac0, type 0xc */                                                  \
+    X(ScreenTurn, 0x101)             /* (time, yaw°, pitch°, wait) — exe 0x444260 → 0x434fa0, type 0xe */                                                      \
+    X(ScreenEffect102, 0x102)        /* (time, a, wait) — exe 0x4442d0, type 0xf */                                                                            \
+    X(ScreenScroll, 0x105)           /* (time, x, y, wait) — exe 0x4354c0, type 0x10: offset of the whole picture */                                           \
+    X(WaitBackgroundEffect0f2, 0x10b) /* () — type 1 (0x0f2) */                                                                                                \
+    X(WaitScreenEffect3, 0x10d)      /* () — type 3 (0x0f6) */                                                                                                 \
+    X(WaitScreenZoom0ff, 0x116)      /* () — type 0xc (0x0ff) */                                                                                               \
+    X(WaitScreenScroll, 0x11a)       /* () — type 0x10 (0x105) */                                                                                              \
+    /* Stands: show/hide (…, noWait) wait when noWait is 0; motions (…, wait) when the last */                                                                 \
+    /* argument is set (0x200 + type). 0x13c/0x140/0x142/0x144 (slot | -1, finishNow) wait for them. */                                                        \
+    X(ShowStand, 0x120)              /* (slot, row, ?, time, noWait, effect, v1, v2, v3) — exe 0x44b1e0 */                                                     \
+    X(ShowStandEx, 0x121)            /* (slot, row, x, y, opacity%, ?, time, noWait, effect, v1, v2, v3) */                                                    \
+    X(HideStand, 0x122)              /* (slot | -1, ?, time, noWait) — exe 0x44b610 */                                                                         \
+    X(MoveStand, 0x123)              /* (fromSlot, toSlot, ...) */                                                                                             \
+    X(EraseStand, 0x126)             /* (slot | -1, finishFirst) — exe 0x44be50: the stand record row = -1, its sprite freed at once (no fade) */              \
+    /* (slot, easing<<16 | time, dx, dy, wait, ?) — exe 0x44bfe0: offset from StandPos, type 1, */                                                             \
+    /* easing 0x10000 accelerate / 0x20000 decelerate, time 0 = instant. */                                                                                    \
+    X(OffsetStand, 0x127)                                                                                                                                      \
+    X(RotateStand, 0x12b)            /* (slot, time, angle°, ?, wait) — exe 0x44c480, type 4 */                                                                \
+    X(TurnStand, 0x12e)              /* (slot, time, yaw°, pitch°, ?, wait) — exe 0x44c810, type 6: 3D turn (sprite 0x4775b0) */                               \
+    X(ShakeStand, 0x131)             /* (slot, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x44cc30, type 8 */                                      \
+    X(StandEffect134, 0x134)         /* (slot, time, a, b, c, ?, wait) — exe 0x44d060, type 0xa */                                                             \
+    X(StandEffect139, 0x139)         /* (slot, time, … 11 args, wait) — exe 0x44d6f0, type 0xd */                                                              \
+    X(FadeStand, 0x13a)              /* (slot, time, mode, alpha 0..100, ?, wait) — exe 0x44d970, type 0xe (sprite 0x478530, as 0x064) */                      \
+    X(WaitStand, 0x13c)              /* (slot | -1, finishNow) — any motion of the stand */                                                                    \
+    X(WaitStandRotate, 0x140)        /* (slot, finishNow) — type 4 (0x12b) */                                                                                  \
+    X(WaitStandTurn, 0x142)          /* (slot, finishNow) — type 6 (0x12e) */                                                                                  \
+    X(WaitStandShake, 0x144)         /* (slot, finishNow) — type 8 (0x131) */                                                                                  \
+    X(MessageWindow, 0x157)          /* (visible, 0) */                                                                                                        \
+    X(ClearMessage, 0x158)           /* (0) */                                                                                                                 \
+    X(Message, 0x159)                /* (char, Stand.dat row for face | -1, name, text) */                                                                     \
+    X(AppendMessage, 0x15a)          /* (text) — more text in the same window (exe 0x445900) */                                                                \
+    X(SetSysVar, 0x15e)              /* (index, value) — play-through state shared by all files */                                                             \
+    X(GetSysVar, 0x15f)              /* (index) → value */                                                                                                     \
+    X(SetFlag, 0x160)                /* (index, ?, value) — global flags (unlocks), kept across saves */                                                       \
+    X(GetFlag, 0x161)                /* (index) → value */                                                                                                     \
+    /* Four global lists (exe arrays 0x64b474, 0x64b4a4, 0x64b48c, 0x64b51c): set (index, value, save) */                                                      \
+    /* writes the system data when save is set; get (index) → value. 0x168 is indexed by Event.dat row. */                                                     \
+    X(SetGlobalList162, 0x162)                                                                                                                                 \
+    X(GetGlobalList162, 0x163)                                                                                                                                 \
+    X(SetGlobalList164, 0x164)                                                                                                                                 \
+    X(GetGlobalList164, 0x165)                                                                                                                                 \
+    X(SetGlobalList166, 0x166)                                                                                                                                 \
+    X(GetGlobalList166, 0x167)                                                                                                                                 \
+    X(SetEventSeen, 0x168)           /* (Event.dat row, value, save) */                                                                                        \
+    X(GetEventSeen, 0x169)           /* (Event.dat row) → value */                                                                                             \
+    X(JumpFile, 0x16a)               /* (file, function, ...) */                                                                                               \
+    X(CallLocal, 0x16c)              /* (function, params...) */                                                                                               \
+    X(CallFile, 0x16d)               /* (file, function, params...) — Effect.bin */                                                                            \
+    X(CallLocal2, 0x16e)             /* like 0x16c */                                                                                                          \
+    X(ReturnFile, 0x16f)             /* () — exe 0x44a770: back to the file and place that called this one with 0x16d (record stack 0x62dfb8, top 0x632270) */ \
+    X(PlaySe, 0x174)                 /* (name, volume, ?, 100, loop) */                                                                                        \
+    X(PlaySeChannel, 0x175)          /* (channel, name, volume, ?, 100, loop) */                                                                               \
+    X(PlaySeChannelEx, 0x176)        /* (channel, name, volume, ?, ?, ?, ?, loop) — exe 0x44ab40 */                                                            \
+    X(StopSe, 0x177)                 /* (channel | -1, fade, 0) — exe 0x44ac80 */                                                                              \
+    X(StopSeNow, 0x17b)              /* (channel | -1) — exe 0x44ad80: clears the channel record, releases the sound (method +0x2c, as 0x18e for BGM) */       \
+    X(WaitSe, 0x17c)                 /* (channel | -1) — exe 0x44adc0: the script waits until the channel stops (0x1000) */                                    \
+    X(PlayBgmNow, 0x17e)             /* (Bgm.dat row, volume, 0, 100, 0) — no fade */                                                                          \
+    X(PlayBgm, 0x180)                /* (Bgm.dat row, fade, volume, ...) */                                                                                    \
+    X(StopBgm, 0x182)                /* (fade, 0) */                                                                                                           \
+    X(FadeBgmVolume, 0x184)          /* (time, volume) — exe 0x41c940 on the BGM object 0x64092c */                                                            \
+    X(StopBgmNow, 0x18e)             /* () — exe 0x440c17: releases the BGM object 0x64092c */                                                                 \
     /* end of the list */
 
 namespace builtin {

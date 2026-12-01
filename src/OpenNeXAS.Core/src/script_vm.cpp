@@ -288,6 +288,18 @@ bool ScriptVm::return_from_function() {
     return false;
 }
 
+// A stand removed or shown anew: the exe frees or makes its sprite, so rotations and 3D turns
+// of that slot (-1: all slots) do not carry over.
+void ScriptVm::forget_stand_motion(int slot) {
+    if (slot < 0) {
+        scene_.stand_rotations.clear();
+        scene_.stand_turns.clear();
+    } else {
+        scene_.stand_rotations.erase(slot);
+        scene_.stand_turns.erase(slot);
+    }
+}
+
 bool ScriptVm::start_effect(Busy kind, int target, int type, int ms, bool wait, VmWait& out) {
     auto key = std::make_tuple(static_cast<int>(kind), target, type);
     if (ms <= 0) {
@@ -578,8 +590,10 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         int ms = time_ms(ex ? I(6) : I(3));
         bool no_wait = (ex ? I(7) : I(4)) != 0;
         // A stand entering an empty slot starts at the given offset (0x120: none).
-        if (!scene_.stands.count(slot))
+        if (!scene_.stands.count(slot)) {
             scene_.stand_offsets[slot] = StandOffset{ex ? I(2) : 0, ex ? I(3) : 0, 0, 0};
+            forget_stand_motion(slot); // a new sprite: not rotated or turned
+        }
         double opacity = ex ? std::clamp(I(4), 0, 100) / 100.0 : 1.0;
         ImageEffect effect = effect_args(ex ? 8 : 5);
         // A stand without an effect takes the background's when it carries 0x40000 (0x422779).
@@ -593,6 +607,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         int ms = time_ms(I(2));
         if (I(0) < 0) scene_.stands.clear();
         else scene_.stands.erase(I(0));
+        forget_stand_motion(I(0));
         scene_.stand_hide_ms = ms;
         if (start_effect(Busy::Stand, I(0), 0, ms, I(3) == 0, wait)) return true;
         break;
@@ -647,9 +662,25 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
             scene_.stands.erase(it);
             moved.slot = I(1);
             scene_.stands[I(1)] = moved;
+            // the sprite keeps its rotation and turn in the new slot
+            forget_stand_motion(I(1));
+            if (auto r = scene_.stand_rotations.find(I(0)); r != scene_.stand_rotations.end()) {
+                scene_.stand_rotations[I(1)] = r->second;
+                scene_.stand_rotations.erase(r);
+            }
+            if (auto t = scene_.stand_turns.find(I(0)); t != scene_.stand_turns.end()) {
+                scene_.stand_turns[I(1)] = t->second;
+                scene_.stand_turns.erase(t);
+            }
         }
         break;
     }
+    case builtin::EraseStand: // at once, no fade
+        if (I(0) < 0) scene_.stands.clear();
+        else scene_.stands.erase(I(0));
+        forget_stand_motion(I(0));
+        scene_.stand_hide_ms = 0;
+        break;
 
     case builtin::MessageWindow:
         scene_.window_visible = I(0) != 0;
@@ -743,6 +774,16 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::CallFile:
         if (const ScriptProgram* other = loader_(S(0))) call_function(other, I(1), args, 2);
         break;
+    case builtin::ReturnFile: {
+        // Back to the file that called this one with 0x16d, leaving the local calls made in
+        // this file; nothing when no other file called it (exe: no record at 0x632270).
+        size_t k = calls_.size();
+        while (k > 0 && calls_[k - 1].program == program_) --k;
+        if (k == 0) break;
+        calls_.resize(k);
+        return_from_function();
+        break;
+    }
 
     case builtin::PlaySe:
         scene_.pending_audio.push_back({AudioKind::Se, -1, true, S(0), I(1), I(4) != 0, 0});
@@ -758,6 +799,12 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     case builtin::PlayBgm: // (Bgm.dat row, fade ms, volume, ...)
         scene_.pending_audio.push_back({AudioKind::Bgm, I(0), true, "", I(2), true, I(1)});
+        break;
+    case builtin::StopSeNow: // (channel | -1)
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 100, false, 0});
+        break;
+    case builtin::StopBgmNow:
+        scene_.pending_audio.push_back({AudioKind::Bgm, -1, false, "", 100, false, 0});
         break;
     case builtin::PlayBgmNow:
         scene_.pending_audio.push_back({AudioKind::Bgm, I(0), true, "", I(1), false, 0});

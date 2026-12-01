@@ -804,14 +804,22 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
             break;
         case AudioKind::Se: {
             if (!request.has_name) {
-                stop("se" + std::to_string(request.channel), request.fade_ms);
+                if (request.channel >= 0) {
+                    stop("se" + std::to_string(request.channel), request.fade_ms);
+                } else { // -1: every channel (exe 0x44ac80 / 0x44ad80)
+                    for (const auto& name : se_channels_) stop(name, request.fade_ms);
+                    se_channels_.clear();
+                }
                 break;
             }
             if (skipping && !request.loop) break;
             std::string channel = request.channel >= 0 ? "se" + std::to_string(request.channel)
                                                        : "se-auto" + std::to_string(auto_se_channel_++ % 8);
             AssetRef ref = audio_file(request);
-            if (ref.valid()) play(channel, ref, volume * se_volume_, request.loop, 0);
+            if (ref.valid()) {
+                play(channel, ref, volume * se_volume_, request.loop, 0);
+                se_channels_.insert(channel);
+            }
             break;
         }
         case AudioKind::Voice: {
