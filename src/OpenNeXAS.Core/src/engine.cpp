@@ -102,6 +102,10 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
     }
     if (archives_.empty()) return false;
 
+    std::vector<std::string> archive_names;
+    for (const auto& [name, arc] : archives_) archive_names.push_back(name);
+    profile_ = GameProfile::detect(game_dir, [this](const std::string& n) { return read_any(n); }, archive_names);
+
     visual_ = load_table("Visual.dat");
     stand_ = load_table("Stand.dat");
     stand_pos_ = load_table("StandPos.dat");
@@ -123,6 +127,7 @@ void Engine::close() {
     rules_.clear();
     visual_.reset(); stand_.reset(); stand_pos_.reset(); bgm_.reset(); event_table_.reset(); buttons_.reset();
     archives_.clear();
+    profile_ = GameProfile();
     bgm_row_ = -1;
     game_dir_.clear();
 }
@@ -133,6 +138,20 @@ std::optional<std::vector<uint8_t>> Engine::read_file(const std::string& archive
     auto e = arc->second.by_name.find(lower_ascii(name));
     if (e == arc->second.by_name.end()) return std::nullopt;
     return arc->second.pac->read_entry(*e->second);
+}
+
+std::optional<std::vector<uint8_t>> Engine::read_any(const std::string& name) const {
+    std::string key = lower_ascii(name);
+    for (const auto& [arc_name, arc] : archives_) {
+        auto e = arc.by_name.find(key);
+        if (e != arc.by_name.end()) return arc.pac->read_entry(*e->second);
+    }
+    for (const auto& [arc_name, arc] : archives_)
+        for (const auto& [entry, e] : arc.by_name)
+            if (entry.size() > key.size() && entry.compare(entry.size() - key.size(), key.size(), key) == 0 &&
+                (entry[entry.size() - key.size() - 1] == '/' || entry[entry.size() - key.size() - 1] == '\\'))
+                return arc.pac->read_entry(*e);
+    return std::nullopt;
 }
 
 AssetRef Engine::find(const std::string& name, std::initializer_list<const char*> archives) const {

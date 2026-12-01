@@ -10,6 +10,11 @@
 
 namespace nexas {
 
+static std::string lower_ascii(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(c < 0x80 ? std::tolower(c) : c); });
+    return s;
+}
+
 // --- Tween ---
 
 double Tween::at(int64_t now) const {
@@ -88,12 +93,31 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     textures_.clear();
     texture_ids_.clear();
     frame_pieces_.clear();
-    if (!engine_.open(game_dir, save_dir)) return false;
+    open_error_.clear();
+    if (!engine_.open(game_dir, save_dir)) {
+        open_error_ = "No .pac archives found in " + game_dir;
+        return false;
+    }
+    const GameProfile& profile = engine_.profile();
+    if (!profile.playable()) {
+        open_error_ = "This game is NeXAS generation \"" + std::string(generation_name(profile.generation)) +
+                      "\"; OpenNeXAS plays the Majikoi generation (2009 on) only so far.";
+        for (const auto& note : profile.notes) open_error_ += "\n" + note;
+        engine_.close();
+        return false;
+    }
     apply_settings();
 
-    // System.bin function 0 is the game's boot script: logo, then its own title menu.
+    // The boot script System.dat names (System.bin function 0: logo, then the game's own title menu).
     Json names = engine_.script_names();
     std::string first;
+    for (const auto& n : names.items()) {
+        if (lower_ascii(n.as_string()) == lower_ascii(profile.boot_script)) { first = n.as_string(); break; }
+    }
+    if (!first.empty()) {
+        start_script(first, profile.boot_function);
+        return true;
+    }
     for (const auto& n : names.items()) {
         std::string lower = n.as_string();
         std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });

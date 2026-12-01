@@ -15,6 +15,7 @@ add_library(nexas_core_obj OBJECT
     src/script.cpp
     src/text.cpp
     src/formats.cpp
+    src/profile.cpp
     src/script_program.cpp
     src/scene.cpp
     src/script_vm.cpp

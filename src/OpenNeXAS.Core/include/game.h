@@ -42,6 +42,8 @@ public:
     ~Game();
 
     bool open(const std::string& game_dir, const std::string& save_dir, const std::string& settings_path);
+    // Why the last open() returned false.
+    const std::string& open_error() const { return open_error_; }
     Engine& engine() { return engine_; }
     Settings& settings() { return settings_; }
 
@@ -217,6 +219,7 @@ private:
     std::string help_text_;
     double help_x_ = 0, help_y_ = 0;
     std::string status_text_;
+    std::string open_error_;
     int64_t status_until_ = 0;
     int cursor_type_ = -1;
     double pointer_x_ = 0, pointer_y_ = 0;

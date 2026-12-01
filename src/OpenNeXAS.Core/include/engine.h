@@ -3,6 +3,7 @@
 #include "formats.h"
 #include "json.h"
 #include "pac_archive.h"
+#include "profile.h"
 #include "scene.h"
 #include "script_program.h"
 #include "script_vm.h"
@@ -38,6 +39,10 @@ public:
     bool is_open() const { return !archives_.empty(); }
     const std::string& game_dir() const { return game_dir_; }
     const std::string& save_dir() const { return save_dir_; }
+    // What the folder says about the game (generation, System.dat settings); read by open().
+    const GameProfile& profile() const { return profile_; }
+    // A file by name from any archive, also when the archive keeps it under a folder (Table/VisualInfo.dat).
+    std::optional<std::vector<uint8_t>> read_any(const std::string& name) const;
 
     std::optional<std::vector<uint8_t>> read_file(const std::string& archive, const std::string& name) const;
     AssetRef find(const std::string& name, std::initializer_list<const char*> archives) const;
@@ -124,6 +129,7 @@ private:
     AssetRef audio_file(const AudioRequest& request) const;
 
     std::string game_dir_, save_dir_;
+    GameProfile profile_;
     std::map<std::string, Archive> archives_; // lower-case archive name
     std::map<std::string, std::unique_ptr<ScriptProgram>> programs_;
     std::map<std::string, std::unique_ptr<SpmFile>> spms_;

@@ -238,7 +238,8 @@ public partial class MainView : UserControl
             string saveDir = Path.Combine(AppData, string.Concat(title.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)));
             if (!_game.Open(path, saveDir, Path.Combine(AppData, "settings.json")))
             {
-                TxtWelcome.Text = "No .pac archives found in " + path;
+                string error = NativeApi.GetLastError();
+                TxtWelcome.Text = string.IsNullOrEmpty(error) ? "No .pac archives found in " + path : error;
                 _game.Dispose();
                 _game = null;
                 return;

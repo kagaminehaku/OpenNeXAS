@@ -63,6 +63,7 @@ public:
     VmWait run();
 
     const ScriptProgram* program() const { return program_; }
+    size_t call_depth() const { return calls_.size(); } // 0 = in the function started last (not a call)
     bool is_ended() const { return ended_; }
     GlobalData& global() { return global_; }
 
@@ -70,6 +71,9 @@ public:
     bool restore(const VmSnapshot& snapshot);
 
     std::function<void(const std::string&)> trace;
+
+    // Builtin id → calls the VM had no case for (they did nothing and returned 0). For the tools.
+    const std::map<uint32_t, int>& unhandled() const { return unhandled_; }
 
 private:
     struct Frame {
@@ -109,6 +113,7 @@ private:
     GlobalData global_;
     std::map<int, int> sys_vars_;
     int last_line_ = 0;
+    std::map<uint32_t, int> unhandled_;
     std::map<std::pair<const ScriptProgram*, int>, int> jump_cache_;
     // Stand animations the script did not wait for, so a later 0x13c can wait for them.
     std::map<int, int> stand_busy_ms_;

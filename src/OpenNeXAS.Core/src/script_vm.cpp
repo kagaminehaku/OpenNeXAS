@@ -584,6 +584,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         scene_.pending_audio.push_back({AudioKind::Bgm, -1, false, "", 100, false, I(0)});
         break;
     default:
+        ++unhandled_[id];
         break;
     }
     return false;

@@ -17,7 +17,7 @@ static ImageLayer piece_layer(const Json& j) {
 }
 
 // Operations (argument names are case-sensitive):
-//   Open {GameDir, SaveDir} → {Ok, ScriptNames, Events}      Close
+//   Open {GameDir, SaveDir} → {Ok, ScriptNames, Events}      Close      Profile → GameProfile::to_json
 //   Start {File, Function} → {Ok}
 //   Run → {Kind, Ms, Ended, Program, MessageWasRead}          Resume {Value?}
 //   Frame {Skipping, BgmPlaying} → render state + one-shot events + audio commands
@@ -65,6 +65,7 @@ Json Engine::call(const Json& r) {
         return Json();
     }
     if (op == "Start") return ok(start(r["File"].as_string(), r["Function"].as_int()));
+    if (op == "Profile") return profile_.to_json();
     if (op == "History") return history();
     if (op == "Button") return button(r["Row"].as_int());
     if (op == "Visual") return visual_images(r["Row"].as_int());

@@ -56,11 +56,17 @@ go through `nexas_game_call` with JSON `{"Op": …}`. Engine queries are in `eng
 
 A new game or engine version should need changes only in the core: its data (System.dat,
 Button.dat, Interface.spm), and builtin or layout differences recorded per engine version.
+`Engine::open` reads the folder's `GameProfile` (`profile.cpp`) first: the NeXAS generation
+(Parfait, Aozora, Majikoi: different tables, sprites and builtin ids) and, for Majikoi, the
+System.dat settings (screen, font, boot script, tables). `Game::open` refuses a generation that
+does not play yet and says why. See [adding-a-game.md](adding-a-game.md).
 
 ## Tools
 
-- `nexas_run <game> [file] [function] [waits]`: runs the VM headless and prints every message,
-  wait and choice. Its output was identical to the earlier C# VM's over 40,000 waits of マジこい！.
+See [tools.md](tools.md) for all of them (`nexas_tools`, `tests/sweep.ps1`, `tests/newgame.ps1`).
+
+- `nexas_run <game> [file] [function] [waits] [--sweep]`: runs the VM headless and prints every
+  message, wait and choice. Its output was identical to the earlier C# VM's over 40,000 waits of マジこい！.
 - `nexas_api_test <game> <save dir> [waits]`: exercises the C API. It boots System.bin, starts a
   new game and reaches CharSelect after 9,772 lines.
 

@@ -1,0 +1,143 @@
+# Adding a game
+
+How a NeXAS game OpenNeXAS has not played yet is tried, fixed and recorded. マジこい！ went through
+these steps; the sections below say what each finding of `tests/newgame.ps1` means and what to do.
+
+## The steps at a glance
+
+```
+.\build.ps1                      # or: cmake --build build\cpp-Release --config Release
+.\tests\newgame.ps1 -Folder "E:\NeXAS\<game>"
+```
+
+`tests/newgame.ps1` runs every step below that needs no one at the keyboard and writes
+`newgame-<folder>\report.md`: what passed, and for each finding the section of this page to read.
+Each tool's own output is kept next to it (`probe.txt`, `arccheck.txt`, `datcheck.txt`,
+`opcheck.txt`, `exeinfo.txt`, `boot.txt`, `sweep.txt`, `sweep\summary.tsv`). `-NoSweep` stops
+before the sweep. Nothing is written into the game folder. The tools are described in
+[tools.md](tools.md).
+
+1. **The game** (`nexas_tools probe`): its NeXAS generation and the profile the player reads.
+2. **Archives** (`nexas_tools arccheck`): every entry of every .pac comes out whole.
+3. **Tables and sprites** (`nexas_tools datcheck`): every .dat and .spm parses.
+4. **Scripts** (`nexas_tools opcheck`): every script loads; opcodes and builtins the VM does not know.
+5. **The executable** (`nexas_tools exeinfo`): build date and the builtin dispatcher's size.
+6. **From the start** (`nexas_run` from the boot script): logos, title, the first scenes.
+7. **The sweep** (`tests/sweep.ps1`): every scene run to its end.
+8. **The docs**, once it plays through.
+
+Steps 6 and 7 run only for a generation that plays (today: Majikoi).
+
+## Generations
+
+NeXAS changed its data formats and its builtin numbering over the years. The player reads the
+generation from the folder before anything runs (`GameProfile::detect`, `src/profile.cpp`) and
+opens only a generation it plays; for the others the welcome screen says which generation it is
+and what is not read yet.
+
+| Generation | First met in | How it is told apart | Tables | Sprites | Script | Plays |
+|---|---|---|---|---|---|---|
+| Parfait | Parfait (2005, exe built 2005-03-14) | Table.pac with `VisualInfo.dat`, no System.dat | `*Info.dat`, fixed-size records | none (.bmp, .wav) | VM as Majikoi; ~115 builtins, message = 0x04d | no |
+| Aozora | この青空に約束を― (2006, exe 2006-03-13) | System.dat of 0x80-byte string cells (exe, id, title…) | fixed-size records, no header | .ani | VM as Majikoi; ~240 builtins, message = 0x0a4 | no |
+| Majikoi | マジこい！ (2009, exe 2009-08-12) | System.dat is a one-row column table | column header (`DatTable`) | .spm | 60 opcodes, 405 builtins, message = 0x159 | yes |
+
+What the three share: the .pac archives (all entries of all three read), and the script
+container and its 60 opcodes (`opcheck` finds no unknown opcode in any of them). What differs: the
+tables, the sprites, and the builtin ids, so the VM's builtins (`NEXAS_BUILTINS` in
+`include/opcodes.h`) are the Majikoi generation's only.
+
+## 1. The game
+
+`nexas_tools probe` prints the generation and, for Majikoi, the profile read from System.dat
+(Config.pac, one row):
+
+| Column | Meaning | マジこい！ |
+|---|---|---|
+| 0, 1, 2, 3 | exe, id, title, version | まじこい.exe, MAJIKOI, 真剣で私に恋しなさい！ Ver1.01.0 |
+| 11, 12 | screen size | 800, 600 |
+| 13 | font | ＭＳ ゴシック |
+| 65, 66 | boot script, function | System.bin, 0 |
+| 81-102 | table files | Visual.dat … WatchFlg.dat |
+| 103-113 | sprite files | Interface.spm … CharaModeBG.spm |
+| 117, 118 | message window position | 19, 426 |
+
+The player starts the boot script System.dat names. The other columns (500 in マジこい！) are
+still read as constants measured on マジこい！ (`game.cpp`, "Layout constants"); a game of the
+same generation with another layout shows it in the screenshots, and the column is then worth
+finding (`nexas_tools dat <game> System.dat` prints them all).
+
+### The profile
+
+A `note:` line from `probe` on a generation that plays is a finding: System.dat names an .exe
+that is not in the folder, a boot script that is not in Script.pac, or a column that does not
+hold what it holds in マジこい！. Compare the two System.dat dumps column by column.
+
+### Another generation
+
+The folder is a NeXAS game of a generation that does not play yet. To make one play:
+
+1. Its tables: write a reader for the record layout (the record size divides the file size; the
+   fields show in `nexas_tools extract` + a hex dump) and map its fields to what the engine asks
+   for (Visual, Stand, StandPos, Bgm, Event …).
+2. Its sprites (.ani for Aozora) or plain images.
+3. Its builtins: the dispatcher `exeinfo` finds ("builtin dispatcher?") is the jump table to
+   read; each case's handler gives the id's meaning, as for マジこい！ (memory: nexas-vm-format).
+   Start with the most used ids `opcheck` lists: the message builtin is always the top one.
+4. Its boot: which script and function the exe runs first.
+
+Then give the profile what it needs and let `GameProfile::playable()` say yes for it.
+
+## 2. Archives
+
+Every entry of every .pac is read and decompressed; `FAILED` names the entries that come out
+empty or of the wrong size. All entries of the three games in E:\NeXAS read. A failure is a
+compression or a .pac layout the reader does not know: compare with GARbro's NeXAS code
+(`E:\GrandCrossMove\source\GARbro\ArcFormats\Nexas\`).
+
+## 3. Tables and sprites
+
+Each .dat and .spm parsed. For the Majikoi generation a .dat System.dat does not name and that is
+not a table is listed as ignored (マジこい！'s `TDM45.dat` is a stack dump a developer tool left
+in Config.pac). A table System.dat names that does not parse, or an .spm that does not, is a
+finding: dump it with `nexas_tools extract` and compare its layout with `formats.h`.
+
+## 4. Scripts
+
+Every script of Script.pac loaded as the VM loads it. An unknown opcode (past 59) is a finding:
+find it in the exe's VM switch (the 60-case switch `exeinfo` marks "VM opcodes?") and add it to
+`opcodes.h` and `ScriptVm::run`. Builtins without a name are only listed here; what matters is
+whether a run reaches them (steps 6 and 7).
+
+## 5. The executable
+
+The build date and the switches compiled to jump tables. The largest is the builtin dispatcher
+(まじこい.exe: 405 cases at 0x43d72d, table 0x440cf0); the VM's opcode switch has 60 cases
+(0x51fa4d). Read only the exe the maker shipped; nothing here runs it.
+
+## It stops
+
+From the start (`boot.txt`): the boot script does not start (its file or function is missing),
+or no line shows in the waits given. Read `boot.txt` from the end: the last lines before the
+script ended or looped name the builtin it waits on.
+
+In the sweep: a scene ends `ended` (its function returned) or `left <file>` (the script went on in
+another file, e.g. CharSelect.bin after a heroine event). `out of waits` is a scene that ran the
+waits given without ending: usually a loop polling a builtin the VM answers with 0. Run it alone
+(`build\cpp-Release\Release\nexas_run.exe "<game>" <file> <function> 20000`) and read the end of
+its output. `tests/sweep.ps1 -Again <summary.tsv>` runs only the scenes that did not end.
+
+## Builtins
+
+The builtins a run called that the VM has no case for (`ScriptVm::unhandled`): they did nothing
+and returned 0. The sweep lists them with how often they ran and in how many scenes. For each,
+most calls first: find its handler through the dispatcher table (`exeinfo`), name it in
+`NEXAS_BUILTINS` and give it a case in `ScriptVm::call_builtin`, or, when it only matters to the
+original's own UI, a case that does nothing on purpose (so it no longer shows here).
+
+マジこい！ on 2026-12-01: every one of its 210 scenes ends; 85 builtins run without a case
+(most calls: 0x034, 0x168, 0x169, 0x16f, 0x07e, 0x0af, 0x17b, 0x13a).
+
+## When it plays through
+
+Record the game in GAMES.md (its line `[x]`) and here: the generation, what had to change, and
+what the sweep still lists.

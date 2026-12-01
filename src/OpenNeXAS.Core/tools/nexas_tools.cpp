@@ -1,18 +1,29 @@
-// Checks for a NeXAS game folder (like OpenShiina's ScnTools):
+// Checks for a NeXAS game folder (like OpenShiina's ScnTools); docs/tools.md has the details.
 //
+//   nexas_tools probe <game>             the game's generation and System.dat profile (what the player reads)
 //   nexas_tools arccheck <game>          every entry of every .pac read and decompressed
 //   nexas_tools dat <game> <file.dat>    a Config table, every row and column
 //   nexas_tools datcheck <game>          every .dat and .spm parsed; System.dat by column
+//   nexas_tools opcheck <game>           every script loaded; opcodes and builtin ids the VM does not know
+//   nexas_tools exeinfo <game>           the game .exe: build date and its jump-table switches (builtin dispatcher)
+//   nexas_tools scenes <game>            every function with message lines: file, function, lines, title (for tests\sweep.ps1)
 //   nexas_tools extract <game> <file> <out folder>   one file as stored, decompressed
 //
 // Output is UTF-8 text; the exit code is 0 when nothing failed, 2 when something did.
 #include "formats.h"
+#include "opcodes.h"
 #include "pac_archive.h"
+#include "profile.h"
+#include "script_program.h"
 #include "text.h"
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
+#include <ctime>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -53,12 +64,14 @@ fs::path u8path_of(const std::string& s) {
 }
 
 struct Game {
+    std::string dir;
     std::map<std::string, std::unique_ptr<PacArchive>> archives; // file stem → archive, in name order
 
-    bool open(const std::string& dir) {
+    bool open(const std::string& folder) {
+        dir = folder;
         std::error_code ec;
         std::vector<fs::path> pacs;
-        for (const auto& e : fs::directory_iterator(u8path_of(dir), ec))
+        for (const auto& e : fs::directory_iterator(u8path_of(folder), ec))
             if (e.is_regular_file(ec) && lower(u8str(e.path().extension())) == ".pac") pacs.push_back(e.path());
         std::sort(pacs.begin(), pacs.end());
         for (const auto& p : pacs) {
@@ -72,16 +85,34 @@ struct Game {
         return !archives.empty();
     }
 
-    // The first archive holding the file (case-insensitive name).
+    // The first archive holding the file (case-insensitive name), also under a folder (Table/x.dat).
     std::optional<std::vector<uint8_t>> find(const std::string& name, std::string* where = nullptr) const {
         std::string key = lower(name);
-        for (const auto& [arc_name, arc] : archives)
-            for (const auto& e : arc->entries())
-                if (lower(sjis_to_utf8(e.name)) == key) {
-                    if (where) *where = arc_name;
-                    return arc->read_entry(e);
+        for (int pass = 0; pass < 2; ++pass)
+            for (const auto& [arc_name, arc] : archives)
+                for (const auto& e : arc->entries()) {
+                    std::string entry = lower(sjis_to_utf8(e.name));
+                    bool hit = pass == 0 ? entry == key
+                                         : entry.size() > key.size() && entry.compare(entry.size() - key.size(), key.size(), key) == 0 &&
+                                               (entry[entry.size() - key.size() - 1] == '/' || entry[entry.size() - key.size() - 1] == 0x5c);
+                    if (hit) {
+                        if (where) *where = arc_name;
+                        return arc->read_entry(e);
+                    }
                 }
         return std::nullopt;
+    }
+
+    GameProfile profile() const {
+        std::vector<std::string> names;
+        for (const auto& [name, arc] : archives) names.push_back(name);
+        return GameProfile::detect(dir, [this](const std::string& n) { return find(n); }, names);
+    }
+
+    const PacArchive* archive(const char* name) const {
+        for (const auto& [arc_name, arc] : archives)
+            if (lower(arc_name) == lower(name)) return arc.get();
+        return nullptr;
     }
 };
 
@@ -139,8 +170,15 @@ int dump_dat(const Game& game, const std::string& name) {
     return 0;
 }
 
+// Every .dat and .spm parsed. When System.dat names its tables, a .dat it does not name that
+// does not parse is listed but not a failure (マジこい！'s TDM45.dat is a developer tool's memory dump).
 int datcheck(const Game& game) {
-    int failures = 0, tables = 0, sprites = 0;
+    GameProfile profile = game.profile();
+    auto named = [&](const std::string& file) {
+        std::string base = lower(file.substr(file.find_last_of("/") + 1));
+        return std::any_of(profile.tables.begin(), profile.tables.end(), [&](const std::string& t) { return lower(t) == base; });
+    };
+    int failures = 0, ignored = 0, tables = 0, sprites = 0;
     for (const auto& [arc_name, arc] : game.archives)
         for (const auto& e : arc->entries()) {
             std::string name = sjis_to_utf8(e.name);
@@ -150,14 +188,218 @@ int datcheck(const Game& game) {
             bool ok = ext == ".dat" ? DatTable::parse(data.data(), data.size()) != nullptr
                                     : SpmFile::parse(data.data(), data.size()) != nullptr;
             (ext == ".dat" ? tables : sprites)++;
-            if (!ok) {
+            if (ok) continue;
+            if (ext == ".dat" && !profile.tables.empty() && !named(name) && lower(name) != "system.dat") {
+                printf("  %s/%s: not a table, and System.dat does not name it (ignored)\n", arc_name.c_str(), name.c_str());
+                ++ignored;
+            } else {
                 printf("  %s/%s: cannot parse\n", arc_name.c_str(), name.c_str());
                 ++failures;
             }
         }
-    printf("%d tables, %d sprites, %d failed\n\n", tables, sprites, failures);
+    printf("%d tables, %d sprites, %d failed, %d ignored\n\n", tables, sprites, failures, ignored);
     dump_dat(game, "System.dat");
     return failures ? 2 : 0;
+}
+
+std::string join(const std::vector<std::string>& v) {
+    std::string out;
+    for (const auto& s : v) out += (out.empty() ? "" : ", ") + s;
+    return out;
+}
+
+// What the player reads from the folder before anything runs (GameProfile).
+int probe(const Game& game) {
+    GameProfile p = game.profile();
+    std::vector<std::string> archives;
+    for (const auto& [name, arc] : game.archives) archives.push_back(name);
+    printf("generation  %s (%s)\n", generation_name(p.generation), p.playable() ? "plays" : "does not play yet");
+    printf("exe         %s\n", p.exe.c_str());
+    printf("id          %s\n", p.id.c_str());
+    printf("title       %s\n", p.title.c_str());
+    if (p.generation == Generation::Majikoi) {
+        printf("version     %s\n", p.version.c_str());
+        printf("screen      %dx%d\n", p.width, p.height);
+        printf("font        %s\n", p.font.c_str());
+        printf("boot        %s #%d\n", p.boot_script.c_str(), p.boot_function);
+        printf("window      %d,%d\n", p.window_x, p.window_y);
+        printf("tables      %s\n", join(p.tables).c_str());
+        printf("sprites     %s\n", join(p.sprites).c_str());
+    }
+    printf("archives    %s\n", join(archives).c_str());
+    for (const auto& n : p.notes) printf("note: %s\n", n.c_str());
+    return p.playable() && p.notes.empty() ? 0 : 2;
+}
+
+struct Use {
+    int count = 0;
+    std::string first;
+    void add(const std::string& file) {
+        if (count++ == 0) first = file;
+    }
+};
+
+// Every script of Script.pac loaded as the VM loads it; opcodes past the known 60 and builtin ids
+// without a name in opcodes.h (NEXAS_BUILTINS). With -a every builtin id is listed.
+int opcheck(const Game& game, bool all) {
+    const PacArchive* scripts = game.archive("Script");
+    if (!scripts) {
+        printf("no Script.pac\n");
+        return 2;
+    }
+    std::map<uint32_t, Use> ops, builtins;
+    int files = 0, failed = 0;
+    size_t codes = 0;
+    for (const auto& e : scripts->entries()) {
+        std::string name = sjis_to_utf8(e.name);
+        if (name.size() < 4 || lower(name.substr(name.size() - 4)) != ".bin") continue;
+        auto data = scripts->read_entry(e);
+        auto program = ScriptProgram::load(name, data.data(), data.size());
+        if (!program) {
+            if (failed < 10) printf("  %s: cannot load (%zu bytes)\n", name.c_str(), data.size());
+            ++failed;
+            continue;
+        }
+        ++files;
+        codes += program->ops.size();
+        for (size_t i = 0; i < program->ops.size(); ++i) {
+            uint32_t o = program->ops[i];
+            if (o > op::JumpFwd38) ops[o].add(name);
+            if (o == op::Call) builtins[program->operands[i] & 0xffff].add(name);
+        }
+    }
+    printf("%d scripts, %zu codes, %d failed to load\n", files, codes, failed);
+    Generation generation = game.profile().generation;
+    if (generation != Generation::Majikoi)
+        printf("note: builtin names are the Majikoi generation's; %s numbers its builtins differently\n", generation_name(generation));
+
+    if (ops.empty()) printf("opcodes: all known (0-%u)\n", op::JumpFwd38);
+    else {
+        printf("opcodes: %zu unknown\n", ops.size());
+        for (const auto& [o, u] : ops) printf("    op %u x%d (first in %s)\n", o, u.count, u.first.c_str());
+    }
+
+    int named = 0, named_calls = 0, unnamed_calls = 0;
+    std::vector<std::pair<uint32_t, Use>> unnamed;
+    for (const auto& [id, u] : builtins) {
+        if (builtin::name(id)) {
+            ++named;
+            named_calls += u.count;
+        } else {
+            unnamed.push_back({id, u});
+            unnamed_calls += u.count;
+        }
+    }
+    std::stable_sort(unnamed.begin(), unnamed.end(), [](const auto& a, const auto& b) { return a.second.count > b.second.count; });
+    printf("builtins: %zu ids, %d identified (%d calls), %zu not identified (%d calls)\n", builtins.size(), named,
+           named_calls, unnamed.size(), unnamed_calls);
+    if (all)
+        for (const auto& [id, u] : builtins)
+            printf("    0x%03x x%d %s (first in %s)\n", id, u.count, builtin::name(id) ? builtin::name(id) : "-", u.first.c_str());
+    else
+        for (const auto& [id, u] : unnamed) printf("    0x%03x x%d (first in %s)\n", id, u.count, u.first.c_str());
+    return failed || !ops.empty() || !unnamed.empty() ? 2 : 0;
+}
+
+uint32_t u32(const std::vector<uint8_t>& b, size_t at) {
+    return at + 4 <= b.size() ? b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (static_cast<uint32_t>(b[at + 3]) << 24) : 0;
+}
+
+// The .exe's build date and its switch statements compiled to jump tables
+// (cmp reg, N-1 / ja default / jmp [reg*4 + table]): the builtin dispatcher is the largest
+// (まじこい.exe: 0x195 cases at 0x43d620), the VM's opcode switch has 60 (0x51FA10).
+int exeinfo(const Game& game) {
+    GameProfile p = game.profile();
+    if (p.exe.empty()) {
+        printf("no .exe in the folder\n");
+        return 2;
+    }
+    std::ifstream in(u8path_of(game.dir) / u8path_of(p.exe), std::ios::binary);
+    std::vector<uint8_t> b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    uint32_t pe = u32(b, 0x3c);
+    if (b.size() < 0x40 || b[0] != 'M' || b[1] != 'Z' || pe + 24 > b.size() || memcmp(b.data() + pe, "PE\0\0", 4) != 0) {
+        printf("%s: not a PE file\n", p.exe.c_str());
+        return 2;
+    }
+    uint16_t sections = b[pe + 6] | (b[pe + 7] << 8), optional = b[pe + 20] | (b[pe + 21] << 8);
+    uint32_t image_base = u32(b, pe + 24 + 28);
+    time_t stamp = static_cast<time_t>(u32(b, pe + 8));
+    char date[32] = "?";
+    if (tm* t = gmtime(&stamp)) strftime(date, sizeof(date), "%Y-%m-%d", t);
+    printf("%s: %zu bytes, built %s, image base 0x%08x\n", p.exe.c_str(), b.size(), date, image_base);
+
+    struct Switch {
+        uint32_t at, table;
+        int cases;
+    };
+    std::vector<Switch> found;
+    for (uint16_t s = 0; s < sections; ++s) {
+        size_t h = pe + 24 + optional + s * 40;
+        uint32_t va = u32(b, h + 12), raw_size = u32(b, h + 16), raw = u32(b, h + 20), flags = u32(b, h + 36);
+        if (!(flags & 0x20000000) || raw + raw_size > b.size()) continue; // executable sections only
+        for (size_t i = raw + 24; i + 7 <= raw + raw_size; ++i) {
+            if (b[i] != 0xff || b[i + 1] != 0x24 || (b[i + 2] & 0xc7) != 0x85) continue;
+            int reg = (b[i + 2] >> 3) & 7;
+            for (size_t j = i - 1; j >= i - 24; --j) {
+                int64_t limit = -1;
+                if (reg == 0 && b[j] == 0x3d) limit = u32(b, j + 1);
+                else if (b[j] == 0x81 && b[j + 1] == 0xf8 + reg) limit = u32(b, j + 2);
+                else if (b[j] == 0x83 && b[j + 1] == 0xf8 + reg) limit = b[j + 2];
+                if (limit < 0 || limit > 0x10000) continue;
+                found.push_back({static_cast<uint32_t>(image_base + va + (j - raw)), u32(b, i + 3), static_cast<int>(limit + 1)});
+                break;
+            }
+        }
+    }
+    std::stable_sort(found.begin(), found.end(), [](const Switch& a, const Switch& c) { return a.cases > c.cases; });
+    int shown = 0;
+    printf("switches with 40 cases or more (largest first):\n");
+    for (const auto& s : found) {
+        if (s.cases < 40) break;
+        printf("    0x%08x  %4d cases  table 0x%08x%s\n", s.at, s.cases, s.table,
+               shown == 0 ? "  <- builtin dispatcher?" : s.cases == 60 ? "  <- VM opcodes?" : "");
+        ++shown;
+    }
+    if (!shown) printf("    none\n");
+    return 0;
+}
+
+// The sweep's units: every function with message lines (0x159) that is not a subroutine (0x16c
+// target), with its Event.dat title when it is a story event. Tab-separated: file, function,
+// messages, title.
+int scenes(const Game& game) {
+    const PacArchive* scripts = game.archive("Script");
+    if (!scripts) {
+        printf("no Script.pac\n");
+        return 2;
+    }
+    std::map<std::pair<std::string, int>, std::string> titles;
+    if (auto data = game.find("Event.dat"))
+        if (auto t = DatTable::parse(data->data(), data->size()); t && t->columns() > 5 && t->is_string(4) && !t->is_string(5))
+            for (int r = 0; r < t->count(); ++r) titles[{lower(t->get_str(r, 4)), t->get_int(r, 5)}] = t->get_str(r, 2);
+    int count = 0;
+    for (const auto& e : scripts->entries()) {
+        std::string name = sjis_to_utf8(e.name);
+        if (name.size() < 4 || lower(name.substr(name.size() - 4)) != ".bin") continue;
+        auto data = scripts->read_entry(e);
+        auto program = ScriptProgram::load(name, data.data(), data.size());
+        if (!program) continue;
+        const auto& starts = program->function_starts;
+        for (size_t f = 0; f < starts.size(); ++f) {
+            int number = static_cast<int>(program->operands[starts[f]]);
+            if (program->local_call_targets.count(number)) continue;
+            size_t end = f + 1 < starts.size() ? starts[f + 1] : program->ops.size();
+            int messages = 0;
+            for (size_t i = starts[f]; i < end; ++i)
+                if (program->ops[i] == op::Call && (program->operands[i] & 0xffff) == builtin::Message) ++messages;
+            if (!messages) continue;
+            auto title = titles.find({lower(name), number});
+            printf("%s\t%d\t%d\t%s\n", name.c_str(), number, messages, title == titles.end() ? "" : title->second.c_str());
+            ++count;
+        }
+    }
+    fprintf(stderr, "%d scenes\n", count);
+    return count ? 0 : 2;
 }
 
 } // namespace
@@ -179,7 +421,8 @@ int main(int argc, char** argv) {
     std::vector<std::string> args(argv, argv + argc);
 #endif
     if (args.size() < 3) {
-        fprintf(stderr, "usage: nexas_tools arccheck|datcheck <game>  |  nexas_tools dat <game> <file.dat>\n");
+        fprintf(stderr, "usage: nexas_tools probe|arccheck|datcheck|opcheck [-a]|exeinfo|scenes <game>\n"
+                        "       nexas_tools dat <game> <file.dat>  |  nexas_tools extract <game> <file> <out folder>\n");
         return 1;
     }
     Game game;
@@ -188,6 +431,10 @@ int main(int argc, char** argv) {
         return 2;
     }
     const std::string& cmd = args[1];
+    if (cmd == "probe") return probe(game);
+    if (cmd == "opcheck") return opcheck(game, args.size() > 3 && args[3] == "-a");
+    if (cmd == "exeinfo") return exeinfo(game);
+    if (cmd == "scenes") return scenes(game);
     if (cmd == "arccheck") return arccheck(game);
     if (cmd == "datcheck") return datcheck(game);
     if (cmd == "dat" && args.size() > 3) return dump_dat(game, args[3]);

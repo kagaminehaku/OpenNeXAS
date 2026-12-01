@@ -377,7 +377,9 @@ NEXAS_API void nexas_game_destroy(NexasGame* game) { delete game; }
 NEXAS_API int32_t nexas_game_open(NexasGame* g, const char* game_dir, const char* save_dir, const char* settings_path) {
     if (!g || !game_dir || !save_dir || !settings_path) return -1;
     try {
-        return g->game.open(game_dir, save_dir, settings_path) ? 0 : -1;
+        if (g->game.open(game_dir, save_dir, settings_path)) return 0;
+        set_error(g->game.open_error());
+        return -1;
     } catch (const std::exception& e) {
         set_error(e.what());
         return -1;
