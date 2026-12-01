@@ -197,8 +197,9 @@ public sealed class GameCanvas : Control
         }
         if (begin.Aux <= 0 || _game == null)
         {
+            // X / Y move the picture (CScrollFade); 0 for every other transition.
             using (ctx.PushOpacity(Math.Clamp(begin.Opacity, 0, 1)))
-                ctx.DrawImage(group.Picture, new Rect(0, 0, ScreenWidth, ScreenHeight));
+                ctx.DrawImage(group.Picture, new Rect(begin.X, begin.Y, ScreenWidth, ScreenHeight));
             return;
         }
         if (group.Pixels == null)

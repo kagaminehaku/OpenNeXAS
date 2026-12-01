@@ -63,7 +63,10 @@ public:
     // it; false when no movie shows.
     bool movie_frame(const uint8_t** bgra, int* width, int* height, int* serial) const;
     Json call(const Json& request); // menu commands (see game_call in game.cpp)
+    // rule > 0: RuleNN.fil wipe at `cut`; rule with CurtainRule set: CCurtainFade at progress `cut`
+    // (bit 0 = closing).
     void rule_blend(int rule, int cut, const uint8_t* src, uint8_t* dst, int pixels);
+    static constexpr int CurtainRule = 0x40000000;
 
     // --- Used by the screens ---
     int64_t now() const { return now_; }
@@ -146,6 +149,10 @@ private:
         int64_t start = 0;
         int ms = 0;
         int rule = 0;
+        int kind = 0;        // SceneState::transition_kind
+        int dir = 0;         // scroll direction 1-8
+        int easing = 0;
+        bool closes = false;
         std::vector<DrawItem> items;
         std::string strings;
     };
@@ -157,7 +164,9 @@ private:
     void present();                 // after the VM stops: update views from the scene
     void update_stands();
     void update_images();
-    void begin_transition(int ms, int rule);
+    struct TransitionStart { int ms = 0, rule = 0, kind = 0, dir = 0, easing = 0; bool closes = false; };
+    void begin_transition(const TransitionStart& s);
+    void curtain_blend(int progress, bool closing, const uint8_t* src, uint8_t* dst, int pixels);
     void start_typing();
     void finish_typing();
     void on_typing_done();

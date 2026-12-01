@@ -147,8 +147,8 @@ constexpr uint32_t JumpFwd38 = 59;
     X(WaitBackgroundEffect0b2, 0x0b7) /* () — type 3 */                                                                                                            \
     /* Screen transitions (time, …, noWait), 0x80 type 0: noWait 0 = the script waits. */                                                                          \
     /* Opening to the new picture: 0x0ba 0x0bc 0x0c0 0x0c3 0x0cf 0x0d6 0x0dc 0x0e0-0x0e5 0x0e7 0x0eb 0x0ed; */                                                     \
-    /* closing to black (0x6311b8 = 1): 0x0bb 0x0c4 0x0d0 0x0d7 0x0e8 0x0ec 0x0ee. */                                                                              \
-    /* 0x0d6/0x0d7 and 0x0e2-0x0e5 (time, rule, noWait) use Rule%02d.fil; 0x0e0/0x0e1 are (time, noWait). */                                                       \
+    /* closing to black (0x6311b8 = 1): 0x0bb 0x0c4 0x0d0 0x0d7 0x0e1 0x0e8 0x0ec 0x0ee. */                                                                              \
+    /* 0x0e2-0x0e5 (time, rule, noWait) use Rule%02d.fil; 0x0d6/0x0d7 (time, dir, noWait) scroll. */                                                               \
     X(Transition0ba, 0x0ba)          /* (time, noWait) */                                                                                                          \
     X(Transition0bb, 0x0bb)          /* (time, noWait) */                                                                                                          \
     X(Transition0bc, 0x0bc)          /* (time, noWait) — exe 0x444570 */                                                                                           \
@@ -158,11 +158,11 @@ constexpr uint32_t JumpFwd38 = 59;
     X(Transition0c4, 0x0c4)          /* (time, sx%, sy%, cx, cy, noWait) — exe 0x444820, closes */                                                                 \
     X(Transition0cf, 0x0cf)          /* (time, noWait) — exe 0x444c10 */                                                                                           \
     X(Transition0d0, 0x0d0)          /* (time, noWait) — exe 0x444c50, closes */                                                                                   \
-    X(WipeIn, 0x0d6)                 /* (time, rule, noWait) */                                                                                                    \
-    X(WipeOut, 0x0d7)                /* (time, rule, noWait) */                                                                                                    \
+    X(WipeIn, 0x0d6)                 /* (time, direction 1-8, noWait) — CScrollFade opening */                                                                                       \
+    X(WipeOut, 0x0d7)                /* (time, direction 1-8, noWait) — CScrollFade closing */                                                                                       \
     X(Transition0dc, 0x0dc)          /* (time, a, b, noWait) — exe 0x444f70 */                                                                                     \
-    X(TransitionE0, 0x0e0)           /* (time, noWait) */                                                                                                          \
-    X(TransitionE1, 0x0e1)           /* (time, noWait) */                                                                                                          \
+    X(TransitionE0, 0x0e0)           /* (time, noWait) — CCurtainFade */                                                                                             \
+    X(TransitionE1, 0x0e1)           /* (time, noWait) — CCurtainFade, closes */                                                                                             \
     X(TransitionE2, 0x0e2)           /* (time, rule, noWait) */                                                                                                    \
     X(TransitionE3, 0x0e3)           /* (time, rule, noWait) */                                                                                                    \
     X(TransitionE4, 0x0e4)           /* (time, rule, noWait) */                                                                                                    \

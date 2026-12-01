@@ -586,8 +586,12 @@ Json Engine::frame(bool skipping, bool bgm_playing) {
     // One-shot events: handed over once.
     j["TransitionMs"] = scene_.transition_ms;
     j["TransitionRule"] = scene_.transition_rule;
+    j["TransitionKind"] = scene_.transition_kind;
+    j["TransitionDir"] = scene_.transition_dir;
     scene_.transition_ms = 0;
     scene_.transition_rule = 0;
+    scene_.transition_kind = scene_.transition_dir = scene_.transition_easing = 0;
+    scene_.transition_closes = false;
     j["StandHideMs"] = scene_.stand_hide_ms;
     scene_.stand_hide_ms = 0;
     if (scene_.screen_shake) {
@@ -668,6 +672,31 @@ const std::vector<uint8_t>& Engine::rule_mask(int rule) {
             mask.assign(data->begin() + 8, data->begin() + 8 + n);
     }
     return rules_[rule] = mask;
+}
+
+const std::vector<uint8_t>& Engine::curtain_tile() {
+    if (curtain_tile_) return *curtain_tile_;
+    std::vector<uint8_t> tile;
+    // A 24-bit 20x20 BMP (bottom-up unless the height is negative).
+    if (auto data = read_file("System", "CurtainFade.bmp")) {
+        const auto& d = *data;
+        auto u32 = [&](size_t o) { return d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (static_cast<uint32_t>(d[o + 3]) << 24); };
+        if (d.size() >= 54 && d[0] == 'B' && d[1] == 'M' && (d[28] | (d[29] << 8)) == 24) {
+            int w = static_cast<int32_t>(u32(18)), h = static_cast<int32_t>(u32(22));
+            uint32_t off = u32(10);
+            int rows = h < 0 ? -h : h;
+            size_t stride = (static_cast<size_t>(w) * 3 + 3) & ~static_cast<size_t>(3);
+            if (w == 20 && rows == 20 && off + stride * rows <= d.size()) {
+                tile.resize(20 * 20 * 3);
+                for (int y = 0; y < 20; ++y) {
+                    size_t row = off + stride * (h < 0 ? y : rows - 1 - y);
+                    std::copy(d.begin() + row, d.begin() + row + 60, tile.begin() + y * 60);
+                }
+            }
+        }
+    }
+    curtain_tile_ = std::move(tile);
+    return *curtain_tile_;
 }
 
 // --- Extras (CG / music / replay / event modes) ---

@@ -183,6 +183,8 @@ void SceneState::reset() {
     buttons.clear();
     pending_audio.clear();
     transition_ms = 0;
+    transition_rule = transition_kind = transition_dir = transition_easing = 0;
+    transition_closes = false;
     screen_shake.reset();
     curtain_closed = false;
     curtain_color = 0;

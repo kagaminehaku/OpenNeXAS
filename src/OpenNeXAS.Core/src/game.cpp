@@ -436,12 +436,27 @@ void Game::present() {
     for (const auto& c : engine_.process_audio(fast(), bgm_playing_).items()) request(c);
     SceneState& scene = engine_.scene();
 
+    // A transition draws a picture of the screen taken when it starts. CScrollFade and
+    // CCurtainFade opening (0x0d6, 0x0e0) show the new screen, so it is taken after the views
+    // below are updated; the other kinds remove the old picture, taken now.
+    std::optional<TransitionStart> opening;
     if (scene.transition_ms > 0) {
         // SYSTEM page 画面 effect speed scales screen transitions.
         int ms = static_cast<int>(scene.transition_ms * settings_.effect_factor(Settings::ScreenEffectRow));
-        begin_transition(fast() ? 1 : std::max(1, ms), scene.transition_rule);
+        TransitionStart s;
+        s.ms = fast() ? 1 : std::max(1, ms);
+        s.rule = scene.transition_rule;
+        s.kind = scene.transition_kind;
+        s.dir = scene.transition_dir;
+        s.easing = scene.transition_easing;
+        s.closes = scene.transition_closes;
+        bool takes_new = s.kind == SceneState::TransitionScroll || s.kind == SceneState::TransitionCurtain;
+        if (takes_new && !s.closes) opening = s;
+        else begin_transition(s);
         scene.transition_ms = 0;
         scene.transition_rule = 0;
+        scene.transition_kind = scene.transition_dir = scene.transition_easing = 0;
+        scene.transition_closes = false;
     }
 
     background_ = engine_.background(scene.background_row, scene.background_effect);
@@ -479,6 +494,7 @@ void Game::present() {
     view_.bg_cy = sv.bg_cy;
     curtain_ = scene.curtain_closed;
     curtain_color_ = scene.curtain_color;
+    if (opening) begin_transition(*opening);
     if (scene.stop_auto) { auto_ = false; scene.stop_auto = false; }   // 0x023
     if (scene.stop_skip) { skip_ = false; scene.stop_skip = false; }   // 0x025
     update_cursor();
@@ -688,22 +704,61 @@ void Game::update_images() {
 
 // Freezes the current picture on top and removes it while the new state shows below: a plain
 // fade, or a rule wipe (old pixels disappear once progress passes their mask value).
-void Game::begin_transition(int ms, int rule) {
+void Game::begin_transition(const TransitionStart& s) {
     transition_.reset();
-    if (ms <= 1) return;
+    if (s.ms <= 1) return;
     DrawList snapshot;
     draw_world(snapshot);
     Transition t;
     t.id = ++transition_serial_;
     t.start = now_;
-    t.ms = ms;
-    t.rule = engine_.rule_mask(rule).empty() ? 0 : rule;
+    t.ms = s.ms;
+    t.rule = engine_.rule_mask(s.rule).empty() ? 0 : s.rule;
+    t.kind = s.kind;
+    t.dir = s.dir;
+    t.easing = s.easing;
+    t.closes = s.closes;
     t.items = std::move(snapshot.items);
     t.strings = std::move(snapshot.strings);
     transition_ = std::move(t);
 }
 
+// CCurtainFade (exe draw 0x4955a0) on the picture `src` (BGRA, ScreenWidth x ScreenHeight), with
+// the software blits of CMemorySurface it uses read from the exe:
+//   P = counter value 0 .. ScreenWidth + 256; per 20 px column at x: v = 256 - P + x opening,
+//   P - x closing. v >= 256: the column is black (fill 0x519970); v <= 0: untouched;
+//   0 < v <= 128: each 20x20 tile subtracts CurtainFade.bmp scaled by 2v (flag 0x200, 0x50e0ad:
+//   dst = max(0, dst - (tile * 2v >> 8)) per channel);
+//   128 < v < 256: the tile is first brightened by 2v - 256 (flag 0x20, 0x50e538:
+//   t = tile + ((255 - tile) * w >> 8)) and then subtracted whole (flag 0x200, value 256).
+void Game::curtain_blend(int progress, bool closing, const uint8_t* src, uint8_t* dst, int pixels) {
+    const std::vector<uint8_t>& tile = engine_.curtain_tile();
+    const int w = ScreenWidth, h = ScreenHeight, n = std::min(pixels, w * h);
+    for (int i = 0; i < n; ++i) {
+        int px = i % w, py = i / w;
+        int x = px - px % 20;
+        int v = closing ? progress - x : 256 - progress + x;
+        int o = i * 4;
+        if (v >= 256) {
+            dst[o] = dst[o + 1] = dst[o + 2] = 0;
+        } else if (v <= 0 || tile.empty()) {
+            dst[o] = src[o]; dst[o + 1] = src[o + 1]; dst[o + 2] = src[o + 2];
+        } else {
+            const uint8_t* t = &tile[((py % 20) * 20 + px % 20) * 3];
+            for (int c = 0; c < 3; ++c) {
+                int sub = v <= 128 ? (t[c] * (2 * v)) >> 8 : t[c] + (((255 - t[c]) * (2 * v - 256)) >> 8);
+                dst[o + c] = static_cast<uint8_t>(std::max(0, src[o + c] - sub));
+            }
+        }
+        dst[o + 3] = 255;
+    }
+}
+
 void Game::rule_blend(int rule, int cut, const uint8_t* src, uint8_t* dst, int pixels) {
+    if (rule & CurtainRule) {
+        curtain_blend(cut, (rule & 1) != 0, src, dst, pixels);
+        return;
+    }
     const std::vector<uint8_t>& mask = engine_.rule_mask(rule);
     const int soft = 32; // a 32-level band softens the edge
     int n = std::min(pixels, static_cast<int>(mask.size()));
@@ -1384,7 +1439,62 @@ void Game::draw_world(DrawList& list) {
 
     if (curtain_) fill(list, 0, 0, ScreenWidth, ScreenHeight, 0xFF000000u | curtain_color_, DrawWorld);
 
-    if (transition_) {
+    if (transition_ && transition_->kind == SceneState::TransitionScroll) {
+        // CScrollFade (exe 0x497520 / draw 0x4978a0): the picture moves by direction × screen
+        // size while its opacity follows the counter (0..256). Opening (mode 0): from the full
+        // offset to 0, opacity 0 → 1, over the curtain colour only. Closing (mode 2): from 0 to
+        // the full offset, opacity 1 → 0, over the closed curtain.
+        static const int DirX[9] = {0, 1, 1, 0, -1, -1, -1, 0, 1}; // 0x4977c8: 1 = right, clockwise
+        static const int DirY[9] = {0, 0, 1, 1, 1, 0, -1, -1, -1};
+        int d = transition_->dir >= 0 && transition_->dir <= 8 ? transition_->dir : 0;
+        Tween counter;
+        counter.from = 0;
+        counter.to = 1;
+        counter.start = transition_->start;
+        counter.ms = transition_->ms;
+        counter.easing = transition_->easing;
+        double p = counter.at(now_);
+        double k = transition_->closes ? p : 1 - p;
+        if (!transition_->closes) {
+            list.items.resize(first);
+            fill(list, 0, 0, ScreenWidth, ScreenHeight, 0xFF000000u | curtain_color_, DrawWorld);
+        }
+        DrawItem& begin = list.add(DrawKind::GroupBegin);
+        begin.texture = transition_->id;
+        begin.flags = DrawWorld;
+        begin.x = static_cast<float>(DirX[d] * ScreenWidth * k);
+        begin.y = static_cast<float>(DirY[d] * ScreenHeight * k);
+        begin.opacity = static_cast<float>(transition_->closes ? 1 - p : p);
+        int32_t base = static_cast<int32_t>(list.strings.size());
+        list.strings += transition_->strings;
+        for (DrawItem item : transition_->items) {
+            if (item.kind == static_cast<int32_t>(DrawKind::Text)) item.texture += base;
+            list.items.push_back(item);
+        }
+        list.add(DrawKind::GroupEnd).flags = DrawWorld;
+    } else if (transition_ && transition_->kind == SceneState::TransitionCurtain) {
+        // CCurtainFade: the whole screen is the picture worked on per pixel (curtain_blend),
+        // computed by the frontend through rule_blend with this aux.
+        Tween counter;
+        counter.from = 0;
+        counter.to = ScreenWidth + 256;
+        counter.start = transition_->start;
+        counter.ms = transition_->ms;
+        counter.easing = transition_->easing;
+        DrawItem& begin = list.add(DrawKind::GroupBegin);
+        begin.texture = transition_->id;
+        begin.flags = DrawWorld;
+        begin.aux = CurtainRule | (transition_->closes ? 1 : 0);
+        begin.aux2 = static_cast<int32_t>(counter.at(now_));
+        begin.opacity = 1;
+        int32_t base = static_cast<int32_t>(list.strings.size());
+        list.strings += transition_->strings;
+        for (DrawItem item : transition_->items) {
+            if (item.kind == static_cast<int32_t>(DrawKind::Text)) item.texture += base;
+            list.items.push_back(item);
+        }
+        list.add(DrawKind::GroupEnd).flags = DrawWorld;
+    } else if (transition_) {
         double t = static_cast<double>(now_ - transition_->start) / transition_->ms;
         DrawItem& begin = list.add(DrawKind::GroupBegin);
         begin.texture = transition_->id;

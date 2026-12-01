@@ -63,6 +63,55 @@ to frames at 60 fps, × (32 - speed) / 16.
 0x00e PlayMovie(file, volume, ?) plays `Movie\<file>`: MPEG-1 system streams (Opening.mpg 1280 ×
 720, 29.97 fps, MPEG-1 Layer II sound). The script waits (0x8000) until it ends or is skipped.
 
+## Transitions
+
+Each transition builtin creates one class (`tools\re\classes.py <exe> <id>…`); its vtable entry 1
+draws it. Opening ones clear the curtain flag 0x6311b8, closing ones set it and the colour
+0x632160. All take a picture of the screen when they start (texture +0x3c) and draw only that
+picture, over the curtain colour, until they end.
+
+| Builtins | Class (vtable) | Draw |
+|---|---|---|
+| 0x0ba-0x0bd, 0x0c3, 0x0c4 | CFade (0x556824) | 0x495b60 |
+| 0x0c0 | CCrossFade (0x556674) | 0x4949b0 |
+| 0x0cf, 0x0d0 | CMosaicFade (0x5569c4) | 0x496690 |
+| 0x0d6, 0x0d7 | CScrollFade (0x556d14), ctor 0x497520 | 0x4978a0 |
+| 0x0dc | CScrollCrossFade (0x556c44) | 0x497330 |
+| 0x0e0, 0x0e1 | CCurtainFade (0x556754), ctor 0x495150 | 0x4955a0 |
+| 0x0e2-0x0e5 | CRuleFade (0x556b74) | 0x496f70 |
+| 0x0e7, 0x0e8 | CTurnFade (0x556eb4) | 0x497f70 |
+| 0x0eb-0x0ee | CWaveFade (0x557054) | 0x498ad0 |
+
+The time argument goes into a CCounter: `value(from, to)` (0x41e120) = from + (to - from) × cur /
+total; the 0x10000 / 0x20000 bits of the time pick accelerate / decelerate.
+
+**Blit flags** (the last two arguments of a surface draw, vtable +0x2c / +0x30; read from the
+software versions in CMemorySurface, dispatch 0x51eb7a, vtable 0x557c0c). They write the
+destination, they do not blend with it:
+
+| Flag | Method | Destination |
+|---|---|---|
+| 0 | +0x158 0x50e9d0 | copy |
+| 0x10 | +0x170 0x50e600 | src × v >> 8 per channel (towards black); v ≤ 0 black, v ≥ 256 copy |
+| 0x20 | +0x174 0x50e500 | src + ((255 - src) × v >> 8) (towards white); v ≤ 0 copy, v ≥ 256 white |
+| 0x200 | +0x184 0x50dfe0 | max(0, dst - (src × v >> 8)) per channel; v ≥ 256 max(0, dst - src) |
+
+So CFade modes 0 / 2 fade from / to black and 1 / 3 from / to white (flag 0x10 or 0x20 with the
+counter or 256 - counter).
+
+**CScrollFade** (time, direction, noWait): direction 1-8 clockwise from right (0x4977c8: 1 (1,0),
+2 (1,1), 3 (0,1), 4 (-1,1), 5 (-1,0), 6 (-1,-1), 7 (0,-1), 8 (1,-1)). Mode 0 (0x0d6) moves the
+picture from direction × screen size to 0 drawn with flag 0x10 at the counter (0 → 256); mode 2
+(0x0d7) from 0 to direction × screen size at 256 - counter.
+
+**CCurtainFade** (time, noWait): counter P = 0 … screen width + 256; the picture is drawn, then per
+20 px column at x, v = 256 - P + x (0x0e0) or P - x (0x0e1): v ≥ 256 the column is filled black,
+0 < v ≤ 128 each 20 × 20 tile gets `CurtainFade.bmp` (System.pac, a 20 px grey ramp 255 → 8)
+with flag 0x200 at 2v, 128 < v < 256 the ramp is first drawn into a 20 × 20 surface with flag 0x20
+at 2v - 256 and that is drawn with flag 0x200 at 256. `Game::curtain_blend` does this per pixel;
+the register tricks of the exe (per-byte multiply, saturated subtract) were checked equal to the
+per-channel formulas on 200,000 random pixels.
+
 ## Not from the exe yet
 
 Measured against screenshots of the original, or not understood; each is a task:
@@ -81,5 +130,9 @@ Measured against screenshots of the original, or not understood; each is a task:
 - 0x081's value pair (sprite +0x158 / +0x15c, copied into the draw parameters at 0x4224bb) is
   kept but not drawn; マジこい！ only writes the default 0, 0.
 - 3D turns (0x058, 0x12e, 0x130, 0x101) are drawn flat: width × |cos yaw|, height × |cos pitch|.
+- Transitions not read yet (see "Transitions"): CRuleFade (0x496f70) is drawn with a 32-level soft
+  edge, and CCrossFade, CMosaicFade, CScrollCrossFade, CTurnFade and CWaveFade as plain fades of
+  the old picture; CFade opening when the curtain was not closed should show black first.
+- The sprite blend flags above (+0x94) may be the blit flags of "Transitions"; not traced.
 - 0x065 / 0x13b / 0x130 with `queued` set start after the sprite's queued actions (0x479320);
   マジこい！ never sets it, and OpenNeXAS starts them at once.

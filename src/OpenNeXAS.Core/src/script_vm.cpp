@@ -518,8 +518,22 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (closes) scene_.curtain_color = white ? 0xffffff : 0;
         int ms = I(0) > 0 ? time_ms(I(0)) : 0;
         scene_.transition_ms = std::max(ms, 1);
-        bool ruled = id == builtin::WipeIn || id == builtin::WipeOut || (id >= builtin::TransitionE2 && id <= builtin::TransitionE5);
+        bool ruled = id >= builtin::TransitionE2 && id <= builtin::TransitionE5;
         scene_.transition_rule = ruled ? I(1) : 0;
+        scene_.transition_closes = closes;
+        scene_.transition_easing = (I(0) >> 16) & 3;
+        scene_.transition_dir = 0;
+        // The class each builtin creates (tools/re/classes.py).
+        if (ruled) {                                                      // CRuleFade
+            scene_.transition_kind = SceneState::TransitionRule;
+        } else if (id == builtin::WipeIn || id == builtin::WipeOut) {     // CScrollFade (time, direction, noWait)
+            scene_.transition_kind = SceneState::TransitionScroll;
+            scene_.transition_dir = I(1);
+        } else if (id == builtin::TransitionE0 || id == builtin::TransitionE1) { // CCurtainFade (time, noWait)
+            scene_.transition_kind = SceneState::TransitionCurtain;
+        } else {                                                          // CFade / CCrossFade
+            scene_.transition_kind = SceneState::TransitionFade;
+        }
         if (start_effect(Busy::Screen, 0, 0, ms, n > 0 && I(n - 1) == 0, wait)) return true;
         break;
     }

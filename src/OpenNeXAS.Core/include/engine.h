@@ -100,6 +100,9 @@ public:
     bool event_seen(const std::string& file, int function);
     int hit_button(double x, double y);
     const std::vector<uint8_t>& rule_mask(int rule); // empty when there is no such rule
+    // System.pac CurtainFade.bmp, the 20x20 tile CCurtainFade draws (0x55673c): BGR, top row
+    // first, 20 * 20 * 3 bytes; empty when the game has none.
+    const std::vector<uint8_t>& curtain_tile();
     void play_bgm(int row);
 
     static Json layer_to_json(const ImageLayer& l);
@@ -145,6 +148,7 @@ private:
     std::map<std::string, std::unique_ptr<SpmFile>> spms_;
     std::map<std::string, std::pair<int, int>> sizes_;
     std::map<int, std::vector<uint8_t>> rules_;
+    std::optional<std::vector<uint8_t>> curtain_tile_;
     std::unique_ptr<DatTable> visual_, stand_, stand_pos_, bgm_, event_table_, buttons_;
 
     SceneState scene_;

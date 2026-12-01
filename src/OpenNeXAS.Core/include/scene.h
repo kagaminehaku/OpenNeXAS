@@ -212,6 +212,13 @@ public:
 
     int transition_ms = 0;      // crossfade from the previous screen (0 = none); the UI resets it
     int transition_rule = 0;    // RuleNN.fil for that transition, 0 = plain fade
+    // How the transition draws (the exe class each builtin makes, tools/re/classes.py):
+    // 0 fade / crossfade (CFade, CCrossFade), 1 rule (CRuleFade), 2 scroll (CScrollFade),
+    // 3 curtain (CCurtainFade); its direction (scroll: 1-8 clockwise from right), whether it closes
+    // the screen, and the easing bits of its time (0x10000 accelerate, 0x20000 decelerate).
+    enum { TransitionFade = 0, TransitionRule = 1, TransitionScroll = 2, TransitionCurtain = 3 };
+    int transition_kind = 0, transition_dir = 0, transition_easing = 0;
+    bool transition_closes = false;
     std::optional<ScreenShake> screen_shake;
     ScreenView screen;
     bool menus_enabled = true;   // 0x013 / 0x014: right-click menu, bars and shortcut keys

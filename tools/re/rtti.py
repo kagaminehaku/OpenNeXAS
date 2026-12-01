@@ -20,12 +20,13 @@ def name_of(vt):
     s = pedis.data[o:o + 200].split(b'\0')[0]
     return s.decode('ascii', 'replace') if s.startswith(b'.?A') else None
 
-want = [int(a, 16) for a in sys.argv[2:]]
-if want:
-    for vt in want: print(f"{vt:08x} {name_of(vt)}")
-else:
-    for name, va, vsize, roff, rsize in pedis.sections:
-        if name != '.rdata': continue
-        for i in range(0, rsize - 4, 4):
-            n = name_of(va + i + 4)
-            if n: print(f"{va + i + 4:08x} {n}")
+if __name__ == '__main__':
+    want = [int(a, 16) for a in sys.argv[2:]]
+    if want:
+        for vt in want: print(f"{vt:08x} {name_of(vt)}")
+    else:
+        for name, va, vsize, roff, rsize in pedis.sections:
+            if name != '.rdata': continue
+            for i in range(0, rsize - 4, 4):
+                n = name_of(va + i + 4)
+                if n: print(f"{va + i + 4:08x} {n}")
