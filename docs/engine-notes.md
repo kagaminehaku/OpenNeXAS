@@ -269,9 +269,12 @@ Measured against screenshots of the original, or not understood; each is a task:
   title buttons, System.bin function 2 → 8, flags 0x49) belongs in the second pass at (0x57eed4,
   0x57eed8) minus +0xe4 / +0xe8 (camera parallax off with flag 8); those offsets come from
   0x427310 (bits 0x1000 / 0x2000), and where the transitions' group 1 is drawn is not read.
-- 0x139 (one call, ACT_B #110) leaves copies of the stand behind (sprite 0x4782f0 sets +0x4e0
-  interval, +0x4e4, counters +0x4ec / +0x50c / +0x528; 0x47311f makes a sprite with flags | 0x20
-  every interval); how the copies move and fade is not read, so it only waits its time.
+- 0x139 (slot, time, interval, z, b, mode, p %, q %, r %, queued, wait; one call, ACT_B #110)
+  leaves copies of the stand behind: sprite 0x4782f0 sets +0x4e0 interval (frames), +0x4e4 (I3),
+  +0x508 (I4), +0x4e8 the mode's blit flag, counters +0x4ec / +0x50c / +0x528 to p / q / r ×
+  256 / 100; every interval frames while +0x4ec is above 0 the update (0x473179) makes a sprite
+  with flags | 0x20 at order +0x4e4 + own order - 1 (ctor 0x470e30 / 0x4716c0). How the copies
+  move and fade (their own update) is not read, so 0x139 only waits its time.
 - A sprite wave's (0x05c / 0x134) save is not kept, and its rows are cut before the sprite's own
   scale and turn.
 - 0x102's effect (+0x2d8 below 256, with +0x2f4, +0x310, angle +0x32c) is not read: マジこい！'s
