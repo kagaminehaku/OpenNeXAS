@@ -92,6 +92,22 @@ struct SpriteWave {
     int b_amp = 0, b_freq = 0, b_speed = 0, b_ms = 0, b_easing = 0, b_serial = 0;
 };
 
+// 0x139 (slot, time, interval, order, life, mode, p %, q %, r %, queued, wait; 0x44d6f0 → sprite
+// 0x4782f0): the stand leaves copies of itself. Its counters p (the copies' alpha), q and r (their
+// x and y scale) go from where they are to × 256 / 100 over the time; every interval frames
+// while p is above 0 a copy is made (0x47311f), drawn order - 1 below the stand with the mode's
+// blit flag at alpha p, which fades to 0 and scales to q × r of the stand's scale over its life
+// and is then deleted (0x4792a0, 0x478ae0, 0x479420).
+struct Afterimage {
+    int interval = 0;           // frames (1 stays 1, else × 3 / 5)
+    int order = 0;
+    int life = 0, life_easing = 0; // frames of a copy, its easing
+    int blit = 0x80;
+    int p = 0, q = 0, r = 0;    // × 256 / 100
+    int ms = 0, easing = 0;     // the counters' time
+    int serial = 0;
+};
+
 struct Pulse {
     double from = 1, to = 1; // 0..1
     int period_ms = 0;       // T; 0 = stays at `from`
@@ -109,6 +125,7 @@ struct StandState {
     int blit = 0x80;      // 0x13a's mode as a blit flag (see ImageLayer::blit)
     Pulse pulse;      // 0x13b
     SpriteWave wave;  // 0x134
+    Afterimage after; // 0x139
     // 0x121's fifth argument, % (0x120: 100), kept while the slot is filled (0x44b217): the
     // sprite's depth counter +0x240 (× 256 / 100), which sets its scale (0x473a8e) and its
     // place among the stands (0x4217b2).
@@ -168,6 +185,9 @@ struct Choice {
 
 struct HistoryEntry {
     std::string speaker, text, voice;
+    // The message's @s sizes, one per character of text (empty: all the default size); the backlog
+    // draws them as the message did (its text object parses the same codes).
+    std::vector<CharSize> sizes;
 };
 
 // SystemVoice: System.pac SystemVoice*.ogg (0x01e), name without extension. BgmVolume: the
@@ -251,6 +271,11 @@ public:
     // window_plain is 0x157's first argument (+0x9c): with row 151 on, the plain frame.
     bool window_visible = false;
     bool window_plain = false;
+    // The argument of the last 0x003-0x008 / Quit call (the extras: bit k lets mode k open,
+    // [0x57ee4c] + 4k, 0x44eeb0).
+    int menu_arg = -1;
+    // 0x2c asked for an autosave at this point (0x4540f0); the player writes it and clears this.
+    bool autosave = false;
     std::string speaker;
     MessageText message;
     int face_row = -1;          // Stand.dat row whose face goes in the window (-1 = none)
@@ -260,6 +285,12 @@ public:
 
     std::vector<Choice> choices;
     std::set<int> buttons;      // image layers registered as clickable (0x06c) for 0x0ab
+    // 0x0ab (function, first button, cancel, time, keys; 0x44afe0): the function of the current
+    // file run at once on (0 hover on / 1 hover off / 2 click / 3 cancel / 4 time out / 5, 6
+    // wheel, layer) ([0x632274], -1 none); a right click cancels with -1 when the 3rd argument is
+    // set and the menus are off (+0x118, 0x462152).
+    int button_function = -1;
+    bool button_cancel = false;
     // The backlog's lines, newest last. The exe keeps [0x632878] of them (200, set at 0x4084ce) and
     // drops the oldest when a line is added past that (0x43b58a).
     static constexpr size_t HistoryLimit = 200;

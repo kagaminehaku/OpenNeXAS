@@ -316,8 +316,47 @@ public:
         if (closing_ < 0) draw_panel(list, engine, p, frame);
     }
 
+    // The save bar in play (Game::draw_save_bar): the ten items docked at the bar's x with its
+    // alpha (CSaveMenu state 0, 0x460875: x = the bar's, alpha = the bar's), so their left 30 px
+    // show in the bar; the hovered one gets its panel to its left (anchor 2).
+    void draw_docked(DrawList& list, double x, double alpha) override {
+        docked_ = true;
+        dock_x_ = x;
+        hits_.clear();
+        int64_t frame = game_.now() * 60 / 1000;
+        step(frame);
+        const GameProfile& p = game_.profile();
+        Engine& engine = game_.engine();
+        for (int i = 0; i < Shown; ++i) {
+            size_t first = list.items.size();
+            draw_item(list, engine, p, i, frame);
+            for (size_t k = first; k < list.items.size(); ++k) {
+                list.items[k].x += static_cast<float>(x);
+                if (list.items[k].clip_w > 0) list.items[k].clip_x += static_cast<float>(x);
+                list.items[k].opacity *= static_cast<float>(alpha);
+            }
+            if (!hits_.empty() && hits_.back().y == 35 + 50.0 * i) hits_.back().x += x;
+        }
+        draw_panel(list, engine, p, frame);
+    }
+
     void pointer(int type, double x, double y, int button) override {
         if (closing_ >= 0) return;
+        if (docked_) {
+            // In play the items answer the help line of their panel: 「■左クリックでセーブ /
+            // 右クリックでロード」.
+            px_ = x;
+            py_ = y;
+            if (type != 1 || (button != 0 && button != 1)) return;
+            for (int i = 0; i < Shown; ++i)
+                if (hot(dock_x_, 35 + 50.0 * i, ItemWidth, 50)) {
+                    int slot = slot_of(g_save_scroll + i);
+                    if (button == 0 && g_save_scroll + i + 1 < FirstAuto && game_.can_save()) choose(slot);
+                    else if (button == 1) load_docked(slot);
+                    return;
+                }
+            return;
+        }
         if (type == 0) {
             int tab = tab_at(x, y);
             for (int k = 0; k < 8; ++k) {
@@ -388,13 +427,13 @@ private:
         source_ = -1;
         if (mode_ == mode) {
             mode_ = 0;
-            game_.status("");
+            game_.info("");
             return;
         }
         mode_ = mode;
         static const char* const prompts[] = {"移動（入れ替え）するデータを選択してください", "削除するデータを選択してください",
                                               "コメントを編集するデータを選択してください"};
-        game_.status(prompts[mode - 1]);
+        game_.info(prompts[mode - 1], true);
     }
 
     // A right click leaves the mode (0x426250, SystemSE_Cancel), else closes the list.
@@ -402,7 +441,7 @@ private:
         if (mode_ != 0) {
             mode_ = 0;
             source_ = -1;
-            game_.status("");
+            game_.info("");
             game_.play_system_se(2);
             return;
         }
@@ -437,7 +476,8 @@ private:
     void draw_panel(DrawList& list, Engine& engine, const GameProfile& p, int64_t frame) {
         int hover = -1;
         for (int i = 0; i < Shown; ++i)
-            if (hot(0, 35 + 50.0 * i, ItemWidth, 50) && px_ < W - 30) hover = i;
+            if (docked_ ? hot(dock_x_, 35 + 50.0 * i, ItemWidth, 50) : hot(0, 35 + 50.0 * i, ItemWidth, 50) && px_ < W - 30)
+                hover = i;
         if (hover != panel_item_) {
             panel_item_ = hover;
             panel_frame_ = frame;
@@ -453,6 +493,10 @@ private:
         double item_y = 35 + 50.0 * hover;
         double left = ItemWidth - w;
         double top = hover < 5 ? item_y + 50 + 2 : item_y - 2 - h;
+        if (docked_) { // anchor 2: left of the item, 2 px off, centred on it
+            left = dock_x_ - 2 - w;
+            top = item_y + std::trunc((50 - h) / 2);
+        }
         top = std::max(8.0, std::min(top, H - 8 - h));
         draw_chip(list, p, left, top, w, h, alpha);
 
@@ -467,7 +511,15 @@ private:
 
         if (info.is_null()) {
             TextStyle s = group_style(p, 9, ui_colour(p, 9));
-            draw_text(list, "<<　ＮＯ　ＤＡＴＡ　>>", s, left + 145, top + 50 + Game::GlyphTop, alpha);
+            // In play the text moves up to (145, 13) over the bar's help in colour 10 at (145, 41).
+            draw_text(list, "<<　ＮＯ　ＤＡＴＡ　>>", s, left + 145, top + (docked_ ? 13 : 50) + Game::GlyphTop, alpha);
+            if (docked_) {
+                TextStyle help = group_style(p, 14, ui_colour(p, 10));
+                help.max_row_width = w - 145;
+                // the exe's string (file offset 0x1529a0): "@c※左クリックでセーブ@n　右クリックでロード@n　　ホイールでデータ保護"
+                draw_text(list, utf8_to_utf32("※左クリックでセーブ\n　右クリックでロード\n　　ホイールでデータ保護"), {}, help,
+                          left + 145, top + 41 + Game::GlyphTop, 1 << 30, alpha);
+            }
             return;
         }
         TextStyle comment = group_style(p, 14, ui_colour(p, 7));
@@ -547,7 +599,8 @@ private:
             new_fade_.step();
             for (auto& t : tabs_) t.step();
             for (int i = 0; i < Shown; ++i) {
-                bool on = hot(0, 35 + 50.0 * i, ItemWidth, 50) && px_ < W - 30;
+                bool on = docked_ ? hot(dock_x_, 35 + 50.0 * i, ItemWidth, 50)
+                                  : hot(0, 35 + 50.0 * i, ItemWidth, 50) && px_ < W - 30;
                 glow_[i].on = std::clamp(glow_[i].on + (on ? 1 : -1), 0, GlowFrames);
                 glow_[i].pulse = (glow_[i].pulse + 1) % PulseFrames;
             }
@@ -684,8 +737,8 @@ private:
     // ("AUTO %d番…" for an autosave row, 0x42b93b).
     // An item in the move / delete mode (0x42b132-0x42b7bb): move takes the slot to move, then the
     // slot to swap it with, and asks confirmation 2 (both changing places, NEW following the save,
-    // SystemSE_Save, 0x426c43); delete asks confirmation 3 for a saved slot (0x426d11). Comment
-    // editing (mode 3) opens a text box (CSaveEditBox) that is not made yet.
+    // SystemSE_Save, 0x426c43); delete asks confirmation 3 for a saved slot (0x426d11); comment
+    // editing (mode 3) opens a text box over the item (CSaveEditBox, Game::edit_text).
     void click_item(int slot) {
         Game& game = game_;
         if (mode_ == 0) {
@@ -693,12 +746,12 @@ private:
         } else if (mode_ == 1) {
             if (source_ < 0) {
                 source_ = slot;
-                game.status("移動（入れ替え）先のデータを選択してください");
+                game.info("移動（入れ替え）先のデータを選択してください", true);
             } else if (slot != source_) {
                 int from = source_;
                 auto again = [this] {
                     source_ = -1;
-                    game_.status("移動（入れ替え）するデータを選択してください");
+                    game_.info("移動（入れ替え）するデータを選択してください", true);
                 };
                 game.confirm(2, [this, from, slot, again] {
                     game_.swap_slots(from, slot);
@@ -709,6 +762,29 @@ private:
                     again();
                 }, again);
             }
+        } else if (mode_ == 3) {
+            // A saved slot's comment in a text box (CSaveEditBox 0x461960: an EDIT control over the
+            // item, its text [0x6328b8], read back with GetWindowTextA): at the comment's place
+            // (column 231, the item's row), cut to column 229's bytes (cp932) when stored.
+            Json info = game.engine().save_info(slot);
+            if (info.is_null()) return;
+            const GameProfile& p = game.profile();
+            TextStyle s = group_style(p, 12, ui_colour(p, 7));
+            double y = 35 + 50.0 * (slot - 1 - g_save_scroll) + std::floor((50 - s.font_size) / 2);
+            double x = p.number(231, 64);
+            int max_bytes = p.number(229, 44);
+            game.edit_text(x, y, p.number(232, 560) - x - 8, s.font_size + 4, info["Summary"].as_string(), max_bytes,
+                           [this, slot, max_bytes](bool ok, const std::string& text) {
+                               if (!ok) return;
+                               std::string cut;
+                               int bytes = 0;
+                               for (char32_t ch : utf8_to_utf32(text)) {
+                                   bytes += ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F) ? 1 : 2;
+                                   if (bytes > max_bytes) break;
+                                   cut += utf32_to_utf8(std::u32string(1, ch));
+                               }
+                               game_.engine().set_save_comment(slot, cut);
+                           });
         } else if (mode_ == 2) {
             if (game.engine().save_info(slot).is_null()) return;
             game.confirm(3, [this, slot] {
@@ -720,6 +796,18 @@ private:
         }
     }
 
+    // A right click on a docked item: as the load list's click, without a screen to close.
+    void load_docked(int slot) {
+        Game& game = game_;
+        int row = slot - 1;
+        if (game.engine().save_info(slot).is_null()) {
+            game.info(row + 1 < FirstAuto ? std::to_string(row + 1) + "番にはセーブされていません"
+                                            : "AUTO " + std::to_string(row + 1 - (FirstAuto - 1)) + "番にはセーブされていません");
+            return;
+        }
+        game.confirm(1, [&game, slot] { game.load_slot(slot); });
+    }
+
     void choose(int slot) {
         Game& game = game_;
         int row = slot - 1;
@@ -729,12 +817,12 @@ private:
                 newest_ = slot;
                 ++thumb_version_;
                 game_.play_system_se(5);
-                game_.status(std::to_string(slot) + "番にセーブしました");
+                game_.info(std::to_string(slot) + "番にセーブしました");
             });
             return;
         }
         if (game.engine().save_info(slot).is_null()) {
-            game.status(row + 1 < FirstAuto ? std::to_string(row + 1) + "番にはセーブされていません"
+            game.info(row + 1 < FirstAuto ? std::to_string(row + 1) + "番にはセーブされていません"
                                             : "AUTO " + std::to_string(row + 1 - (FirstAuto - 1)) + "番にはセーブされていません");
             return;
         }
@@ -746,6 +834,8 @@ private:
     }
 
     static constexpr double ItemWidth = 770;
+    bool docked_ = false; // the save bar in play (draw_docked)
+    double dock_x_ = W;
     bool save_;
     int64_t opened_frame_, frame_ = -1;
     ScrollBar bar_;
@@ -761,115 +851,613 @@ private:
     Mode2Counter new_fade_;     // the NEW icon's fade-in
 };
 
-// --- Extras lists (music room, event / 回想 lists) on Backlog.png boxes ---
+// --- Extras (CExtraMode 0x488870; docs/engine-notes.md, "Extras") ---
+//
+// One screen for the CG, music, 回想 and event modes (builtins 0x005-0x008, [0x632cec] = 0x1000 /
+// 0x2000 / 0x4000 / 0x8000): a page of items (CThumbnail kinds) laid out from System.dat, scrolled by
+// rows with the scroll bar, the title bar, the mode bar at the top (Button.dat rows 60-63) and the
+// sound bar at the bottom (rows 49-54). A left click opens an item, a middle click marks it into
+// the play list (CPlayList), a right click stops the music or closes the screen.
 
-class ListScreen : public HitScreen {
+namespace extras {
+
+constexpr int Modes = 4; // CG, music, 回想, event; the character mode (0x10000) is not done
+
+// The first row shown in each mode, kept between openings ([0x632830] + 4 × mode).
+int g_scroll[Modes] = {0, 0, 0, 0};
+// The play list (list 0x64b7a0): the entries marked with a middle click, in order, and its mode.
+std::vector<int> g_list;
+int g_list_mode = -1;
+int g_list_pos = -1; // the list entry playing ([0x64b7bc]), -1 when the pick was not listed
+
+// System.dat columns of each mode's page (0x48b360): columns, rows, first item's x / y, the
+// items' x / y step.
+struct Page {
+    int cols, rows, x, y, dx, dy;
+};
+Page page_of(const GameProfile& p, int mode) {
+    int c = 276 + 6 * mode;
+    return {std::max(1, p.number(c, 5)), std::max(1, p.number(c + 1, 4)), p.number(c + 2, 12), p.number(c + 3, 64),
+            p.number(c + 4, 152), p.number(c + 5, 116)};
+}
+
+} // namespace extras
+
+class ExtrasScreen : public GameScreen {
 public:
-    ListScreen(Game& game, std::string title, std::vector<std::tuple<std::string, bool, std::function<void()>>> items)
-        : HitScreen(game), title_(std::move(title)), items_(std::move(items)) {}
-
-    void draw(DrawList& list) override {
-        hits_.clear();
-        int pages = std::max(1, static_cast<int>((items_.size() + PerPage - 1) / PerPage));
-        game_.fill(list, 0, 0, W, H, 0xE004100E);
-        draw_text(list, title_, style(22, 20), 20, 8);
-        for (int i = 0; i < PerPage && page_ * PerPage + i < static_cast<int>(items_.size()); ++i) {
-            auto& [label, enabled, click] = items_[page_ * PerPage + i];
-            double bx = 15, by = 44 + i * 49;
-            game_.draw_frame_stretched(list, 33, bx, by, 770, 15);
-            game_.draw_frame_stretched(list, 34, bx, by + 15, 770, 14);
-            game_.draw_frame_stretched(list, 35, bx, by + 29, 770, 15);
-            text_button(list, label, 18, bx + 30, by + 9, click, enabled);
-        }
-        draw_text(list, std::to_string(page_ + 1) + " / " + std::to_string(pages), style(18, 16), 380, 10);
-        text_button(list, "◀", 18, 340, 6, [this, pages] { page_ = (page_ + pages - 1) % pages; }, pages > 1);
-        text_button(list, "▶", 18, 460, 6, [this, pages] { page_ = (page_ + 1) % pages; }, pages > 1);
-        text_button(list, "戻る", 18, 720, 6, [this] { close(); });
+    // mode: 0 CG … 3 event; allowed: bit k for mode k (the builtin's argument, [0x57ee4c] + 4k);
+    // play(mode, entry): a 回想 or event picked, to run once the screen is gone.
+    ExtrasScreen(Game& game, int mode, int allowed, std::function<void(int, int)> play)
+        : GameScreen(game), mode_(mode), allowed_(allowed), play_(std::move(play)),
+          opened_frame_(game.now() * 60 / 1000) {
+        Engine& e = game_.engine();
+        cg_ = e.int_table("CGMode.dat");
+        for (const auto& r : e.int_table("MusicMode.dat")) music_.push_back(r.empty() ? -1 : r[0]);
+        for (const auto& r : e.int_table("ReplayMode.dat")) replay_.push_back(r.empty() ? -1 : r[0]);
+        for (const auto& r : e.int_table("EventMode.dat")) event_.push_back(r.empty() ? -1 : r[0]);
+        scene_ = e.int_table("Scene.dat");
+        for (int k = 0; k < 6; ++k) sound_buttons_[k] = ExeButton::of(game_.button_def(49 + k));
+        for (int k = 0; k < Modes; ++k) mode_buttons_[k] = ExeButton::of(game_.button_def(60 + k));
+        for (int k = 0; k < 5; ++k) show_buttons_[k] = ExeButton::of(game_.button_def(55 + k));
+        build();
     }
 
-    void wheel(double dy) override {
-        int pages = std::max(1, static_cast<int>((items_.size() + PerPage - 1) / PerPage));
-        page_ = std::clamp(page_ - (dy > 0 ? 1 : dy < 0 ? -1 : 0), 0, pages - 1);
-    }
+    void draw(DrawList& list) override;
+    void pointer(int type, double x, double y, int button) override;
+    void wheel(double dy) override;
+    bool key(const std::string& name) override;
 
 private:
-    static constexpr int PerPage = 11;
-    std::string title_;
-    std::vector<std::tuple<std::string, bool, std::function<void()>>> items_;
-    int page_ = 0;
+    static constexpr int Modes = extras::Modes;
+    static constexpr int FadeFrames = (32 - 16) * 8 / 16; // max(1, (32 - [0x632ac8]) × 8 / 16)
+
+    struct Item {
+        int entry = -1;          // index into the mode's table (row of the page × cols + cell)
+        bool valid = false;      // +0x139: the entry exists
+        bool seen = false;       // +0x13a: seen / heard
+        int total = 0;           // CG / 回想: the entry's pictures, seen or not (+0x2c0)
+        std::vector<int> visuals; // CG / 回想: the seen ones (+0x140)
+        int bgm = -1, event = -1, character = -1;
+        int hover = 0, pulse = 0; // hover counter (8 frames to 192) and the glow pulse (64 frames)
+        bool hovered = false;
+        int pan = 0, phase = 0;  // CG / 回想: the thumbnail's pan (64 frames a side, 4 sides)
+    };
+
+    int count() const;
+    // The items of the page at the scroll position, fading in (0x48b360).
+    void build();
+    void step(int64_t frame);
+    double bar_c(int64_t frame) const;
+    // The frame the items' boxes use, by mode (System.dat 268-273).
+    int box_frame() const;
+    void draw_item(DrawList& list, const Item& it, double x, double y, int a);
+    void draw_picture(DrawList& list, const Item& it, double x, double y, double cw, double ch, int a);
+    int item_at(double px, double py);
+    void open(Item& it);
+    void mark(Item& it);
+    void locked();
+    void switch_mode(int mode);
+    void stop_music();
+    void play_music(int bgm);
+    void sound_button(int k);
+    // CG viewer ([0x632cec] = 0x20000, 0x48eac0): the pictures one at a time, full screen.
+    void draw_viewer(DrawList& list, int64_t frame);
+    void viewer_pointer(int type, double x, double y, int button);
+    void viewer_step(int d);
+    std::string help_at(double x, double y);
+
+    int mode_, allowed_;
+    std::function<void(int, int)> play_;
+    int64_t opened_frame_, built_frame_ = 0, stepped_ = -1;
+    std::vector<std::vector<int>> cg_, scene_;
+    std::vector<int> music_, replay_, event_;
+    std::vector<Item> items_;
+    std::unique_ptr<ScrollBar> bar_;
+    int built_scroll_ = -1;
+    ExeButton sound_buttons_[6], mode_buttons_[Modes], show_buttons_[5];
+    bool hide_ = false;        // row 49: the items and bars hidden
+    int playing_bgm_ = -1;     // [0x6322bc]: the track played from here
+    // CG viewer
+    std::vector<int> viewer_;
+    int viewer_index_ = 0;
+    int64_t viewer_frame_ = 0; // auto advance: frames since the picture showed (+0x310)
+    double mx_ = 0, my_ = 0;
 };
 
-// --- CG gallery: 4x3 thumbnails per page (frames 247/248); click opens the viewer ---
+int ExtrasScreen::count() const {
+    switch (mode_) {
+    case 0: return static_cast<int>(cg_.size());
+    case 1: return static_cast<int>(music_.size());
+    case 2: return static_cast<int>(replay_.size());
+    default: return static_cast<int>(event_.size());
+    }
+}
 
-class CgScreen : public HitScreen {
-public:
-    explicit CgScreen(Game& game) : HitScreen(game) {
-        const auto& seen = game.engine().vm().global().seen_visuals;
-        const Json cgs = game.engine().cg_entries();
-        for (const auto& e : cgs.items()) {
-            std::vector<int> rows;
-            for (const auto& v : e["Visuals"].items())
-                if (seen.count(v.as_int())) rows.push_back(v.as_int());
-            entries_.push_back(rows);
+void ExtrasScreen::build() {
+    const GameProfile& p = game_.profile();
+    Engine& e = game_.engine();
+    extras::Page pg = extras::page_of(p, mode_);
+    int total_rows = (count() + pg.cols - 1) / pg.cols;
+    int& scroll = extras::g_scroll[mode_];
+    scroll = std::clamp(scroll, 0, std::max(0, total_rows - pg.rows));
+    if (!bar_ || built_scroll_ < 0) bar_ = std::make_unique<ScrollBar>(game_, &scroll, total_rows, pg.rows, 1);
+    built_scroll_ = scroll;
+    built_frame_ = game_.now() * 60 / 1000;
+    items_.assign(pg.cols * pg.rows, Item{});
+    for (int i = 0; i < static_cast<int>(items_.size()); ++i) {
+        Item& it = items_[i];
+        it.entry = scroll * pg.cols + i;
+        it.pan = pg.cols * pg.rows - i; // +0x2c8 starts at cols × rows - the cell (0x487af6)
+        if (it.entry >= count()) continue;
+        it.valid = true;
+        auto pictures = [&](const std::vector<int>& row, int list) {
+            for (int v : row) {
+                if (v < 0) continue;
+                ++it.total;
+                if (e.global_list(list, v)) it.visuals.push_back(v);
+            }
+        };
+        switch (mode_) {
+        case 0: // CCGThumbnail 0x487a00: the CG's pictures seen (list 0x162 by Visual row)
+            pictures(cg_[it.entry], 0x162);
+            it.seen = !it.visuals.empty();
+            break;
+        case 1: // CBGMThumbnail 0x487240: heard (list 0x164 by Bgm.dat row)
+            it.bgm = music_[it.entry];
+            it.seen = it.bgm >= 0 && e.global_list(0x164, it.bgm) != 0;
+            break;
+        case 2: { // CReplayThumbnail 0x493500: the scene seen (list 0x166), its Scene.dat pictures
+            int s = replay_[it.entry];
+            if (s >= 0 && s < static_cast<int>(scene_.size()) && e.global_list(0x166, s)) {
+                for (int v : scene_[s]) if (v >= 0) ++it.total, it.visuals.push_back(v);
+            }
+            it.seen = !it.visuals.empty();
+            break;
+        }
+        default: // CEventThumbnail 0x488640: seen (list 0x168 by Event.dat row)
+            it.event = event_[it.entry];
+            it.seen = it.event >= 0 && e.global_list(0x168, it.event) != 0;
+            it.character = e.event_character(it.event);
+            break;
+        }
+    }
+}
+
+double ExtrasScreen::bar_c(int64_t frame) const {
+    return std::clamp(static_cast<double>(frame - opened_frame_) / FadeFrames, 0.0, 1.0);
+}
+
+int ExtrasScreen::box_frame() const {
+    const GameProfile& p = game_.profile();
+    static const int cols[Modes] = {268, 272, 270, 273}, fallback[Modes] = {231, 235, 233, 236};
+    return game_.interface_frame(p.number(cols[mode_], fallback[mode_]));
+}
+
+void ExtrasScreen::step(int64_t frame) {
+    if (stepped_ < 0) stepped_ = frame;
+    for (; stepped_ < frame; ++stepped_) {
+        for (auto& it : items_) {
+            it.hover = std::clamp(it.hover + (it.hovered ? 1 : -1), 0, 8);
+            it.pulse = (it.pulse + 1) % 64;
+            // CCGThumbnail 0x4874b0: every 64 frames the pan moves on to the next side.
+            if (++it.pan >= 64) it.pan = 0, it.phase = (it.phase + 1) % 4;
+        }
+        for (auto& b : sound_buttons_) b.step();
+        for (auto& b : mode_buttons_) b.step();
+        for (auto& b : show_buttons_) b.step();
+        if (!viewer_.empty()) {
+            // Slideshow speed (row 59, [0x632988], 0..32, 0 = off): the next picture after
+            // (35 - speed) × 10 frames (0x48a959).
+            const auto& sliders = game_.settings().sliders;
+            int speed = sliders.count(59) ? static_cast<int>(std::lround(sliders.at(59) * 32)) : 0; // 0 at 0x408125
+            if (speed > 0 && ++viewer_frame_ > (35 - speed) * 10) viewer_step(1);
+        }
+    }
+    if (built_scroll_ != extras::g_scroll[mode_]) build();
+}
+
+void ExtrasScreen::draw_picture(DrawList& list, const Item& it, double x, double y, double cw, double ch, int a) {
+    if (it.visuals.empty()) return;
+    Json t = game_.engine().visual_thumbnail(it.visuals[0]);
+    if (t.is_null()) return;
+    AssetRef ref{t["Archive"].as_string(), t["File"].as_string()};
+    int w = 0, h = 0;
+    if (!game_.engine().size_of(ref, w, h)) return;
+    // The window cw × ch moves along the picture's edges (0x487540): right, down, left, up.
+    int t64 = it.pan, sx = 0, sy = 0, ex = std::max(0, w - static_cast<int>(cw)), ey = std::max(0, h - static_cast<int>(ch));
+    switch (it.phase) {
+    case 0: sx = ex * t64 / 64; break;
+    case 1: sx = ex, sy = ey * t64 / 64; break;
+    case 2: sx = ex - ex * t64 / 64, sy = ey; break;
+    default: sy = ey - ey * t64 / 64; break;
+    }
+    int tex = game_.texture({ref.archive, ref.file, false, {}});
+    auto item = [&](int32_t blit, uint32_t colour) {
+        DrawItem& d = list.add(DrawKind::Sprite);
+        d.texture = tex;
+        d.sx = static_cast<float>(sx), d.sy = static_cast<float>(sy);
+        d.sw = static_cast<float>(std::min<double>(cw, w)), d.sh = static_cast<float>(std::min<double>(ch, h));
+        d.x = static_cast<float>(x), d.y = static_cast<float>(y);
+        d.w = d.sw, d.h = d.sh;
+        d.aux = blit;
+        d.color = colour;
+        d.opacity = static_cast<float>(a / 256.0);
+    };
+    item(a < 256 ? 0x80 : 0, 0);
+    if (a >= 256) {
+        uint32_t glow = glow_colour(game_.profile(), it.hover * 192 / 8, it.pulse);
+        if (glow) item(0x2000, glow);
+    }
+}
+
+void ExtrasScreen::draw_item(DrawList& list, const Item& it, double x, double y, int a) {
+    if (!it.valid) return;
+    const GameProfile& p = game_.profile();
+    int box = box_frame();
+    double x0, y0, x1, y1;
+    if (!game_.frame_rect(box, x0, y0, x1, y1)) return;
+    double cw = x1 - x0, ch = y1 - y0;
+    uint32_t glow = a >= 256 ? glow_colour(p, it.hover * 192 / 8, it.pulse) : 0;
+    double alpha = a / 256.0;
+    switch (mode_) {
+    case 0:
+    case 2: {
+        // The frame (System.dat 269 / 271) under the picture, or the box when nothing was seen.
+        int frame = game_.interface_frame(p.number(mode_ == 0 ? 269 : 271, mode_ == 0 ? 232 : 234));
+        game_.draw_frame(list, frame, x, y, alpha);
+        if (it.seen) {
+            draw_picture(list, it, x, y, cw, ch, a);
+        } else {
+            game_.draw_frame(list, box, x, y, alpha);
+            if (glow) game_.draw_frame_blit(list, box, x, y, 0x2000, glow);
+        }
+        // Hovered with more than one picture: "seen/total" in CGNo.spm's digits, right-aligned at the
+        // box's right edge - 4, its bottom - 4 (0x4878c0).
+        if (mode_ == 0 && it.hovered && it.total > 1 && a >= 256) {
+            std::string s = std::to_string(it.visuals.size()) + "/" + std::to_string(it.total);
+            double dx0, dy0, dx1, dy1;
+            double digit_h = game_.spm_rect("CGNo.spm", game_.spm_frame("CGNo.spm", 0), dx0, dy0, dx1, dy1) ? dy1 - dy0 : 0;
+            double right = x + cw - 4, ty = y - digit_h / 2 + ch - 4;
+            for (auto c = s.rbegin(); c != s.rend(); ++c) {
+                int f = game_.spm_frame("CGNo.spm", *c == '/' ? 10 : *c - '0');
+                double w = game_.spm_rect("CGNo.spm", f, dx0, dy0, dx1, dy1) ? dx1 - dx0 : 0;
+                game_.draw_spm(list, "CGNo.spm", f, right - w / 2, ty);
+                right -= w;
+            }
+        }
+        break;
+    }
+    case 1: {
+        game_.draw_frame(list, box, x, y, alpha);
+        if (it.seen) {
+            // The track's name at the box's middle: PlayBGMName.spm while it plays, else BGMName.spm.
+            bool now = it.bgm == playing_bgm_ && game_.bgm_playing();
+            std::string spm = p.text(now ? 105 : 104, now ? "PlayBGMName.spm" : "BGMName.spm");
+            game_.draw_spm(list, spm, game_.spm_frame(spm, it.bgm), x + cw / 2, y + ch / 2, alpha);
+        }
+        if (glow) game_.draw_frame_blit(list, box, x, y, 0x2000, glow);
+        break;
+    }
+    default: {
+        game_.draw_frame(list, box, x, y, alpha);
+        if (it.seen) {
+            if (it.character >= 0) {
+                std::string icon = p.text(107, "CharIcon.spm");
+                game_.draw_spm(list, icon, game_.spm_frame(icon, it.character), x + 40, y + 33, alpha);
+            }
+            std::string name = p.text(106, "EventName.spm");
+            game_.draw_spm(list, name, game_.spm_frame(name, it.event), x + cw / 2, y + ch / 2, alpha);
+        }
+        if (glow) game_.draw_frame_blit(list, box, x, y, 0x2000, glow);
+        break;
+    }
+    }
+}
+
+void ExtrasScreen::draw(DrawList& list) {
+    int64_t frame = game_.now() * 60 / 1000;
+    step(frame);
+    const GameProfile& p = game_.profile();
+    Engine& e = game_.engine();
+    if (!viewer_.empty()) {
+        draw_viewer(list, frame);
+        return;
+    }
+    // The mode's background (0x48f3b0: Visual.dat row from System.dat 264-267).
+    auto bg = e.background(p.number(264 + mode_, 0), ImageEffect{});
+    if (bg.image.valid()) game_.draw_texture(list, {bg.image.archive, bg.image.file, false, {}}, 0, 0, W, H);
+    if (hide_) return;
+    double c = bar_c(frame);
+    int a = static_cast<int>(std::clamp<int64_t>((frame - built_frame_) * 256 / FadeFrames, 0, 256));
+
+    extras::Page pg = extras::page_of(p, mode_);
+    for (int i = 0; i < static_cast<int>(items_.size()); ++i)
+        draw_item(list, items_[i], pg.x + (i % pg.cols) * pg.dx, pg.y + (i / pg.cols) * pg.dy, a);
+
+    // Play list markers (CPlayList 0x492e10): System.dat 308's frame on each marked item of the page.
+    if (static_cast<int>(extras::g_list_mode) == mode_) {
+        int marker = game_.interface_frame(p.number(308, 239));
+        for (int i = 0; i < static_cast<int>(items_.size()); ++i) {
+            auto at = std::find(extras::g_list.begin(), extras::g_list.end(), items_[i].entry);
+            if (at != extras::g_list.end() && items_[i].valid)
+                game_.draw_frame(list, marker, pg.x + (i % pg.cols) * pg.dx, pg.y + (i / pg.cols) * pg.dy, a / 256.0);
         }
     }
 
-    void draw(DrawList& list) override {
-        hits_.clear();
-        if (!viewer_.empty()) {
-            draw_viewer(list);
+    bar_->draw(list, c, frame - opened_frame_);
+
+    // Title bar (CTitleBar 0x484590, type 3 + mode): column 237 + type at (0, 35 c - 35).
+    game_.draw_frame(list, game_.interface_frame(p.number(240 + mode_, 75 + mode_)), 0, 35 * c - 35, c);
+
+    // Mode bar (CExtraModeBar 0x482200): column 195 at (column 196, h c - h), rows 60-63 on it; a
+    // tab shows `on` while its mode may be opened ([0x57ee4c] + 4k = 1).
+    int mbar = game_.interface_frame(p.number(195, 41));
+    double bx0, by0, bx1, by1;
+    if (game_.frame_rect(mbar, bx0, by0, bx1, by1)) {
+        double mx = p.number(196, 448), my = (by1 - by0) * c - (by1 - by0);
+        game_.draw_frame(list, mbar, mx, my, c);
+        for (int k = 0; k < Modes; ++k) {
+            Json d = game_.button_def(60 + k);
+            if (!d.is_null()) mode_buttons_[k].draw(game_, list, mx + d["X"].as_double(), my + d["Y"].as_double(), (allowed_ >> k & 1) != 0, static_cast<int>(256 * c));
+        }
+    }
+    // Sound bar (CSoundBar 0x483e10): column 197 at (column 198, 600 - h c), rows 49-54 on it.
+    int sbar = game_.interface_frame(p.number(197, 39));
+    if (game_.frame_rect(sbar, bx0, by0, bx1, by1)) {
+        double sx = p.number(198, 480), sy = H - (by1 - by0) * c;
+        game_.draw_frame(list, sbar, sx, sy, c);
+        for (int k = 0; k < 6; ++k) {
+            Json d = game_.button_def(49 + k);
+            if (!d.is_null()) sound_buttons_[k].draw(game_, list, sx + d["X"].as_double(), sy + d["Y"].as_double(), true, static_cast<int>(256 * c));
+        }
+    }
+}
+
+int ExtrasScreen::item_at(double px, double py) {
+    const GameProfile& p = game_.profile();
+    extras::Page pg = extras::page_of(p, mode_);
+    double x0, y0, x1, y1;
+    if (!game_.frame_rect(box_frame(), x0, y0, x1, y1)) return -1;
+    for (int i = 0; i < static_cast<int>(items_.size()); ++i) {
+        if (!items_[i].valid) continue;
+        double x = pg.x + (i % pg.cols) * pg.dx, y = pg.y + (i / pg.cols) * pg.dy;
+        // CThumbnail 0x493cc0: (+0xa0, +0xa4) to + the box's size.
+        if (px >= x && px < x + (x1 - x0) && py >= y && py < y + (y1 - y0)) return i;
+    }
+    return -1;
+}
+
+std::string ExtrasScreen::help_at(double x, double y) {
+    const GameProfile& p = game_.profile();
+    double c = bar_c(game_.now() * 60 / 1000), bx0, by0, bx1, by1;
+    int mbar = game_.interface_frame(p.number(195, 41)), sbar = game_.interface_frame(p.number(197, 39));
+    if (game_.frame_rect(mbar, bx0, by0, bx1, by1)) {
+        double mx = p.number(196, 448), my = (by1 - by0) * c - (by1 - by0);
+        for (int k = 0; k < Modes; ++k) {
+            Json d = game_.button_def(60 + k);
+            bool on = !d.is_null() && mode_buttons_[k].hit(game_, mx + d["X"].as_double(), my + d["Y"].as_double(), x, y);
+            if (on && !mode_buttons_[k].hovered) game_.play_system_se(0);
+            mode_buttons_[k].hovered = on;
+            if (on) return d["Help"].as_string();
+        }
+    }
+    if (game_.frame_rect(sbar, bx0, by0, bx1, by1)) {
+        double sx = p.number(198, 480), sy = H - (by1 - by0) * c;
+        for (int k = 0; k < 6; ++k) {
+            Json d = game_.button_def(49 + k);
+            bool on = !d.is_null() && sound_buttons_[k].hit(game_, sx + d["X"].as_double(), sy + d["Y"].as_double(), x, y);
+            if (on && !sound_buttons_[k].hovered) game_.play_system_se(0);
+            sound_buttons_[k].hovered = on;
+            if (on) return d["Help"].as_string();
+        }
+    }
+    return bar_->help(x, y, c);
+}
+
+void ExtrasScreen::pointer(int type, double x, double y, int button) {
+    mx_ = x, my_ = y;
+    if (!viewer_.empty()) {
+        viewer_pointer(type, x, y, button);
+        return;
+    }
+    if (type == 0) {
+        if (bar_->drag(y)) return;
+        int hit = hide_ ? -1 : item_at(x, y);
+        for (int i = 0; i < static_cast<int>(items_.size()); ++i) items_[i].hovered = i == hit;
+        game_.show_help(help_at(x, y), x, y);
+        return;
+    }
+    if (type == 2) {
+        bar_->release();
+        return;
+    }
+    if (button == 1) { // right: stop the music played from here, else close (SE 2)
+        game_.play_system_se(2);
+        if (game_.bgm_playing() && playing_bgm_ >= 0) stop_music();
+        else close();
+        return;
+    }
+    if (hide_) { // any click shows the items again
+        hide_ = false;
+        return;
+    }
+    double c = bar_c(game_.now() * 60 / 1000);
+    if (button == 0 && bar_->press(x, y, c)) return;
+    for (int k = 0; k < Modes; ++k)
+        if (button == 0 && mode_buttons_[k].hovered) {
+            if (k != mode_ && (allowed_ >> k & 1)) switch_mode(k);
             return;
         }
-        int pages = std::max(1, static_cast<int>((entries_.size() + PerPage - 1) / PerPage));
-        game_.fill(list, 0, 0, W, H, 0xE004100E);
-        draw_text(list, "CGモード   " + std::to_string(page_ + 1) + " / " + std::to_string(pages), style(22, 20), 20, 8);
-        for (int i = 0; i < PerPage && page_ * PerPage + i < static_cast<int>(entries_.size()); ++i) {
-            const auto& rows = entries_[page_ * PerPage + i];
-            double x = 40 + (i % 4) * 185, y = 60 + (i / 4) * 170;
-            Json thumb = rows.empty() ? Json() : game_.engine().visual_thumbnail(rows[0]);
-            if (!thumb.is_null())
-                game_.draw_texture(list, {thumb["Archive"].as_string(), thumb["File"].as_string(), false, {}}, x, y, 144, 108);
-            else
-                game_.draw_frame(list, 247, x, y);
-            game_.draw_frame(list, 248, x, y);
-            if (!rows.empty()) hits_.push_back({x, y, 144, 108, [this, rows] { viewer_ = rows; index_ = 0; }});
+    for (int k = 0; k < 6; ++k)
+        if (button == 0 && sound_buttons_[k].hovered) {
+            sound_button(k);
+            return;
         }
-        text_button(list, "戻る", 18, 720, 6, [this] { close(); });
-    }
+    int hit = item_at(x, y);
+    if (hit < 0) return;
+    Item& it = items_[hit];
+    if (button == 0) open(it);
+    else if (button == 2) mark(it);
+}
 
-    void wheel(double dy) override {
-        if (!viewer_.empty()) return;
-        int pages = std::max(1, static_cast<int>((entries_.size() + PerPage - 1) / PerPage));
-        page_ = std::clamp(page_ - (dy > 0 ? 1 : dy < 0 ? -1 : 0), 0, pages - 1);
+void ExtrasScreen::wheel(double dy) {
+    if (!viewer_.empty()) {
+        viewer_step(dy > 0 ? -1 : 1);
+        return;
     }
+    bar_->wheel(dy);
+}
 
-protected:
-    // Full-screen CG with its variants: click for the next one, right-click or the last one returns.
-    bool pressed(double, double) override {
-        if (viewer_.empty()) return false;
-        if (++index_ >= static_cast<int>(viewer_.size())) viewer_.clear();
+bool ExtrasScreen::key(const std::string& name) {
+    if (name == "Escape") {
+        pointer(1, mx_, my_, 1);
         return true;
     }
-    void right_click() override {
-        if (!viewer_.empty()) viewer_.clear();
-        else close();
-    }
+    return false;
+}
 
-private:
-    void draw_viewer(DrawList& list) {
-        game_.fill(list, 0, 0, W, H, 0xFF000000);
-        auto bg = game_.engine().background(viewer_[index_], ImageEffect{});
-        if (bg.image.valid()) game_.draw_texture(list, {bg.image.archive, bg.image.file, false, {}}, 0, 0, W, H);
-        int w, h;
-        if (bg.patch.valid() && game_.engine().size_of(bg.patch, w, h))
-            game_.draw_texture(list, {bg.patch.archive, bg.patch.file, true, {}}, bg.patch_x, bg.patch_y, w, h);
-    }
+// Not seen: the info message (0x43b3f0) and SE 3.
+void ExtrasScreen::locked() {
+    static const char* const text[Modes] = {"一度も見たことがないＣＧです", "一度も聞いたことがない曲です",
+                                            "一度も見たことがないシーンです", "一度も見たことがないイベントです"};
+    game_.info(text[mode_], false, true);
+    game_.play_system_se(3);
+}
 
-    static constexpr int PerPage = 12;
-    std::vector<std::vector<int>> entries_;
-    std::vector<int> viewer_;
-    int index_ = 0, page_ = 0;
-};
+// A middle click (0x48a52e → 0x48e4f0): a seen item goes into the play list or out of it.
+void ExtrasScreen::mark(Item& it) {
+    if (!it.seen) {
+        locked();
+        return;
+    }
+    if (extras::g_list_mode != mode_) extras::g_list.clear(), extras::g_list_mode = mode_;
+    auto at = std::find(extras::g_list.begin(), extras::g_list.end(), it.entry);
+    if (at != extras::g_list.end()) extras::g_list.erase(at);
+    else extras::g_list.push_back(it.entry);
+    game_.play_system_se(1);
+}
+
+// A left click (0x48bfa0).
+void ExtrasScreen::open(Item& it) {
+    if (!it.seen) {
+        locked();
+        return;
+    }
+    bool listed = extras::g_list_mode == mode_ &&
+                  std::find(extras::g_list.begin(), extras::g_list.end(), it.entry) != extras::g_list.end();
+    switch (mode_) {
+    case 0: {
+        // The CG viewer: this CG's seen pictures, or those of every listed CG in list order.
+        viewer_.clear();
+        if (listed) {
+            for (int entry : extras::g_list)
+                if (entry >= 0 && entry < static_cast<int>(cg_.size()))
+                    for (int v : cg_[entry]) if (v >= 0 && game_.engine().global_list(0x162, v)) viewer_.push_back(v);
+        } else {
+            viewer_ = it.visuals;
+        }
+        viewer_index_ = 0;
+        viewer_frame_ = 0;
+        game_.hide_help();
+        break;
+    }
+    case 1:
+        play_music(it.bgm);
+        break;
+    default:
+        // 回想 / event ([0x57a754] / [0x57a758], [0x57ee4a] = 1): run once the screen is gone; a
+        // listed one goes on with the rest of the list after it (0x48c51a).
+        extras::g_list_pos = -1;
+        if (listed) extras::g_list_pos = static_cast<int>(std::find(extras::g_list.begin(), extras::g_list.end(), it.entry) - extras::g_list.begin());
+        if (play_) play_(mode_, it.entry);
+        close();
+        break;
+    }
+    game_.play_system_se(1);
+}
+
+void ExtrasScreen::play_music(int bgm) {
+    if (bgm < 0) return;
+    playing_bgm_ = bgm;
+    game_.play_bgm_row(bgm);
+}
+
+void ExtrasScreen::stop_music() {
+    playing_bgm_ = -1;
+    game_.stop_bgm();
+}
+
+// The sound bar's buttons (the button switch, 0x42af13-0x42af70).
+void ExtrasScreen::sound_button(int k) {
+    // The heard tracks of the music list, for previous / next.
+    std::vector<int> heard;
+    for (int b : music_)
+        if (b >= 0 && game_.engine().global_list(0x164, b)) heard.push_back(b);
+    auto move = [&](int d) {
+        if (heard.empty()) return;
+        auto at = std::find(heard.begin(), heard.end(), playing_bgm_);
+        int i = at == heard.end() ? 0 : static_cast<int>((at - heard.begin() + d + heard.size()) % heard.size());
+        play_music(heard[i]);
+    };
+    switch (k) {
+    case 0: hide_ = true; game_.hide_help(); break; // row 49: hide the items and bars
+    case 1: move(-1); break;                        // 50: previous track
+    case 2: play_music(playing_bgm_ >= 0 ? playing_bgm_ : heard.empty() ? -1 : heard[0]); break; // 51
+    case 3: move(1); break;                         // 52: next track
+    case 4: stop_music(); break;                    // 53: stop
+    case 5: stop_music(); close(); break;           // 54: back to the title
+    }
+}
+
+void ExtrasScreen::switch_mode(int mode) {
+    extras::g_list.clear();
+    extras::g_list_mode = -1;
+    stop_music();
+    mode_ = mode;
+    bar_.reset();
+    built_scroll_ = -1;
+    build();
+}
+
+void ExtrasScreen::viewer_step(int d) {
+    viewer_frame_ = 0;
+    int next = viewer_index_ + d;
+    if (next < 0) next = 0;
+    if (next >= static_cast<int>(viewer_.size())) {
+        viewer_.clear(); // after the last picture: back to the list (0x48bcf0)
+        return;
+    }
+    viewer_index_ = next;
+}
+
+void ExtrasScreen::viewer_pointer(int type, double x, double y, int button) {
+    (void)x, (void)y;
+    if (type != 1) return;
+    if (button == 0) { // the next picture; after the last, back (SE 1)
+        game_.play_system_se(1);
+        viewer_step(1);
+    } else if (button == 1) { // back (SE 2)
+        game_.play_system_se(2);
+        viewer_.clear();
+    }
+}
+
+// The picture as the background (0x48eac0 → 0x431810); one larger than the screen moves with the
+// pointer: offset = (size - screen) × pointer / screen (0x4887f0 / 0x488830).
+void ExtrasScreen::draw_viewer(DrawList& list, int64_t frame) {
+    (void)frame;
+    game_.fill(list, 0, 0, W, H, 0xFF000000);
+    auto bg = game_.engine().background(viewer_[viewer_index_], ImageEffect{});
+    int w = static_cast<int>(W), h = static_cast<int>(H);
+    if (bg.image.valid()) game_.engine().size_of(bg.image, w, h);
+    double ox = w > W ? (w - W) * std::clamp(mx_, 0.0, W) / W : 0;
+    double oy = h > H ? (h - H) * std::clamp(my_, 0.0, H) / H : 0;
+    if (bg.image.valid()) game_.draw_texture(list, {bg.image.archive, bg.image.file, false, {}}, -ox, -oy, w, h);
+    int pw, ph;
+    if (bg.patch.valid() && game_.engine().size_of(bg.patch, pw, ph))
+        game_.draw_texture(list, {bg.patch.archive, bg.patch.file, true, {}}, bg.patch_x - ox, bg.patch_y - oy, pw, ph);
+}
+
 
 // --- Config (CConfigMenu 0x45a600; docs/engine-notes.md, "Config menu") ---
 //
@@ -1116,6 +1704,10 @@ void ConfigScreen::drag_slider(const Control& c, double x) {
 }
 
 void ConfigScreen::press_button(int row) {
+    // サンプルメッセージ (row 129, 0x42c167): [0x632954] flips; 文字のフォントタイプ (rows 135 / 136,
+    // 0x42bfb9 / 0x42bdd2): the previous / next of the system's fonts after the one in use.
+    if (row == 129) game_.settings().options[129] = game_.settings().option(129) ? 0 : 1;
+    if (row == 135 || row == 136) game_.cycle_font(row == 135 ? -1 : 1);
     // デフォルト after each character's R/G/B sliders.
     if (row >= 203 && row <= 243 && (row - 203) % 4 == 0)
         for (int r = row - 3; r < row; ++r) game_.settings().sliders.erase(r);
@@ -1217,6 +1809,10 @@ void ConfigScreen::draw(DrawList& list) {
         }
         }
     }
+    // The font in use (CConfigString type 1, 0x45bc32: [0x6328b8] in white) at ConfigString.dat row
+    // 1 (470, 480), taken on the MESSAGE page like rows 135 / 136.
+    draw_text(list, s.font.empty() ? prof.text(13, "ＭＳ ゴシック") : s.font, style(16, 14), left + 470,
+              top + page_top(1) + 480 - 9); // the key boxes' text style (the exe's 0x4395a0 not read)
     for (size_t i = first; i < list.items.size(); ++i) {
         if (list.items[i].kind == static_cast<int32_t>(DrawKind::Text)) list.items[i].opacity *= static_cast<float>(c_open);
         list.items[i].clip_x = 0;
@@ -1485,11 +2081,18 @@ void Game::confirm_pointer(int type, double x, double y, int button) {
 
 
 std::unique_ptr<GameScreen> make_save_screen(Game& game, bool save) { return std::make_unique<SaveScreen>(game, save); }
+std::unique_ptr<GameScreen> make_save_dock(Game& game) { return std::make_unique<SaveScreen>(game, true); }
 std::unique_ptr<GameScreen> make_config_screen(Game& game) { return std::make_unique<ConfigScreen>(game); }
-std::unique_ptr<GameScreen> make_list_screen(Game& game, const std::string& title,
-                                             std::vector<std::tuple<std::string, bool, std::function<void()>>> items) {
-    return std::make_unique<ListScreen>(game, title, std::move(items));
+int extras_next_listed(int mode) {
+    if (extras::g_list_mode != mode || extras::g_list_pos < 0 || extras::g_list_pos + 1 >= static_cast<int>(extras::g_list.size())) {
+        extras::g_list_pos = -1;
+        return -1;
+    }
+    return extras::g_list[++extras::g_list_pos];
 }
-std::unique_ptr<GameScreen> make_cg_screen(Game& game) { return std::make_unique<CgScreen>(game); }
+
+std::unique_ptr<GameScreen> make_extras_screen(Game& game, int mode, int allowed, std::function<void(int, int)> play) {
+    return std::make_unique<ExtrasScreen>(game, mode, allowed, std::move(play));
+}
 
 } // namespace nexas

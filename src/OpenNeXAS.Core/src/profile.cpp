@@ -94,8 +94,10 @@ static void read_system_dat(GameProfile& p, const DatTable& t) {
         else break;
     }
     p.numbers.assign(t.columns(), std::nullopt);
+    p.texts.assign(t.columns(), std::string());
     for (int c = 0; c < t.columns(); ++c)
         if (!t.is_string(c)) p.numbers[c] = t.get_int(0, c);
+        else p.texts[c] = t.get_str(0, c);
     GameProfile::Layout& l = p.layout;
     l.window_x = num(117, l.window_x);
     l.window_y = num(118, l.window_y);

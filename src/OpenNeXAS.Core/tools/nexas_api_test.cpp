@@ -186,6 +186,43 @@ int main() {
     nexas_game_pointer(g, 1, 300, 300, 1); // right click closes the config
     nexas_game_pointer(g, 2, 300, 300, 1);
 
+    // The extras: each mode's page, hovering the first item; a right click closes it.
+    for (int mode = 0; mode < 4; ++mode) {
+        char req[96];
+        snprintf(req, sizeof(req), R"({"Op":"OpenScreen","Screen":"Extras","Mode":%d})", mode);
+        std::string extras = nexas_game_call(g, req);
+        int extras_drawn = 0;
+        for (int f = 0; f < 16; ++f) {
+            nexas_game_step(g, 16);
+            if (f == 10) nexas_game_pointer(g, 0, 40, 90, -1);
+            const NexasDrawItem* items = nullptr;
+            const char* strings = nullptr;
+            int32_t size = 0;
+            extras_drawn = nexas_game_draw(g, &items, &strings, &size);
+        }
+        printf("extras %d: %s, %d items drawn\n", mode, extras.c_str(), extras_drawn);
+        drawn = std::min(drawn, extras_drawn);
+        nexas_game_pointer(g, 1, 300, 300, 1);
+        nexas_game_pointer(g, 2, 300, 300, 1);
+        for (int f = 0; f < 4; ++f) nexas_game_step(g, 16);
+    }
+
+    // The save bar in play: the pointer in the right 30 px opens it; hover the first item.
+    for (int f = 0; f < 30; ++f) nexas_game_step(g, 16);
+    int bar_drawn = 0, play_drawn = 0;
+    {
+        const NexasDrawItem* items = nullptr;
+        const char* strings = nullptr;
+        int32_t size = 0;
+        play_drawn = nexas_game_draw(g, &items, &strings, &size);
+        nexas_game_pointer(g, 0, 790, 60, -1);
+        for (int f = 0; f < 12; ++f) nexas_game_step(g, 16);
+        bar_drawn = nexas_game_draw(g, &items, &strings, &size);
+        nexas_game_pointer(g, 0, 300, 300, -1);
+        for (int f = 0; f < 12; ++f) nexas_game_step(g, 16);
+    }
+    printf("save bar: %d items drawn in play, %d with the bar\n", play_drawn, bar_drawn);
+
     // The backlog: a wheel notch up opens it; let its scroll bar slide in, press its up arrow
     // (Button.dat row 1 at the right edge) and count the draw.
     for (int f = 0; f < 30; ++f) nexas_game_step(g, 16);

@@ -133,6 +133,36 @@ void ScriptVm::call_function(const ScriptProgram* program, int function, const s
     pc_ = it->second + 1;
 }
 
+// Runs a function of the current file to its end at once, its arguments in its parameters, as
+// 0x454ba0 does for 0x0ab's function: it steps the VM until the function returns (0x51fa10 until
+// 0), waits included, then the script goes on where it was.
+void ScriptVm::run_callback(int function, const std::vector<int>& values) {
+    if (ended_ || !program_ || callback_depth_ >= 0) return;
+    const ScriptProgram* program = program_;
+    int pc = pc_;
+    int registers[4];
+    std::copy(std::begin(r_), std::end(r_), registers);
+    auto expr = expr_stack_;
+    auto args = args_;
+    int64_t clock = own_clock_;
+    size_t depth = calls_.size();
+    std::vector<Arg> in;
+    for (int v : values) in.push_back({v, false});
+    call_function(program_, function, in, 0);
+    if (calls_.size() == depth) return; // no such function
+    callback_depth_ = static_cast<int>(depth) + 1;
+    for (int slices = 0; slices < 64 && !ended_ && calls_.size() > depth; ++slices) run();
+    callback_depth_ = -1;
+    if (ended_) return;
+    calls_.resize(std::min(calls_.size(), depth));
+    enter(program);
+    pc_ = pc;
+    std::copy(std::begin(registers), std::end(registers), r_);
+    expr_stack_ = std::move(expr);
+    args_ = std::move(args);
+    own_clock_ = clock;
+}
+
 VmWait ScriptVm::end() {
     ended_ = true;
     return {WaitKind::Ended, 0};
@@ -199,6 +229,7 @@ VmWait ScriptVm::run() {
         case op::CmpNe: r_[0] = r_[0] != r_[1] ? 1 : 0; break;
         case op::Return:
             if (!return_from_function()) return end();
+            if (callback_depth_ >= 0 && static_cast<int>(calls_.size()) < callback_depth_) return {WaitKind::Time, 0};
             break;
         case op::JumpGlobal: jump_search(prog, 0, op::GlobalLabel, static_cast<uint32_t>(v)); break;
         case op::JumpFwdIfZero: if (r_[0] == 0) jump_search(prog, pc + 1, op::FwdLabel, static_cast<uint32_t>(v)); break;
@@ -924,9 +955,25 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         }
         if (start_effect(Busy::Stand, I(0), 0xa, stand_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
-    case builtin::StandEffect139: // not drawn yet: only its time
+    case builtin::StandEffect139: {
+        auto frames = [](int v) { return v == 1 ? 1 : (v & 0xffff) * 3 / 5; }; // 0x44d742
+        if (auto it = scene_.stands.find(I(0)); it != scene_.stands.end() && n >= 9) {
+            Afterimage& a = it->second.after;
+            a.interval = frames(I(2));
+            a.order = I(3);
+            a.life = frames(I(4));
+            a.life_easing = fade_easing(I(4));
+            a.blit = fade_blit(I(5));
+            a.p = I(6) * 256 / 100;
+            a.q = I(7) * 256 / 100;
+            a.r = I(8) * 256 / 100;
+            a.ms = stand_ms(I(1));
+            a.easing = fade_easing(I(1));
+            ++a.serial;
+        }
         if (start_effect(Busy::Stand, I(0), 0xd, stand_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
+    }
     case builtin::MoveStand: {
         auto it = scene_.stands.find(I(0));
         if (it != scene_.stands.end()) {
@@ -1072,7 +1119,15 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     }
     // 前の選択肢 points: the game layer keeps one at every choice already.
+    // An autosave (0x4540f0) unless an extras 回想 / event is playing ([0x57ee4a]): the VM stops
+    // for no time so the player saves the state right after this call.
     case builtin::SaveChoicePoint:
+        if (!replay) {
+            scene_.autosave = true;
+            wait = {WaitKind::Time, 0};
+            return true;
+        }
+        break;
     case builtin::SaveChoicePointLater:
         break;
     case builtin::PlayMovie: // (file, volume, ?): the script waits until it ends (exe 0x8000)
@@ -1111,6 +1166,8 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::WaitButton: {
         for (auto it = scene_.buttons.begin(); it != scene_.buttons.end();)
             it = scene_.images.count(*it) ? std::next(it) : scene_.buttons.erase(it);
+        scene_.button_function = n > 0 ? I(0) : -1;
+        scene_.button_cancel = n > 2 && I(2) != 0 && !scene_.menus_enabled;
         if (!scene_.buttons.empty()) { wait = {WaitKind::Button, 0}; return true; }
         log("0x0ab with no buttons");
         r_[0] = -1;
@@ -1123,6 +1180,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::OpenReplayMode:
     case builtin::OpenEventMode:
     case builtin::Quit:
+        scene_.menu_arg = n > 0 ? I(0) : -1;
         wait = {WaitKind::SystemMenu, static_cast<int>(id)};
         return true;
 
@@ -1253,7 +1311,7 @@ bool ScriptVm::show_message(int face_row, const std::string& name, const std::st
     scene_.speaker = name;
     scene_.face_row = face_row;
     scene_.face_file = message.face;
-    scene_.add_history({name, utf32_to_utf8(message.text), message.voice});
+    scene_.add_history({name, utf32_to_utf8(message.text), message.voice, message.sizes});
     scene_.message = std::move(message);
     ++scene_.message_serial;
     return message_wait(scene_.message, wait);
@@ -1272,9 +1330,10 @@ bool ScriptVm::append_message(const std::string& text, VmWait& wait) {
     if (!scene_.history.empty()) {
         auto& last = scene_.history.back();
         last.text = all;
+        last.sizes = message.sizes;
         if (!message.voice.empty()) last.voice = message.voice;
     } else {
-        scene_.add_history({scene_.speaker, all, message.voice});
+        scene_.add_history({scene_.speaker, all, message.voice, message.sizes});
     }
     scene_.message = std::move(message);
     ++scene_.message_serial;

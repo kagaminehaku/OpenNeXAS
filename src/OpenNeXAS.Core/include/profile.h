@@ -86,6 +86,11 @@ struct GameProfile {
     int number(int column, int fallback) const {
         return column >= 0 && column < static_cast<int>(numbers.size()) && numbers[column] ? *numbers[column] : fallback;
     }
+    // Its string columns (UTF-8; empty for a number column), e.g. 71 ReplayMode.bin, 104 BGMName.spm.
+    std::vector<std::string> texts;
+    std::string text(int column, const std::string& fallback) const {
+        return column >= 0 && column < static_cast<int>(texts.size()) && !texts[column].empty() ? texts[column] : fallback;
+    }
 
     bool playable() const { return generation == Generation::Majikoi && !boot_script.empty(); }
 

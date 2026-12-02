@@ -68,6 +68,7 @@ public:
     void resume() {}
     void resume(int result) { r_[0] = result; }
     VmWait run();
+    void run_callback(int function, const std::vector<int>& values);
 
     const ScriptProgram* program() const { return program_; }
     int last_line() const { return last_line_; } // the last Line opcode's operand (exe VM +0x20c)
@@ -155,6 +156,7 @@ private:
     std::map<int, int> sys_vars_;
     int last_line_ = 0;
     int64_t own_clock_ = 0;
+    int callback_depth_ = -1; // run_callback: the call depth whose return ends it
     // (kind, target (layer / slot, 0 for the screen), effect type) → clock time it ends
     std::map<std::tuple<int, int, int>, int64_t> busy_;
     std::map<uint32_t, int> unhandled_;

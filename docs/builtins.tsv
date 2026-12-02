@@ -116,7 +116,7 @@ id	name	calls	first file	vm	note
 0x130	SwingStand	1	ACT_A_OP.bin	case	(slot, time, yawA°, pitchA°, yawB°, pitchB°, queued) — exe 0x44cac0 → sprite 0x477980: the 3D turn swings A → B → A every `time` (mode 4 counters +0x358 / +0x3ac); time 0 = the middle at once
 0x131	ShakeStand	1187	ACT_A_OP.bin	case	(slot, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x44cc30, type 8
 0x134	StandWave	2	ACT_C_一子シナリオ.bin	case	(slot, easing<<16 | time, amplitude px, frequency, speed, queued, wait) — exe 0x44d060 → sprite 0x477dd0: the stand's rows drawn from rows above / below (SpriteWave B); type 0xa
-0x139	StandEffect139	1	ACT_B_百代シナリオ.bin	case	(slot, time, …, mode, a %, b %, c %, queued, wait) — exe 0x44d6f0 → sprite 0x4782f0: copies left behind every +0x4e0 frames (0x47311f, flags | 0x20) with the mode's blit flag; not drawn yet; type 0xd
+0x139	StandEffect139	1	ACT_B_百代シナリオ.bin	case	(slot, time, …, mode, a %, b %, c %, queued, wait) — exe 0x44d6f0 → sprite 0x4782f0: copies left behind every +0x4e0 frames (0x47311f, flags | 0x20) with the mode's blit flag, fading and scaling over their life; type 0xd
 0x13a	FadeStand	397	ACT_A_OP.bin	case	(slot, easing<<16 | time, mode, value %, queued, wait) — exe 0x44d970, type 0xe (sprite 0x478530, as 0x064)
 0x13b	PulseStand	3	ACT_A_OP.bin	case	(slot, time, from %, to %, queued) — exe 0x44daf0 → sprite 0x478600: second opacity swinging from → to → from every `time` (counter mode 4)
 0x13c	WaitStand	2670	ACT_A_OP.bin	case	(slot | -1, finishNow) — any motion of the stand

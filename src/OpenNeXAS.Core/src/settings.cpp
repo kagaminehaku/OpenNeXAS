@@ -80,6 +80,7 @@ bool Settings::load(const std::string& path) {
     auto_speed = std::clamp(j["AutoSpeed"].as_int(auto_speed), 0, 32);
     skip_speed = std::clamp(j["SkipSpeed"].as_int(skip_speed), 0, 8);
     window_opacity = j["WindowOpacity"].as_double(window_opacity);
+    font = j["Font"].as_string();
     master_volume = static_cast<float>(j["MasterVolume"].as_double(master_volume));
     bgm_volume = static_cast<float>(j["BgmVolume"].as_double(bgm_volume));
     se_volume = static_cast<float>(j["SeVolume"].as_double(se_volume));
@@ -98,6 +99,7 @@ bool Settings::save(const std::string& path) const {
     j["AutoSpeed"] = auto_speed;
     j["SkipSpeed"] = skip_speed;
     j["WindowOpacity"] = window_opacity;
+    j["Font"] = font;
     j["MasterVolume"] = static_cast<double>(master_volume);
     j["BgmVolume"] = static_cast<double>(bgm_volume);
     j["SeVolume"] = static_cast<double>(se_volume);

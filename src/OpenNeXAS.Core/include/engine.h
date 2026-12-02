@@ -96,6 +96,14 @@ public:
     Json button(int row);
     Json visual_images(int row);
     Json visual_thumbnail(int row) const;
+    // A Config.pac table's int cells, row by row (CGMode.dat, MusicMode.dat, ReplayMode.dat,
+    // EventMode.dat, Scene.dat: the extras); empty when the table is missing.
+    std::vector<std::vector<int>> int_table(const std::string& name) const;
+    // The scripts' unlock lists (0x162 CG by Visual row, 0x164 BGM by Bgm.dat row, 0x166 回想 by
+    // Scene.dat row, 0x168 events by Event.dat row): the value set, 0 when never set.
+    int global_list(int list, int index);
+    // Event.dat column 7: the character whose CharIcon.spm icon an event's extras item shows (-1: none).
+    int event_character(int event_row) const;
     Json voice_file(const std::string& voice) const;
     bool event_seen(const std::string& file, int function);
     int hit_button(double x, double y);
@@ -123,6 +131,8 @@ public:
     bool load_from(int slot);
     bool swap_saves(int a, int b);
     bool delete_save(int slot);
+    // A save's comment (the save list's text, "Summary") replaced; false when the slot is empty.
+    bool set_save_comment(int slot, const std::string& text);
     void save_global();
     // Whether choice slot `slot` of the choice showing now was picked before, and recording it
     // (0x454990 / 0x4547d0: keyed by the script and its last Line operand).

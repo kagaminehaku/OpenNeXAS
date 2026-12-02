@@ -36,6 +36,10 @@
             <Panel Width="800" Height="600">
                 <views:GameCanvas x:Name="Canvas" RenderOptions.BitmapInterpolationMode="HighQuality"/>
 
+                <!-- The game's text box (a save's comment): placed and sized by the core's "edit" request -->
+                <TextBox x:Name="EditBox" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
+                         Padding="2,0" MinHeight="0" FontSize="14" AcceptsReturn="False"/>
+
                 <!-- Shown before a game is opened -->
                 <StackPanel x:Name="PanelWelcome" VerticalAlignment="Center" Spacing="12" IsHitTestVisible="False">
                     <TextBlock Text="OpenNeXAS" FontSize="44" FontWeight="Bold"

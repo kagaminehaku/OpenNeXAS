@@ -52,6 +52,34 @@ uint32_t ui_colour(const GameProfile& p, int i);
 // times interface colour 0 (columns 361-363) / 255, each channel's low byte.
 uint32_t glow_colour(const GameProfile& p, int on, int pulse);
 
+class Game;
+
+// A CButton (ctor 0x458a90, update 0x459110, draw 0x459410, hit test 0x459a20): its row's three
+// pictures — column 3 (`on`: shown while its setting holds the button's value, or always when it
+// has no setting), column 4 (`off`: while the setting holds another value) and column 5 (`over`:
+// under the pointer) — with the hover counter +0x100 (8 frames, 0 → 256, up while +0x15c is set,
+// else down) and the pulse +0x11c (mode 4, 64 frames), both moved once a frame while shown.
+struct ExeButton {
+    int on = -1, off = -1, over = -1;
+    bool hovered = false;
+    int hover = 0, pulse = 0;
+
+    static ExeButton of(const Json& def);
+    void step() {
+        hover = std::clamp(hover + (hovered ? 1 : -1), 0, 8);
+        pulse = (pulse + 1) % 64;
+    }
+    int hover_value() const { return 256 * hover / 8; }
+
+    // At (x, y) with the owner's alpha a (0..256). Under 256 the picture alone at a (blit 0x80);
+    // at 256 the picture, then `over` at the hover counter's alpha, or without `over` the picture
+    // again added in the glow colour (blit 0x2000).
+    void draw(Game& g, DrawList& list, double x, double y, bool selected, int a) const;
+
+    // Inside `over`'s rectangle, or `on`'s without it (0x459abc, 0x459bb0).
+    bool hit(Game& g, double x, double y, double px, double py) const;
+};
+
 // The player: drives the VM in real time, animates the scene, lays out the message window, bars,
 // choices, backlog and the engine's own screens, handles input, and hands the frontend a list of
 // things to draw each frame plus requests (window, cursor). It decodes and mixes the sound; the
@@ -59,8 +87,9 @@ uint32_t glow_colour(const GameProfile& p, int on, int pulse);
 class Game {
 public:
     static constexpr int ScreenWidth = Engine::ScreenWidth;
-    // Where the player's glyphs sit inside the exe's glyph cell (measured on screenshots: the exe
-    // places each GetGlyphOutline bitmap by its own metrics, not read).
+    // Added to every text cell's top. The exe puts each GetGlyphOutline bitmap at the cell's top +
+    // tmAscent - gmptGlyphOrigin.y (0x467917), which the frontend does from the font's metrics;
+    // these 2 px are measured on screenshots of the original (not from the exe).
     static constexpr double GlyphTop = 2;
     static constexpr int ScreenHeight = Engine::ScreenHeight;
 
@@ -119,10 +148,37 @@ public:
                       double opacity = 1, int32_t flags = 0);
     void fill(DrawList& list, double x, double y, double w, double h, uint32_t argb, int32_t flags = 0);
     const std::vector<Engine::Piece>& frame_pieces(int frame);
+    // The same for a frame of another SPM (BGMName.spm, CGNo.spm, …): its pieces, the frame an
+    // animation shows, a draw with the exe's blit flag and colour, and the frame's extent.
+    const std::vector<Engine::Piece>& spm_pieces(const std::string& file, int frame);
+    int spm_frame(const std::string& file, int anim, int64_t ticks = 0);
+    void draw_spm(DrawList& list, const std::string& file, int frame, double x, double y, double opacity = 1,
+                  int32_t blit = 0, uint32_t color = 0);
+    bool spm_rect(const std::string& file, int frame, double& x0, double& y0, double& x1, double& y1);
     Json button_def(int row) { return engine_.button(row); }
+    // The extras' music: a Bgm.dat row played as the exe's 0x408e50 does, its stop, and whether
+    // the BGM channel is sounding.
+    void play_bgm_row(int row);
+    void start_extra(int mode, int entry);
+    void autosave();
+    // Rows 135 / 136: the font before / after the one in use among the system's (the frontend's
+    // list, "Fonts" call), handed to the frontend with a "font" request.
+    void cycle_font(int d);
+    // A text box over the screen (the exe's CSaveEditBox: a Windows EDIT control, 0x461960): the
+    // frontend shows it at (x, y, w, h) with `text` and answers with the EditDone call; done(ok,
+    // text) runs then. Input goes to the box while it is up.
+    void edit_text(double x, double y, double w, double h, const std::string& text, int max_bytes,
+                   std::function<void(bool, const std::string&)> done);
+    bool editing() const { return static_cast<bool>(edit_done_); }
+    void stop_bgm();
+    bool bgm_playing() { return audio_.is_playing("bgm"); }
     void show_help(const std::string& text, double x, double y);
     void hide_help() { help_text_.clear(); }
     void status(const std::string& text);
+    // The info line at the bottom left (CInfoMessage, 0x43b3f0 → 0x45e650): replaces the one shown;
+    // "" only closes it. sticky stays until replaced (interface colour 17), warn uses colour 18,
+    // else 16. Shown while 情報メッセージ (row 80) is on.
+    void info(const std::string& text, bool sticky = false, bool warn = false);
     void apply_settings();
     void save_settings();
     // An audio command (play / stop / stopall / setvolume / master) goes to the mixer, anything
@@ -160,7 +216,16 @@ public:
     bool fast() const { return skip_ && !engine_.scene().no_fast_forward && !engine_.scene().skip_jump; }
     double control_bar_x() const { return layout().control_bar_x; }
     double system_bar_x() const { return layout().system_bar_x; }
-    void draw_bar(DrawList& list, double x, int background, const std::vector<BarButton>& buttons, int hover);
+    // c: the bar's slide counter, 0 → 1 (CControlBar / CSystemBar / CAutoModeBar: y = 600 - h × c,
+    // alpha c).
+    void draw_bar(DrawList& list, double x, int background, const std::vector<BarButton>& buttons, int hover,
+                  double c = 1);
+    // The bars' counters in frames (0x481d87 / 0x4840b7 / 0x481857: mode 0, max(1, (32 - [0x632ac8])
+    // × 8 / 16) = 8 frames), moved once a frame toward open (state 2) or closed (state 5).
+    static constexpr int BarFrames = (32 - 16) * 8 / 16;
+    int control_slide_ = 0, system_slide_ = 0, mode_slide_ = 0;
+    int64_t bar_frame_ = -1;
+    bool mode_bar_skip_ = false; // the mode bar sliding out is the skip one
     static int bar_button_at(double px, double py, double bar_x, const std::vector<BarButton>& buttons);
     void run_bar_action(BarAction action);
 
@@ -170,6 +235,11 @@ private:
         Tween opacity, x, y, scale_x, scale_y, angle, yaw, pitch;
         int64_t shake_start = -1;
         int shake_ms = 0, shake_ax = 0, shake_ay = 0, shake_period = 16;
+        // 0x139's counters and frame count (+0x4ec / +0x50c / +0x528, +0x4dc)
+        Afterimage after;
+        Tween after_p, after_q, after_r;
+        int after_count = 0;
+        int64_t after_frame = -1;
         int64_t pulse_start = 0; // when layer.pulse started (its serial last seen below)
         int pulse_serial = 0;
         // 0x130: the 3D turn swings instead of following yaw / pitch
@@ -189,6 +259,8 @@ private:
         double x, y, angle;
         Tween opacity;
         int64_t z = 0; // the stand's draw order when it was replaced or removed
+        Tween scale_x, scale_y; // 0x139's copies scale (about the middle); else 1
+        bool around_center = false;
     };
     // A choice item (CSelectMenu, vtable 0x5543f4; ctor 0x462e80, update 0x463670, draw
     // 0x463850), stepped once a 1/60 s frame.
@@ -232,6 +304,7 @@ private:
         double y, height;   // in the backlog's own space (screen y = y - backlog_scroll_)
         std::string text;   // as the exe composes it: 【name】, a line break, the message
         std::string voice;
+        std::vector<CharSize> sizes; // @s sizes per character of text (the name line keeps the default)
         int cursor = 0;     // the pointer box's counter +0x178: up a frame while under the pointer, else down
     };
 
@@ -266,6 +339,8 @@ private:
     void toggle_auto();
     void toggle_skip();
     void run_input_function(int row, bool released = false);
+    void button_callback(int code, int layer);
+    void hover_button(int id);
     void hide_message_window();
     bool handle_bound_key(const std::string& name);
     void show_choices();
@@ -293,6 +368,13 @@ private:
     void draw_world(DrawList& list);
     void follow_wave(LayerView& view, const SpriteWave& wave);
     void advance_wave(LayerView& view);
+    void step_afterimages(int slot, LayerView& view);
+    static bool second_pass(int flags);
+    bool save_bar_allowed() const;
+    void draw_save_bar(DrawList& list);
+    double save_bar_x() const;
+    bool save_bar_pointer(int type, double x, double y, int button);
+    void draw_second_pass(DrawList& list);
     // The exe's draw order (sprite +0x98, smallest first): background 1, image layers by number
     // and flags (0x47fbc0), stands by depth and slot (0x4217b2), the message window 103011.
     static int64_t layer_z(int id, int flags);
@@ -330,6 +412,9 @@ private:
     bool window_hidden_ = false, bar_pinned_ = false, system_bar_ = false, control_bar_ = false;
     int bar_hover_ = -1, system_hover_ = -1;
     bool playing_extra_ = false;
+    std::pair<int, int> extra_pick_{-1, -1};
+    std::function<void(bool, const std::string&)> edit_done_;
+    std::vector<std::string> fonts_; // the extras' 回想 / event picked (mode, entry)
     std::vector<Json> choice_points_;
     std::string last_voice_;
     std::map<std::string, bool> held_;
@@ -411,6 +496,19 @@ private:
     bool backlog_shown_ = false;
     int64_t backlog_frame_ = -1;
     int backlog_fade_ = 0;
+    // The entries' text (CString type 0x10): its own fade-in is 1 frame (0x57d298), so it shows
+    // whole; on close it fades out over 6 frames (0x469b40) while the boxes take their 8.
+    static constexpr int BacklogTextFrames = 6;
+    int backlog_text_fade_ = 0;
+    // The save bar in play (CSaveBar 0x482450 / 0x482760): its counter (0 → (32 - [0x632ac8]) / 2
+    // frames), pinned (+0x100), the up / down / pin buttons (Button.dat 14, 25, 26) and the save
+    // list's items docked in it.
+    static constexpr int SaveBarFrames = (32 - 16) / 2;
+    int save_bar_slide_ = 0;
+    bool save_bar_pinned_ = false;
+    ExeButton save_bar_buttons_[3];
+    bool save_bar_buttons_made_ = false;
+    std::unique_ptr<GameScreen> save_dock_;
     void step_backlog();
     // The system-screen backdrop (0x45eb60, counter +0x74): up while the backlog or a system
     // screen is open, down after (step_backlog); drawn while above 0.
@@ -429,6 +527,15 @@ private:
     std::string help_text_;
     double help_x_ = 0, help_y_ = 0;
     std::string status_text_;
+    struct Info {
+        std::string text;
+        uint32_t colour = 0;
+        bool sticky = false;
+        int64_t start = -1;   // frame it opened
+        int64_t closing = -1; // frame it began to close (-1: not)
+    };
+    std::vector<Info> infos_; // the one shown, plus ones still closing
+    void draw_info(DrawList& list);
     std::string open_error_;
     int64_t status_until_ = 0;
     int cursor_type_ = -1;
@@ -437,6 +544,7 @@ private:
     std::map<TextureKey, int> texture_ids_;
     std::vector<TextureKey> textures_;
     std::map<int, std::vector<Engine::Piece>> frame_pieces_;
+    std::map<std::pair<std::string, int>, std::vector<Engine::Piece>> spm_pieces_;
     std::vector<Json> events_;
     DrawList list_;
 
@@ -451,6 +559,8 @@ public:
     virtual void draw(DrawList& list) = 0;
     virtual void pointer(int type, double x, double y, int button) = 0;
     virtual void wheel(double dy) { (void)dy; }
+    // The save list's items docked in the save bar in play (SaveScreen only).
+    virtual void draw_docked(DrawList& list, double x, double alpha) { (void)list; (void)x; (void)alpha; }
     virtual bool key(const std::string& name) { (void)name; return false; }
     // A system screen of the exe (save, load, config): drawn over the system-screen backdrop.
     virtual bool backdrop() const { return false; }
@@ -466,31 +576,6 @@ protected:
     Game& game_;
 };
 
-// A CButton (ctor 0x458a90, update 0x459110, draw 0x459410, hit test 0x459a20): its row's three
-// pictures — column 3 (`on`: shown while its setting holds the button's value, or always when it
-// has no setting), column 4 (`off`: while the setting holds another value) and column 5 (`over`:
-// under the pointer) — with the hover counter +0x100 (8 frames, 0 → 256, up while +0x15c is set,
-// else down) and the pulse +0x11c (mode 4, 64 frames), both moved once a frame while shown.
-struct ExeButton {
-    int on = -1, off = -1, over = -1;
-    bool hovered = false;
-    int hover = 0, pulse = 0;
-
-    static ExeButton of(const Json& def);
-    void step() {
-        hover = std::clamp(hover + (hovered ? 1 : -1), 0, 8);
-        pulse = (pulse + 1) % 64;
-    }
-    int hover_value() const { return 256 * hover / 8; }
-
-    // At (x, y) with the owner's alpha a (0..256). Under 256 the picture alone at a (blit 0x80);
-    // at 256 the picture, then `over` at the hover counter's alpha, or without `over` the picture
-    // again added in the glow colour (blit 0x2000).
-    void draw(Game& g, DrawList& list, double x, double y, bool selected, int a) const;
-
-    // Inside `over`'s rectangle, or `on`'s without it (0x459abc, 0x459bb0).
-    bool hit(Game& g, double x, double y, double px, double py) const;
-};
 
 // --- The scroll bar (CScrollBar 0x4829e0; docs/engine-notes.md, "Scroll bar") ---
 //
@@ -548,9 +633,12 @@ private:
 };
 
 std::unique_ptr<GameScreen> make_save_screen(Game& game, bool save);
+std::unique_ptr<GameScreen> make_save_dock(Game& game);
 std::unique_ptr<GameScreen> make_config_screen(Game& game);
-std::unique_ptr<GameScreen> make_list_screen(Game& game, const std::string& title,
-                                             std::vector<std::tuple<std::string, bool, std::function<void()>>> items);
-std::unique_ptr<GameScreen> make_cg_screen(Game& game);
+// The extras (CExtraMode): mode 0 CG, 1 music, 2 回想, 3 event; allowed: bit k for mode k; play(mode,
+// entry): a 回想 or event picked, to run once the screen has closed.
+std::unique_ptr<GameScreen> make_extras_screen(Game& game, int mode, int allowed, std::function<void(int, int)> play);
+// The play list's next entry after the one played last in that mode (-1: none; 0x48e980).
+int extras_next_listed(int mode);
 
 } // namespace nexas

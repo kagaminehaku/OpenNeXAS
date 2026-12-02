@@ -24,8 +24,8 @@ Status (1 Dec 2026): 210 / 210 scenes played end to end, 112,661 message lines, 
 
 - ~~All 60 opcodes and every builtin Majikoi calls (158), each from its handler in the exe~~
 - ~~Effect waits, global lists, timed choices, auto / skip stops, menus, cursor~~
-- System.bin hover callback (function 4)
-- 0x139 afterimages: how the copies move and fade
+- ~~System.bin hover callback (function 4): 0x0ab's function run on hover, click, cancel, wheel~~
+- ~~0x139 afterimages: how the copies move and fade~~
 - Queued sprite actions (the `queued` flag of 0x064 / 0x065 / 0x130 / 0x13b; Majikoi never sets it)
 - 0x102's effect (its only call draws nothing)
 
@@ -37,16 +37,16 @@ Status (1 Dec 2026): 210 / 210 scenes played end to end, 112,661 message lines, 
 - ~~Sprite waves (0x05c / 0x134) and 3D turns in perspective, sprite and full screen~~
 - ~~Image effects: grey, sepia, add, multiply, negative, flips~~
 - ~~Movies: MPEG-1 video with Layer II sound~~
-- Draw group 0x40: the second pass used by the title buttons
-- Culling of a picture turned past 90°
-- Sprite wave: save state and cut order relative to scale / turn
+- ~~Draw group 0x40: the second pass used by the title buttons~~
+- ~~Culling of a picture turned past 90° (none: D3DCULL_NONE)~~
+- ~~Sprite wave: kept in saves; none on a turned sprite~~; the row cut of a scaled one
 
 ## Text and message window
 
 - ~~Text timing and `@w` waits; read lines shown at once~~
 - ~~Message font size group, row pitch, row inset, underlines~~
 - ~~Click-wait icon, read mark and ENTER mark with their fades~~
-- Glyph placement inside the 30 px cell (GetGlyphOutline metrics, `GlyphTop`)
+- ~~Glyph placement by GDI's tmAscent (GetGlyphOutline metrics)~~; the 2 px of `GlyphTop` still measured
 - Speaker name: where the original shows it (later; it only appears in some places, test slowly)
 
 ## Interface
@@ -56,33 +56,36 @@ Status (1 Dec 2026): 210 / 210 scenes played end to end, 112,661 message lines, 
 - ~~Backlog: entries, voice icons, pointer box, fades, history of 200 lines~~
 - ~~System-screen backdrop (colour + Interlace.png, fading in)~~
 - ~~Inside a choice item: box caps, unselected offset, text position~~
-- Slide-in of the bars (~~staggered entry of choice items~~)
+- ~~Slide-in of the bars (control, system, auto / skip: 8 frames up and in)~~ (~~staggered entry of choice items~~)
 - ~~Auto and skip speeds: the exe's waits (glyph count × auto speed, skip every 8 - speed frames)~~
 - ~~Punctuation wait (、。… four times as long, on by default)~~
 - ~~Scroll bar (backlog, save / load list, config): track, thumb, arrows and their glows, slide-in, clicks, wheel, dragging~~
-- Backlog: the text's own fade, `@s` sizes
+- ~~Backlog: the text's own fade, `@s` sizes~~
 
 ## System screens
 
 - ~~Save / load list: 99 slots + autosave rows, 10 shown, number digits, NO DATA / comment / date, hover glow, NEW icon, title bar, tab bar jumps~~
 - ~~The shared backdrop under the backlog and the save / load list~~
 - ~~Save / load: the hovered slot's panel with the thumbnail (CSaveInfo)~~
-- Save / load: ~~slide-in, move / delete, overwrite and load confirmations, button hover look~~; edit comment
-- The save bar in play (right edge: opening, pinning, saving from it)
-- Autosaves (the rows exist; the game does not write them yet)
+- ~~Save / load: slide-in, move / delete, overwrite and load confirmations, button hover look, edit comment~~
+- ~~The save bar in play (right edge: opening, pinning, saving and loading from it)~~; protecting slots
+- ~~Autosaves (0x2c: the AUTO rows shift down, the newest on top)~~
 - ~~Config menu: the four pages as one scrolling column, tabs jumping to each page, slide-in, title and tab bars, the shared backdrop~~
 - ~~Config menu: which rows are buttons, radio groups, checks, key boxes or sliders, their pages and slider ranges; the exe's defaults~~
-- Config menu: ~~the controls' own look and hover~~, ~~what the opacity / volume / effect-speed values do~~, font type and sample message buttons
+- Config menu: ~~the controls' own look and hover~~, ~~what the opacity / volume / effect-speed values do~~, ~~font type buttons~~, the sample message and the other config strings
 - ~~Message window fading in and out at the window effect speed~~
 - ~~0x157 / 0x158 as the exe's window open / close (the plain frame chosen by 0x157's argument, the script waiting for the fades, text without a window)~~
 - ~~Confirmation dialogs (save, load, move, delete, defaults, previous / next choice, title, quit)~~
-- Extras: CG gallery, music room, scene replay, character mode
+- ~~Info line at the bottom left (CInfoMessage): box, colours, opening / closing, sticky prompts~~
+- ~~Confirmation dialogs: the system voice (needs a mascot; マジこい！ has none)~~
+- ~~Extras: one screen for CG / music / 回想 / event modes — page layout, unlocks from the scripts' lists, thumbnails (panned CG thumbnails, track and event names), scroll bar, title / mode / sound bars, play list marks, CG viewer, 回想 and events run through ReplayMode.bin / EventMode.bin~~
+- Extras: character mode, slideshow bar, event info panel, page fade on scroll, play-list playback of the sound bar
 
 ## Audio
 
 - ~~Ogg Vorbis decoding and mixing in the C++ core (stb_vorbis); every .ogg decodes to its exact sample count~~
 - ~~BGM, SE, voice channels, volumes, voice-wait for auto mode~~
-- PlayBgm fade-in time unit (0x180)
+- ~~PlayBgm fade-in time unit (0x180): × 3 / 5 frames in the BGM constructor~~
 
 ## Platforms and other games
 

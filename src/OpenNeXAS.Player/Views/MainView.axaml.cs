@@ -145,6 +145,8 @@ public partial class MainView : UserControl
                         if (TopLevel.GetTopLevel(this) is Window window) window.Close();
                         break;
                     case "thumbnail": SaveThumbnail(Str(ev, "Path")); break;
+                    case "edit": OpenEditBox(ev); break;
+                    case "font": Canvas.SetFont(Str(ev, "Name")); break;
                     case "screenshot": SaveScreenshot(Str(ev, "Dir")); break;
                 }
             }
@@ -179,6 +181,34 @@ public partial class MainView : UserControl
         Canvas.Cursor = cursor ?? Cursor.Default;
     }
 
+    // The core's text box (Game::edit_text): Enter answers with the text, Escape without.
+    private void OpenEditBox(JsonElement ev)
+    {
+        EditBox.Margin = new Thickness(Num(ev, "X"), Num(ev, "Y"), 0, 0);
+        EditBox.Width = Math.Max(20, Num(ev, "W"));
+        EditBox.Height = Math.Max(12, Num(ev, "H"));
+        EditBox.FontSize = Math.Max(8, Num(ev, "H") - 6);
+        EditBox.MaxLength = (int)Num(ev, "MaxBytes", 0);
+        EditBox.Text = Str(ev, "Text");
+        EditBox.IsVisible = true;
+        EditBox.KeyDown -= OnEditKey;
+        EditBox.KeyDown += OnEditKey;
+        EditBox.Focus();
+        EditBox.SelectAll();
+    }
+
+    private void OnEditKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Return or Key.Escape)) return;
+        e.Handled = true;
+        bool ok = e.Key != Key.Escape;
+        string text = EditBox.Text ?? "";
+        EditBox.IsVisible = false;
+        var request = new JsonObject { ["Op"] = "EditDone", ["Ok"] = ok, ["Text"] = text };
+        _game?.Call(request.ToJsonString());
+        Focus();
+    }
+
     private void SaveThumbnail(string path)
     {
         using var full = Canvas.RenderWorld();
@@ -205,7 +235,7 @@ public partial class MainView : UserControl
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_game == null) return;
+        if (_game == null || EditBox.IsVisible) return;
         _game.Key(e.Key.ToString(), true);
         e.Handled = e.Key is not (Key.LeftAlt or Key.RightAlt or Key.F10);
     }
@@ -239,6 +269,10 @@ public partial class MainView : UserControl
             }
             _gamePath = path;
             Canvas.Game = _game;
+            // The system's fonts, for the config's font type buttons (the exe enumerates them too).
+            var fonts = new JsonArray();
+            foreach (var f in Avalonia.Media.FontManager.Current.SystemFonts) fonts.Add(f.Name);
+            _game.Call(new JsonObject { ["Op"] = "Fonts", ["List"] = fonts }.ToJsonString());
             PanelWelcome.IsVisible = false;
             if (TopLevel.GetTopLevel(this) is Window w) w.Title = $"OpenNeXAS - {title}";
             BuildMenus();

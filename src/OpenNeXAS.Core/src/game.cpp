@@ -90,6 +90,7 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     textures_.clear();
     texture_ids_.clear();
     frame_pieces_.clear();
+    spm_pieces_.clear();
     open_error_.clear();
     if (!engine_.open(game_dir, save_dir)) {
         open_error_ = "No .pac archives found in " + game_dir;
@@ -133,6 +134,12 @@ void Game::apply_settings() {
     master["Op"] = "master";
     master["Volume"] = static_cast<double>(settings_.master_volume);
     request(master);
+    if (!settings_.font.empty()) {
+        Json f = Json::object();
+        f["Op"] = "font";
+        f["Name"] = settings_.font;
+        request(f);
+    }
     double bgm = engine_.set_volumes(settings_.bgm_volume, settings_.se_volume, settings_.voice_volume);
     Json vol = Json::object();
     vol["Op"] = "setvolume";
@@ -212,6 +219,48 @@ void Game::draw_frame(DrawList& list, int frame, double x, double y, double opac
     }
 }
 
+const std::vector<Engine::Piece>& Game::spm_pieces(const std::string& file, int frame) {
+    auto key = std::make_pair(file, frame);
+    auto it = spm_pieces_.find(key);
+    if (it != spm_pieces_.end()) return it->second;
+    ImageLayer layer;
+    layer.file = file;
+    layer.frame = frame;
+    return spm_pieces_[key] = frame >= 0 ? engine_.pieces(layer) : std::vector<Engine::Piece>{};
+}
+
+int Game::spm_frame(const std::string& file, int anim, int64_t ticks) {
+    const SpmAnimation* a = engine_.spm_animation(file, anim);
+    return a ? a->frame_at(ticks, true) : -1;
+}
+
+void Game::draw_spm(DrawList& list, const std::string& file, int frame, double x, double y, double opacity, int32_t blit,
+                    uint32_t color) {
+    for (const auto& p : spm_pieces(file, frame)) {
+        DrawItem& item = list.add(DrawKind::Sprite);
+        item.texture = texture({p.ref.archive, p.ref.file, false, p.effect});
+        item.aux = blit;
+        item.color = color;
+        item.sx = static_cast<float>(p.sx); item.sy = static_cast<float>(p.sy);
+        item.sw = static_cast<float>(p.sw); item.sh = static_cast<float>(p.sh);
+        item.x = static_cast<float>(x + p.dx); item.y = static_cast<float>(y + p.dy);
+        item.w = static_cast<float>(p.dw); item.h = static_cast<float>(p.dh);
+        item.opacity = static_cast<float>(opacity);
+    }
+}
+
+bool Game::spm_rect(const std::string& file, int frame, double& x0, double& y0, double& x1, double& y1) {
+    const auto& pieces = spm_pieces(file, frame);
+    if (pieces.empty()) return false;
+    x0 = y0 = 1e9;
+    x1 = y1 = -1e9;
+    for (const auto& p : pieces) {
+        x0 = std::min(x0, p.dx), y0 = std::min(y0, p.dy);
+        x1 = std::max(x1, p.dx + p.dw), y1 = std::max(y1, p.dy + p.dh);
+    }
+    return true;
+}
+
 void Game::draw_frame_blit(DrawList& list, int frame, double x, double y, int32_t blit, uint32_t color, double opacity) {
     for (const auto& p : frame_pieces(frame)) {
         DrawItem& item = list.add(DrawKind::Sprite);
@@ -270,6 +319,62 @@ void Game::show_help(const std::string& text, double x, double y) {
 void Game::status(const std::string& text) {
     status_text_ = text;
     status_until_ = now_ + 3000;
+}
+
+void Game::info(const std::string& text, bool sticky, bool warn) {
+    int64_t frame = now_ * 60 / 1000;
+    for (auto& i : infos_)
+        if (i.closing < 0) i.closing = frame; // the old one closes (vt+8)
+    if (text.empty() || settings_.option(80) != 0) return;
+    infos_.push_back({text, ui_colour(profile(), warn ? 18 : sticky ? 17 : 16), sticky, frame, -1});
+}
+
+// CInfoMessage (0x45e7c0 / 0x45e890): its box is column 464 × the text's cp932 bytes / 2 + 12 wide
+// and column 465 + 8 high at the screen's bottom left; it opens over a mode-2 counter of n = max(1,
+// (32 - [0x632ac8]) × 8 / 16) frames (n, n - 1, … to n (n + 1) / 2), the box growing from its middle
+// line and 32 px in from each side; it stays 0x80 frames (a sticky one restarts that) and closes
+// the same way. The box is interface colour 19 at alpha 0x80 with its outline at 0x100 (device
+// methods +0x7c / +0x84); the text (type 0x40) at (6, 600 - h + 4).
+void Game::draw_info(DrawList& list) {
+    const GameProfile& p = profile();
+    int64_t frame = now_ * 60 / 1000;
+    const int n = std::max(1, (32 - 16) * 8 / 16), total = n * (n + 1) / 2;
+    auto counter = [&](int64_t k) {
+        int t = 0;
+        for (int i = 0; i < k && i < n; ++i) t += n - i;
+        return static_cast<double>(std::min(t, total)) / total;
+    };
+    for (auto it = infos_.begin(); it != infos_.end();) {
+        Info& in = *it;
+        if (in.closing < 0 && !in.sticky && frame - in.start >= n + 0x80) in.closing = frame;
+        double f = in.closing >= 0 ? 1 - counter(frame - in.closing) : counter(frame - in.start);
+        if (in.closing >= 0 && frame - in.closing >= n) {
+            it = infos_.erase(it);
+            continue;
+        }
+        int bytes = 0;
+        for (char32_t ch : utf8_to_utf32(in.text)) bytes += ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F) ? 1 : 2;
+        double cw = p.number(464, 14), ch = p.number(465, 21);
+        double w = cw * bytes / 2 + 12, h = ch + 8;
+        double x0 = 32 * f - 32, x1 = w + 32 - 32 * f;
+        double y0 = ScreenHeight - h / 2 - h / 2 * f, y1 = ScreenHeight - h / 2 + h / 2 * f;
+        uint32_t box = ui_colour(p, 19);
+        fill(list, x0, y0, x1 - x0, y1 - y0, static_cast<uint32_t>(0x80 * f) << 24 | box);
+        uint32_t edge = static_cast<uint32_t>(std::min(255.0, 256 * f)) << 24 | box;
+        fill(list, x0, y0, x1 - x0, 1, edge);
+        fill(list, x0, y1 - 1, x1 - x0, 1, edge);
+        fill(list, x0, y0, 1, y1 - y0, edge);
+        fill(list, x1 - 1, y0, 1, y1 - y0, edge);
+        TextStyle s;
+        s.font_size = ch;
+        s.char_width = cw;
+        s.max_row_width = ScreenWidth;
+        s.outline = 0;
+        s.gradient = false;
+        s.top = s.bottom = 0xFF000000u | in.colour;
+        draw_text(list, in.text, s, 6, ScreenHeight - h + 4 + GlyphTop, f);
+        ++it;
+    }
 }
 
 std::string Game::thumbnail_path(int slot) const {
@@ -346,6 +451,10 @@ void Game::continue_vm(std::optional<int> result) {
     }
 
     present();
+    if (engine_.scene().autosave) {
+        engine_.scene().autosave = false;
+        autosave();
+    }
     waiting_ = wait.kind;
     switch (wait.kind) {
     case WaitKind::Time:
@@ -380,54 +489,63 @@ void Game::continue_vm(std::optional<int> result) {
     }
 }
 
+void Game::play_bgm_row(int row) {
+    engine_.play_bgm(row);
+    const Json audio = engine_.process_audio(false, audio_.is_playing("bgm"));
+    for (const auto& c : audio.items()) request(c);
+}
+
+void Game::stop_bgm() {
+    Json stop = Json::object();
+    stop["Op"] = "stop";
+    stop["Channel"] = "bgm";
+    stop["FadeMs"] = 0;
+    request(stop);
+}
+
+// A 回想 / event picked in the extras (0x43d305): ReplayMode.bin (System.dat 71) or EventMode.bin
+// (72) runs the function ReplayMode.dat / EventMode.dat gives for the entry.
+void Game::start_extra(int mode, int entry) {
+    const GameProfile& p = engine_.profile();
+    auto table = engine_.int_table(mode == 2 ? "ReplayMode.dat" : "EventMode.dat");
+    if (entry < 0 || entry >= static_cast<int>(table.size()) || table[entry].empty()) {
+        continue_vm();
+        return;
+    }
+    playing_extra_ = true;
+    start_script(p.text(mode == 2 ? 71 : 72, mode == 2 ? "ReplayMode.bin" : "EventMode.bin"), table[entry][0]);
+}
+
 void Game::open_system_menu(int id) {
     auto resume = [this] { continue_vm(); };
     switch (static_cast<uint32_t>(id)) {
     case builtin::OpenLoadMenu: screen_ = make_save_screen(*this, false); break;
     case builtin::OpenConfig: screen_ = make_config_screen(*this); break;
-    case builtin::OpenCgMode: screen_ = make_cg_screen(*this); break;
-    case builtin::OpenMusicMode: {
-        std::vector<std::tuple<std::string, bool, std::function<void()>>> items;
-        int i = 0;
-        const Json music = engine_.music_entries();
-        for (const auto& t : music.items()) {
-            char num[16];
-            snprintf(num, sizeof(num), "%02d.  ", ++i);
-            int row = t["BgmRow"].as_int();
-            items.emplace_back(num + t["Title"].as_string(), true, [this, row] {
-                engine_.play_bgm(row);
-                const Json audio = engine_.process_audio(false, audio_.is_playing("bgm"));
-                for (const auto& c : audio.items()) request(c);
-            });
-        }
-        screen_ = make_list_screen(*this, "音楽モード", std::move(items));
-        screen_->on_close = [this, resume] {
-            Json stop = Json::object();
-            stop["Op"] = "stop";
-            stop["Channel"] = "bgm";
-            stop["FadeMs"] = 500;
-            request(stop);
-            resume();
-        };
-        return;
-    }
+    case builtin::OpenCgMode:
+    case builtin::OpenMusicMode:
     case builtin::OpenReplayMode:
     case builtin::OpenEventMode: {
-        bool replay = static_cast<uint32_t>(id) == builtin::OpenReplayMode;
-        std::vector<std::tuple<std::string, bool, std::function<void()>>> items;
-        const Json events = engine_.event_entries(replay);
-        for (const auto& ev : events.items()) {
-            std::string evfile = ev["File"].as_string();
-            int fn = ev["Function"].as_int();
-            bool seen = engine_.event_seen(evfile, fn);
-            items.emplace_back(seen ? ev["Title"].as_string() : "？？？？？", seen, [this, evfile, fn] {
-                screen_.reset();
-                playing_extra_ = true;
-                start_script(evfile, fn);
-            });
+        int mode = static_cast<int>(static_cast<uint32_t>(id) - builtin::OpenCgMode);
+        // 回想 / event: the next entry of the play list runs at once (0x44f0e3 → 0x48e980).
+        if (mode >= 2) {
+            int next = extras_next_listed(mode);
+            if (next >= 0) {
+                start_extra(mode, next);
+                return;
+            }
         }
-        screen_ = make_list_screen(*this, replay ? "回想モード" : "イベントモード", std::move(items));
-        break;
+        int allowed = engine_.scene().menu_arg & 0xf;
+        screen_ = make_extras_screen(*this, mode, allowed, [this](int m, int entry) { extra_pick_ = {m, entry}; });
+        screen_->on_close = [this, resume] {
+            if (extra_pick_.first >= 0) {
+                auto [m, entry] = extra_pick_;
+                extra_pick_ = {-1, -1};
+                start_extra(m, entry);
+            } else {
+                resume();
+            }
+        };
+        return;
     }
     case builtin::Quit: {
         engine_.save_global();
@@ -625,6 +743,18 @@ void Game::update_stands() {
         }
         view.layer = layer;
         follow_wave(view, layer.wave);
+        if (auto st = scene.stands.find(slot); st != scene.stands.end() && st->second.after.serial != view.after.serial) {
+            const Afterimage& a = st->second.after;
+            view.after = a;
+            int ms = fast() ? 0 : a.ms;
+            for (auto [t, to] : {std::pair<Tween*, int>{&view.after_p, a.p}, {&view.after_q, a.q}, {&view.after_r, a.r}}) {
+                double from = t->at(now_);
+                t->set(from);
+                if (ms > 0) t->go(to, now_, ms, a.easing);
+                else t->set(to);
+            }
+            if (view.after_frame < 0) view.after_frame = now_ * 60 / 1000;
+        }
         if (layer.pulse.serial != view.pulse_serial) { // 0x065 / 0x13b restarted
             view.pulse_serial = layer.pulse.serial;
             view.pulse_start = now_;
@@ -1368,7 +1498,10 @@ void Game::advance() {
 
 void Game::step(int dt_ms) {
     now_ += std::max(0, dt_ms);
-    for (auto& [id, v] : stand_views_) advance_wave(v);
+    for (auto& [id, v] : stand_views_) {
+        advance_wave(v);
+        step_afterimages(id, v);
+    }
     for (auto& [id, v] : layer_views_) advance_wave(v);
     // 0x0f6's phase moves by speed << 6 every frame (0x4277d1), wrapping at a full turn.
     for (int64_t frame = now_ * 60 / 1000; view_.wave_frame < frame; ++view_.wave_frame) {
@@ -1383,6 +1516,18 @@ void Game::step(int dt_ms) {
         window_fade_.set(open ? 0 : 1);
         window_fade_.go(open ? 1 : 0, now_, fast() ? 0 : frames * 1000 / 60);
     }
+    if (bar_frame_ < 0) bar_frame_ = now_ * 60 / 1000;
+    for (int64_t frame = now_ * 60 / 1000; bar_frame_ < frame; ++bar_frame_) {
+        control_slide_ = std::clamp(control_slide_ + (control_bar_ ? 1 : -1), 0, BarFrames);
+        system_slide_ = std::clamp(system_slide_ + (system_bar_ ? 1 : -1), 0, BarFrames);
+        mode_slide_ = std::clamp(mode_slide_ + (auto_ || skip_ ? 1 : -1), 0, BarFrames);
+        // The save bar opens while the pointer is in the screen's right column 42 (30) px and
+        // closes otherwise unless pinned; it is closed while a system screen is open (0x482760).
+        bool save_bar = save_bar_allowed() && (save_bar_pinned_ || pointer_x_ >= ScreenWidth - profile().number(42, 30));
+        save_bar_slide_ = std::clamp(save_bar_slide_ + (save_bar ? 1 : -1), 0, SaveBarFrames);
+        for (auto& b : save_bar_buttons_) b.step();
+    }
+    if (auto_ || skip_) mode_bar_skip_ = skip_;
     if (wait_icon_.frame < 0) wait_icon_.frame = now_ * 60 / 1000;
     for (int64_t frame = now_ * 60 / 1000; wait_icon_.frame < frame; ++wait_icon_.frame) step_wait_icon();
     if (backlog_frame_ < 0) backlog_frame_ = now_ * 60 / 1000;
@@ -1442,6 +1587,24 @@ void Game::hide_message_window() {
 }
 
 // Right-click / wheel / B / C / CTRL / SHIFT, as assigned on the KEY page (rows 176-199).
+// 0x0ab's function (see SceneState::button_function), run at once; what it changes shows at once.
+void Game::button_callback(int code, int layer) {
+    int function = engine_.scene().button_function;
+    if (function < 0) return;
+    engine_.vm().run_callback(function, {code, layer});
+    present();
+}
+
+// The pointer moving over the 0x0ab buttons: the one it left gets 1, the one it entered 0 (each
+// button's hover change, 0x47fc40).
+void Game::hover_button(int id) {
+    if (id == hovered_button_) return;
+    int old = hovered_button_;
+    hovered_button_ = id;
+    if (old >= 0) button_callback(1, old);
+    if (id >= 0) button_callback(0, id);
+}
+
 void Game::run_input_function(int row, bool released) {
     auto function = settings_.function(row);
     bool hold = row == Settings::CtrlRow || row == Settings::ShiftRow;
@@ -1489,6 +1652,52 @@ void Game::save_slot(int slot) {
         request(t);
     }
     status(ok ? (slot == 0 ? "Quick saved" : "Saved to slot " + std::to_string(slot)) : "Save failed");
+}
+
+// An autosave (0x4540f0): the autosaves move one row down (files 100-118 to 101-119, the last
+// one dropped: DeleteFileA / MoveFileA from slot 118 down to 100), the state is written to the
+// first (0x450a80 with 99, the exe's slots being one less than its file numbers) and the info line
+// says オートセーブしました.
+void Game::edit_text(double x, double y, double w, double h, const std::string& text, int max_bytes,
+                     std::function<void(bool, const std::string&)> done) {
+    edit_done_ = std::move(done);
+    Json j = Json::object();
+    j["Op"] = "edit";
+    j["X"] = x, j["Y"] = y, j["W"] = w, j["H"] = h;
+    j["Text"] = text;
+    j["MaxBytes"] = max_bytes;
+    request(j);
+}
+
+void Game::cycle_font(int d) {
+    if (fonts_.empty()) return;
+    std::string now = settings_.font.empty() ? profile().text(13, "ＭＳ ゴシック") : settings_.font;
+    auto at = std::find(fonts_.begin(), fonts_.end(), now);
+    int n = static_cast<int>(fonts_.size());
+    int i = at == fonts_.end() ? 0 : static_cast<int>((at - fonts_.begin() + d + n) % n);
+    settings_.font = fonts_[i];
+    Json f = Json::object();
+    f["Op"] = "font";
+    f["Name"] = settings_.font;
+    request(f);
+}
+
+void Game::autosave() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    for (int s = 118; s >= 100; --s) {
+        engine_.delete_save(s + 1);
+        engine_.swap_saves(s, s + 1);
+        fs::remove(fs::u8path(thumbnail_path(s + 1)), ec);
+        if (fs::exists(fs::u8path(thumbnail_path(s)), ec)) fs::rename(fs::u8path(thumbnail_path(s)), fs::u8path(thumbnail_path(s + 1)), ec);
+    }
+    if (engine_.save_to(100, false)) {
+        Json t = Json::object();
+        t["Op"] = "thumbnail";
+        t["Path"] = thumbnail_path(100);
+        request(t);
+        info("オートセーブしました");
+    }
 }
 
 // The save list's move and delete: the save and its thumbnail together.
@@ -1796,14 +2005,16 @@ int Game::bar_button_at(double px, double py, double bar_x, const std::vector<Ba
     return -1;
 }
 
-void Game::draw_bar(DrawList& list, double x, int background, const std::vector<BarButton>& buttons, int hover) {
-    draw_frame(list, background, x, BarY);
+void Game::draw_bar(DrawList& list, double x, int background, const std::vector<BarButton>& buttons, int hover,
+                    double c) {
+    double y = BarY + BarHeight * (1 - c);
+    draw_frame(list, background, x, y, c);
     for (size_t i = 0; i < buttons.size(); ++i) {
         int frame = buttons[i].frame;
         if (buttons[i].action == BarAction::Pin && bar_pinned_) ++frame;
-        bool hot = static_cast<int>(i) == hover;
-        draw_frame(list, frame, x + buttons[i].x, BarY, hot ? 1 : 0.8);
-        if (hot) fill(list, x + buttons[i].x, BarY, buttons[i].width, BarHeight, 0x40FFFFFF);
+        bool hot = static_cast<int>(i) == hover && c >= 1;
+        draw_frame(list, frame, x + buttons[i].x, y, (hot ? 1 : 0.8) * c);
+        if (hot) fill(list, x + buttons[i].x, y, buttons[i].width, BarHeight, 0x40FFFFFF);
     }
 }
 
@@ -1819,6 +2030,59 @@ void Game::update_control_bar(double x, double y) {
         if (bar_hover_ >= 0) help = engine_.button(control_buttons()[bar_hover_].help_row)["Help"].as_string();
         show_help(help, x, y);
     }
+}
+
+// --- The save bar in play (CSaveBar 0x482450, draw 0x482760; docs/engine-notes.md "Save list") ---
+
+bool Game::save_bar_allowed() const {
+    return in_story() && !screen_ && !backlog_open_ && !confirm_ && !editing();
+}
+
+double Game::save_bar_x() const {
+    return ScreenWidth - profile().number(42, 30) * static_cast<double>(save_bar_slide_) / SaveBarFrames;
+}
+
+// Animation column 188 at (800 - 30 × c, 0), alpha c; the save list's items docked at its x; its
+// buttons: Button.dat 14 up, 25 down, 26 pin (its `on` picture while pinned).
+void Game::draw_save_bar(DrawList& list) {
+    static const int rows[3] = {14, 25, 26};
+    if (!save_bar_buttons_made_) {
+        for (int k = 0; k < 3; ++k) save_bar_buttons_[k] = ExeButton::of(button_def(rows[k]));
+        save_bar_buttons_made_ = true;
+    }
+    double c = static_cast<double>(save_bar_slide_) / SaveBarFrames, x = save_bar_x();
+    draw_frame(list, interface_frame(profile().number(188, 33)), x, 0, c);
+    if (!save_dock_) save_dock_ = make_save_dock(*this);
+    save_dock_->draw_docked(list, x, c);
+    for (int k = 0; k < 3; ++k) {
+        Json d = button_def(rows[k]);
+        if (d.is_null()) continue;
+        save_bar_buttons_[k].draw(*this, list, x + d["X"].as_double(), d["Y"].as_double(), k < 2 || save_bar_pinned_,
+                                  static_cast<int>(256 * c));
+    }
+}
+
+// Pointer events while the save bar shows: its buttons hover and answer clicks (up / down move the
+// list as the scroll bar's arrows do, pin holds the bar open), the items take theirs; a click
+// inside the bar goes no further.
+bool Game::save_bar_pointer(int type, double x, double y, int button) {
+    if (save_bar_slide_ <= 0 || !save_dock_) return false;
+    static const int rows[3] = {14, 25, 26};
+    double bx = save_bar_x();
+    int hit = -1;
+    for (int k = 0; k < 3; ++k) {
+        Json d = button_def(rows[k]);
+        bool on = !d.is_null() && save_bar_buttons_[k].hit(*this, bx + d["X"].as_double(), d["Y"].as_double(), x, y);
+        if (on && !save_bar_buttons_[k].hovered) play_system_se(0);
+        save_bar_buttons_[k].hovered = on;
+        if (on) hit = k;
+    }
+    save_dock_->pointer(type, x, y, button);
+    if (type != 1 || x < bx) return false;
+    if (button == 0 && hit == 0) save_dock_->wheel(1);
+    else if (button == 0 && hit == 1) save_dock_->wheel(-1);
+    else if (button == 0 && hit == 2) save_bar_pinned_ = !save_bar_pinned_;
+    return true;
 }
 
 bool Game::handle_bar_click(double x, double y) {
@@ -1846,7 +2110,7 @@ void Game::run_bar_action(BarAction action) {
     case BarAction::HideWindow: window_hidden_ = true; break;
     case BarAction::Voice: if (!last_voice_.empty()) play_voice(last_voice_); break;
     case BarAction::PrevChoice: // confirmation 5 (0x42971b); none to go back to: an info line (0x429648)
-        if (choice_points_.empty()) status("これ以上戻れません");
+        if (choice_points_.empty()) info("これ以上戻れません");
         else confirm(5, [this] { go_to_previous_choice(); });
         break;
     case BarAction::Backlog: open_backlog(); break;
@@ -1960,10 +2224,21 @@ void Game::open_backlog() {
     double total = 0;
     for (size_t i = 0; i < history.size(); ++i) {
         const auto& h = history[i];
-        std::string text = h.speaker.empty() ? h.text : l.name_open + h.speaker + l.name_close + "\n" + h.text;
-        int rows = std::max(1, text_rows(utf8_to_utf32(text), {}, style));
-        double height = (rows - 1) * style.row_pitch + l.font_height + 22;
-        backlog_.push_back({total, height, text, h.voice});
+        std::string prefix = h.speaker.empty() ? std::string() : l.name_open + h.speaker + l.name_close + "\n";
+        std::string text = prefix + h.text;
+        std::vector<CharSize> sizes;
+        if (!h.sizes.empty()) {
+            sizes.assign(utf8_to_utf32(prefix).size(), CharSize{});
+            sizes.insert(sizes.end(), h.sizes.begin(), h.sizes.end());
+        }
+        // The last row's bottom less one default row: (rows - 1) row pitches for plain text.
+        double bottom = 0;
+        for (const auto& run : layout_text(utf8_to_utf32(text), sizes, style)) bottom = std::max(bottom, run.y + run.h);
+        double rows_height = std::max(0.0, bottom - style.font_size);
+        double height = rows_height + l.font_height + 22;
+        BacklogEntry entry{total, height, text, h.voice};
+        entry.sizes = std::move(sizes);
+        backlog_.push_back(std::move(entry));
         total += height;
     }
     // Fewer entries than fill the screen still end at its bottom.
@@ -1981,6 +2256,7 @@ void Game::open_backlog() {
     backlog_open_ = true;
     backlog_shown_ = true;
     backlog_fade_ = 0; // new entries; a backdrop still fading out goes on from where it is (0x439d19)
+    backlog_text_fade_ = BacklogTextFrames;
 }
 
 void Game::close_backlog() { backlog_open_ = false; }
@@ -2007,6 +2283,7 @@ void Game::step_backlog() {
     int fade = backlog_entry_frames();
     int dir = backlog_open_ ? 1 : -1;
     backlog_fade_ = std::clamp(backlog_fade_ + dir, 0, fade);
+    if (!backlog_open_) backlog_text_fade_ = std::max(backlog_text_fade_ - 1, 0);
     for (size_t i = 0; i < backlog_.size(); ++i) {
         bool on = backlog_open_ && static_cast<int>(i) == backlog_hover_;
         backlog_[i].cursor = std::clamp(backlog_[i].cursor + (on ? 1 : -1), 0, fade);
@@ -2063,6 +2340,7 @@ void Game::pointer(int type, double x, double y, int button) {
         confirm_pointer(type, x, y, button);
         return;
     }
+    if (edit_done_) return; // the text box has the input
     if (waiting_ == WaitKind::Movie) {
         if (type == 1) end_movie(); // a click skips the movie
         return;
@@ -2075,8 +2353,9 @@ void Game::pointer(int type, double x, double y, int button) {
         backlog_pointer(type, x, y, button);
         return;
     }
+    if (save_bar_pointer(type, x, y, button)) return;
     if (type == 0) {
-        if (waiting_ == WaitKind::Button) hovered_button_ = engine_.hit_button(x, y);
+        if (waiting_ == WaitKind::Button) hover_button(engine_.hit_button(x, y));
         else if (waiting_ == WaitKind::Choice) hover_choice(x, y);
         update_control_bar(x, y);
         if (system_bar_) {
@@ -2096,6 +2375,12 @@ void Game::pointer(int type, double x, double y, int button) {
         return;
     }
     if (button == 1) {
+        if (waiting_ == WaitKind::Button && engine_.scene().button_cancel) { // 0x4623bc
+            button_callback(3, 0);
+            hovered_button_ = -1;
+            continue_vm(-1);
+            return;
+        }
         if (in_story()) run_input_function(Settings::RightClickRow);
         return;
     }
@@ -2108,6 +2393,7 @@ void Game::pointer(int type, double x, double y, int button) {
     if (waiting_ == WaitKind::Button) {
         int id = engine_.hit_button(x, y);
         if (id >= 0) {
+            button_callback(2, id); // 0x462355
             hovered_button_ = -1;
             continue_vm(id);
         }
@@ -2123,6 +2409,11 @@ void Game::wheel(double dy) {
     if (!engine_.is_open() || confirm_) return;
     if (screen_) {
         screen_->wheel(dy);
+        return;
+    }
+    if (!backlog_open_ && waiting_ == WaitKind::Button && dy != 0) {
+        // 0x462432: the wheel gives 5 up / 6 down with the button under the pointer (0: none).
+        button_callback(dy > 0 ? 5 : 6, std::max(hovered_button_, 0));
         return;
     }
     if (!backlog_open_) {
@@ -2169,7 +2460,7 @@ bool Game::handle_bound_key(const std::string& name) {
 }
 
 void Game::key(const std::string& name, bool down) {
-    if (!engine_.is_open() || confirm_) return;
+    if (!engine_.is_open() || confirm_ || edit_done_) return;
     if (waiting_ == WaitKind::Movie) {
         if (down && (name == "Escape" || name == "Return" || name == "Enter" || name == "Space")) end_movie();
         return;
@@ -2234,14 +2525,19 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
                       double scale_x, double scale_y, bool hovered, bool around_center, const LayerView* view,
                       double yaw, double pitch) {
     if (opacity <= 0) return;
-    double sx = scale_x * (hovered ? 1.08 : 1), sy = scale_y * (hovered ? 1.08 : 1);
+    (void)hovered; // the 0x0ab buttons' hover look is the script's (button_callback)
+    double sx = scale_x, sy = scale_y;
     x += layer.value081_a; // 0x081 (0x4737ca)
     y += layer.value081_b;
     auto pieces = engine_.pieces(layer);
     size_t first = list.items.size();
-    // 0x05c / 0x134: the sprite cut into rows one pixel high, each moved by its waves.
-    int amp_a = view ? static_cast<int>(view->a_amp.at(now_)) : 0;
-    int amp_b = view ? static_cast<int>(view->b_amp.at(now_)) : 0;
+    // 0x05c / 0x134: the sprite cut into rows one pixel high, each moved by its waves. A sprite
+    // with any angle (2D, yaw or pitch, a full turn counting as 0) takes the 3D draw (0x473e21 →
+    // 0x474649), which has no wave.
+    auto turned = [](double degrees) { return std::fmod(std::round(degrees * 65536 / 360), 65536) != 0; };
+    bool flat = !turned(angle) && !turned(yaw) && !turned(pitch);
+    int amp_a = view && flat ? static_cast<int>(view->a_amp.at(now_)) : 0;
+    int amp_b = view && flat ? static_cast<int>(view->b_amp.at(now_)) : 0;
     if ((amp_a > 0 || amp_b > 0) && !pieces.empty()) {
         const auto& T = exe_trig();
         double l = 1e9, t = 1e9, r = -1e9, b = -1e9;
@@ -2370,6 +2666,32 @@ void Game::follow_wave(LayerView& view, const SpriteWave& w) {
     if (view.wave_frame < 0) view.wave_frame = now_ * 60 / 1000;
 }
 
+// 0x139 (see Afterimage): the frame count goes up each frame; at the interval it restarts and,
+// while p is above 0 (and not skipping, [0x57ee49]), a copy of the stand is left behind.
+void Game::step_afterimages(int slot, LayerView& v) {
+    if (v.after_frame < 0 || v.after.interval <= 0) return;
+    for (int64_t frame = now_ * 60 / 1000; v.after_frame < frame; ++v.after_frame) {
+        if (++v.after_count < v.after.interval) continue;
+        v.after_count = 0;
+        int64_t t = v.after_frame * 1000 / 60;
+        double p = v.after_p.at(t);
+        if (p <= 0 || fast()) continue;
+        Ghost g{v.layer, v.x.at(t), v.y.at(t), v.angle.at(t), {}};
+        g.layer.blit = v.after.blit;
+        g.layer.wave = {};
+        g.z = stand_z(slot, v.layer.depth) + v.after.order - 1;
+        int life = std::max(1, v.after.life) * 1000 / 60;
+        g.opacity.set(p / 256);
+        g.opacity.go(0, t, life, v.after.life_easing);
+        g.scale_x.set(1);
+        g.scale_x.go(v.after_q.at(t) / 256, t, life, v.after.life_easing);
+        g.scale_y.set(1);
+        g.scale_y.go(v.after_r.at(t) / 256, t, life, v.after.life_easing);
+        g.around_center = true;
+        ghosts_.push_back(g);
+    }
+}
+
 // Every frame the phases move by speed << 6, wrapping at a full turn (sprite update 0x472f8d,
 // 0x473012).
 void Game::advance_wave(LayerView& v) {
@@ -2378,6 +2700,35 @@ void Game::advance_wave(LayerView& v) {
         int64_t t = v.wave_frame * 1000 / 60;
         v.a_phase = (v.a_phase + (static_cast<int>(v.a_speed.at(t)) << 6)) & 0xffff;
         v.b_phase = (v.b_phase + (static_cast<int>(v.b_speed.at(t)) << 6)) & 0xffff;
+    }
+}
+
+// The draw group from the flags (0x47208b, first found): 0x80 → 0x20, 0x02 → 0x10, 0x40 → 0x08.
+// The main draw (0x47bf20) makes the world picture of the other groups, then walks the sprites
+// again in their order and draws these three over it (0x47d95e): 0x10 moved by the screen shake,
+// 0x20 not moved, 0x08 by the camera's offsets. So they are outside the world's zoom, turn, wave,
+// white and transitions, like the message window (group 0x10).
+static double shake_offset(int64_t now, int64_t start, int ms, int amp, int period, bool endless_ok);
+
+bool Game::second_pass(int flags) { return (flags & (0x80 | 0x02 | 0x40)) != 0; }
+
+void Game::draw_second_pass(DrawList& list) {
+    double wx = shake_offset(now_, shake_start_, shake_ms_, shake_ax_, shake_period_, false);
+    double wy = shake_offset(now_, shake_start_, shake_ms_, shake_ay_, shake_period_, false);
+    std::vector<std::pair<int64_t, int>> order;
+    for (const auto& [id, v] : layer_views_)
+        if (second_pass(v.layer.flags)) order.push_back({layer_z(id, v.layer.flags), id});
+    std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& [z, id] : order) {
+        const LayerView& v = layer_views_.at(id);
+        // Group 0x10 (flag 0x02, the first found after 0x80) moves with the screen shake; 0x08's
+        // camera offsets (+0xe4 / +0xe8, off with flag 8; 0x427310) are taken as 0.
+        bool shaken = !(v.layer.flags & 0x80) && (v.layer.flags & 0x02);
+        double sx = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ax, v.shake_period, true) + (shaken ? wx : 0);
+        double sy = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ay, v.shake_period, true) + (shaken ? wy : 0);
+        double opacity = v.opacity.at(now_) * v.layer.pulse.at(now_ - v.pulse_start);
+        draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle.at(now_), v.scale_x.at(now_),
+                   v.scale_y.at(now_), false, true, &v, v.yaw.at(now_), v.pitch.at(now_));
     }
 }
 
@@ -2447,12 +2798,14 @@ void Game::draw_world(DrawList& list) {
     std::vector<Entry> order;
     for (const auto& [slot, v] : stand_views_) order.push_back({stand_z(slot, v.layer.depth), 0, slot});
     for (size_t i = 0; i < ghosts_.size(); ++i) order.push_back({ghosts_[i].z, 1, static_cast<int>(i)});
-    for (const auto& [id, v] : layer_views_) order.push_back({layer_z(id, v.layer.flags), 2, id});
+    for (const auto& [id, v] : layer_views_)
+        if (!second_pass(v.layer.flags)) order.push_back({layer_z(id, v.layer.flags), 2, id});
     std::stable_sort(order.begin(), order.end(), [](const Entry& a, const Entry& b) { return a.z < b.z; });
     for (const Entry& e : order) {
         if (e.kind == 1) {
             const Ghost& g = ghosts_[e.key];
-            draw_layer(list, g.layer, g.x, g.y, g.opacity.at(now_), g.angle, 1, 1, false);
+            draw_layer(list, g.layer, g.x, g.y, g.opacity.at(now_), g.angle, g.around_center ? g.scale_x.at(now_) : 1,
+                       g.around_center ? g.scale_y.at(now_) : 1, false, g.around_center);
             continue;
         }
         const LayerView& v = (e.kind == 0 ? stand_views_ : layer_views_).at(e.key);
@@ -2464,7 +2817,7 @@ void Game::draw_world(DrawList& list) {
                        false, &v, v.yaw_at(now_), v.pitch_at(now_));
         else
             draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle.at(now_),
-                       v.scale_x.at(now_), v.scale_y.at(now_), e.key == hovered_button_, true, &v, v.yaw.at(now_),
+                       v.scale_x.at(now_), v.scale_y.at(now_), false, true, &v, v.yaw.at(now_),
                        v.pitch.at(now_));
     }
 
@@ -2589,9 +2942,21 @@ void Game::draw_message(DrawList& list) {
     const MessageText& m = scene.message;
     if (!window && m.text.empty()) return;
     // The text box: the window + columns 119 / 120, 121 wide (0x43a5d8); a message shown with no
-    // window open has its text alone at (20, 200), 760 wide (0x43ab88; once in マジこい！,
-    // ACT_A_OP line 23548, without its name, face or icons).
+    // window open has its text alone, made at (20, 200), 760 wide, then moved to y 280 less half
+    // its surface's height, so centred on 280 (0x43ab88, 0x43ac39; once in マジこい！, ACT_A_OP
+    // line 23548, without its name, face or icons). The surface's height is taken as the text's
+    // extent.
     double box_x = window ? wx + l.text_x : 20, box_y = window ? wy + l.text_y : 200;
+    if (!window) {
+        TextStyle s;
+        s.max_row_width = 760;
+        s.char_width = l.font_width + l.font_spacing;
+        s.font_size = l.font_height;
+        s.row_pitch = l.font_height + l.line_gap;
+        double bottom = 0;
+        for (const auto& run : layout_text(m.text, m.sizes, s)) bottom = std::max(bottom, run.y + run.h);
+        box_y = 280 - std::trunc(bottom / 2);
+    }
     // The first row's top (box + column 122), and the glyphs inside their cell.
     double row_top = box_y + l.row_inset;
     double text_x = box_x, text_y = row_top + GlyphTop;
@@ -2629,20 +2994,25 @@ void Game::draw_message(DrawList& list) {
 
     // Auto / skip mode bar (see mode_bar): the bar, its pin and close buttons, and the speed
     // slider's knob on its track.
-    if (auto_ || skip_) {
+    if (mode_slide_ > 0) {
+        bool was_skip = skip_;
+        skip_ = mode_bar_skip_; // the bar sliding out keeps its kind
         ModeBar b = mode_bar();
-        draw_frame(list, b.frame, b.x, b.y);
+        skip_ = was_skip;
+        double c = static_cast<double>(mode_slide_) / BarFrames;
+        b.y += b.height * (1 - c);
+        draw_frame(list, b.frame, b.x, b.y, c);
         for (int row : {b.row, b.row + 1}) {
             Json d = engine_.button(row);
-            draw_frame(list, d["On"].as_int(-1), b.x + d["X"].as_double(), b.y + d["Y"].as_double());
+            draw_frame(list, d["On"].as_int(-1), b.x + d["X"].as_double(), b.y + d["Y"].as_double(), c);
         }
         Json slider = engine_.button(b.row + 2);
         // Rows 32 / 35: the auto speed (0..32) or the skip speed (0..8).
-        double speed = skip_ ? settings_.skip_speed / 8.0 : settings_.auto_speed / 32.0;
+        double speed = mode_bar_skip_ ? settings_.skip_speed / 8.0 : settings_.auto_speed / 32.0;
         draw_frame(list, slider["On"].as_int(-1), b.x + slider["X"].as_double() + std::clamp(speed, 0.0, 1.0) * slider["Width"].as_double(),
-                   b.y + slider["Y"].as_double());
+                   b.y + slider["Y"].as_double(), c);
     }
-    if (control_bar_) draw_bar(list, control_bar_x(), 52, control_buttons(), bar_hover_);
+    if (control_slide_ > 0) draw_bar(list, control_bar_x(), 52, control_buttons(), bar_hover_, static_cast<double>(control_slide_) / BarFrames);
 }
 
 int Game::interface_frame(int anim, int64_t ticks) {
@@ -2709,10 +3079,12 @@ void Game::draw_backlog(DrawList& list) {
         return;
     }
     const GameProfile::Layout& l = layout();
-    // The entries' box, voice icon (and here their text) at the entry's counter; the pointer box
-    // at its own counter (0x465a10).
+    // The entries' box and voice icon at the entry's counter; the pointer box at its own counter
+    // (0x465a10). The text is its own CString (0x469820): whole while open (state 3 draws
+    // counter × 256 / 1 frame), counter × 256 / 6 in its closing fade (state 6).
     int fade = backlog_entry_frames();
     double opacity = static_cast<double>(256 * backlog_fade_ / fade) / 256;
+    double text_opacity = backlog_open_ ? 1.0 : static_cast<double>(256 * backlog_text_fade_ / BacklogTextFrames) / 256;
     TextStyle style = backlog_style(l);
     // Each entry steps its voice icon's animation once when made and once a frame after (0x4659df).
     int64_t ticks = now_ * 60 / 1000 - backlog_opened_frame_ + 1;
@@ -2730,7 +3102,7 @@ void Game::draw_backlog(DrawList& list) {
             double vy = l.backlog_voice_y < 0 ? std::trunc(e.height / 2) : l.backlog_voice_y;
             draw_frame(list, interface_frame(l.backlog_voice_anim, ticks), l.backlog_voice_x, y + vy, opacity);
         }
-        draw_text(list, utf8_to_utf32(e.text), {}, style, l.backlog_text_x, y + 11 + GlyphTop, 1 << 30, opacity);
+        draw_text(list, utf8_to_utf32(e.text), e.sizes, style, l.backlog_text_x, y + 11 + GlyphTop, 1 << 30, text_opacity);
     }
     draw_bar();
 }
@@ -2754,6 +3126,7 @@ void Game::draw_overlay(DrawList& list) {
         fill(list, x + 1, y + 1, w - 2, h - 2, 0xE60C0C0C);
         draw_text(list, help_text_, s, x + 7, y + 4);
     }
+    draw_info(list);
     if (!status_text_.empty() && now_ < status_until_) {
         TextStyle s;
         s.font_size = 12;
@@ -2872,8 +3245,10 @@ const DrawList& Game::draw() {
         return list_;
     }
     draw_world(list_);
+    draw_second_pass(list_);
     draw_message(list_);
-    if (system_bar_) draw_bar(list_, system_bar_x(), 54, system_buttons(), system_hover_);
+    if (system_slide_ > 0) draw_bar(list_, system_bar_x(), 54, system_buttons(), system_hover_, static_cast<double>(system_slide_) / BarFrames);
+    if (save_bar_slide_ > 0) draw_save_bar(list_);
     draw_backdrop(list_);
     draw_backlog(list_);
     draw_choices(list_);
@@ -2924,14 +3299,26 @@ Json Game::call(const Json& r) {
     if (op == "ToggleAuto") { toggle_auto(); return ok; }
     if (op == "ToggleSkip") { toggle_skip(); return ok; }
     if (op == "Backlog") { open_backlog(); return ok; }
-    if (op == "OpenScreen") { // "Save", "Load" or "Config", as the bar buttons open them
+    if (op == "OpenScreen") { // "Save", "Load" or "Config", as the bar buttons open them; "Extras" (Mode 0-3)
         std::string which = r["Screen"].as_string();
         if (which == "Save" && can_save()) screen_ = make_save_screen(*this, true);
         else if (which == "Load") screen_ = make_save_screen(*this, false);
         else if (which == "Config") screen_ = make_config_screen(*this);
+        else if (which == "Extras") screen_ = make_extras_screen(*this, std::clamp(r["Mode"].as_int(0), 0, 3), 0xf, nullptr);
         return screen_ ? ok : Json();
     }
     if (op == "SaveSlot") { save_slot(r["Slot"].as_int()); return ok; }
+    if (op == "Fonts") { // the frontend's system fonts, for rows 135 / 136
+        fonts_.clear();
+        for (const auto& f : r["List"].items()) fonts_.push_back(f.as_string());
+        return ok;
+    }
+    if (op == "EditDone") { // the frontend's text box closed: {"Ok": entered, "Text": its text}
+        auto done = std::move(edit_done_);
+        edit_done_ = nullptr;
+        if (done) done(r["Ok"].as_bool(), r["Text"].as_string());
+        return ok;
+    }
     if (op == "LoadSlot") { load_slot(r["Slot"].as_int()); return ok; }
     if (op == "SkipUnread") {
         settings_.options[Settings::SkipModeRow] = r["On"].as_bool() ? 0 : 1;

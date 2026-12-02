@@ -71,6 +71,16 @@ and 225 / 226 are swapped pairs).
 table 0x57d288 (0x1c-byte entries, [2] the group), columns 432-435: CreateFontA cell 30 high, 22
 wide (0x46781c), a row 30 + 8 below the last (0x46b916). The first row is column 122 below the
 text box (0x4690a3); MessageLine (column 116) is 2 below each row's cell (0x46c660, 0x46c81f).
+Each glyph is a GetGlyphOutlineA bitmap (format 6, GGO_GRAY8) put at the cell's top + tmAscent -
+gmptGlyphOrigin.y and left + gmptGlyphOrigin.x (0x467917 → +0x13c / +0x140); CreateFontA gets the
+cell height (positive, so GDI's cell height: em = height × unitsPerEm / (usWinAscent +
+usWinDescent), tmAscent = height × usWinAscent / that sum), half the width, weight 900, SHIFTJIS
+(0x46781c). The frontend (`GameCanvas.CellMetrics`) puts the baseline there from the font's OS/2
+table. Bold option 1 / 2 ([0x632994]) widens each bitmap by 1 / 2 pixels, adding it to itself
+shifted (0x4679b6).
+
+**A message with no window** (0x43ab88): its text object is made at (20, 200), 760 wide, then
+moved to y 280 less half its surface's height (0x43ac39), so its rows are centred on y 280.
 
 **Click wait** (object updated at 0x45ee80, drawn at 0x45efe0): while the game is in play
 (0x632cec & 1), its sub-state (0x57eeec) is 4 (click wait), the window exists and the message is
@@ -84,6 +94,12 @@ glyph, its alpha going 0 → 256 → 0 by 8 a frame.
 is column 12 less the frame's height (0x481cdc, 600 - 30), sliding up as it opens over (32 -
 [0x632ac8]) / 2 frames. Its pin and close buttons are Button.dat rows 30-31 (skip 33-34), the speed
 slider row 32 (35: x 130, y 15, width 175, knob animation 228), all placed from the bar.
+
+**Bars sliding** (CControlBar 0x481d87, CSystemBar 0x4840b7, CAutoModeBar 0x481857 / CSkipModeBar):
+each has a mode-0 counter of max(1, (32 - [0x632ac8]) × 8 / 16) = 8 frames (+0x7c / +0x8c), moved
+forward once a frame while open (state 2) and back while closed (state 5); the bar is drawn at
+y = 600 - its value scaled to the bar's height (0x4842c5) with alpha its value scaled to 256
+(0x45a420). Its x comes from System.dat (control 0x64af74, system 0x64af80, auto 0x64af88).
 
 **Choices** (0x463d02 lays them out, item ctor 0x462e80, draw 0x463850): the item width is the
 longest choice's cp932 bytes × column 456 / 2 + 20, at least 300; x = (800 - width) / 2; the items
@@ -175,6 +191,12 @@ an empty one says 「%d番にはセーブされていません」), moving (2) a
   at 0); the pointer box at its own counter +0x178, up while the entry is under the pointer, else
   down. Both run over (32 - [0x632ac8]) × 8 / 16 frames, at least 1; [0x632ac8] is 16 (0x4080c6),
   so 8 frames. `Game::step_backlog`.
+- The text is its own CString (vtable 0x554b4c, draw 0x469820, update 0x469360). Its window-type
+  entry gives it 1 fade frame (+0x1b0, table 0x57d298), so in state 3 it draws at counter × 256 / 1:
+  whole from its first frame. The entry closing calls its fade-out (vtable +8, 0x469b40: state 6,
+  counter 6 → 0, drawn at counter × 256 / 6, deleted at 0), so the text fades over 6 frames while
+  the box takes 8. The message's @s sizes go with the history line (`HistoryEntry::sizes`), the
+  name line at the default size.
 - History: [0x632878] lines, 200 (0x4084ce); adding one past that drops the oldest (0x43b58a).
 
 **System-screen backdrop** (object 0x45eb60, made by 0x439cf0 when the backlog or another system
@@ -252,8 +274,14 @@ CButton, CCheckWindow, CSaveEditBox, CConfigMenu.
   wide, in the slot's FontColor or colour 7) at (150, 21), the date ("@c%d/%02d/%02d
   %02d:%02d:%02d", colour 8) at (145, 81); an empty slot 「<<　ＮＯ　ＤＡＴＡ　>>」 (type 0x20,
   colour 9) at (145, 50). Outside the save menu (the save bar in play) an empty slot's text sits
-  at (145, 13) under the help 「■左クリックでセーブ / 右クリックでロード / ホイールでデータ保護」
-  (or the A / B / C button version, [0x57eecb]) in colour 10 at (145, 41).
+  at (145, 13) over the help "@c※左クリックでセーブ@n　右クリックでロード@n　　ホイールでデータ保護"
+  (file offset 0x1529a0; or the A / B / C button version, [0x57eecb]) in colour 10 at (145, 41).
+- The save bar in play (`Game::draw_save_bar`, `SaveScreen::draw_docked`): the ten items stay in
+  state 0 (0x460875), at the bar's x with its alpha, so their left 30 px (box edge and number) show
+  in the bar; states 1 / 3 are the list opening. A hovered item gets its panel to its left (anchor
+  2). Its help line says what the clicks do: left saves (confirmation 0), right loads
+  (confirmation 1), the wheel protects. The up / down buttons move the list as the scroll bar's
+  arrows do; pin holds the bar open.
 **Config menu** (CConfigMenu 0x45a600, update 0x45aa50, draw 0x45aae0; `ConfigScreen`): the four
 pages (System.dat columns 233-236: animations 68-71, 770 wide, 690 / 970 / 427 / 607 high) are
 one column drawn one page below the other at (+0xa0, 35 - [0x63282c]), [0x63282c] being the
@@ -364,6 +392,93 @@ shown) × (y - y at the press) / (track - thumb) (0x428624). The setter 0x483320
   section's file part ends at 0x57e200, so nothing there is a constant) from System.dat columns
   361 + 3i, 362 + 3i, 363 + 3i as 0xRRGGBB. マジこい！: 0 (192, 128, 0) the save glow, 7 and 8
   yellow (255, 255, 0), 9 orange (255, 96, 0), 10 cyan, 11 white.
+
+**Config strings and buttons 89 / 129 / 135 / 136** (CConfigMenu 0x45a600 makes a CConfigString,
+vtable 0x5535b4, ctor 0x45b6e0, for each ConfigString.dat row with x >= 0, its type = the row):
+type 1 draws the font in use ([0x6328b8], System.dat 13 ＭＳ ゴシック at start) in white (0x45bc32).
+Row 129 flips [0x632954] (サンプルメッセージ, 0x42c167); rows 135 / 136 step through the fonts the exe
+enumerated (+0x48 list) before / after the one in use and copy its name to [0x6328b8] (0x42bfb9 /
+0x42bdd2); row 89 (no picture in マジこい！) copies System.dat 19-21's colour back into the backdrop
+colour (0x42c18a). The player: `Settings::font`, `Game::cycle_font` over the frontend's system fonts
+("Fonts" call), a "font" request the frontend applies to its text.
+
+**System voices of the menus** (0x4095d0, line in ecx): SystemVoice%02d%02d.ogg of (mascot, line +
+1), the mascot being the argument or, when that is negative, [0x6329b8] (-1 at start, 0x4081b5;
+set by the mascot buttons, rows from [0x57f140] with variable 0x6329b8, 0x42c552); nothing plays
+while it is negative. マジこい！'s Mascot.dat rows are all empty and its Button.dat rows 273-309 have
+no pictures, so no mascot can be chosen and the confirmations (lines 11 / 12) and the extras' mode
+tabs (lines 6-10) stay silent, as in the player.
+
+**Info line** (CInfoMessage, 0x43b3f0 → ctor 0x45e650, update 0x45e7c0, draw 0x45e890; row 80
+情報メッセージ, [0x6328ec], System.dat 17 = 1 at start): a new one closes the one shown; an empty text
+only closes. Colour: interface colour 18 when the call's flag is set (the extras' locked items),
+else 16, or 17 for a sticky one (+0x10c: it restarts instead of closing). The box is column 464 ×
+the text's cp932 bytes / 2 + 12 wide and column 465 + 8 high at the bottom left; it opens over a
+mode-2 counter of 8 frames, growing from its middle line and 32 px in from each side, stays 0x80
+frames, and closes the same way; it is filled with interface colour 19 at alpha 0x80 and outlined
+at 0x100 (device methods +0x7c / +0x84); the text (type 0x40) sits at (6, 600 - h + 4).
+`Game::info`.
+
+**Autosaves** (builtin 0x2c, 0x4540f0; not while an extras 回想 / event plays, [0x57ee4a]): the
+files Save101-Save119 move one down (from slot 118 to 100: DeleteFileA of the next file, MoveFileA,
+the exe's slot n being file n + 1), the state is written to slot 99 (file 100: the save list's
+first AUTO row) with 0x450a80, the list items on screen are refreshed and the info line says
+オートセーブしました (0x55320c). 0xa9 / 0xab call it as well when their argument is set and
+[0x57eec9] is (not done). The player stops the VM for no time at 0x2c and writes the save there
+(`Game::autosave`, rows 100-119 = slots 100-119).
+
+**Comment editing** (save list mode 3, CSaveEditBox 0x461960): a Windows EDIT control (style
+0x50800080, subclassed by 0x525210, the message font) over the item with the comment ([0x6328b8]);
+Enter reads it back (GetWindowTextA). The player asks the frontend for a text box (`edit` request,
+`EditDone` call) and stores the text cut to column 229's bytes (44, cp932).
+
+## Extras
+
+CExtraMode (ctor 0x488870, update 0x489b90, vtable 0x55617c) is one screen for the CG, music, 回想
+and event modes and the character mode: builtins 0x005-0x008 (0x44eeb0 / 0x44ef90 / 0x44f070, mode
+0x1000 / 0x2000 / 0x4000 / 0x8000 in [0x632cec] and +0x9c) with an argument whose bits 0-4 say which
+modes the mode bar may switch to ([0x57ee4c] + 4k; マジこい！ passes -1). The script waits in state
+0x800000 until it closes. `ExtrasScreen` in game_ui.cpp.
+
+- **Data** (System.dat 92-113): CGMode.dat (32 Visual rows per CG), MusicMode.dat (Bgm.dat rows),
+  ReplayMode.dat (Scene.dat rows; Scene.dat: 32 Visual rows per scene), EventMode.dat (Event.dat
+  rows), BGMName.spm / PlayBGMName.spm / EventName.spm / CharIcon.spm, CharaMode*.dat / .spm.
+- **Unlocks** are the scripts' global lists, set only by 0x162 (CG, by Visual row, [0x64b474]),
+  0x164 (BGM, by Bgm.dat row, [0x64b4a4]), 0x166 (回想, by Scene.dat row, [0x64b48c]) and 0x168
+  (events, by Event.dat row, [0x64b51c]); nothing else writes them.
+- **Page** (0x48b360): cols × rows items from System.dat 276-299 (columns, rows, first x / y, step
+  x / y: CG and 回想 5 × 4 from (12, 64) every (152, 116), music and events 2 × 12 from (20, 56) every
+  (380, 39)); item i shows entry first row × cols + i. The first row per mode is [0x632830] + 4k,
+  kept between openings, moved by a scroll bar (0x48e050: total = rows of entries, shown = rows).
+  Background: Visual.dat row of System.dat 264-267 (0, 725, 0, 0) set as the scene background
+  (0x48f3b0). Title bar: CTitleBar 0x484590 type 3 + mode (column 237 + type). Mode bar
+  (CExtraModeBar 0x482200): column 195 at x column 196, sliding down from y = -h, Button.dat rows
+  60-64 on it (kind 0xf: `on` while the mode is allowed); a tab switches the mode (0x42afa4: stops the
+  play list, 0x48b0b0, system voice line 6-10). Sound bar (CSoundBar 0x483e10): column 197 at x
+  column 198, sliding up from the bottom, rows 49-54: hide the items (CExtraMode vt+0x10), previous
+  track (0x48ed80), play (0x48ec00), next (0x48f1b0), stop, back to the title (closes). Bars and
+  items fade / slide in over max(1, (32 - [0x632ac8]) × 8 / 16) frames.
+- **Items** (CThumbnail 0x4939a0: state 3 fading in to 2; hover counter 8 frames to 192, pulse mode
+  4 / 64 frames, glow = glow_colour; hit = (x, y) to + the box size): CCGThumbnail 0x487380 (box
+  System.dat 268, frame 269 drawn under; the first seen picture's "T_" thumbnail — Visual column 9
+  when set, else 8, as .bmp — cropped to the box and panned along its edges, a side every 64
+  frames; hovered with more than one picture, "seen/total" in CGNo.spm digits), CBGMThumbnail
+  0x486e20 (box 272; the track's BGMName.spm frame at the box's middle, PlayBGMName.spm while it
+  plays), CReplayThumbnail 0x4933d0 (box 270, frame 271, the scene's pictures), CEventThumbnail
+  0x4881a0 (box 273, EventName.spm at the middle, CharIcon.spm of Event.dat column 7).
+- **Input** (state 2; mouse bytes 0x57ef03 left / 0x57ef02 right / 0x57ef01 middle): left on a
+  seen item opens it (0x48bfa0, SE 1): a CG opens the viewer with its seen pictures, or those of every
+  listed CG; a track plays (0x408e50, [0x6322bc]); a 回想 / event sets [0x57a754] / [0x57a758] and
+  [0x57ee4a] and closes, and the wait check (0x43d305) then jumps to ReplayMode.bin (System.dat 71) /
+  EventMode.bin (72) at the function ReplayMode.dat / EventMode.dat gives. Not seen: the info message
+  一度も見たことがないＣＧです / …曲です / …シーンです / …イベントです and SE 3. Middle on a seen item
+  marks it into the play list (CPlayList 0x492e10: System.dat 308's frame, numbered; list 0x64b7a0)
+  or out of it. Right: stops a track played here (0x48e790), else closes (SE 2). When 0x007 / 0x008
+  run again (System.bin 14 / 15 after a 回想 / event), the list's next entry runs at once (0x48e980).
+- **CG viewer** ([0x632cec] = 0x20000, 0x48eac0): the picture as the background, one larger than the
+  screen offset by (size - screen) × pointer / screen; left: next (after the last, back, SE 1);
+  right: back (SE 2); wheel: previous / next; 0x432100 (20) between pictures; with the slideshow speed
+  (row 59, [0x632988], 0-32, 0 at start) above 0, the next one after (35 - speed) × 10 frames.
 
 ## Scripts
 
@@ -578,58 +693,102 @@ by speed << 6 every frame (0x4277d1). Surface +0xac (0x50ffc0) is the column twi
 second wave on the source rows / columns and a random jitter (MSVC rand, seed 0x57c4a4) that
 マジこい！ never sets. `Game::screen_blend` does both.
 
+**Second pass.** The main draw walks the sprites once more in their order after the world picture
+(0x47d95e) and draws groups 0x10, 0x20 and 0x08 (flags 0x02, 0x80, 0x40), so those layers are
+outside the world's zoom, turn, waves, white and transitions, like the message window
+(`Game::draw_second_pass`; in マジこい！ the title buttons, flags 0x49).
+
+**Waves, turns and saves.** The sprite draw (0x473e21) takes a sprite with any angle (2D, yaw or
+pitch, each counter masked to a turn) to the 3D draw (0x474649), which has no wave; a scaled one to
+the scaled draws (0x4741f2), the others to the plain ones, each with a wave variant used while an
+amplitude counter (+0x3c8, +0x40c, +0x44c) is above 0. 0x05c / 0x134 also write the wave into the
+sprite's record (layers 0x57f148 + 0x1c4 × layer, +0x134 …; stands 0x6286a8 + 0xe4 × slot), which
+saves keep and a load puts back into the counters (0x4551e0): saves keep the waves ("Wave").
+
+**Button hover callback.** 0x0ab (function, first button, cancel, time, keys; handler 0x43eb81 →
+0x44afe0) keeps the function in [0x632274]. The wait object (ctor 0x462100, update 0x462250) and
+each button (0x47fc40) run it through 0x454ba0: function (code, layer) of the current file, stepped
+to its end at once (0x51fa10 until 0), then the script goes on where it was. Codes: 0 the pointer
+came onto a button, 1 it left one, 2 a button was clicked (before 0x0ab returns its layer), 3
+cancel (right click when the third argument is set and the menus are off, +0x118; 0x0ab returns
+-1), 4 the time ran out (time × 3 / 5 frames, +0x11c; マジこい！ passes 0), 5 / 6 the wheel up /
+down with the focused button. System.bin function 4 scales a title button to 120 % with fade mode
+2 and a pulse on 0, back on 1; CharSelect.bin uses its function 1. `ScriptVm::run_callback`,
+`Game::button_callback`.
+
+**Afterimages** (0x139, see `Afterimage`): (slot, time, interval, order, life, mode, p %, q %, r %,
+queued, wait; handler 0x44d6f0, sprite 0x4782f0). The interval and the life are × 3 / 5 frames (1
+stays 1); the counters +0x4ec / +0x50c / +0x528 go from where they are to p / q / r × 256 / 100
+over the time (× (32 - stand effect speed) / 16) with its easing. The sprite's update (0x47311f)
+counts frames (+0x4dc); at the interval it restarts and, while +0x4ec is above 0, makes a copy
+(ctor 0x470e30 / 0x4716c0, flags | 0x20) at order + the stand's order - 1 with the mode's blit flag
+(0x44d6f0's table, as 0x064) at alpha +0x4ec, the stand's scale and turn; the copy fades to 0
+(0x4792a0) and scales its x by q / 256 and y by r / 256 (+0x25c x, +0x278 y; 0x478ae0) over its
+life, then is deleted (0x479420, queued action 0x37). The copies keep coming after the time while
+p stays above 0. マジこい！'s one call (ACT_B #110: 57, 10, 8, 0, 20, 3, 100, 300, 100) leaves a
+copy every 4 frames that widens to 3 × over 12 frames as it fades.
+
+**Culling.** Both device setups set D3DRS_CULLMODE (22) to D3DCULL_NONE (0x51629a, 0x5163fd), so a
+picture turned past 90° shows its back, mirrored, as the player draws it.
+
+**BGM fade-in.** 0x180's fade time goes to the BGM constructor (0x442500 → 0x4090f0 → 0x41c1d0),
+which turns it into frames like the other times: 1 stays 1, else (v & 0xffff) × 3 / 5, at least
+1 (0x41c575).
+
 ## Not from the exe yet
 
 Measured against screenshots of the original, or not understood; each is a task:
 
 - The name of the speaker: `SpeakerDX/DY` (168, 12 from the window) in `game.cpp`. The original
   shows the name in some places only; to be tested.
-- Where the glyphs sit inside the 30 px cell (`GlyphTop` 2): the exe places each
-  GetGlyphOutline bitmap by its own metrics.
+- `GlyphTop` 2: the glyphs are placed by GDI's tmAscent (see "Message text"); these 2 px more
+  are measured on screenshots of the original and not explained by the exe yet.
 - A choice: whether the VM goes on at the click or after the items have faded out (it goes on at
   the click here; the items keep fading); the line the exe adds to the backlog for it (0x43b530
   with "＞", 0x4641b4).
-- The backlog text's own fade: the text object (type 0x10) draws itself; the player gives it the
-  entry's fade. @s sizes in the backlog text (the history keeps the plain text). The wheel
-  closing the backlog at its bottom: 0x42edd0 only scrolls (the in-play wheel handlers at
+- The backlog: the wheel closing the backlog at its bottom: 0x42edd0 only scrolls (the in-play wheel handlers at
   0x427371-0x42817d are not read).
-- A message shown with no window (0x43ab88): the player draws its text at (20, 200) without
-  the click-wait icon, read mark or name; what the exe draws there besides the text is not read.
-- The config menu: the interface speed (row 95) stays 16; buttons 89, 129, 135 / 136 (font type)
-  and the colour defaults; a slider grabbed with the keyboard (+0xec = 2: its arrows, columns 4
+- A message shown with no window: the height of the text's surface that centres it on y 280 is
+  taken as the text's extent (rows × cell, the gaps between).
+- The config menu: the interface speed (row 95) stays 16; the sample message (ConfigString.dat row
+  0 at (40, 219), CConfigString type 0, shown by row 129's [0x632954]: the player only keeps the
+  switch); the other CConfigString rows (2-27: names from 0x57a8a0, "%d" values, key names) and
+  their text style (0x4395a0); which fonts the exe lists for rows 135 / 136 (the player cycles the
+  frontend's system fonts; the font name is drawn at ConfigString.dat row 1, (470, 480), on the
+  MESSAGE page, in the key boxes' style); the colour defaults; a slider grabbed with the keyboard (+0xec = 2: its arrows, columns 4
   and 5, 16 px out at the pulse); defaults read from System.dat columns are kept as マジこい！'s
-  values in `Settings`. The extras (CExtraMode, ctor 0x488870) and the CG gallery in
-  `game_ui.cpp` are stand-ins.
+  values in `Settings`.
+- The extras (see "Extras"): the character mode (0x10000, CharaMode.dat, CCharaModeArrow); the
+  slideshow bar (CSlideshowBar 0x4839d0, column 199 at x column 200, rows 55-59) and when it shows;
+  the event info panel on a hovered event (CEventInfo 0x45c130 via 0x43b1d0); the page fading
+  out and in again on a scroll (state 6); the CG pictures' variant cycling (+0x2c4); what the
+  sound bar's play / previous / next do with the play list (0x48ec00 / 0x48ed80 / 0x48f1b0: the
+  player plays the heard tracks in list order); the play list's numbers on the markers; the
+  system voice lines of the mode tabs; the crossfade between viewer pictures; keyboard moves.
 - Whether the D3D draw clamps an alpha of 256 with blit 0x80: 0x5177c0 builds the vertex colour
   as alpha << 24 | 0xffffff, which would make 256 transparent; the player draws 256 as opaque.
-- The save list: editing a comment (mode 3, CSaveEditBox, a Windows dialog); protected slots
-  ([0x632608], "このデータは保護されています"); the panel when the pointer leaves it (state 6 of a
-  mode-2 counter that has run out of steps never reaches 0; the player drops it at once); the
-  outline of its texts (window-type field 4: 6 or 1); the comment's colour from the slot's
-  FontColor (+0xd418 / +0xd588: saves do not keep it, colour 7 is used); the save bar in play
-  (opening by the right edge, pinning, the panel's help text, saving with a click there);
-  autosaves are not written, so rows 100-119 stay empty; "119 rows" is the scroll bar's argument
-  at 0x4396a5, read as the row count.
-- The info line (CInfoMessage, 0x43b3f0, bottom left, Button.dat 80): the player shows the exe's
-  texts with its own status line.
-- The confirmations' system voice: types 0-3 play SystemVoice<mascot>12 (0x4095d0 with line 11)
-  when a mascot character is chosen ([0x6329b8]); not done.
-- The bars' slide-in.
-- The hover callback (System.bin function 4).
-- The fade-in time of 0x180 PlayBgm is taken in 1/100 s like the fades read in the exe (0x182
-  0x41c8d0, 0x184 0x41c940, 0x177 0x4204d0); the BGM constructor's own conversion is not traced.
-- The draw groups (see "Draw order"): every sprite is drawn in the one pass. A 0x40 layer (the
-  title buttons, System.bin function 2 → 8, flags 0x49) belongs in the second pass at (0x57eed4,
-  0x57eed8) minus +0xe4 / +0xe8 (camera parallax off with flag 8); those offsets come from
-  0x427310 (bits 0x1000 / 0x2000), and where the transitions' group 1 is drawn is not read.
-- 0x139 (slot, time, interval, z, b, mode, p %, q %, r %, queued, wait; one call, ACT_B #110)
-  leaves copies of the stand behind: sprite 0x4782f0 sets +0x4e0 interval (frames), +0x4e4 (I3),
-  +0x508 (I4), +0x4e8 the mode's blit flag, counters +0x4ec / +0x50c / +0x528 to p / q / r ×
-  256 / 100; every interval frames while +0x4ec is above 0 the update (0x473179) makes a sprite
-  with flags | 0x20 at order +0x4e4 + own order - 1 (ctor 0x470e30 / 0x4716c0). How the copies
-  move and fade (their own update) is not read, so 0x139 only waits its time.
-- A sprite wave's (0x05c / 0x134) save is not kept, and its rows are cut before the sprite's own
-  scale and turn.
+- The save list: protected slots ([0x632608], "このデータは保護されています"); the panel when the
+  pointer leaves it (state 6 of a mode-2 counter that has run out of steps never reaches 0; the
+  player drops it at once); the outline of its texts (window-type field 4: 6 or 1); the comment's
+  colour from the slot's FontColor (+0xd418 / +0xd588: saves do not keep it, colour 7 is used); the
+  comment box's exact rectangle (CreateWindowExA at 0x461960 makes it 100 × 20 and moves it with the
+  window's scale; the player puts it over the comment, column 231 to 232); "119 rows" is the scroll
+  bar's argument at 0x4396a5, read as the row count.
+- The save bar in play: the clicks are taken from the panel's help line, not from the exe's input
+  code (the in-play button switch is not read); the wheel's protection is not done (protected slots
+  are not kept); the help line's size group is taken as 14; the bar's place among the other bars
+  and objects is taken as after the system bar.
+- The info line: which of the exe's calls make it sticky (the player: the save list's mode
+  prompts) and the text object's own fade (the player fades the text with the box).
+
+- The second pass (see "Draw order"): group 0x08's camera offsets ((0x57eed4, 0x57eed8) minus
+  +0xe4 / +0xe8, off with flag 8; set by 0x427310, bits 0x1000 / 0x2000) are taken as 0.
+- 0x139: the counters' starting values on a fresh sprite are taken as 0 (the sprite constructor's
+  counters are not read); the per-slot record the handler also writes (0x628770 + slot × 0xe4) is
+  not used by the player.
+- A scaled sprite's wave: the exe's scaled draw (0x4741f2 → surface +0xa0 / +0xac / +0xb8 / +0xc4)
+  gets the destination rectangle and the wave together, and how that surface cuts the rows is not
+  read; the player cuts the rows before the scale.
 - 0x102's effect (+0x2d8 below 256, with +0x2f4, +0x310, angle +0x32c) is not read: マジこい！'s
   only call, (50, 0, 0), sets +0x2d8 to 256, which draws nothing (0x103 with all its arguments
   is never called).
@@ -637,7 +796,6 @@ Measured against screenshots of the original, or not understood; each is a task:
   0x80 / 0x20 / 0x100 / 0x100000 (texture stage alpha = diffuse), where the player keeps the
   picture's own alpha as well; 0x200 (subtract) and 0 (copy) are drawn as 0x80.
 - The depth counter's own animation (sprite 0x4771e0) is not driven by any builtin found.
-- Whether Direct3D's default culling hides a picture turned past 90° is not read, so it is drawn
-  mirrored. The screen's roll counter (+0x284) is not driven by any builtin マジこい！ calls.
+- The screen's roll counter (+0x284) is not driven by any builtin マジこい！ calls.
 - 0x065 / 0x13b / 0x130 with `queued` set start after the sprite's queued actions (0x479320);
   マジこい！ never sets it, and OpenNeXAS starts them at once.

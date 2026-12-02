@@ -22,12 +22,48 @@ public sealed class GameCanvas : Control
     public const int ScreenWidth = 800, ScreenHeight = 600;
 
     // MS Gothic on Windows; common Japanese-capable fallbacks on Linux / Android.
-    private static readonly FontFamily MessageFont =
-        new("MS Gothic, Yu Gothic UI, Noto Sans CJK JP, Noto Sans JP, IPAGothic, Droid Sans Fallback, sans-serif");
+    private const string Fallbacks = "MS Gothic, Yu Gothic UI, Noto Sans CJK JP, Noto Sans JP, IPAGothic, Droid Sans Fallback, sans-serif";
+    private FontFamily MessageFont = new(Fallbacks);
+
+    /// <summary>The config's font type (the core's "font" request); the fallbacks stay behind it.</summary>
+    public void SetFont(string name)
+    {
+        MessageFont = new FontFamily(string.IsNullOrEmpty(name) ? Fallbacks : name + ", " + Fallbacks);
+        _glyphs.Clear();
+        _cellMetrics.Clear();
+        InvalidateVisual();
+    }
 
     private NativeGame? _game;
     private readonly Dictionary<int, Bitmap?> _textures = new();
-    private readonly Dictionary<(string Text, double Size, bool Bold), Geometry?> _glyphs = new();
+    private readonly Dictionary<(string Text, double Size, bool Bold), (Geometry? Geometry, double Em)> _glyphs = new();
+    private readonly Dictionary<bool, (double EmRatio, double Ascent)> _cellMetrics = new();
+
+    // The engine asks CreateFontA for a positive height, a cell height: GDI makes the em that
+    // height × unitsPerEm / (usWinAscent + usWinDescent) and tmAscent height × usWinAscent / that
+    // sum (OS/2; the typeface's own ascent and descent when it has none).
+    private (double EmRatio, double Ascent) CellMetrics(Typeface typeface)
+    {
+        bool bold = typeface.Weight >= FontWeight.Bold;
+        if (_cellMetrics.TryGetValue(bold, out var m)) return m;
+        m = (1, 0.8);
+        try
+        {
+            var glyphs = typeface.GlyphTypeface;
+            double upem = glyphs.Metrics.DesignEmHeight;
+            double asc = -glyphs.Metrics.Ascent, desc = glyphs.Metrics.Descent;
+            const uint Os2 = ('O' << 24) | ('S' << 16) | ('/' << 8) | '2';
+            if (glyphs.TryGetTable(Os2, out var os2) && os2.Length >= 78)
+            {
+                asc = (os2[74] << 8) | os2[75];
+                desc = (os2[76] << 8) | os2[77];
+            }
+            if (upem > 0 && asc + desc > 0) m = (upem / (asc + desc), asc / (asc + desc));
+        }
+        catch (InvalidOperationException) { }
+        _cellMetrics[bold] = m;
+        return m;
+    }
     private readonly Dictionary<int, Group> _groups = new();
 
     private sealed class Group
@@ -266,13 +302,20 @@ public sealed class GameCanvas : Control
         string text = Encoding.UTF8.GetString(strings.Slice(item.Texture, item.Length));
         bool bold = (item.Flags & DrawKinds.FlagBold) != 0;
         var key = (text, (double)item.Sy, bold);
-        if (!_glyphs.TryGetValue(key, out var geometry))
+        if (!_glyphs.TryGetValue(key, out var run))
         {
             if (_glyphs.Count > 2048) _glyphs.Clear();
-            var formatted = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-                new Typeface(MessageFont, FontStyle.Normal, bold ? FontWeight.Bold : FontWeight.Normal), item.Sy, Brushes.White);
-            _glyphs[key] = geometry = formatted.BuildGeometry(new Point(0, 0));
+            var typeface = new Typeface(MessageFont, FontStyle.Normal, bold ? FontWeight.Bold : FontWeight.Normal);
+            var (emRatio, ascent) = CellMetrics(typeface);
+            double em = item.Sy * emRatio;
+            var formatted = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, em, Brushes.White);
+            // The exe (0x467917) puts each GetGlyphOutline bitmap at the cell's top + tmAscent -
+            // gmptGlyphOrigin.y, so the baseline sits tmAscent below the cell's top.
+            double baseline = Math.Round(item.Sy * ascent);
+            run = (formatted.BuildGeometry(new Point(0, baseline - formatted.Baseline)), em);
+            _glyphs[key] = run;
         }
+        var geometry = run.Geometry;
         if (geometry == null) return;
 
         IBrush fill = (item.Flags & DrawKinds.FlagGradient) != 0
@@ -285,7 +328,7 @@ public sealed class GameCanvas : Control
             : new SolidColorBrush(Argb(item.Color));
         using var clip = PushItemClip(ctx, item);
         using var opacity = item.Opacity < 1 ? ctx.PushOpacity(item.Opacity) : (IDisposable?)null;
-        using (ctx.PushTransform(Matrix.CreateScale(item.Sx / item.Sy, 1) * Matrix.CreateTranslation(item.X, item.Y)))
+        using (ctx.PushTransform(Matrix.CreateScale(item.Sx / run.Em, 1) * Matrix.CreateTranslation(item.X, item.Y)))
         {
             if ((item.Flags & DrawKinds.FlagNoOutline) == 0 && item.Outline > 0)
                 ctx.DrawGeometry(null, new Pen(new SolidColorBrush(Argb(item.Color3)), item.Outline * 2, lineJoin: PenLineJoin.Round), geometry);

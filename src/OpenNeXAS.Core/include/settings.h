@@ -22,6 +22,8 @@ public:
     // ウィンドウの不透明度 (row 150, [0x63298c], 0..32 kept as / 32, default 32): the message window
     // is drawn at its fade × opacity / 32 (CMessageWindow 0x468a40), nothing else.
     double window_opacity = 1;
+    // 文字のフォントタイプ ([0x6328b8], System.dat 13 at start): the font's name, "" for that default.
+    std::string font;
     // Volumes (rows 152-156, [0x632960-0x632970], 0..32 kept as / 32, all 32 at 0x4080f8): a
     // sound's amplitude is master / 32 × its kind's / 32 × its own fade (BGM 0x41ce60, SE 0x420690,
     // voice 0x425130; system sounds × 192 / 256, 0x409590), set as 2000 × log10(v / 256) hundredths

@@ -294,6 +294,23 @@ Json Engine::effect_to_json(const ImageEffect& e) {
     return j;
 }
 
+// 0x05c / 0x134 keep a sprite's wave in its record (layers 0x57f148 + 0x1c4 × layer, +0x134 …;
+// stands 0x6286a8 + 0xe4 × slot, +0xa0 …), which a load puts back into the sprite's counters at
+// their values (0x4551e0): the wave goes on, its phases from 0.
+static Json wave_to_json(const SpriteWave& w) {
+    Json j = Json::array();
+    for (int v : {w.a_amp, w.a_freq, w.a_speed, w.b_amp, w.b_freq, w.b_speed}) j.push_back(v);
+    return j;
+}
+
+static SpriteWave wave_from_json(const Json& j) {
+    SpriteWave w;
+    int* f[] = {&w.a_amp, &w.a_freq, &w.a_speed, &w.b_amp, &w.b_freq, &w.b_speed};
+    for (int i = 0; i < 6; ++i) *f[i] = j[i].as_int();
+    w.a_serial = w.b_serial = 1;
+    return w;
+}
+
 Json Engine::pulse_to_json(const Pulse& p) {
     Json j = Json::object();
     j["From"] = p.from;
@@ -335,6 +352,7 @@ Json Engine::layer_to_json(const ImageLayer& l) {
     j["RotateMs"] = l.rotate_ms;
     j["Effect"] = effect_to_json(l.effect);
     j["Pulse"] = pulse_to_json(l.pulse);
+    j["Wave"] = wave_to_json(l.wave);
     j["Value081A"] = l.value081_a;
     j["Value081B"] = l.value081_b;
     return j;
@@ -367,6 +385,7 @@ ImageLayer Engine::layer_from_json(const Json& j) {
     if (j.has("Effect")) l.effect = effect_from_json(j["Effect"]);
     if (j.has("Pulse")) l.pulse = pulse_from_json(j["Pulse"]);
     else l.effect = ImageEffect{0, 0, 0, 0};
+    if (j.has("Wave")) l.wave = wave_from_json(j["Wave"]);
     return l;
 }
 
@@ -857,9 +876,38 @@ Json Engine::button(int row) {
 Json Engine::visual_images(int row) { return background_json(row, ImageEffect{}); }
 
 // Thumbnail.pac holds T_<Visual file> for every background/CG.
+// "T_" + the picture's name, as a .bmp (0x424a30): column 9 (the second picture) when it is set,
+// else column 8 (the CG thumbnail loader 0x487a00 checks the second name's length, record +0x50).
 Json Engine::visual_thumbnail(int row) const {
     if (!visual_ || row < 0 || row >= visual_->count()) return Json();
-    return asset_json(find("T_" + visual_->get_str(row, 8), {"Thumbnail"}));
+    std::string name = visual_->get_str(row, 9).empty() ? visual_->get_str(row, 8) : visual_->get_str(row, 9);
+    if (auto dot = name.rfind('.'); dot != std::string::npos) name = name.substr(0, dot);
+    return asset_json(find("T_" + name + ".bmp", {"Thumbnail"}));
+}
+
+std::vector<std::vector<int>> Engine::int_table(const std::string& name) const {
+    std::vector<std::vector<int>> out;
+    auto table = load_table(name);
+    if (!table) return out;
+    for (int r = 0; r < table->count(); ++r) {
+        std::vector<int> row;
+        for (int c = 0; c < table->columns(); ++c) row.push_back(table->is_string(c) ? 0 : table->get_int(r, c));
+        out.push_back(std::move(row));
+    }
+    return out;
+}
+
+int Engine::global_list(int list, int index) {
+    const auto& lists = vm_->global().lists;
+    auto l = lists.find(list);
+    if (l == lists.end()) return 0;
+    auto v = l->second.find(index);
+    return v == l->second.end() ? 0 : v->second;
+}
+
+int Engine::event_character(int event_row) const {
+    if (!event_table_ || event_row < 0 || event_row >= event_table_->count() || event_table_->columns() <= 7) return -1;
+    return event_table_->get_int(event_row, 7);
 }
 
 // --- Audio ---
@@ -1150,6 +1198,7 @@ Json Engine::capture(bool at_choice) {
         sj["Pulse"] = pulse_to_json(st.pulse);
         sj["Depth"] = st.depth;
         sj["Blit"] = st.blit;
+        sj["Wave"] = wave_to_json(st.wave);
         stands_json.push_back(sj);
     }
     sc["Stands"] = stands_json;
@@ -1185,6 +1234,11 @@ Json Engine::capture(bool at_choice) {
         Json hj = Json::object();
         hj["Speaker"] = scene_.history[i].speaker;
         hj["Text"] = scene_.history[i].text;
+        if (!scene_.history[i].sizes.empty()) {
+            Json sz = Json::array();
+            for (const auto& c : scene_.history[i].sizes) sz.push_back(c.width * 100 + c.height);
+            hj["Sizes"] = sz;
+        }
         hj["Voice"] = scene_.history[i].voice.empty() ? Json() : Json(scene_.history[i].voice);
         hist.push_back(hj);
     }
@@ -1236,6 +1290,7 @@ bool Engine::restore(const Json& save) {
         if (st.has("Pulse")) state.pulse = pulse_from_json(st["Pulse"]);
         state.depth = st["Depth"].as_int(100);
         state.blit = st["Blit"].as_int(0x80);
+        if (st.has("Wave")) state.wave = wave_from_json(st["Wave"]);
         scene_.stands[state.slot] = state;
     }
     for (const auto& [slot, o] : sc["StandOffsets"].members())
@@ -1256,8 +1311,11 @@ bool Engine::restore(const Json& save) {
     scene_.message_was_read = true;
     for (const auto& c : sc["Choices"].items()) scene_.choices.push_back({c["Value"].as_int(), c["Text"].as_string()});
     scene_.history.clear();
-    for (const auto& h : sc["History"].items())
-        scene_.add_history({h["Speaker"].as_string(), h["Text"].as_string(), h["Voice"].as_string()});
+    for (const auto& h : sc["History"].items()) {
+        std::vector<CharSize> sizes;
+        for (const auto& c : h["Sizes"].items()) sizes.push_back({c.as_int() / 100, c.as_int() % 100});
+        scene_.add_history({h["Speaker"].as_string(), h["Text"].as_string(), h["Voice"].as_string(), sizes});
+    }
     scene_.curtain_closed = sc["CurtainClosed"].as_bool();
     scene_.curtain_color = static_cast<uint32_t>(sc["CurtainColor"].as_int());
     scene_.no_fast_forward = sc["NoFastForward"].as_bool();
@@ -1295,6 +1353,16 @@ Json Engine::save_info(int slot) const {
     info["Summary"] = save["Summary"];
     info["AtChoice"] = save["AtChoice"];
     return info;
+}
+
+bool Engine::set_save_comment(int slot, const std::string& text) {
+    auto file = read_text_file(slot_path(slot));
+    if (!file) return false;
+    bool ok = false;
+    Json save = Json::parse(*file, &ok);
+    if (!ok) return false;
+    save["Summary"] = text;
+    return write_text_file(slot_path(slot), save.dump());
 }
 
 bool Engine::load_from(int slot) {
