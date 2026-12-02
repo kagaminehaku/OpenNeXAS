@@ -81,8 +81,8 @@ Json Engine::call(const Json& r) {
     }
     if (op == "Volumes") {
         Json j = Json::object();
-        j["Bgm"] = static_cast<double>(set_volumes(static_cast<float>(r["Bgm"].as_double(0.6)),
-                                                   static_cast<float>(r["Se"].as_double(0.9)),
+        j["Bgm"] = static_cast<double>(set_volumes(static_cast<float>(r["Bgm"].as_double(1)),
+                                                   static_cast<float>(r["Se"].as_double(1)),
                                                    static_cast<float>(r["Voice"].as_double(1))));
         return j;
     }

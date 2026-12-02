@@ -63,7 +63,7 @@ Reading the game's exe (32-bit PE): `python tools\re\<script>.py <exe> …`.
 | `ctx.py <exe> <va> [before] [after] [--cols sysdat.txt]` | the instructions around an address, System.dat columns named |
 | `sysdat.py <exe> <System.dat> <out.txt> [struct va]` | each System.dat column's address in the exe and the code that reads it (engine-notes.md) |
 | `findstr.py <exe> <text>` | a string and the code that pushes its address |
-| `findref.py <exe> <value hex>` | dwords equal to a value, and code using it |
+| `findref.py <exe> <value hex> [value ...]` | dwords equal to a value, and code using it; several values in one pass, each line tagged |
 | `findimm.py <exe> <imm>…` | cmp / sub / add / lea with these immediates |
 | `findnear.py <exe> <a> <b> [window]` | places where two numbers appear a few instructions apart |
 | `findop.py <exe> <regex>` | grep the whole .text disassembly |

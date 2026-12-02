@@ -19,8 +19,14 @@ public:
     // スキップモードの速度 0..8 (0x632984, default 8 at 0x40811b; rows 35 and 133): skipping moves
     // on every max(1, 8 - speed) frames (0x427255, 0x43a373).
     int skip_speed = 8;
+    // ウィンドウの不透明度 (row 150, [0x63298c], 0..32 kept as / 32, default 32): the message window
+    // is drawn at its fade × opacity / 32 (CMessageWindow 0x468a40), nothing else.
     double window_opacity = 1;
-    float master_volume = 1, bgm_volume = 0.6f, se_volume = 0.8f, voice_volume = 1, system_volume = 0.8f;
+    // Volumes (rows 152-156, [0x632960-0x632970], 0..32 kept as / 32, all 32 at 0x4080f8): a
+    // sound's amplitude is master / 32 × its kind's / 32 × its own fade (BGM 0x41ce60, SE 0x420690,
+    // voice 0x425130; system sounds × 192 / 256, 0x409590), set as 2000 × log10(v / 256) hundredths
+    // of a dB (0x41acb0); master scales every sound buffer there ([0x57a644] = master × 8).
+    float master_volume = 1, bgm_volume = 1, se_volume = 1, voice_volume = 1, system_volume = 1;
 
     std::map<int, int> options;      // radio group (first Button.dat row) → index; checkbox row → 0/1
     std::map<int, double> sliders;   // other slider rows (effect speeds, skip speed, text colours) → 0..1
@@ -39,7 +45,7 @@ public:
     static constexpr int SimpleCgWindowRow = 151; // CG表示中はシンプルなウィンドウを使用する (checkbox)
     static constexpr int RightClickRow = 176, WheelRow = 180, BButtonRow = 184, CButtonRow = 188,
                          CtrlRow = 192, ShiftRow = 196;
-    static constexpr int ScreenEffectRow = 92, StandEffectRow = 93;
+    static constexpr int ScreenEffectRow = 92, StandEffectRow = 93, WindowEffectRow = 94;
     static constexpr int KeyA = 161, KeyB = 162, KeyC = 163;
     static constexpr int KeyPanic = 169, KeyFast = 170, KeyScreenshot = 171, KeyScreenMode = 172,
                          KeySave = 173, KeyLoad = 174, KeyConfig = 175;
@@ -52,8 +58,8 @@ public:
     std::string key(int row) const;
     bool skip_unread() const { return option(SkipModeRow) == 0; }
     InputFunction function(int row) const;
-    // Duration factor from an effect-speed slider: middle = as scripted, right = instant.
-    double effect_factor(int row) const;
+    // An effect-speed slider (rows 92-95) as the exe keeps it, 0..32 (default 16).
+    int effect_speed(int row) const;
     void reset_to_defaults();
 
     bool load(const std::string& path);

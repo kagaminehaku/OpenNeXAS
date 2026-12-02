@@ -15,6 +15,13 @@ int time_ms(int value) {
     return units == 1 ? 16 : units * 10;
 }
 
+// The exe turns the time into frames (units × 3 / 5, 1 for 1) and multiplies them by
+// (32 - speed) / 16: [0x632abc] in the transition classes (0x4539b0, 0x494730-0x498900), [0x632ac0]
+// in the stand builtins 0x120-0x13a (0x44b1e0-0x44d970) but not 0x130, 0x131 or 0x13b.
+static int scaled_ms(int value, int speed) { return time_ms(value) * (32 - std::clamp(speed, 0, 32)) / 16; }
+int ScriptVm::screen_ms(int value) const { return scaled_ms(value, screen_effect_speed); }
+int ScriptVm::stand_ms(int value) const { return scaled_ms(value, stand_effect_speed); }
+
 // The easing of a sprite fade (0x478544): the time's high half exactly 0x10000 accelerates,
 // 0x20000 decelerates.
 static int fade_easing(int time) {
@@ -537,7 +544,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
                       id == builtin::Transition0ec;
         scene_.curtain_closed = closes;
         if (closes) scene_.curtain_color = white ? 0xffffff : 0;
-        int ms = I(0) > 0 ? time_ms(I(0)) : 0;
+        int ms = I(0) > 0 ? screen_ms(I(0)) : 0;
         scene_.transition_ms = std::max(ms, 1);
         bool ruled = id >= builtin::TransitionE2 && id <= builtin::TransitionE5;
         scene_.transition_rule = ruled ? I(1) : 0;  // the raw argument; Game derives file and flags
@@ -778,9 +785,16 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         }
         break;
 
-    case builtin::AddChoice:
-        scene_.choices.push_back({I(0), utf32_to_utf8(MessageText::parse(S(1)).text)});
+    case builtin::AddChoice: {
+        // The text goes to slot I(0) of 16 (0x44ae00: 0x6308b8 + 64 × slot), replacing what the
+        // slot held; the choice shows the filled slots in slot order (0x463d02) and the slot is
+        // the value R0 gets (0x4641d9).
+        Choice c{I(0), utf32_to_utf8(MessageText::parse(S(1)).text)};
+        auto it = std::find_if(scene_.choices.begin(), scene_.choices.end(), [&](const Choice& o) { return o.value >= c.value; });
+        if (it != scene_.choices.end() && it->value == c.value) *it = std::move(c);
+        else scene_.choices.insert(it, std::move(c));
         break;
+    }
     case builtin::RunChoice:
         // (a, b, time, c): with a time the choice runs out and returns -2, the choices kept for
         // the script's next round (timed choices loop on it with a timer animation).
@@ -803,7 +817,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::ShowStandEx: {
         bool ex = id == builtin::ShowStandEx;
         int slot = I(0);
-        int ms = time_ms(ex ? I(6) : I(3));
+        int ms = stand_ms(ex ? I(6) : I(3));
         bool no_wait = (ex ? I(7) : I(4)) != 0;
         // A stand entering an empty slot starts at the given offset (0x120: none).
         // A stand entering an empty slot takes the offset and depth (0x121's fifth argument, 0x120
@@ -826,7 +840,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     }
     case builtin::HideStand: {
-        int ms = time_ms(I(2));
+        int ms = stand_ms(I(2));
         if (I(0) < 0) scene_.stands.clear();
         else scene_.stands.erase(I(0));
         forget_stand_motion(I(0));
@@ -845,14 +859,14 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     }
     case builtin::OffsetStand: {
         int timing = I(1);
-        int ms = time_ms(timing);
+        int ms = stand_ms(timing);
         scene_.stand_offsets[I(0)] = StandOffset{I(2), I(3), ms, (timing >> 16) & 0xffff};
         if (start_effect(Busy::Stand, I(0), 1, ms, I(4) != 0, wait)) return true;
         break;
     }
     case builtin::RotateStand:
-        scene_.stand_rotations[I(0)] = {static_cast<double>(I(2)), time_ms(I(1))};
-        if (start_effect(Busy::Stand, I(0), 4, time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
+        scene_.stand_rotations[I(0)] = {static_cast<double>(I(2)), stand_ms(I(1))};
+        if (start_effect(Busy::Stand, I(0), 4, stand_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
     // A swinging 3D turn: two mode-4 counters from A to B and back every `time`; the script does
     // not wait. Time 0 sets the turn to the middle of A and B at once (0x4779c7).
@@ -881,8 +895,8 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         }
         break;
     case builtin::TurnStand: // 3D turn, the stand version of 0x058
-        scene_.stand_turns[I(0)] = Turn3d{static_cast<double>(I(2)), static_cast<double>(I(3)), time_ms(I(1))};
-        if (start_effect(Busy::Stand, I(0), 6, time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
+        scene_.stand_turns[I(0)] = Turn3d{static_cast<double>(I(2)), static_cast<double>(I(3)), stand_ms(I(1))};
+        if (start_effect(Busy::Stand, I(0), 6, stand_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
     case builtin::ShakeStand:
         scene_.stand_shakes.push_back({I(0), I(1) == 0 ? 0 : time_ms(I(1)), I(2), I(3), std::max(16, time_ms(I(4)))});
@@ -893,11 +907,11 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         auto it = scene_.stands.find(I(0));
         if (it != scene_.stands.end()) {
             it->second.opacity = std::clamp(I(3), 0, 100) / 100.0;
-            it->second.alpha_ms = time_ms(I(1));
+            it->second.alpha_ms = stand_ms(I(1));
             it->second.alpha_easing = fade_easing(I(1));
             it->second.blit = fade_blit(I(2));
         }
-        if (start_effect(Busy::Stand, I(0), 0xe, time_ms(I(1)), I(5) != 0, wait)) return true;
+        if (start_effect(Busy::Stand, I(0), 0xe, stand_ms(I(1)), I(5) != 0, wait)) return true;
         break;
     }
     // Not drawn yet: only their time.
@@ -906,12 +920,12 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (auto it = scene_.stands.find(I(0)); it != scene_.stands.end()) {
             SpriteWave& w = it->second.wave;
             w.b_amp = I(2); w.b_freq = I(3); w.b_speed = I(4);
-            w.b_ms = time_ms(I(1)); w.b_easing = fade_easing(I(1)); ++w.b_serial;
+            w.b_ms = stand_ms(I(1)); w.b_easing = fade_easing(I(1)); ++w.b_serial;
         }
-        if (start_effect(Busy::Stand, I(0), 0xa, time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
+        if (start_effect(Busy::Stand, I(0), 0xa, stand_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
     case builtin::StandEffect139: // not drawn yet: only its time
-        if (start_effect(Busy::Stand, I(0), 0xd, time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
+        if (start_effect(Busy::Stand, I(0), 0xd, stand_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
     case builtin::MoveStand: {
         auto it = scene_.stands.find(I(0));
@@ -940,12 +954,31 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         scene_.stand_hide_ms = 0;
         break;
 
-    case builtin::MessageWindow:
-        scene_.window_visible = I(0) != 0;
+    // 0x157 (plain, ?) opens the message window when none is (0x43ad90 → CMessageWindow 0x468730,
+    // which fades in), its argument choosing the plain frame; 0x158 closes it (0x450930: the
+    // window's close 0x468aa0, which fades out, and its name and text). The script waits in state
+    // 0x400 until the window has opened (+0x90 = 2) and in 0x800 until it is gone (0x43ce05 /
+    // 0x43ceb9). Both are skipped while the exe replays a script to rebuild its state ([0x57eedc]).
+    case builtin::MessageWindow: {
+        if (scene_.window_visible) {
+            if (wait_effects(Busy::Window, 0, 0, false, wait)) return true; // still opening
+            break;
+        }
+        scene_.window_visible = true;
+        scene_.window_plain = I(0) != 0;
+        int frames = std::max(1, 32 - std::clamp(window_effect_speed, 0, 32));
+        if (start_effect(Busy::Window, 0, 0, frames * 1000 / 60, true, wait)) return true;
         break;
-    case builtin::ClearMessage:
+    }
+    case builtin::ClearMessage: {
         scene_.clear_message();
+        if (!scene_.window_visible) break;
+        scene_.window_visible = false;
+        busy_.erase(std::make_tuple(static_cast<int>(Busy::Window), 0, 0));
+        int frames = std::max(1, 32 - std::clamp(window_effect_speed, 0, 32));
+        if (start_effect(Busy::Window, 0, 1, frames * 1000 / 60, true, wait)) return true;
         break;
+    }
     case builtin::Message:
         return show_message(I(1), S(2), S(3), wait);
     case builtin::AppendMessage:
@@ -1216,7 +1249,7 @@ bool ScriptVm::show_message(int face_row, const std::string& name, const std::st
     if (!message.voice.empty())
         scene_.pending_audio.push_back({AudioKind::Voice, 0, true, message.voice, 100, false, 0});
 
-    scene_.window_visible = true;
+    // A message does not open the window: without one the exe draws the text alone (0x43ab88).
     scene_.speaker = name;
     scene_.face_row = face_row;
     scene_.face_file = message.face;
@@ -1234,7 +1267,6 @@ bool ScriptVm::append_message(const std::string& text, VmWait& wait) {
     if (!message.voice.empty())
         scene_.pending_audio.push_back({AudioKind::Voice, 0, true, message.voice, 100, false, 0});
 
-    scene_.window_visible = true;
     scene_.face_file = message.face;
     std::string all = utf32_to_utf8(message.text);
     if (!scene_.history.empty()) {

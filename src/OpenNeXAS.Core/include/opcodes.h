@@ -210,8 +210,8 @@ constexpr uint32_t JumpFwd38 = 59;
     X(WaitStandRotate, 0x140)        /* (slot, finishNow) — type 4 (0x12b) */                                                                                      \
     X(WaitStandTurn, 0x142)          /* (slot, finishNow) — type 6 (0x12e) */                                                                                      \
     X(WaitStandShake, 0x144)         /* (slot, finishNow) — type 8 (0x131) */                                                                                      \
-    X(MessageWindow, 0x157)          /* (visible, 0) */                                                                                                            \
-    X(ClearMessage, 0x158)           /* (0) */                                                                                                                     \
+    X(MessageWindow, 0x157)          /* (plain, 0) — exe 0x43ad90: opens the message window (plain frame with row 151 on), waits 0x400 */                                                                                                            \
+    X(ClearMessage, 0x158)           /* (0) — exe 0x450930: closes the message window, name and text, waits 0x800 */                                                                                                                     \
     X(Message, 0x159)                /* (char, Stand.dat row for face | -1, name, text) */                                                                         \
     X(AppendMessage, 0x15a)          /* (text) — more text in the same window (exe 0x445900) */                                                                    \
     X(SetSysVar, 0x15e)              /* (index, value) — play-through state shared by all files */                                                                 \

@@ -7,6 +7,7 @@
 #include "settings.h"
 #include "text_layout.h"
 
+#include <algorithm>
 #include <functional>
 #include <future>
 #include <map>
@@ -32,11 +33,24 @@ struct Tween {
 
 class GameScreen; // engine screens: save/load, config, extras (game_ui.cpp)
 class ScrollBar;  // the exe's scroll bar (game_ui.cpp)
+class ConfirmWindow; // the exe's confirmation window (game_ui.cpp)
+struct ConfirmWindowDeleter {
+    void operator()(ConfirmWindow* w) const;
+};
 
 // The value of an exe counter in mode 4 (vtable 0x551808, 0x41e15f) at pos of frames: from at 0,
 // to at half way, along the exe's cos table: to - (to - from) × (cos × frames / 1024 + frames) /
 // (2 × frames). The counter's pos wraps to 0 at frames (0x41def3).
 int counter_cos(int pos, int frames, int from, int to);
+
+// The interface colours (0x4022c7): 21 colours at 0x57ee70, colour i from System.dat columns
+// 361 + 3i, 362 + 3i, 363 + 3i (red, green, blue) as 0xRRGGBB.
+uint32_t ui_colour(const GameProfile& p, int i);
+
+// The glow colour of a hovered save slot or choice (0x460bb0, 0x4636e3): the pulse counter (mode
+// 4, 64 frames) taken from `on` (the hover counter's value, 0..256) at pulse 0 to 0 half way,
+// times interface colour 0 (columns 361-363) / 255, each channel's low byte.
+uint32_t glow_colour(const GameProfile& p, int on, int pulse);
 
 // The player: drives the VM in real time, animates the scene, lays out the message window, bars,
 // choices, backlog and the engine's own screens, handles input, and hands the frontend a list of
@@ -93,6 +107,14 @@ public:
     void draw_frame_clipped(DrawList& list, int frame, double x, double y, double clip_top, double clip_bottom,
                             double opacity = 1);
     int interface_frame(int anim, int64_t ticks = 0); // the frame Interface animation `anim` shows, or -1
+    bool frame_rect(int frame, double& x0, double& y0, double& x1, double& y1);
+    // Asks with the confirmation window of `type` (see game_ui.cpp) and runs `yes` once it is
+    // answered yes and gone; at once when that confirmation is switched off in the config.
+    void confirm(int type, std::function<void()> yes, std::function<void()> no = nullptr);
+    bool confirming() const { return confirm_ != nullptr; }
+    // A system sound (0x409590): 0 SystemSE_Cursor, 1 Select, 2 Cancel, 3 Fail, 4 Menu, 5 Save,
+    // 6 Start, 7 Mascot.
+    void play_system_se(int k);
     void draw_texture(DrawList& list, const TextureKey& key, double x, double y, double w, double h,
                       double opacity = 1, int32_t flags = 0);
     void fill(DrawList& list, double x, double y, double w, double h, uint32_t argb, int32_t flags = 0);
@@ -111,6 +133,8 @@ public:
     void return_to_title();
     void save_slot(int slot);
     void load_slot(int slot);
+    void swap_slots(int a, int b);
+    void delete_slot(int slot);
     bool can_save() const;
     void play_voice(const std::string& voice);
     std::string thumbnail_path(int slot) const;
@@ -166,10 +190,24 @@ private:
         Tween opacity;
         int64_t z = 0; // the stand's draw order when it was replaced or removed
     };
+    // A choice item (CSelectMenu, vtable 0x5543f4; ctor 0x462e80, update 0x463670, draw
+    // 0x463850), stepped once a 1/60 s frame.
     struct ChoiceView {
-        double x, y, w, h;
-        int value;
+        int slot = 0;               // +0x9c: the AddChoice slot, also the value R0 gets
+        double x = 0, y = 0, w = 0; // +0xa0, +0xa4; w: the box texture's width (+0x100)
         std::string text;
+        bool chosen_before = false; // +0x169
+        int state = 1;              // +0x90: 1 waiting, 3 fading in, 2 shown, 6 fading out
+        // Counter +0x74 (mode 0): from + (to - from) × time / frames.
+        int time = 0, frames = 1, from = 0, to = 0;
+        bool hovered = false;       // +0x168
+        int hover = 0;              // counter +0x130: 0..8 frames, 0 → 256
+        int pulse = 0;              // counter +0x14c (mode 4): 0..63
+        bool text_made = false;     // its text object (+0x108, a CString of type 8)
+        int text_state = 0;         // the CString's +0x90: 3 fading in, 2 shown, 6 fading out
+        int text_fade = 0;          // the CString's +0xd4: 0..6
+        int value() const { return from + static_cast<int>(static_cast<int64_t>(to - from) * time / frames); }
+        void start(int f, int t, int n) { time = 0, frames = std::max(1, n), from = f, to = t; }
     };
     struct Picture {
         std::vector<DrawItem> items;
@@ -310,6 +348,11 @@ private:
         int alpha = 0;
         int64_t ticks[2] = {0, 0};
     } wait_icon_;
+    // The message window's frame fading in when the window opens (CMessageWindow 0x468730:
+    // counter +0x74 from 0 to 256) and out when it closes (0x468aa0: 256 to 0), each over
+    // max(1, 32 - ウィンドウの演出速度) frames; 0..1 here.
+    bool window_open_ = false;
+    Tween window_fade_;
 
     // scene views
     std::map<int, LayerView> stand_views_, layer_views_;
@@ -339,7 +382,17 @@ private:
     uint32_t curtain_color_ = 0; // 0xRRGGBB
     int hovered_button_ = -1;
     std::vector<ChoiceView> choices_;
+    std::vector<ChoiceView> closing_choices_; // items fading out after the pick (0x464370)
     int hovered_choice_ = -1;
+    int64_t choice_frame_ = -1;
+    void step_choices();
+    void step_choice(ChoiceView& c);
+    void close_choices();
+    void draw_choice(DrawList& list, const ChoiceView& c);
+    bool choices_ready() const; // every item shown (0x46401a)
+    int choice_at(double x, double y);
+    void hover_choice(double x, double y);
+
 
     // backlog
     bool backlog_open_ = false;
@@ -366,6 +419,12 @@ private:
     void draw_backlog_box(DrawList& list, int top, int middle, int bottom, double y, double height, double opacity);
 
     std::unique_ptr<GameScreen> screen_;
+    std::vector<std::unique_ptr<GameScreen>> closing_screens_; // drawn until they have slid out
+    std::unique_ptr<ConfirmWindow, ConfirmWindowDeleter> confirm_;
+    int64_t confirm_frame_ = -1;
+    void step_confirm();
+    void draw_confirm(DrawList& list);
+    void confirm_pointer(int type, double x, double y, int button);
 
     std::string help_text_;
     double help_x_ = 0, help_y_ = 0;
@@ -395,11 +454,42 @@ public:
     virtual bool key(const std::string& name) { (void)name; return false; }
     // A system screen of the exe (save, load, config): drawn over the system-screen backdrop.
     virtual bool backdrop() const { return false; }
+    // The exe's system screens slide their bars and items back out when they close (state 6 of
+    // each object): begin_close() starts that, and Game keeps drawing the screen (without input)
+    // until closed() says it is gone.
+    virtual void begin_close() {}
+    virtual bool closed() const { return true; }
     std::function<void()> on_close;
 
 protected:
     void close();
     Game& game_;
+};
+
+// A CButton (ctor 0x458a90, update 0x459110, draw 0x459410, hit test 0x459a20): its row's three
+// pictures — column 3 (`on`: shown while its setting holds the button's value, or always when it
+// has no setting), column 4 (`off`: while the setting holds another value) and column 5 (`over`:
+// under the pointer) — with the hover counter +0x100 (8 frames, 0 → 256, up while +0x15c is set,
+// else down) and the pulse +0x11c (mode 4, 64 frames), both moved once a frame while shown.
+struct ExeButton {
+    int on = -1, off = -1, over = -1;
+    bool hovered = false;
+    int hover = 0, pulse = 0;
+
+    static ExeButton of(const Json& def);
+    void step() {
+        hover = std::clamp(hover + (hovered ? 1 : -1), 0, 8);
+        pulse = (pulse + 1) % 64;
+    }
+    int hover_value() const { return 256 * hover / 8; }
+
+    // At (x, y) with the owner's alpha a (0..256). Under 256 the picture alone at a (blit 0x80);
+    // at 256 the picture, then `over` at the hover counter's alpha, or without `over` the picture
+    // again added in the glow colour (blit 0x2000).
+    void draw(Game& g, DrawList& list, double x, double y, bool selected, int a) const;
+
+    // Inside `over`'s rectangle, or `on`'s without it (0x459abc, 0x459bb0).
+    bool hit(Game& g, double x, double y, double px, double py) const;
 };
 
 // --- The scroll bar (CScrollBar 0x4829e0; docs/engine-notes.md, "Scroll bar") ---
@@ -453,6 +543,8 @@ private:
     int total_, shown_, step_;
     bool dragging_ = false;
     int drag_pos_ = 0, drag_y_ = 0;
+    ExeButton arrows_[2];      // Button.dat rows 1 (up) and 2 (down)
+    int64_t stepped_ = -1;     // the frame the arrows have been stepped to
 };
 
 std::unique_ptr<GameScreen> make_save_screen(Game& game, bool save);

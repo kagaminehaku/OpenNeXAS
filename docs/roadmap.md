@@ -55,8 +55,8 @@ Status (1 Dec 2026): 210 / 210 scenes played end to end, 112,661 message lines, 
 - ~~Choice menu layout (width, spacing, centring)~~
 - ~~Backlog: entries, voice icons, pointer box, fades, history of 200 lines~~
 - ~~System-screen backdrop (colour + Interlace.png, fading in)~~
-- Inside a choice item: box caps, unselected offset, text position
-- Slide-in of the bars and staggered entry of choice items
+- ~~Inside a choice item: box caps, unselected offset, text position~~
+- Slide-in of the bars (~~staggered entry of choice items~~)
 - ~~Auto and skip speeds: the exe's waits (glyph count × auto speed, skip every 8 - speed frames)~~
 - ~~Punctuation wait (、。… four times as long, on by default)~~
 - ~~Scroll bar (backlog, save / load list, config): track, thumb, arrows and their glows, slide-in, clicks, wheel, dragging~~
@@ -67,13 +67,15 @@ Status (1 Dec 2026): 210 / 210 scenes played end to end, 112,661 message lines, 
 - ~~Save / load list: 99 slots + autosave rows, 10 shown, number digits, NO DATA / comment / date, hover glow, NEW icon, title bar, tab bar jumps~~
 - ~~The shared backdrop under the backlog and the save / load list~~
 - ~~Save / load: the hovered slot's panel with the thumbnail (CSaveInfo)~~
-- Save / load: slide-in, move / delete / edit comment, overwrite and load confirmations, button hover look
+- Save / load: ~~slide-in, move / delete, overwrite and load confirmations, button hover look~~; edit comment
 - The save bar in play (right edge: opening, pinning, saving from it)
 - Autosaves (the rows exist; the game does not write them yet)
 - ~~Config menu: the four pages as one scrolling column, tabs jumping to each page, slide-in, title and tab bars, the shared backdrop~~
 - ~~Config menu: which rows are buttons, radio groups, checks, key boxes or sliders, their pages and slider ranges; the exe's defaults~~
-- Config menu: the controls' own look and hover, what the opacity / volume / effect-speed values do, font type and sample message buttons
-- Confirmation dialogs (return to title, quit)
+- Config menu: ~~the controls' own look and hover~~, ~~what the opacity / volume / effect-speed values do~~, font type and sample message buttons
+- ~~Message window fading in and out at the window effect speed~~
+- ~~0x157 / 0x158 as the exe's window open / close (the plain frame chosen by 0x157's argument, the script waiting for the fades, text without a window)~~
+- ~~Confirmation dialogs (save, load, move, delete, defaults, previous / next choice, title, quit)~~
 - Extras: CG gallery, music room, scene replay, character mode
 
 ## Audio

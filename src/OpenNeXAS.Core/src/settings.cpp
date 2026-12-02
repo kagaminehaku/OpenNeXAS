@@ -52,7 +52,7 @@ Settings::InputFunction Settings::function(int row) const {
     return static_cast<InputFunction>(std::clamp(option(row), 0, 3));
 }
 
-double Settings::effect_factor(int row) const { return std::clamp(2 * (1 - slider(row)), 0.0, 2.0); }
+int Settings::effect_speed(int row) const { return std::clamp(static_cast<int>(std::lround(slider(row) * 32)), 0, 32); }
 
 void Settings::reset_to_defaults() { *this = Settings{}; }
 

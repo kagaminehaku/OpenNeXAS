@@ -123,8 +123,8 @@ id	name	calls	first file	vm	note
 0x140	WaitStandRotate	18	ACT_A_OP.bin	case	(slot, finishNow) — type 4 (0x12b)
 0x142	WaitStandTurn	4	ACT_A_OP.bin	case	(slot, finishNow) — type 6 (0x12e)
 0x144	WaitStandShake	1	ACT_B_百代シナリオ.bin	case	(slot, finishNow) — type 8 (0x131)
-0x157	MessageWindow	5588	ACT_A_OP.bin	case	(visible, 0)
-0x158	ClearMessage	5287	ACT_A_OP.bin	case	(0)
+0x157	MessageWindow	5588	ACT_A_OP.bin	case	(plain, 0) — exe 0x43ad90: opens the message window (plain frame with row 151 on), waits 0x400
+0x158	ClearMessage	5287	ACT_A_OP.bin	case	(0) — exe 0x450930: closes the message window, name and text, waits 0x800
 0x159	Message	93415	ACT_A_OP.bin	case	(char, Stand.dat row for face | -1, name, text)
 0x15a	AppendMessage	140	ACT_A_OP.bin	case	(text) — more text in the same window (exe 0x445900)
 0x15e	SetSysVar	231	ACT_A_OP.bin	case	(index, value) — play-through state shared by all files

@@ -32,6 +32,9 @@ struct GlobalData {
     std::map<int, std::map<int, int>> lists;
     std::unordered_set<std::string> read_lines;
     std::set<int> seen_visuals;
+    // The choices picked before (0x4547d0 / 0x454990): per script, the Line operand the VM last
+    // passed (+0x20c) when the choice showed, "file:line" -> bit i for choice slot i (0-15).
+    std::map<std::string, int> chosen;
 };
 
 struct FrameSnapshot {
@@ -67,6 +70,7 @@ public:
     VmWait run();
 
     const ScriptProgram* program() const { return program_; }
+    int last_line() const { return last_line_; } // the last Line opcode's operand (exe VM +0x20c)
     size_t call_depth() const { return calls_.size(); } // 0 = in the function started last (not a call)
     bool is_ended() const { return ended_; }
     GlobalData& global() { return global_; }
@@ -78,12 +82,17 @@ public:
 
     // Set while an event plays from the 回想 / event lists (0x034 returns it).
     bool replay = false;
+    // 画面 / 立ちキャラの演出速度 (Button.dat rows 92 / 93, [0x632abc] / [0x632ac0], 0..32,
+    // default 16): the screen transitions and the stand builtins run (32 - speed) / 16 as long.
+    int screen_effect_speed = 16, stand_effect_speed = 16;
+    // ウィンドウの演出速度 (row 94, [0x632ac4]): the window opens / closes in max(1, 32 - speed) frames.
+    int window_effect_speed = 16;
     // Milliseconds since some start, for the effects the script waits for. When unset, the VM
     // counts the time waits it hands out (the headless tools).
     std::function<int64_t()> clock;
 
     // What the exe can make the script wait for (its 0x57eeec states), with an effect type.
-    enum class Busy { Screen = 0x80, Zoom = 0x100, Stand = 0x200, Se = 0x1000, Bgm = 0x4000, Layer = 0x200000 };
+    enum class Busy { Screen = 0x80, Zoom = 0x100, Stand = 0x200, Window = 0x400, Se = 0x1000, Bgm = 0x4000, Layer = 0x200000 };
 
     // The random generator of 0x00c: MSVC rand() on the exe's own seed, which it sets to
     // time(NULL) at start (0x436705). The tools set it to a fixed value.
@@ -118,6 +127,9 @@ private:
     void jump_search(const ScriptProgram& prog, int from, uint32_t label_op, uint32_t label);
     bool call_builtin(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     int64_t now() const { return clock ? clock() : own_clock_; }
+    // A builtin's time scaled by an effect speed: frames × (32 - speed) / 16.
+    int screen_ms(int value) const;
+    int stand_ms(int value) const;
     void forget_stand_motion(int slot);
     // An effect of `ms` starts on target; the script waits for it when `wait` is set.
     bool start_effect(Busy kind, int target, int type, int ms, bool wait, VmWait& out);

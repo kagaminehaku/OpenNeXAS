@@ -88,9 +88,69 @@ slider row 32 (35: x 130, y 15, width 175, knob animation 228), all placed from 
 **Choices** (0x463d02 lays them out, item ctor 0x462e80, draw 0x463850): the item width is the
 longest choice's cp932 bytes × column 456 / 2 + 20, at least 300; x = (800 - width) / 2; the items
 are 50 apart and centred on y = 600 × 180 / 600 (260 when no message window exists). Each item is
-a texture drawn with its top-left there, built in the ctor from animations 245-250 (box left /
-middle / right, the selected box; frame heights 47 and 40). How the box and text are composed
-inside the texture (0x4630a5-0x463400) is not read yet.
+built in the ctor from System.dat columns 245-250, which hold Interface animations 80-85 (box
+left / middle / right, glow left / middle / right; 0x462fb0). The choices are 16 slots (0x6308b8,
+64 bytes each): AddChoice (0x0a8, 0x44ae00) writes its text to slot `value`, replacing it, and the
+menu shows the filled slots in slot order; the item's slot (+0x9c) is what R0 gets.
+- Textures (0x463072-0x463540): A (+0x100) is the item's width × frame 80's height; B (+0x3c, the
+  glow) is width + w(85) - w(82) × h(83). Frames 81 (on A) and 84 (on B) are repeated from x =
+  w(83) while x < B's width - w(85), w(84) apart; then 80 and 83 at 0, 82 and 85 at B's width -
+  w(85). Each texture cuts what passes its edges.
+- States (+0x90, update 0x463670, draw 0x463850; counters CCounter 0x551808): 1 waits
+  max(1, (32 - [0x632ac8]) × slot × 2 / 16) frames (counter +0x74 from 0 to that); 0x4639c0 then
+  fades A in with blit 0x80 from that counter's value to 256 over max(1, 32 - [0x632ac8]) frames
+  (state 3), and makes the text; 2 is shown: A plain, B added (blit 0x2000) in the glow colour;
+  0x463910 fades A out from where it is to 0 over the same frames (state 6) and lets the item go.
+  [0x632ac8] is メニューの演出速度 (Button.dat row 95), 16.
+- Glow: counter +0x130 (8 frames, 0 → 256) up while +0x168 is set, else down; pulse +0x14c (mode
+  4, 64 frames) every frame; colour = the pulse's value from the glow counter (at 0) to 0 (half
+  way) × interface colour 0 (columns 361-363) / 255, each channel's low byte (0x4636e3; the save
+  list's glow 0x460bb0 is the same).
+- Text: a CString of type 8 (window-type table entry 3: size group 8 = columns 456-459, 22 × 30;
+  speed 32, so it shows at once) at x + 10, y + (B's height - column 457) / 2 (0x463aa5), in
+  interface colour 1 if this slot was picked here before, else colour 2 (0x463a74). It fades in
+  over 6 frames (+0xd4 0 → 6, alpha +0xd4 × 256 / 6, 0x469109 / 0x46945f) and out the same way
+  when the item fades out (0x469b40).
+- Picked before (0x454990 / 0x4547d0): per script, entries of the last Line opcode's operand (VM
+  +0x20c, set at 0x51fe48) and 16 bytes, one per slot; `GlobalData::chosen` keeps them as bits.
+- The menu (0x463ff0): state 3 takes no input until every item is shown. Then the first shown
+  item whose B rectangle holds the pointer gets +0x168 (the old one loses it) and SystemSE_Cursor
+  plays; a click on it records it, puts its slot in R0, plays SystemSE_Select and closes the menu
+  (0x464370: every item fades out on its own). A timed choice that runs out puts -2 in R0 and
+  closes it the same way. RunChoice's second argument set (and 0x57eec9 clear) lets a right-click
+  cancel: R0 = -1 and SystemSE_Cancel (マジこい！'s calls pass 0; not done).
+- System sounds (0x409590): SystemSE_Cursor, Select, Cancel, Fail, Menu, Save, Start, Mascot
+  (names at 0x55286c) from System.pac, at システム音 (Button.dat row 156, [0x632970]).
+
+**Buttons** (CButton, ctor 0x458a90, update 0x459110, draw 0x459410, hit test 0x459a20;
+`ExeButton` in game.h): a Button.dat row's head (+0xc variable, +0x10 value) and three pictures:
+column 3 while the variable holds the value (or without a variable), column 4 while it holds
+another, column 5 under the pointer. Every frame the hover counter +0x100 (8 frames, 0 → 256) moves
+up while +0x15c is set, else down, and the pulse +0x11c (mode 4, 64 frames) moves on. Under the
+owner's alpha 256 the picture alone is drawn at that alpha; at 256 the picture, then column 5 at the
+hover counter's alpha, or without column 5 the picture again added (blit 0x2000) in the glow colour
+(the pulse from the hover value to 0 × interface colour 0). The hit area is column 5's frame, else
+column 3's (0x459bb0); config rows (kind 12) only between y column 42 and 600 - column 42 - 35.
+The pointer entering one (0x42d982) gives it the hover (the old one loses it), shows its help and
+plays SystemSE_Cursor. CSlider (draw 0x464ec0): the knob (column 3) at the track's x + value ×
+width / maximum, drawn and then added in the glow colour; hit from 6 left of the track to 6 past
+its end, 12 above and below (0x465200); dragging sets (x - track + width / max / 2) × max / width,
+kept in 0..max (0x465320). Config clicks play nothing; a key assignment plays SystemSE_Select.
+
+**Confirmation window** (CCheckWindow, ctor 0x459c60, update 0x45a090; `ConfirmWindow` in
+game_ui.cpp): type 0 save, 1 load, 2 move a save, 3 delete one, 4 defaults, 5 / 6 previous / next
+choice, 7 title, 8 quit. Its setting is the variable the ctor gives Button.dat row 67: rows 96-117 in
+ON / OFF pairs (0 / 1 quick save / load use 100 / 102 outside the system screens); when it is 0 the
+window goes at once answering yes (0x459df4). Shown: animation column 154 + type (9-17) at (column
+163, column 164) = (185, 245), its alpha a mode-2 counter (steps 8, 7, … 1 of 36, 0 → 256), with
+Button.dat 65 はい, 66 いいえ and 67 the "do not ask" check (ON while the variable is 0) on it. The
+first of 65-67 under the pointer takes the hover with SystemSE_Cursor; a left click plays
+SystemSE_Select: はい / いいえ answer and close, the check flips the variable; a right click plays
+SystemSE_Cancel and answers no. Closing runs the same counter 256 → 0; the action waits until the
+window is gone (0x4268c0 tests [0x64a4c0]). Uses: saving any slot (0), loading a saved one (1;
+an empty one says 「%d番にはセーブされていません」), moving (2) and deleting (3) saves, デフォルト
+に戻す (4), the control bar's previous / next choice (5 / 6; none to go back to: 「これ以上戻れ
+ません」), the system bar's title (7) and quit (8).
 
 **Backlog** (built at 0x4663b7, entries ctor 0x4653d0, update 0x465950, draw 0x465a10;
 `Game::open_backlog` / `draw_backlog`):
@@ -141,6 +201,17 @@ CButton, CCheckWindow, CSaveEditBox, CConfigMenu.
   play it opens while the pointer is in the screen's right 30 px (column 42) and closes otherwise
   unless pinned (+0x100). Buttons: Button.dat 14 up (animation 111) at y 0, 25 down (112) at 535,
   26 pin (113 / 114) at 570.
+- Opening and closing (CSaveMenu 0x460830, 0x461070, 0x461130): item i waits max(1, (32 -
+  [0x632ac8]) × i / 16) frames, then slides from the save bar's x (800, the bar being closed) to 0
+  over 32 - [0x632ac8] frames, linear; closing, every item slides from 0 back to 800 over the same
+  frames, and the title, tab and scroll bars count back down (state 6) while the backdrop fades.
+- The tab bar's rows 36-40 scroll to slot 1, 25, 50, 75 or the first autosave (table 0x57ca08);
+  41-43 switch the move / delete / comment mode ([0x57ee68] = 1 / 2 / 3, again: off) with their
+  prompt (「移動（入れ替え）するデータを選択してください」 …); a right click leaves the mode with
+  SystemSE_Cancel. Move takes a slot, says 「移動（入れ替え）先のデータを選択してください」, then
+  the slot to swap with: confirmation 2, the saves change places (0x453150, NEW follows), SystemSE_Save.
+  Delete asks confirmation 3 for a saved slot (0x453240), SystemSE_Save. Saving: 「%d番にセーブしまし
+  た」 and SystemSE_Save (0x426b29). The NEW icon fades in by a mode-2 counter (8 … 1 of 36).
 - Ten CSaveMenu (ctor 0x460330, objects [0x64a2e0 + 12 i]): item i is Button.dat row 15 + i
   (x 0, y 35 + 50 i) from the save bar, so at x 770 only its left 30 px show inside the bar; the
   save and load menus slide it to x 0 (states 2 / 3 / 4 of +0x90, counter +0x74 from the bar's
@@ -152,8 +223,9 @@ CButton, CCheckWindow, CSaveEditBox, CConfigMenu.
   99 from columns 215-224 (54-63) at y + 33. Each piece is drawn again with blit 0x2000 (added,
   vertex colour = the glow) for the glow.
 - Glow (update 0x460830): counter +0xd5a8 (8 frames, 0 → 256) up while the item is under the
-  pointer, else down; counter +0xd5c4 (mode 4, 64 frames: from + (to - from) × (1 - cos) / 2)
-  pulses between 0 and it; colour = that × columns 361-363 (192, 128, 0) / 255 per channel. The
+  pointer, else down; counter +0xd5c4 (mode 4, 64 frames: from + (to - from) × (1 - cos) / 2) is
+  read from the first counter's value (pulse 0) to 0 (half way, 0x460bb0); colour = that ×
+  columns 361-363 (192, 128, 0) / 255, each channel's low byte. The
   item marked for a move ([0x57ee68] = 1, [0x57ee64]) glows at the first counter, not pulsing.
 - The picture (0x4611a0, texts drawn into it by 0x469a10): an empty slot shows
   「<<　ＮＯ　ＤＡＴＡ　>>」 (text type 0x20 → size group 9, columns 460-463: 14 × 17) centred
@@ -214,6 +286,43 @@ skip 8, text 16, volumes and opacity 32, 句読点 wait on, right click / wheel 
 SHIFT functions 1 / 4 / 1 / 4 / 4 / 2 (bit values: close window, auto, read skip, all skip);
 some from System.dat (columns 14-18 cursor, quick-save bar, help, info, BGM title; 19-23 the
 backdrop; 24-26 skip mode and rows 158 / 159).
+
+What the sliders do:
+- **Volumes** (152 master, 153 BGM, 154 SE, 155 voice, 156 system sounds; [0x632974] has no
+  row and stays 32): every sound is linear in each value. BGM (0x41ce60) is its fade (+0x104,
+  0..100) × 256 / 100 × BGM / 32 × its second fade (+0x120) / 256 × the track's own % (table
+  +0x3c) / 100; SE (0x420690) the same without the track %; voice (0x425130) its fade × 256 / 100
+  × voice / 32; system sounds (0x409590) system × 192 / 32, so 3/4 at full; the system voice
+  (object 0x640910, 0x4097e3) [0x632974] × 256 / 32. The buffer setter (0x41acb0) multiplies by
+  [0x57a644] = master × 256 / 32 (written at 0x523af0 when master changes), divides by 256 and
+  sets 2000 × log10(v / 256) hundredths of a dB (-10000 at 0), i.e. amplitude v / 256. A movie
+  (CMovie 0x41f590, DirectShow) takes its volume % × BGM / 32 × master / 32 itself. In the
+  player the volumes are kept / 32 and multiplied (`AudioMixer` is linear).
+- **ウィンドウの不透明度** (150): CMessageWindow's draw (0x468a40, vtable 0x553d1c slot 1) draws
+  its frame at its counter (+0xd0) × opacity / 32 with blit 0x80; nothing else uses it but
+  CNameWindow (0x45f160), whose counter runs to opacity × 4 (speaker name, not done).
+- **演出速度** (92 screen, 93 stands, 94 window, 95 menus): a time t (1/100 s) becomes t × 3 / 5
+  frames (1 for 1), then × (32 - speed) / 16. Screen: the transition classes (0x4539b0,
+  0x494730-0x498900). Stands: 0x120-0x13a in their handlers (0x44b1e0-0x44d970), but not 0x130,
+  0x131 or 0x13b. Window: CMessageWindow's counter, 0 → 256 when made (0x468730) and 256 → 0
+  when closed (0x468aa0, state 6, then freed), over max(1, 32 - speed) frames; skipping finishes
+  it (0x41de40). Menus: the interface speed above. The player scales the script's times in the
+  VM (`ScriptVm::screen_ms` / `stand_ms`), so the waits follow.
+
+0x157 and 0x158 are the message window's open and close, not a show flag and a text clear:
+0x157 (handler 0x43ec6f → 0x43ad90) makes a CMessageWindow when none is open, its argument
+(+0x9c, kept at [0x6323c8]) choosing the plain frame (0x64ae54) with row 151 on, and sets the
+wait state [0x57eeec] = 0x400; 0x158 (0x450930) closes it (vtable +8, the fade above) with the
+name window and the text (0x43acb0, 0x43af30, 0x43ae20, 0x43af80) and sets 0x800. The wait
+check (0x43cb80, once a frame) lets the script go from 0x400 when the window exists with state
++0x90 = 2 (opened: 3 → 2 when its counter ends, 0x468a18) and from 0x800 when [0x64a424] is gone
+(6 → freed, 0x4689e1). Both handlers do nothing while [0x57eedc] is set (0x43d50d: the exe
+running a script again to rebuild its state). A message does not open the window: with none, its
+text object is made at (20, 200), 760 wide (0x43ab88, or at [0x6323f8] / [0x6323fc] when
+[0x632400] ≥ 0) instead of the window + columns 119 / 120, 121 wide (0x43a5d8); マジこい！ does
+this once (ACT_A_OP line 23548, after a 0x158 with no 0x157). The player: `ScriptVm` opens /
+closes `window_visible` and waits the fade's frames (`Busy::Window`), `window_plain` keeps the
+argument, `Game::draw_message` draws a windowless message's text alone.
 
 Auto and skip (0x43a2e4, once a frame): in auto mode ([0x632cec] = 0x400) or a message that
 goes on by itself, counter +0xb0 goes up while the message window is open (its state not 0 or 3)
@@ -477,26 +586,35 @@ Measured against screenshots of the original, or not understood; each is a task:
   shows the name in some places only; to be tested.
 - Where the glyphs sit inside the 30 px cell (`GlyphTop` 2): the exe places each
   GetGlyphOutline bitmap by its own metrics.
-- Inside a choice item: the box caps, the unselected box's offset and the text's place.
+- A choice: whether the VM goes on at the click or after the items have faded out (it goes on at
+  the click here; the items keep fading); the line the exe adds to the backlog for it (0x43b530
+  with "＞", 0x4641b4).
 - The backlog text's own fade: the text object (type 0x10) draws itself; the player gives it the
   entry's fade. @s sizes in the backlog text (the history keeps the plain text). The wheel
   closing the backlog at its bottom: 0x42edd0 only scrolls (the in-play wheel handlers at
   0x427371-0x42817d are not read).
-- The config menu: the controls' own look and hit areas (CButton / CSlider drawing, hover);
-  what the window-opacity, volume and effect-speed sliders do with their 0-32 values in the
-  player; buttons 89, 129, 135 / 136 (font type) and the colour defaults; defaults read from
-  System.dat columns are kept as マジこい！'s values in `Settings`. The extras lists and the CG gallery in
+- A message shown with no window (0x43ab88): the player draws its text at (20, 200) without
+  the click-wait icon, read mark or name; what the exe draws there besides the text is not read.
+- The config menu: the interface speed (row 95) stays 16; buttons 89, 129, 135 / 136 (font type)
+  and the colour defaults; a slider grabbed with the keyboard (+0xec = 2: its arrows, columns 4
+  and 5, 16 px out at the pulse); defaults read from System.dat columns are kept as マジこい！'s
+  values in `Settings`. The extras (CExtraMode, ctor 0x488870) and the CG gallery in
   `game_ui.cpp` are stand-ins.
-- The save list: the items sliding in from the bar (counter +0x74 set by 0x41e0f0, mode not
-  read), the NEW icon's fade-in and the panel's fade-out; moving, deleting and editing a slot
-  (Button.dat 41-43, CSaveEditBox) and the overwrite / load confirmations (CCheckWindow); the
-  buttons' own hover look (CButton 0x458a90); the outline of its texts (window-type field 4: 6 or
-  1); the comment's colour from the slot's FontColor (+0xd418 / +0xd588: saves do not keep it,
-  colour 7 is used); the save bar in play (opening by the right edge, pinning, the panel's help
-  text, saving with a click there);
+- Whether the D3D draw clamps an alpha of 256 with blit 0x80: 0x5177c0 builds the vertex colour
+  as alpha << 24 | 0xffffff, which would make 256 transparent; the player draws 256 as opaque.
+- The save list: editing a comment (mode 3, CSaveEditBox, a Windows dialog); protected slots
+  ([0x632608], "このデータは保護されています"); the panel when the pointer leaves it (state 6 of a
+  mode-2 counter that has run out of steps never reaches 0; the player drops it at once); the
+  outline of its texts (window-type field 4: 6 or 1); the comment's colour from the slot's
+  FontColor (+0xd418 / +0xd588: saves do not keep it, colour 7 is used); the save bar in play
+  (opening by the right edge, pinning, the panel's help text, saving with a click there);
   autosaves are not written, so rows 100-119 stay empty; "119 rows" is the scroll bar's argument
   at 0x4396a5, read as the row count.
-- The bars' slide-in and the choice items' staggered entry.
+- The info line (CInfoMessage, 0x43b3f0, bottom left, Button.dat 80): the player shows the exe's
+  texts with its own status line.
+- The confirmations' system voice: types 0-3 play SystemVoice<mascot>12 (0x4095d0 with line 11)
+  when a mascot character is chosen ([0x6329b8]); not done.
+- The bars' slide-in.
 - The hover callback (System.bin function 4).
 - The fade-in time of 0x180 PlayBgm is taken in 1/100 s like the fades read in the exe (0x182
   0x41c8d0, 0x184 0x41c940, 0x177 0x4204d0); the BGM constructor's own conversion is not traced.

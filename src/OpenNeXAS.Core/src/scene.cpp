@@ -198,6 +198,7 @@ void SceneState::reset() {
     stop_auto = stop_skip = false;
     images.clear();
     window_visible = false;
+    window_plain = false;
     clear_message();
     choices.clear();
     buttons.clear();

@@ -121,7 +121,13 @@ public:
     bool save_to(int slot, bool at_choice);
     Json save_info(int slot) const;
     bool load_from(int slot);
+    bool swap_saves(int a, int b);
+    bool delete_save(int slot);
     void save_global();
+    // Whether choice slot `slot` of the choice showing now was picked before, and recording it
+    // (0x454990 / 0x4547d0: keyed by the script and its last Line operand).
+    bool choice_chosen(int slot);
+    void record_choice(int slot);
 
     // The UI's entry point (C API nexas_engine_call): {"Op": name, ...arguments} → result.
     // See engine_call.cpp for the operations.
@@ -164,7 +170,7 @@ private:
     std::set<int> cg_visuals_; // Visual.dat rows in CGMode.dat
     const std::vector<uint8_t>* movie_sound_ = nullptr; // SE channels played, for a stop of all (-1)
     bool stop_all_audio_ = false;
-    float bgm_volume_ = 0.6f, se_volume_ = 0.9f, voice_volume_ = 1;
+    float bgm_volume_ = 1, se_volume_ = 1, voice_volume_ = 1; // the exe starts all volumes at 32 / 32 (0x4080f8)
 };
 
 } // namespace nexas

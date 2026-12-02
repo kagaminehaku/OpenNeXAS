@@ -247,7 +247,10 @@ public:
     std::vector<StandShake> layer_shakes;      // 0x05b, slot = image layer; started since the last render
     std::map<int, ImageLayer> images;          // layer → image
 
+    // The message window (CMessageWindow [0x64a424]): opened by 0x157, closed by 0x158.
+    // window_plain is 0x157's first argument (+0x9c): with row 151 on, the plain frame.
     bool window_visible = false;
+    bool window_plain = false;
     std::string speaker;
     MessageText message;
     int face_row = -1;          // Stand.dat row whose face goes in the window (-1 = none)

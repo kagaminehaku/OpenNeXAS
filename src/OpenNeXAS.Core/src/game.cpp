@@ -3,6 +3,7 @@
 #include "text.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -38,6 +39,9 @@ void Tween::go(double target, int64_t now, int duration, int ease) {
 // is relative to them, or not found among System.dat's columns yet (measured on the original) ---
 
 static const char* const InterfaceSpm = "Interface.spm";
+// メニューの演出速度 ([0x632ac8], Button.dat row 95), 0..32, default 16 (0x4080c6): the speed of the
+// interface's fades (backdrop, backlog, choices).
+static constexpr int InterfaceFadeSpeed = 16;
 static constexpr double SpeakerDX = 168, SpeakerDY = 12;  // name, from the window
 
 // A backlog entry's text is a text object of type 0x10: bit 4 → window-type entry 4 → size group 2,
@@ -79,6 +83,7 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     settings_path_ = settings_path;
     settings_.load(settings_path);
     screen_.reset();
+    closing_screens_.clear();
     stand_views_.clear();
     layer_views_.clear();
     ghosts_.clear();
@@ -321,6 +326,9 @@ void Game::continue_vm(std::optional<int> result) {
     waiting_.reset();
 
     engine_.vm().replay = playing_extra_; // 0x034: the event is not part of a play-through
+    engine_.vm().screen_effect_speed = settings_.effect_speed(Settings::ScreenEffectRow);
+    engine_.vm().stand_effect_speed = settings_.effect_speed(Settings::StandEffectRow);
+    engine_.vm().window_effect_speed = settings_.effect_speed(Settings::WindowEffectRow);
     VmWait wait = engine_.run();
     SceneState& scene = engine_.scene();
     if (wait.kind == WaitKind::Click && skip_ && !settings_.skip_unread() && !skip_all_ && !scene.message_was_read)
@@ -438,7 +446,11 @@ void Game::open_system_menu(int id) {
 void Game::close_screen() {
     auto screen = std::move(screen_);
     hide_help();
-    if (screen && screen->on_close) screen->on_close();
+    if (!screen) return;
+    auto on_close = std::move(screen->on_close);
+    screen->begin_close();
+    if (!screen->closed()) closing_screens_.push_back(std::move(screen));
+    if (on_close) on_close();
 }
 
 void GameScreen::close() { game_.close_screen(); }
@@ -455,10 +467,9 @@ void Game::present() {
     std::optional<TransitionStart> starting;
     Picture before;
     if (scene.transition_ms > 0) {
-        // SYSTEM page 画面 effect speed scales screen transitions.
-        int ms = static_cast<int>(scene.transition_ms * settings_.effect_factor(Settings::ScreenEffectRow));
+        // Already scaled by 画面の演出速度 in the VM (ScriptVm::screen_ms).
         TransitionStart s;
-        s.ms = fast() ? 1 : std::max(1, ms);
+        s.ms = fast() ? 1 : std::max(1, scene.transition_ms);
         s.rule = scene.transition_rule;
         s.kind = scene.transition_kind;
         s.mode = scene.transition_mode;
@@ -556,8 +567,8 @@ void Game::update_stands() {
     SceneState& scene = engine_.scene();
     std::map<int, ImageLayer> stands;
     for (auto& [slot, layer] : engine_.stands()) stands[slot] = layer;
-    double factor = settings_.effect_factor(Settings::StandEffectRow); // 立ちキャラ effect speed
-    int hide_ms = fast() ? 0 : static_cast<int>(scene.stand_hide_ms * factor);
+    // The times come scaled by 立ちキャラの演出速度 from the VM (ScriptVm::stand_ms).
+    int hide_ms = fast() ? 0 : scene.stand_hide_ms;
     scene.stand_hide_ms = 0;
 
     for (auto it = stand_views_.begin(); it != stand_views_.end();) {
@@ -573,7 +584,7 @@ void Game::update_stands() {
     }
 
     for (auto& [slot, layer] : stands) {
-        int fade = fast() ? 0 : static_cast<int>(layer.fade_ms * factor);
+        int fade = fast() ? 0 : layer.fade_ms;
         bool created = !stand_views_.count(slot);
         LayerView& view = stand_views_[slot];
         if (created) {
@@ -598,7 +609,7 @@ void Game::update_stands() {
         } else if (!created && view.opacity.to != layer.opacity) {
             // 0x13a fades a stand that is already shown
             auto st = scene.stands.find(slot);
-            int alpha_ms = st == scene.stands.end() || fast() ? 0 : static_cast<int>(st->second.alpha_ms * factor);
+            int alpha_ms = st == scene.stands.end() || fast() ? 0 : st->second.alpha_ms;
             if (alpha_ms > 0 && !changed) view.opacity.go(layer.opacity, now_, alpha_ms, st->second.alpha_easing);
             else view.opacity.set(layer.opacity);
         }
@@ -1365,10 +1376,24 @@ void Game::step(int dt_ms) {
         while (view_.wave_phase >= 0x10000) view_.wave_phase -= 0x10000;
     }
     if (!engine_.is_open()) return;
+    if (bool open = engine_.scene().window_visible; open != window_open_) {
+        window_open_ = open;
+        // 16 frames at the default speed; skipping finishes it at once (0x468b01 → 0x41de40).
+        int frames = std::max(1, 32 - settings_.effect_speed(Settings::WindowEffectRow));
+        window_fade_.set(open ? 0 : 1);
+        window_fade_.go(open ? 1 : 0, now_, fast() ? 0 : frames * 1000 / 60);
+    }
     if (wait_icon_.frame < 0) wait_icon_.frame = now_ * 60 / 1000;
     for (int64_t frame = now_ * 60 / 1000; wait_icon_.frame < frame; ++wait_icon_.frame) step_wait_icon();
     if (backlog_frame_ < 0) backlog_frame_ = now_ * 60 / 1000;
     for (int64_t frame = now_ * 60 / 1000; backlog_frame_ < frame; ++backlog_frame_) step_backlog();
+    if (choice_frame_ < 0) choice_frame_ = now_ * 60 / 1000;
+    for (int64_t frame = now_ * 60 / 1000; choice_frame_ < frame; ++choice_frame_) step_choices();
+    if (confirm_frame_ < 0) confirm_frame_ = now_ * 60 / 1000;
+    for (int64_t frame = now_ * 60 / 1000; confirm_frame_ < frame; ++confirm_frame_) step_confirm();
+    closing_screens_.erase(std::remove_if(closing_screens_.begin(), closing_screens_.end(),
+                                          [](const std::unique_ptr<GameScreen>& s) { return s->closed(); }),
+                           closing_screens_.end());
     update_movie();
 
     if (typing_) {
@@ -1383,8 +1408,8 @@ void Game::step(int dt_ms) {
         if (waiting_ == WaitKind::Click && waits_for_voice() && !fast() && audio_.is_playing("voice")) schedule(250);
         else if (waiting_ == WaitKind::Time || waiting_ == WaitKind::Click) continue_vm();
         else if (waiting_ == WaitKind::Movie && !movie_ && !movie_loading_.valid()) continue_vm(); // no movie to show
-        else if (waiting_ == WaitKind::Choice) { // a timed choice ran out: -2, the choices stay
-            choices_.clear();
+        else if (waiting_ == WaitKind::Choice) { // a timed choice ran out: -2 (0x4640a4), the items fade out
+            close_choices();
             engine_.vm().resume(-2);
             continue_vm();
         }
@@ -1466,6 +1491,24 @@ void Game::save_slot(int slot) {
     status(ok ? (slot == 0 ? "Quick saved" : "Saved to slot " + std::to_string(slot)) : "Save failed");
 }
 
+// The save list's move and delete: the save and its thumbnail together.
+void Game::swap_slots(int a, int b) {
+    engine_.swap_saves(a, b);
+    std::error_code ec;
+    namespace fs = std::filesystem;
+    fs::path ta = fs::u8path(thumbnail_path(a)), tb = fs::u8path(thumbnail_path(b)), tmp = fs::u8path(thumbnail_path(a) + ".swap");
+    bool has_a = fs::exists(ta, ec), has_b = fs::exists(tb, ec);
+    if (has_a) fs::rename(ta, tmp, ec);
+    if (has_b) fs::rename(tb, ta, ec);
+    if (has_a) fs::rename(tmp, tb, ec);
+}
+
+void Game::delete_slot(int slot) {
+    engine_.delete_save(slot);
+    std::error_code ec;
+    std::filesystem::remove(std::filesystem::u8path(thumbnail_path(slot)), ec);
+}
+
 void Game::load_slot(int slot) {
     if (!engine_.is_open()) return;
     timer_at_ = -1;
@@ -1494,6 +1537,7 @@ void Game::show_restored(bool at_choice) {
     transition_.reset();
     hovered_button_ = -1;
     screen_.reset();
+    closing_screens_.clear();
     typed_serial_ = -1;
     waiting_ = at_choice ? WaitKind::Choice : WaitKind::Click;
     present();
@@ -1520,7 +1564,15 @@ void Game::play_voice(const std::string& voice) {
     request(j);
 }
 
-// --- Choices: SelectMenu.png bars, frames 102-104 (40 px) or 99-101 (47 px) under the pointer ---
+// --- Choices (CSelectMenu items; the menu 0x463bc0 / 0x463ff0) ---
+
+// The six frames of a choice item: System.dat columns 245-250 hold Interface animations 80-85 (the
+// ctor resolves them at 0x462fb0): box left / middle / right, glow left / middle / right.
+static std::array<int, 6> choice_frames(Game& g) {
+    std::array<int, 6> f{};
+    for (int k = 0; k < 6; ++k) f[k] = g.interface_frame(g.profile().number(245 + k, 80 + k));
+    return f;
+}
 
 void Game::show_choices() {
     choices_.clear();
@@ -1528,8 +1580,8 @@ void Game::show_choices() {
     const auto& choices = engine_.scene().choices;
     // As the exe lays the items out (0x463d02): all as wide as the longest text's cp932 bytes x
     // column 456 / 2 + 20, at least 300, centred; 50 apart, centred on y 180 of 600 (260 when no
-    // message window exists, which a choice always has here). Each item's box is a texture with
-    // its top-left there (0x463850).
+    // message window exists, which a choice always has here). The filled slots show in slot order
+    // (SceneState::choices keeps them so).
     const GameProfile::Layout& l = layout();
     double width = 300;
     for (const auto& c : choices) {
@@ -1540,18 +1592,198 @@ void Game::show_choices() {
     double left = std::floor((ScreenWidth - width) / 2);
     double span = 50.0 * (static_cast<double>(choices.size()) - 1);
     double top = ScreenHeight * 180 / 600 - std::trunc(span / 2);
-    for (size_t i = 0; i < choices.size(); ++i)
-        choices_.push_back({left, top + 50.0 * i, width, 47, choices[i].value, choices[i].text});
+    for (size_t i = 0; i < choices.size(); ++i) {
+        ChoiceView c;
+        c.slot = choices[i].value;
+        c.x = left;
+        c.y = top + 50.0 * i;
+        c.w = width;
+        c.text = choices[i].text;
+        c.chosen_before = engine_.choice_chosen(c.slot); // 0x463e2f
+        // Each item first waits (32 - [0x632ac8]) × slot × 2 / 16 frames, at least 1 (0x462fd0):
+        // counter +0x74 from 0 to that.
+        int wait = std::max(1, (32 - InterfaceFadeSpeed) * c.slot * 2 / 16);
+        c.start(0, wait, wait);
+        choices_.push_back(std::move(c));
+    }
 }
 
-void Game::pick_choice(double x, double y) {
-    for (const auto& c : choices_) {
-        if (x < c.x || x >= c.x + c.w || y < c.y || y >= c.y + c.h) continue;
-        int value = c.value;
-        choices_.clear();
-        continue_vm(value);
-        return;
+bool Game::choices_ready() const {
+    for (const auto& c : choices_)
+        if (c.state != 2) return false;
+    return !choices_.empty();
+}
+
+// The first shown item whose glow texture covers the point (0x464260, hit test 0x47b4c0: the
+// item's place and its texture +0x3c's size).
+int Game::choice_at(double x, double y) {
+    auto f = choice_frames(*this);
+    double w82, h82, w83, h83, w85, h85;
+    frame_size(f[2], w82, h82);
+    frame_size(f[3], w83, h83);
+    frame_size(f[5], w85, h85);
+    for (size_t i = 0; i < choices_.size(); ++i) {
+        const auto& c = choices_[i];
+        double w = c.w + w85 - w82;
+        if (c.state == 2 && x >= c.x && x < c.x + w && y >= c.y && y < c.y + h83) return static_cast<int>(i);
     }
+    return -1;
+}
+
+// The pointer moved (0x46424a): over another shown item, the old one lets go of its glow and the
+// new one takes it (+0x168, 0x4639a0) with SystemSE_Cursor; over none, the glow is let go.
+void Game::hover_choice(double x, double y) {
+    if (!choices_ready()) return; // the menu waits until every item has faded in (0x46401a)
+    int hit = choice_at(x, y);
+    if (hit == hovered_choice_) return;
+    if (hovered_choice_ >= 0) choices_[hovered_choice_].hovered = false;
+    hovered_choice_ = hit;
+    if (hit < 0) return;
+    choices_[hit].hovered = true;
+    play_system_se(0);
+}
+
+// A click on the hovered item (0x4640d5): the choice is recorded as picked here (0x4547d0), its
+// slot goes to R0 (0x4641e7), SystemSE_Select plays and the items fade out (0x464370).
+void Game::pick_choice(double x, double y) {
+    hover_choice(x, y);
+    if (hovered_choice_ < 0) return;
+    int slot = choices_[hovered_choice_].slot;
+    engine_.record_choice(slot);
+    play_system_se(1);
+    close_choices();
+    continue_vm(slot);
+}
+
+// 0x464370: every item fades out (0x463910: its counter from where it is to 0 over (32 -
+// [0x632ac8]) frames; its text object hides, 0x469b40) on its own, and the menu lets go of them.
+void Game::close_choices() {
+    for (auto& c : choices_) {
+        c.state = 6;
+        c.start(c.value(), 0, 32 - InterfaceFadeSpeed);
+        c.hovered = false;
+        if (c.text_made) c.text_state = 6, c.text_fade = 6;
+        closing_choices_.push_back(std::move(c));
+    }
+    choices_.clear();
+    hovered_choice_ = -1;
+}
+
+void Game::step_choices() {
+    for (auto& c : choices_) step_choice(c);
+    for (auto& c : closing_choices_) step_choice(c);
+    closing_choices_.erase(std::remove_if(closing_choices_.begin(), closing_choices_.end(),
+                                          [](const ChoiceView& c) { return c.state == 0 && !c.text_made; }),
+                           closing_choices_.end());
+}
+
+// One frame of an item (0x463670) and of its text object (CString 0x469360).
+void Game::step_choice(ChoiceView& c) {
+    // The text: +0xd4 up by 1 a frame to 6 while it fades in (state 3 → 2), down to 0 while it
+    // fades out, then it is gone.
+    if (c.text_made) {
+        if (c.text_state == 3 && ++c.text_fade >= 6) c.text_state = 2;
+        else if (c.text_state == 6 && --c.text_fade <= 0) c.text_made = false;
+    }
+    switch (c.state) {
+    case 1: // waiting; then 0x4639c0: fade in from the wait counter's value to 256 over 32 - speed
+        if (c.time < c.frames) ++c.time;
+        if (c.time >= c.frames) {
+            c.state = 3;
+            c.start(c.value(), 256, 32 - InterfaceFadeSpeed);
+            // its text: type 8 shows at once (speed 32, table 0x57d288) and fades in (0x469109)
+            c.text_made = true;
+            c.text_state = 3;
+            c.text_fade = 0;
+        }
+        break;
+    case 3:
+        if (c.time < c.frames) ++c.time;
+        if (c.time >= c.frames) c.state = 2;
+        break;
+    case 2: // the glow counter up under the pointer, else down; the pulse always on
+        c.hover = std::clamp(c.hover + (c.hovered ? 1 : -1), 0, 8);
+        c.pulse = (c.pulse + 1) % 64;
+        break;
+    case 6:
+        if (c.time < c.frames) ++c.time;
+        if (c.time >= c.frames) c.state = 0;
+        break;
+    default: break;
+    }
+}
+
+// Draws an item as 0x463850 does. Its two textures are built in the ctor (0x463072-0x463540):
+// A (+0x100), the item's width × frame 80's height: frame 81 repeated from x = frame 83's width
+// while x < B's width - frame 85's width, a frame 84's width apart, then 80 at 0 and 82 at B's
+// width - 85's width; B (+0x3c, the glow), width + 85's width - 82's width × 83's height: 84 at the
+// same places, 83 at 0, 85 at its width - 85's width. Shown, A is drawn as it is and B added in
+// the glow colour (blit 0x2000); fading in or out, A alone at the counter's alpha (0x80). The text
+// (type 8, size group 8: columns 456-459) is at x + 10 and centred on B's height (0x463aa5), in
+// interface colour 1 when picked before here, else 2 (0x463a74), at its own fade × 256 / 6.
+void Game::draw_choice(DrawList& list, const ChoiceView& c) {
+    auto f = choice_frames(*this);
+    double w[6], h[6];
+    for (int k = 0; k < 6; ++k) frame_size(f[k], w[k], h[k]);
+    double bw = c.w + w[5] - w[2];
+    auto texture = [&](int left, int middle, int right, double tw, double th, int32_t blit, uint32_t colour,
+                       double opacity) {
+        size_t first = list.items.size();
+        for (double x = w[3]; w[4] > 0 && x < bw - w[5]; x += w[4]) draw_frame_blit(list, middle, c.x + x, c.y, blit, colour, opacity);
+        draw_frame_blit(list, left, c.x, c.y, blit, colour, opacity);
+        draw_frame_blit(list, right, c.x + bw - w[5], c.y, blit, colour, opacity);
+        for (size_t i = first; i < list.items.size(); ++i) { // the texture's own edges
+            DrawItem& item = list.items[i];
+            item.clip_x = static_cast<float>(c.x), item.clip_y = static_cast<float>(c.y);
+            item.clip_w = static_cast<float>(tw), item.clip_h = static_cast<float>(th);
+        }
+    };
+    if (c.state == 2) {
+        texture(f[0], f[1], f[2], c.w, h[0], 0, 0, 1);
+        uint32_t glow = glow_colour(profile(), 256 * c.hover / 8, c.pulse);
+        if (glow != 0) texture(f[3], f[4], f[5], bw, h[3], 0x2000, glow, 1);
+    } else if (c.state == 3 || c.state == 6) {
+        texture(f[0], f[1], f[2], c.w, h[0], 0x80, 0, c.value() / 256.0);
+    }
+    if (c.text_made && c.text_fade > 0) {
+        const GameProfile& p = profile();
+        TextStyle s;
+        s.char_width = p.number(456, 22);
+        s.font_size = p.number(457, 30);
+        s.row_pitch = s.font_size + p.number(459, 0);
+        s.max_row_width = ScreenWidth;
+        s.top = s.bottom = 0xFF000000u | ui_colour(p, c.chosen_before ? 1 : 2);
+        s.gradient = false;
+        s.outline = 0;
+        double ty = c.y + std::trunc((h[3] - s.font_size) / 2);
+        draw_text(list, c.text, s, c.x + 10, ty + GlyphTop, c.text_fade / 6.0);
+    }
+}
+
+void Game::draw_choices(DrawList& list) {
+    if (backlog_open_) return;
+    for (const auto& c : closing_choices_) draw_choice(list, c);
+    for (const auto& c : choices_) draw_choice(list, c);
+}
+
+// SystemSE_* (names from 0x55286c, 16 bytes apart; sounds [0x6408d0 + 8k]) from System.pac, at システム音 (Button.dat
+// row 156, [0x632970]); each has its own sound, so playing one again restarts it.
+void Game::play_system_se(int k) {
+    static const char* const names[] = {"Cursor", "Select", "Cancel", "Fail", "Menu", "Save", "Start", "Mascot"};
+    if (k < 0 || k >= 8) return;
+    std::string base = std::string("SystemSE_") + names[k];
+    AssetRef ref = engine_.find(base + ".ogg", {"System"});
+    if (!ref.valid()) ref = engine_.find(base + ".wav", {"System"});
+    if (!ref.valid()) return;
+    Json j = Json::object();
+    j["Op"] = "play";
+    j["Archive"] = ref.archive;
+    j["File"] = ref.file;
+    j["Channel"] = "sysse" + std::to_string(k);
+    j["Volume"] = settings_.system_volume * 192 / 256.0; // 0x409591: system sounds at 3/4
+    j["Loop"] = false;
+    j["FadeMs"] = 0;
+    request(j);
 }
 
 // --- Bars ---
@@ -1613,26 +1845,46 @@ void Game::run_bar_action(BarAction action) {
     case BarAction::Pin: bar_pinned_ = !bar_pinned_; break;
     case BarAction::HideWindow: window_hidden_ = true; break;
     case BarAction::Voice: if (!last_voice_.empty()) play_voice(last_voice_); break;
-    case BarAction::PrevChoice: go_to_previous_choice(); break;
+    case BarAction::PrevChoice: // confirmation 5 (0x42971b); none to go back to: an info line (0x429648)
+        if (choice_points_.empty()) status("これ以上戻れません");
+        else confirm(5, [this] { go_to_previous_choice(); });
+        break;
     case BarAction::Backlog: open_backlog(); break;
     case BarAction::Auto: toggle_auto(); break;
     case BarAction::Skip:
-    case BarAction::NextChoice: // skips read text until the next choice
         if (!skip_) toggle_skip();
+        break;
+    case BarAction::NextChoice: // skips read text until the next choice, after confirmation 6 (0x429c53)
+        confirm(6, [this] { if (!skip_) toggle_skip(); });
         break;
     case BarAction::Save: if (can_save()) screen_ = make_save_screen(*this, true); break;
     case BarAction::Load: screen_ = make_save_screen(*this, false); break;
     case BarAction::Config: screen_ = make_config_screen(*this); break;
-    case BarAction::Title: return_to_title(); break;
-    case BarAction::Exit: {
-        Json q = Json::object();
-        q["Op"] = "quit";
-        request(q);
+    case BarAction::Title: confirm(7, [this] { return_to_title(); }); break; // 0x42a40c
+    case BarAction::Exit:                                                       // 0x42a6f0
+        confirm(8, [this] {
+            Json q = Json::object();
+            q["Op"] = "quit";
+            request(q);
+        });
         break;
-    }
     case BarAction::CloseMenu: break;
     }
     control_bar_ = false;
+}
+
+// The rectangle a frame covers when drawn at (0, 0) (0x41f050): its pieces' bounds; empty when it
+// has none.
+bool Game::frame_rect(int frame, double& x0, double& y0, double& x1, double& y1) {
+    const auto& pieces = frame_pieces(frame);
+    if (pieces.empty()) return false;
+    x0 = y0 = 1e9;
+    x1 = y1 = -1e9;
+    for (const auto& p : pieces) {
+        x0 = std::min(x0, p.dx), y0 = std::min(y0, p.dy);
+        x1 = std::max(x1, p.dx + p.dw), y1 = std::max(y1, p.dy + p.dh);
+    }
+    return true;
 }
 
 void Game::frame_size(int frame, double& width, double& height) {
@@ -1692,7 +1944,6 @@ bool Game::handle_mode_bar_click(double px, double py) {
 // The interface's fades run at [0x632ac8], 16 (0x4080c6), out of 32: the system-screen backdrop
 // over 32 - that frames (0x45ec40), an entry and its pointer box over half of it (0x465524 /
 // 0x46557d), at least 1 frame each.
-static constexpr int InterfaceFadeSpeed = 16;
 static int backdrop_frames() { return std::max(32 - InterfaceFadeSpeed, 1); }
 static int backlog_entry_frames() { return std::max((32 - InterfaceFadeSpeed) * 8 / 16, 1); }
 
@@ -1808,6 +2059,10 @@ void Game::pointer(int type, double x, double y, int button) {
     pointer_x_ = x;
     pointer_y_ = y;
     if (!engine_.is_open()) return;
+    if (confirm_) { // the confirmation window takes all input while it is up
+        confirm_pointer(type, x, y, button);
+        return;
+    }
     if (waiting_ == WaitKind::Movie) {
         if (type == 1) end_movie(); // a click skips the movie
         return;
@@ -1822,13 +2077,7 @@ void Game::pointer(int type, double x, double y, int button) {
     }
     if (type == 0) {
         if (waiting_ == WaitKind::Button) hovered_button_ = engine_.hit_button(x, y);
-        else if (waiting_ == WaitKind::Choice) {
-            hovered_choice_ = -1;
-            for (size_t i = 0; i < choices_.size(); ++i) {
-                const auto& c = choices_[i];
-                if (x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h) hovered_choice_ = static_cast<int>(i);
-            }
-        }
+        else if (waiting_ == WaitKind::Choice) hover_choice(x, y);
         update_control_bar(x, y);
         if (system_bar_) {
             system_hover_ = bar_button_at(x, y, system_bar_x(), system_buttons());
@@ -1871,7 +2120,7 @@ void Game::pointer(int type, double x, double y, int button) {
 
 // Wheel up opens the backlog; inside it the wheel scrolls, and past the newest entry closes it.
 void Game::wheel(double dy) {
-    if (!engine_.is_open()) return;
+    if (!engine_.is_open() || confirm_) return;
     if (screen_) {
         screen_->wheel(dy);
         return;
@@ -1920,7 +2169,7 @@ bool Game::handle_bound_key(const std::string& name) {
 }
 
 void Game::key(const std::string& name, bool down) {
-    if (!engine_.is_open()) return;
+    if (!engine_.is_open() || confirm_) return;
     if (waiting_ == WaitKind::Movie) {
         if (down && (name == "Escape" || name == "Return" || name == "Enter" || name == "Space")) end_movie();
         return;
@@ -2324,36 +2573,50 @@ void Game::draw_world(DrawList& list) {
 
 void Game::draw_message(DrawList& list) {
     const SceneState& scene = engine_.scene();
-    if (!scene.window_visible || window_hidden_ || backlog_open_) return;
+    if (window_hidden_ || backlog_open_) return;
 
-    // With 「CG表示中はシンプルなウィンドウを使用する」 on, an event CG gets the plain window
-    // (Interface.spm frame 1, System.dat column 115) and no name, as the original draws it.
-    bool simple = settings_.option(Settings::SimpleCgWindowRow) == 1 && engine_.background_is_cg();
+    // With 「CG表示中はシンプルなウィンドウを使用する」 on, a window opened by 0x157 with a non-zero
+    // argument gets the plain frame (CMessageWindow +0x9c → texture 0x64ae54, Interface.spm frame 1,
+    // System.dat column 115) and no name.
+    bool simple = settings_.option(Settings::SimpleCgWindowRow) == 1 && scene.window_plain;
     const GameProfile::Layout& l = layout();
     double wx = l.window_x, wy = l.window_y;
+    // The frame at its fade × ウィンドウの不透明度 / 32 (0x468a40, blit 0x80); a closing window
+    // only fades its frame.
+    double frame_alpha = window_fade_.at(now_) * settings_.window_opacity;
+    bool window = scene.window_visible;
+    if (!window && !window_fade_.done(now_)) draw_frame(list, simple ? 1 : 0, wx, wy, frame_alpha);
+    const MessageText& m = scene.message;
+    if (!window && m.text.empty()) return;
+    // The text box: the window + columns 119 / 120, 121 wide (0x43a5d8); a message shown with no
+    // window open has its text alone at (20, 200), 760 wide (0x43ab88; once in マジこい！,
+    // ACT_A_OP line 23548, without its name, face or icons).
+    double box_x = window ? wx + l.text_x : 20, box_y = window ? wy + l.text_y : 200;
     // The first row's top (box + column 122), and the glyphs inside their cell.
-    double row_top = wy + l.text_y + l.row_inset;
-    double text_x = wx + l.text_x, text_y = row_top + GlyphTop;
-    draw_frame(list, simple ? 1 : 0, wx, wy, settings_.window_opacity);
-    AssetRef face = engine_.face();
-    int fw, fh;
-    if (face.valid() && engine_.size_of(face, fw, fh))
-        draw_texture(list, {face.archive, face.file, false, {}}, wx + l.face_x, wy + l.face_y, fw, fh);
+    double row_top = box_y + l.row_inset;
+    double text_x = box_x, text_y = row_top + GlyphTop;
+    if (window) {
+        draw_frame(list, simple ? 1 : 0, wx, wy, frame_alpha);
+        AssetRef face = engine_.face();
+        int fw, fh;
+        if (face.valid() && engine_.size_of(face, fw, fh))
+            draw_texture(list, {face.archive, face.file, false, {}}, wx + l.face_x, wy + l.face_y, fw, fh);
+    }
 
     TextStyle style;
-    style.max_row_width = l.text_width;
+    style.max_row_width = window ? l.text_width : 760;
     style.char_width = l.font_width + l.font_spacing;
     style.row_pitch = l.font_height + l.line_gap;
-    const MessageText& m = scene.message;
     if (!m.text.empty() && settings_.option(Settings::UnderlineRow) == 0) {
         // MessageLine (Interface frame 2, column 116) 2 below the row's glyphs, i.e. the cell's
         // bottom + 2 (0x43a242 → 0x46c660, 0x46c81f).
         int rows = text_rows(m.text, m.sizes, style);
         for (int r = 0; r < rows; ++r) draw_frame(list, 2, text_x, row_top + l.font_height + 2 + r * style.row_pitch);
     }
-    if (!scene.speaker.empty() && !simple) draw_text(list, scene.speaker, style, wx + SpeakerDX, wy + SpeakerDY);
+    if (window && !scene.speaker.empty() && !simple) draw_text(list, scene.speaker, style, wx + SpeakerDX, wy + SpeakerDY);
     int visible = typing_ ? shown_chars_ : static_cast<int>(m.text.size());
     draw_text(list, m.text, m.sizes, style, text_x, text_y, visible);
+    if (!window) return;
 
     // The click-wait icon (0x45efe0) at the window + columns 126 / 127 with its own alpha; the read
     // mark on a line read before at the window + 129 / 130 with the window's opacity (+0x90).
@@ -2380,23 +2643,6 @@ void Game::draw_message(DrawList& list) {
                    b.y + slider["Y"].as_double());
     }
     if (control_bar_) draw_bar(list, control_bar_x(), 52, control_buttons(), bar_hover_);
-}
-
-void Game::draw_choices(DrawList& list) {
-    if (waiting_ != WaitKind::Choice || backlog_open_) return;
-    TextStyle style;
-    for (size_t i = 0; i < choices_.size(); ++i) {
-        const auto& c = choices_[i];
-        bool hot = static_cast<int>(i) == hovered_choice_;
-        int first = hot ? 99 : 102;
-        double h = hot ? 47 : 40, y = c.y + (hot ? 0 : 3.5), cap = 8, opacity = hot ? 1 : 0.85;
-        draw_frame_stretched(list, first, c.x, y, cap, h, opacity);
-        draw_frame_stretched(list, first + 1, c.x + cap, y, c.w - 2 * cap, h, opacity);
-        draw_frame_stretched(list, first + 2, c.x + c.w - cap, y, cap, h, opacity);
-        std::u32string text = utf8_to_utf32(c.text);
-        double tw = text_width(text, style);
-        draw_text(list, text, {}, style, c.x + std::round((c.w - tw) / 2), c.y + std::round((47 - style.font_size) / 2) - 1);
-    }
 }
 
 int Game::interface_frame(int anim, int64_t ticks) {
@@ -2631,7 +2877,9 @@ const DrawList& Game::draw() {
     draw_backdrop(list_);
     draw_backlog(list_);
     draw_choices(list_);
+    for (auto& s : closing_screens_) s->draw(list_);
     if (screen_) screen_->draw(list_);
+    draw_confirm(list_);
     draw_overlay(list_);
     return list_;
 }

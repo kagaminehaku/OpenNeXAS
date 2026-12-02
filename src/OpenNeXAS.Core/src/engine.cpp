@@ -818,6 +818,21 @@ bool Engine::event_seen(const std::string& file, int function) {
     return false;
 }
 
+static std::string choice_key(const ScriptVm& vm) {
+    return (vm.program() ? vm.program()->name : std::string()) + ":" + std::to_string(vm.last_line());
+}
+
+bool Engine::choice_chosen(int slot) {
+    if (slot < 0 || slot >= 16) return false;
+    const auto& chosen = vm_->global().chosen;
+    auto it = chosen.find(choice_key(*vm_));
+    return it != chosen.end() && (it->second >> slot & 1);
+}
+
+void Engine::record_choice(int slot) {
+    if (slot >= 0 && slot < 16) vm_->global().chosen[choice_key(*vm_)] |= 1 << slot;
+}
+
 // Button.dat row: centre (X, Y), slider track width (-1 = not a slider), its frames and help
 // text. Config controls use Interface.spm frame = Button.dat frame + 16.
 Json Engine::button(int row) {
@@ -961,7 +976,9 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
         case AudioKind::SystemVoice: { // one channel (exe object 0x640910), not while skipping
             if (skipping) break;
             AssetRef ref = audio_file(request);
-            if (ref.valid()) play("sysvoice", ref, voice_volume_, false, 0);
+            // Its volume is [0x632974] / 32 (0x4097e3): 32 from the start (0x408111), and no
+            // config row sets it (row 157 has no control), so only master scales it.
+            if (ref.valid()) play("sysvoice", ref, 1.0f, false, 0);
             else fprintf(stderr, "[audio] %s not found\n", request.name.c_str());
             break;
         }
@@ -997,6 +1014,23 @@ std::string Engine::slot_path(int slot) const {
     return path_utf8(u8(save_dir_) / name);
 }
 
+// The save list's move (0x453150: the two slots change places) and delete (0x453240).
+bool Engine::swap_saves(int a, int b) {
+    std::error_code ec;
+    fs::path pa = u8(slot_path(a)), pb = u8(slot_path(b)), tmp = u8(slot_path(a) + ".swap");
+    bool has_a = fs::exists(pa, ec), has_b = fs::exists(pb, ec);
+    if (has_a) fs::rename(pa, tmp, ec);
+    if (!ec && has_b) fs::rename(pb, pa, ec);
+    if (!ec && has_a) fs::rename(tmp, pb, ec);
+    return !ec;
+}
+
+bool Engine::delete_save(int slot) {
+    std::error_code ec;
+    fs::remove(u8(slot_path(slot)), ec);
+    return !ec;
+}
+
 static Json int_map(const std::map<int, int>& m) {
     Json j = Json::object();
     for (const auto& [k, v] : m) j[std::to_string(k)] = v;
@@ -1024,6 +1058,7 @@ void Engine::load_global() {
     for (const auto& [list, values] : j["Lists"].members()) g.lists[key_int(list)] = int_map(values);
     for (const auto& line : j["ReadLines"].items()) g.read_lines.insert(line.as_string());
     for (const auto& v : j["SeenVisuals"].items()) g.seen_visuals.insert(v.as_int());
+    for (const auto& [key, bits] : j["Chosen"].members()) g.chosen[key] = bits.as_int();
 }
 
 void Engine::save_global() {
@@ -1042,6 +1077,9 @@ void Engine::save_global() {
     Json seen = Json::array();
     for (int v : g.seen_visuals) seen.push_back(v);
     j["SeenVisuals"] = seen;
+    Json chosen = Json::object();
+    for (const auto& [key, bits] : g.chosen) chosen[key] = bits;
+    j["Chosen"] = chosen;
     if (!write_text_file(path_utf8(u8(save_dir_) / "global.json"), j.dump()))
         fprintf(stderr, "[save] cannot write global data\n");
 }
@@ -1129,6 +1167,7 @@ Json Engine::capture(bool at_choice) {
     for (const auto& [id, l] : scene_.images) images[std::to_string(id)] = layer_to_json(l);
     sc["Images"] = images;
     sc["WindowVisible"] = scene_.window_visible;
+    sc["WindowPlain"] = scene_.window_plain;
     sc["Speaker"] = scene_.speaker;
     sc["MessageSource"] = scene_.message.source;
     sc["FaceRow"] = scene_.face_row;
@@ -1208,6 +1247,7 @@ bool Engine::restore(const Json& save) {
         scene_.images[key_int(id)] = layer;
     }
     scene_.window_visible = sc["WindowVisible"].as_bool();
+    scene_.window_plain = sc["WindowPlain"].as_bool();
     scene_.speaker = sc["Speaker"].as_string();
     scene_.message = MessageText::parse(sc["MessageSource"].as_string());
     ++scene_.message_serial;
