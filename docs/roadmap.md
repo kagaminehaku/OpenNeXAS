@@ -68,11 +68,11 @@ Status (1 Dec 2026): 210 / 210 scenes played end to end, 112,661 message lines, 
 - ~~The shared backdrop under the backlog and the save / load list~~
 - ~~Save / load: the hovered slot's panel with the thumbnail (CSaveInfo)~~
 - ~~Save / load: slide-in, move / delete, overwrite and load confirmations, button hover look, edit comment~~
-- ~~The save bar in play (right edge: opening, pinning, saving and loading from it)~~; protecting slots
+- ~~The save bar in play (right edge: opening, pinning, saving and loading from it), protecting slots~~
 - ~~Autosaves (0x2c: the AUTO rows shift down, the newest on top)~~
 - ~~Config menu: the four pages as one scrolling column, tabs jumping to each page, slide-in, title and tab bars, the shared backdrop~~
 - ~~Config menu: which rows are buttons, radio groups, checks, key boxes or sliders, their pages and slider ranges; the exe's defaults~~
-- Config menu: ~~the controls' own look and hover~~, ~~what the opacity / volume / effect-speed values do~~, ~~font type buttons~~, the sample message and the other config strings
+- Config menu: ~~the controls' own look and hover~~, ~~what the opacity / volume / effect-speed values do~~, ~~font type buttons~~, ~~the sample message~~, ~~the menu speed (row 95)~~, the other config strings
 - ~~Message window fading in and out at the window effect speed~~
 - ~~0x157 / 0x158 as the exe's window open / close (the plain frame chosen by 0x157's argument, the script waiting for the fades, text without a window)~~
 - ~~Confirmation dialogs (save, load, move, delete, defaults, previous / next choice, title, quit)~~
@@ -81,7 +81,8 @@ Status (1 Dec 2026): 210 / 210 scenes played end to end, 112,661 message lines, 
 - ~~Extras: one screen for CG / music / 回想 / event modes — page layout, unlocks from the scripts' lists, thumbnails (panned CG thumbnails, track and event names), scroll bar, title / mode / sound bars, play list marks, CG viewer, 回想 and events run through ReplayMode.bin / EventMode.bin~~
 - ~~Extras: slideshow bar, viewer input and crossfades, event info panel (character mode: no data in マジこい！)~~
 - ~~Extras: sound bar play / previous / next and the play list (positions, auto advance after one loop)~~
-- Extras: page fade on scroll, CG variant cycling, mode-tab voice lines, play-list numbers
+- ~~Extras: mode switch (old page counting back, new page with a crossfade, opening crossfade), numbered play-list markers, click sounds (CG variant cycling and a scroll fade do not exist; tab voices are silent here)~~
+- ~~Extras: keyboard moves in the list~~
 
 ## Audio
 

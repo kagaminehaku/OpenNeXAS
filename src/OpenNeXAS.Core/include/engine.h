@@ -133,6 +133,8 @@ public:
     bool restore(const Json& save);
     bool save_to(int slot, bool at_choice);
     Json save_info(int slot) const;
+    bool slot_protected(int slot) const;
+    void set_slot_protected(int slot, bool on);
     bool load_from(int slot);
     bool swap_saves(int a, int b);
     bool delete_save(int slot);

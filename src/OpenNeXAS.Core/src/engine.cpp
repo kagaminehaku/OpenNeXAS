@@ -1144,6 +1144,16 @@ void Engine::load_global() {
     for (const auto& line : j["ReadLines"].items()) g.read_lines.insert(line.as_string());
     for (const auto& v : j["SeenVisuals"].items()) g.seen_visuals.insert(v.as_int());
     for (const auto& [key, bits] : j["Chosen"].members()) g.chosen[key] = bits.as_int();
+    for (const auto& v : j["Protected"].items()) g.protected_slots.insert(v.as_int());
+}
+
+bool Engine::slot_protected(int slot) const { return vm_->global().protected_slots.count(slot) != 0; }
+
+void Engine::set_slot_protected(int slot, bool on) {
+    auto& set = vm_->global().protected_slots;
+    if (on) set.insert(slot);
+    else set.erase(slot);
+    save_global();
 }
 
 void Engine::save_global() {
@@ -1165,6 +1175,9 @@ void Engine::save_global() {
     Json chosen = Json::object();
     for (const auto& [key, bits] : g.chosen) chosen[key] = bits;
     j["Chosen"] = chosen;
+    Json prot = Json::array();
+    for (int v : g.protected_slots) prot.push_back(v);
+    j["Protected"] = prot;
     if (!write_text_file(path_utf8(u8(save_dir_) / "global.json"), j.dump()))
         fprintf(stderr, "[save] cannot write global data\n");
 }

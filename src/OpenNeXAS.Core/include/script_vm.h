@@ -35,6 +35,8 @@ struct GlobalData {
     // The choices picked before (0x4547d0 / 0x454990): per script, the Line operand the VM last
     // passed (+0x20c) when the choice showed, "file:line" -> bit i for choice slot i (0-15).
     std::map<std::string, int> chosen;
+    // Save slots 1-99 protected with the wheel (the global block's first 99 ints, [0x632608]).
+    std::set<int> protected_slots;
 };
 
 struct FrameSnapshot {

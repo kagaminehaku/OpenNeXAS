@@ -39,9 +39,9 @@ void Tween::go(double target, int64_t now, int duration, int ease) {
 // is relative to them, or not found among System.dat's columns yet (measured on the original) ---
 
 static const char* const InterfaceSpm = "Interface.spm";
-// メニューの演出速度 ([0x632ac8], Button.dat row 95), 0..32, default 16 (0x4080c6): the speed of the
-// interface's fades (backdrop, backlog, choices).
-static constexpr int InterfaceFadeSpeed = 16;
+static int g_menu_speed = 16;
+int menu_speed() { return g_menu_speed; }
+void set_menu_speed(int speed) { g_menu_speed = std::clamp(speed, 0, 32); }
 static constexpr double SpeakerDX = 168, SpeakerDY = 12;  // name, from the window
 
 // A backlog entry's text is a text object of type 0x10: bit 4 → window-type entry 4 → size group 2,
@@ -130,6 +130,7 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
 }
 
 void Game::apply_settings() {
+    set_menu_speed(settings_.effect_speed(95));
     Json master = Json::object();
     master["Op"] = "master";
     master["Volume"] = static_cast<double>(settings_.master_volume);
@@ -338,7 +339,7 @@ void Game::info(const std::string& text, bool sticky, bool warn) {
 void Game::draw_info(DrawList& list) {
     const GameProfile& p = profile();
     int64_t frame = now_ * 60 / 1000;
-    const int n = std::max(1, (32 - 16) * 8 / 16), total = n * (n + 1) / 2;
+    const int n = menu_frames(8, 16), total = n * (n + 1) / 2;
     auto counter = [&](int64_t k) {
         int t = 0;
         for (int i = 0; i < k && i < n; ++i) t += n - i;
@@ -1524,13 +1525,13 @@ void Game::step(int dt_ms) {
     }
     if (bar_frame_ < 0) bar_frame_ = now_ * 60 / 1000;
     for (int64_t frame = now_ * 60 / 1000; bar_frame_ < frame; ++bar_frame_) {
-        control_slide_ = std::clamp(control_slide_ + (control_bar_ ? 1 : -1), 0, BarFrames);
-        system_slide_ = std::clamp(system_slide_ + (system_bar_ ? 1 : -1), 0, BarFrames);
-        mode_slide_ = std::clamp(mode_slide_ + (auto_ || skip_ ? 1 : -1), 0, BarFrames);
+        control_slide_ = std::clamp(control_slide_ + (control_bar_ ? 1 : -1), 0, BarFrames());
+        system_slide_ = std::clamp(system_slide_ + (system_bar_ ? 1 : -1), 0, BarFrames());
+        mode_slide_ = std::clamp(mode_slide_ + (auto_ || skip_ ? 1 : -1), 0, BarFrames());
         // The save bar opens while the pointer is in the screen's right column 42 (30) px and
         // closes otherwise unless pinned; it is closed while a system screen is open (0x482760).
         bool save_bar = save_bar_allowed() && (save_bar_pinned_ || pointer_x_ >= ScreenWidth - profile().number(42, 30));
-        save_bar_slide_ = std::clamp(save_bar_slide_ + (save_bar ? 1 : -1), 0, SaveBarFrames);
+        save_bar_slide_ = std::clamp(save_bar_slide_ + (save_bar ? 1 : -1), 0, SaveBarFrames());
         for (auto& b : save_bar_buttons_) b.step();
     }
     if (auto_ || skip_) mode_bar_skip_ = skip_;
@@ -1817,7 +1818,7 @@ void Game::show_choices() {
         c.chosen_before = engine_.choice_chosen(c.slot); // 0x463e2f
         // Each item first waits (32 - [0x632ac8]) × slot × 2 / 16 frames, at least 1 (0x462fd0):
         // counter +0x74 from 0 to that.
-        int wait = std::max(1, (32 - InterfaceFadeSpeed) * c.slot * 2 / 16);
+        int wait = std::max(1, (32 - menu_speed()) * c.slot * 2 / 16);
         c.start(0, wait, wait);
         choices_.push_back(std::move(c));
     }
@@ -1875,7 +1876,7 @@ void Game::pick_choice(double x, double y) {
 void Game::close_choices() {
     for (auto& c : choices_) {
         c.state = 6;
-        c.start(c.value(), 0, 32 - InterfaceFadeSpeed);
+        c.start(c.value(), 0, 32 - menu_speed());
         c.hovered = false;
         if (c.text_made) c.text_state = 6, c.text_fade = 6;
         closing_choices_.push_back(std::move(c));
@@ -1905,7 +1906,7 @@ void Game::step_choice(ChoiceView& c) {
         if (c.time < c.frames) ++c.time;
         if (c.time >= c.frames) {
             c.state = 3;
-            c.start(c.value(), 256, 32 - InterfaceFadeSpeed);
+            c.start(c.value(), 256, 32 - menu_speed());
             // its text: type 8 shows at once (speed 32, table 0x57d288) and fades in (0x469109)
             c.text_made = true;
             c.text_state = 3;
@@ -2045,7 +2046,7 @@ bool Game::save_bar_allowed() const {
 }
 
 double Game::save_bar_x() const {
-    return ScreenWidth - profile().number(42, 30) * static_cast<double>(save_bar_slide_) / SaveBarFrames;
+    return ScreenWidth - profile().number(42, 30) * static_cast<double>(save_bar_slide_) / SaveBarFrames();
 }
 
 // Animation column 188 at (800 - 30 × c, 0), alpha c; the save list's items docked at its x; its
@@ -2056,7 +2057,7 @@ void Game::draw_save_bar(DrawList& list) {
         for (int k = 0; k < 3; ++k) save_bar_buttons_[k] = ExeButton::of(button_def(rows[k]));
         save_bar_buttons_made_ = true;
     }
-    double c = static_cast<double>(save_bar_slide_) / SaveBarFrames, x = save_bar_x();
+    double c = static_cast<double>(save_bar_slide_) / SaveBarFrames(), x = save_bar_x();
     draw_frame(list, interface_frame(profile().number(188, 33)), x, 0, c);
     if (!save_dock_) save_dock_ = make_save_dock(*this);
     save_dock_->draw_docked(list, x, c);
@@ -2214,8 +2215,8 @@ bool Game::handle_mode_bar_click(double px, double py) {
 // The interface's fades run at [0x632ac8], 16 (0x4080c6), out of 32: the system-screen backdrop
 // over 32 - that frames (0x45ec40), an entry and its pointer box over half of it (0x465524 /
 // 0x46557d), at least 1 frame each.
-static int backdrop_frames() { return std::max(32 - InterfaceFadeSpeed, 1); }
-static int backlog_entry_frames() { return std::max((32 - InterfaceFadeSpeed) * 8 / 16, 1); }
+static int backdrop_frames() { return std::max(32 - menu_speed(), 1); }
+static int backlog_entry_frames() { return std::max((32 - menu_speed()) * 8 / 16, 1); }
 
 void Game::open_backlog() {
     if (backlog_open_) {
@@ -2262,10 +2263,13 @@ void Game::open_backlog() {
     backlog_open_ = true;
     backlog_shown_ = true;
     backlog_fade_ = 0; // new entries; a backdrop still fading out goes on from where it is (0x439d19)
-    backlog_text_fade_ = BacklogTextFrames;
+    backlog_text_fade_ = 0;
 }
 
-void Game::close_backlog() { backlog_open_ = false; }
+void Game::close_backlog() {
+    backlog_open_ = false;
+    backlog_text_fade_ = BacklogTextFrames; // the text's fade-out starts from the top (0x469b40)
+}
 
 // Once a frame. The backdrop counts up while the backlog or a system screen is open (state 2,
 // 0x45ecf9) and down after (state 5). Open, each entry counts up until it is full (state 3 → 2,
@@ -2279,7 +2283,7 @@ void Game::step_backlog() {
     if (backlog_bar_) {
         if (!backlog_open_) {
             if (--backlog_bar_slide_ <= 0) backlog_bar_.reset();
-        } else if (backlog_bar_slide_ < ScrollBar::SlideFrames) {
+        } else if (backlog_bar_slide_ < ScrollBar::SlideFrames()) {
             ++backlog_bar_slide_;
         } else {
             ++backlog_bar_pulse_;
@@ -2289,7 +2293,7 @@ void Game::step_backlog() {
     int fade = backlog_entry_frames();
     int dir = backlog_open_ ? 1 : -1;
     backlog_fade_ = std::clamp(backlog_fade_ + dir, 0, fade);
-    if (!backlog_open_) backlog_text_fade_ = std::max(backlog_text_fade_ - 1, 0);
+    backlog_text_fade_ = std::clamp(backlog_text_fade_ + dir, 0, BacklogTextFrames);
     for (size_t i = 0; i < backlog_.size(); ++i) {
         bool on = backlog_open_ && static_cast<int>(i) == backlog_hover_;
         backlog_[i].cursor = std::clamp(backlog_[i].cursor + (on ? 1 : -1), 0, fade);
@@ -2301,7 +2305,7 @@ void Game::step_backlog() {
 }
 
 void Game::backlog_pointer(int type, double x, double y, int button) {
-    double bar_c = static_cast<double>(backlog_bar_slide_) / ScrollBar::SlideFrames;
+    double bar_c = static_cast<double>(backlog_bar_slide_) / ScrollBar::SlideFrames();
     if (type == 2) {
         if (backlog_bar_) backlog_bar_->release();
         return;
@@ -2415,6 +2419,10 @@ void Game::wheel(double dy) {
     if (!engine_.is_open() || confirm_) return;
     if (screen_) {
         screen_->wheel(dy);
+        return;
+    }
+    if (!backlog_open_ && save_bar_slide_ > 0 && save_dock_ && pointer_x_ >= save_bar_x()) {
+        save_dock_->wheel(dy); // the save bar's items: protection (0x42ca80)
         return;
     }
     if (!backlog_open_ && waiting_ == WaitKind::Button && dy != 0) {
@@ -3005,7 +3013,7 @@ void Game::draw_message(DrawList& list) {
         skip_ = mode_bar_skip_; // the bar sliding out keeps its kind
         ModeBar b = mode_bar();
         skip_ = was_skip;
-        double c = static_cast<double>(mode_slide_) / BarFrames;
+        double c = static_cast<double>(mode_slide_) / BarFrames();
         b.y += b.height * (1 - c);
         draw_frame(list, b.frame, b.x, b.y, c);
         for (int row : {b.row, b.row + 1}) {
@@ -3018,7 +3026,7 @@ void Game::draw_message(DrawList& list) {
         draw_frame(list, slider["On"].as_int(-1), b.x + slider["X"].as_double() + std::clamp(speed, 0.0, 1.0) * slider["Width"].as_double(),
                    b.y + slider["Y"].as_double(), c);
     }
-    if (control_slide_ > 0) draw_bar(list, control_bar_x(), 52, control_buttons(), bar_hover_, static_cast<double>(control_slide_) / BarFrames);
+    if (control_slide_ > 0) draw_bar(list, control_bar_x(), 52, control_buttons(), bar_hover_, static_cast<double>(control_slide_) / BarFrames());
 }
 
 int Game::interface_frame(int anim, int64_t ticks) {
@@ -3077,8 +3085,8 @@ void Game::draw_backdrop(DrawList& list) {
 void Game::draw_backlog(DrawList& list) {
     auto draw_bar = [&] {
         if (backlog_bar_)
-            backlog_bar_->draw(list, static_cast<double>(backlog_bar_slide_) / ScrollBar::SlideFrames,
-                               backlog_bar_pulse_ + ScrollBar::SlideFrames);
+            backlog_bar_->draw(list, static_cast<double>(backlog_bar_slide_) / ScrollBar::SlideFrames(),
+                               backlog_bar_pulse_ + ScrollBar::SlideFrames());
     };
     if (!backlog_shown_) {
         draw_bar();
@@ -3086,11 +3094,11 @@ void Game::draw_backlog(DrawList& list) {
     }
     const GameProfile::Layout& l = layout();
     // The entries' box and voice icon at the entry's counter; the pointer box at its own counter
-    // (0x465a10). The text is its own CString (0x469820): whole while open (state 3 draws
-    // counter × 256 / 1 frame), counter × 256 / 6 in its closing fade (state 6).
+    // (0x465a10). The text is its own CString (0x469820), drawn at its counter × 256 / 6: up a
+    // frame after it is made (state 3), down after the backlog closes (state 6).
     int fade = backlog_entry_frames();
     double opacity = static_cast<double>(256 * backlog_fade_ / fade) / 256;
-    double text_opacity = backlog_open_ ? 1.0 : static_cast<double>(256 * backlog_text_fade_ / BacklogTextFrames) / 256;
+    double text_opacity = static_cast<double>(256 * backlog_text_fade_ / BacklogTextFrames) / 256;
     TextStyle style = backlog_style(l);
     // Each entry steps its voice icon's animation once when made and once a frame after (0x4659df).
     int64_t ticks = now_ * 60 / 1000 - backlog_opened_frame_ + 1;
@@ -3253,7 +3261,7 @@ const DrawList& Game::draw() {
     draw_world(list_);
     draw_second_pass(list_);
     draw_message(list_);
-    if (system_slide_ > 0) draw_bar(list_, system_bar_x(), 54, system_buttons(), system_hover_, static_cast<double>(system_slide_) / BarFrames);
+    if (system_slide_ > 0) draw_bar(list_, system_bar_x(), 54, system_buttons(), system_hover_, static_cast<double>(system_slide_) / BarFrames());
     if (save_bar_slide_ > 0) draw_save_bar(list_);
     draw_backdrop(list_);
     draw_backlog(list_);

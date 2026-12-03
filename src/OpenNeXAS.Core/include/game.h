@@ -54,6 +54,14 @@ uint32_t glow_colour(const GameProfile& p, int on, int pulse);
 
 class Game;
 
+// メニューの演出速度 ([0x632ac8], config row 95, 0-32, 16 at start, 0x4080c6): the system objects'
+// counters run over 32 - it frames or a share of that (bars, backlog, backdrop, save list, config,
+// extras, choices, info line). Game keeps it from the settings.
+int menu_speed();
+void set_menu_speed(int speed);
+// max(1, (32 - [0x632ac8]) × num / den)
+inline int menu_frames(int num, int den) { return std::max(1, (32 - menu_speed()) * num / den); }
+
 // A CButton (ctor 0x458a90, update 0x459110, draw 0x459410, hit test 0x459a20): its row's three
 // pictures — column 3 (`on`: shown while its setting holds the button's value, or always when it
 // has no setting), column 4 (`off`: while the setting holds another value) and column 5 (`over`:
@@ -141,6 +149,12 @@ public:
     // once by the frontend and kept by its id while it is drawn) as the transition_blend frame at
     // `cut` (0..256): old darkened to 256 - cut, new over it at cut. new_group_id() gives the ids.
     int new_group_id() { return ++transition_serial_; }
+    // The game world as it is drawn now (the picture a screen's opening crossfade starts from).
+    DrawList world_picture() {
+        DrawList l;
+        draw_world(l);
+        return l;
+    }
     void draw_crossfade(DrawList& list, int old_id, const DrawList& old_pic, int new_id, const DrawList& new_pic, int cut);
     // Asks with the confirmation window of `type` (see game_ui.cpp) and runs `yes` once it is
     // answered yes and gone; at once when that confirmation is switched off in the config.
@@ -229,7 +243,7 @@ public:
                   double c = 1);
     // The bars' counters in frames (0x481d87 / 0x4840b7 / 0x481857: mode 0, max(1, (32 - [0x632ac8])
     // × 8 / 16) = 8 frames), moved once a frame toward open (state 2) or closed (state 5).
-    static constexpr int BarFrames = (32 - 16) * 8 / 16;
+    static int BarFrames() { return menu_frames(8, 16); }
     int control_slide_ = 0, system_slide_ = 0, mode_slide_ = 0;
     int64_t bar_frame_ = -1;
     bool mode_bar_skip_ = false; // the mode bar sliding out is the skip one
@@ -491,7 +505,7 @@ private:
     std::vector<BacklogEntry> backlog_;
     int backlog_scroll_ = 0;
     double backlog_height_ = 0;
-    // Its scroll bar (made with the backlog, 0x4665c6): the slide counter (0 → SlideFrames while
+    // Its scroll bar (made with the backlog, 0x4665c6): the slide counter (0 → SlideFrames() while
     // open, back to 0 after closing) and the frames the arrow glows have pulsed.
     std::unique_ptr<ScrollBar> backlog_bar_;
     int backlog_bar_slide_ = 0;
@@ -503,14 +517,15 @@ private:
     bool backlog_shown_ = false;
     int64_t backlog_frame_ = -1;
     int backlog_fade_ = 0;
-    // The entries' text (CString type 0x10): its own fade-in is 1 frame (0x57d298), so it shows
-    // whole; on close it fades out over 6 frames (0x469b40) while the boxes take their 8.
+    // The entries' text (CString type 0x10): its window-type entry gives it 6 fade frames
+    // (0x57d298 + 0x1c × 4); it fades in over them and, on close, out (0x469b40) while the boxes
+    // take their 8.
     static constexpr int BacklogTextFrames = 6;
     int backlog_text_fade_ = 0;
     // The save bar in play (CSaveBar 0x482450 / 0x482760): its counter (0 → (32 - [0x632ac8]) / 2
     // frames), pinned (+0x100), the up / down / pin buttons (Button.dat 14, 25, 26) and the save
     // list's items docked in it.
-    static constexpr int SaveBarFrames = (32 - 16) / 2;
+    static int SaveBarFrames() { return menu_frames(1, 2); }
     int save_bar_slide_ = 0;
     bool save_bar_pinned_ = false;
     ExeButton save_bar_buttons_[3];
@@ -617,7 +632,7 @@ public:
     // The help line (Button.dat column 6) of the arrow under the pointer, or "".
     std::string help(double px, double py, double c);
 
-    static constexpr int SlideFrames = (32 - 16) * 8 / 16; // [0x632ac8] = 16
+    static int SlideFrames() { return menu_frames(8, 16); }
 
 private:
     static constexpr int TrackTop = 35;

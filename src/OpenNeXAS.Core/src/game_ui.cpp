@@ -185,7 +185,7 @@ void ScrollBar::draw(DrawList& list, double c, int64_t frames) {
     for (int y = top_h; mid_h > 0 && y < len - bottom_h; y += mid_h) game_.draw_frame(list, mid_frame, x, y0 + y, c);
     game_.draw_frame(list, bottom_frame, x, y0 + len - bottom_h, c);
 
-    int pulse = static_cast<int>(std::max<int64_t>(0, frames - SlideFrames) % 64);
+    int pulse = static_cast<int>(std::max<int64_t>(0, frames - SlideFrames()) % 64);
     double glow = counter_cos(pulse, 64, 0, 256) / 256.0;
     if (*pos_ != 0) draw_glow(list, p.number(184, 30), 1, 14, x, glow);
     if (*pos_ != max()) draw_glow(list, p.number(185, 31), 2, 25, x, glow);
@@ -393,7 +393,7 @@ public:
     }
     // Gone once the items have slid back to the bar (0x461130: 32 - [0x632ac8] frames); the bars
     // are back sooner.
-    bool closed() const override { return closing_ >= 0 && game_.now() * 60 / 1000 - closing_ >= SlideFrames; }
+    bool closed() const override { return closing_ >= 0 && game_.now() * 60 / 1000 - closing_ >= SlideFrames(); }
 
     void draw(DrawList& list) override {
         hits_.clear();
@@ -496,17 +496,33 @@ public:
         HitScreen::pointer(type, x, y, button);
     }
 
+    // The wheel on an item (0x42ca80, in play or in the save / load list) protects slots 1-99 or
+    // lifts that (SE 1); an autosave row says 「このデータの保護は解除できません」 (SE 3). Elsewhere it
+    // scrolls.
     void wheel(double dy) override {
-        if (closing_ < 0) bar_.wheel(dy);
+        if (closing_ >= 0) return;
+        for (int i = 0; i < Shown; ++i)
+            if (docked_ ? hot(dock_x_, 35 + 50.0 * i, ItemWidth, 50) : hot(0, 35 + 50.0 * i, ItemWidth, 50) && px_ < W - 30) {
+                int row = g_save_scroll + i, slot = slot_of(row);
+                if (row + 1 < FirstAuto) {
+                    game_.engine().set_slot_protected(slot, !game_.engine().slot_protected(slot));
+                    game_.play_system_se(1);
+                } else {
+                    game_.info("このデータの保護は解除できません");
+                    game_.play_system_se(3);
+                }
+                return;
+            }
+        bar_.wheel(dy);
     }
 
 private:
-    static constexpr int SlideFrames = 32 - 16; // an item's slide: 32 - [0x632ac8] frames (0x4608e0)
+    static int SlideFrames() { return menu_frames(1, 1); } // an item's slide: 32 - [0x632ac8] frames (0x4608e0)
 
     double bar_counter(int64_t frame) const {
-        int64_t open = std::min<int64_t>(BarFrames, (closing_ < 0 ? frame : closing_) - opened_frame_);
+        int64_t open = std::min<int64_t>(BarFrames(), (closing_ < 0 ? frame : closing_) - opened_frame_);
         if (closing_ >= 0) open = std::max<int64_t>(0, open - (frame - closing_));
-        return static_cast<double>(open) / BarFrames;
+        return static_cast<double>(open) / BarFrames();
     }
 
     // An item's x (CSaveMenu 0x460830): item i waits max(1, (32 - [0x632ac8]) × i / 16) frames
@@ -515,12 +531,12 @@ private:
     // same frames (0x461130, state 6).
     double item_x(int i, int64_t frame) const {
         if (closing_ >= 0) {
-            int t = static_cast<int>(std::min<int64_t>(SlideFrames, frame - closing_));
-            return W * t / SlideFrames;
+            int t = static_cast<int>(std::min<int64_t>(SlideFrames(), frame - closing_));
+            return W * t / SlideFrames();
         }
-        int wait = std::max(1, (32 - 16) * i / 16);
-        int t = static_cast<int>(std::clamp<int64_t>(frame - opened_frame_ - wait, 0, SlideFrames));
-        return W + (-W * t) / SlideFrames;
+        int wait = std::max(1, (32 - menu_speed()) * i / 16);
+        int t = static_cast<int>(std::clamp<int64_t>(frame - opened_frame_ - wait, 0, SlideFrames()));
+        return W + (-W * t) / SlideFrames();
     }
 
     int tab_at(double x, double y) {
@@ -569,7 +585,7 @@ private:
     }
     bool pressed(double x, double y) override {
         int64_t frame = game_.now() * 60 / 1000;
-        return bar_.press(x, y, std::min(1.0, static_cast<double>(frame - opened_frame_) / BarFrames));
+        return bar_.press(x, y, std::min(1.0, static_cast<double>(frame - opened_frame_) / BarFrames()));
     }
     void moved(double, double y) override { bar_.drag(y); }
     void released() override { bar_.release(); }
@@ -577,8 +593,8 @@ private:
     // 99 slots, then 20 autosaves: the scroll bar is made for 119 rows, 10 shown (0x4396a5); a
     // row of 100 or more is drawn as an autosave (0x460ed5).
     static constexpr int Shown = 10, Rows = 119, FirstAuto = 100;
-    static constexpr int BarFrames = (32 - 16) * 8 / 16;  // [0x632ac8] = 16
-    static constexpr int GlowFrames = (32 - 16) * 8 / 16; // +0xd5a8: 8 frames (0x46053c)
+    static int BarFrames() { return menu_frames(8, 16); }
+    static int GlowFrames() { return menu_frames(8, 16); } // +0xd5a8 (0x46053c)
     static constexpr int PulseFrames = 64;               // +0xd5c4: mode 4, 64 frames (0x460556)
 
     struct Glow {
@@ -603,7 +619,7 @@ private:
             panel_frame_ = frame;
         }
         if (hover < 0) return;
-        int n = BarFrames, k = static_cast<int>(std::min<int64_t>(n, frame - panel_frame_));
+        int n = BarFrames(), k = static_cast<int>(std::min<int64_t>(n, frame - panel_frame_));
         int pos = k * n - k * (k - 1) / 2, total = n * (n + 1) / 2;
         double alpha = static_cast<double>(256 * pos / total) / 256;
         if (alpha <= 0) return;
@@ -678,7 +694,7 @@ private:
             for (int i = 0; i < Shown; ++i) {
                 bool on = docked_ ? hot(dock_x_, 35 + 50.0 * i, ItemWidth, 50)
                                   : hot(0, 35 + 50.0 * i, ItemWidth, 50) && px_ < W - 30;
-                glow_[i].on = std::clamp(glow_[i].on + (on ? 1 : -1), 0, GlowFrames);
+                glow_[i].on = std::clamp(glow_[i].on + (on ? 1 : -1), 0, GlowFrames());
                 glow_[i].pulse = (glow_[i].pulse + 1) % PulseFrames;
             }
         }
@@ -687,7 +703,7 @@ private:
     // The glow's colour (0x460bb0): the pulse between 0 and the glow counter's value, times
     // columns 361-363 / 255 per channel.
     uint32_t glow_color(int i, const GameProfile& p) const {
-        return glow_colour(p, 256 * glow_[i].on / GlowFrames, glow_[i].pulse);
+        return glow_colour(p, 256 * glow_[i].on / GlowFrames(), glow_[i].pulse);
     }
 
     // A text type's size group (window-type table 0x57d288, field 2): 0x20 → 9, 0x80 → 12,
@@ -727,8 +743,10 @@ private:
         bool saved = !info.is_null();
         uint32_t glow = glow_color(i, p);
 
-        // Box: column 203 empty, 204 saved (770 × 50), then added in the glow's colour.
-        int box = game_.interface_frame(p.number(saved ? 204 : 203, saved ? 43 : 42));
+        // Box (0x460d16): column 203, or 204 for a protected slot (770 × 50), then added in the
+        // glow's colour.
+        bool prot = engine.slot_protected(slot);
+        int box = game_.interface_frame(p.number(prot ? 204 : 203, prot ? 43 : 42));
         game_.draw_frame(list, box, 0, y);
         game_.draw_frame_blit(list, box, 0, y, 0x2000, glow);
 
@@ -818,6 +836,12 @@ private:
     // editing (mode 3) opens a text box over the item (CSaveEditBox, Game::edit_text).
     void click_item(int slot) {
         Game& game = game_;
+        // A protected slot (0x42b10d): the move / delete / comment modes refuse it (SE 3); saving
+        // says so (choose).
+        if (mode_ != 0 && game.engine().slot_protected(slot)) {
+            game.play_system_se(3);
+            return;
+        }
         if (mode_ == 0) {
             choose(slot);
         } else if (mode_ == 1) {
@@ -888,6 +912,10 @@ private:
     void choose(int slot) {
         Game& game = game_;
         int row = slot - 1;
+        if (save_ && game.engine().slot_protected(slot)) { // 0x42b874 / 0x42ba43
+            game.info("このデータは保護されています", false, true);
+            return;
+        }
         if (save_) {
             game.confirm(0, [this, slot] {
                 game_.save_slot(slot);
@@ -976,7 +1004,11 @@ public:
         for (int k = 0; k < 6; ++k) sound_buttons_[k] = ExeButton::of(game_.button_def(49 + k));
         for (int k = 0; k < Modes; ++k) mode_buttons_[k] = ExeButton::of(game_.button_def(60 + k));
         for (int k = 0; k < 5; ++k) show_buttons_[k] = ExeButton::of(game_.button_def(55 + k));
+        // State 0 (0x489c82): 0x48b0b0 then the page at once (0x48b360), which ends with a
+        // crossfade (0x432100 (20)) from the screen before.
         build();
+        page_frame_ = built_frame_;
+        begin_fade(game_.world_picture());
     }
 
     void draw(DrawList& list) override;
@@ -986,7 +1018,7 @@ public:
 
 private:
     static constexpr int Modes = extras::Modes;
-    static constexpr int FadeFrames = (32 - 16) * 8 / 16; // max(1, (32 - [0x632ac8]) × 8 / 16)
+    static int FadeFrames() { return menu_frames(8, 16); }
 
     struct Item {
         int entry = -1;          // index into the mode's table (row of the page × cols + cell)
@@ -1005,6 +1037,7 @@ private:
     void build();
     void step(int64_t frame);
     double bar_c(int64_t frame) const;
+    double page_c(int64_t frame) const; // the title and scroll bars' counter (made with the page)
     // The frame the items' boxes use, by mode (System.dat 268-273).
     int box_frame() const;
     void draw_item(DrawList& list, const Item& it, double x, double y, int a);
@@ -1031,6 +1064,8 @@ private:
     // The list (state 2) or the viewer, as the screen shows it; a capture of it for a crossfade.
     void draw_list(DrawList& list, int64_t frame);
     void draw_content(DrawList& list, int64_t frame);
+    void draw_page(DrawList& list, int64_t frame); // background, items, scroll and title bars
+    void draw_bars(DrawList& list, int64_t frame); // the mode and sound bars, the event panels
     void begin_fade(DrawList old_pic);
     // The slideshow bar (CSlideshowBar 0x4839d0, update 0x483c20).
     void step_slideshow_bar();
@@ -1043,7 +1078,18 @@ private:
 
     int mode_, allowed_;
     std::function<void(int, int)> play_;
-    int64_t opened_frame_, built_frame_ = 0, stepped_ = -1;
+    int64_t opened_frame_, built_frame_ = 0, stepped_ = -1, page_frame_ = 0;
+    // A mode switch (0x48b0b0, state 6): the old page's items, scroll bar and title bar counting
+    // back (their state 6, vt+8) while the screen waits max(1, (32 - [0x632ac8]) × 8 / 16) frames
+    // from the last switch (+0xd4), then the new page (0x48b360).
+    struct Leaving {
+        std::vector<Item> items;
+        int mode = 0;
+        std::unique_ptr<ScrollBar> bar;
+        int64_t start = 0, wait_from = 0;
+    };
+    std::optional<Leaving> leaving_;
+    void finish_switch(int64_t frame);
     std::vector<std::vector<int>> cg_, scene_;
     std::vector<int> music_, replay_, event_;
     std::vector<Item> items_;
@@ -1070,7 +1116,7 @@ private:
         int t = 0, n = 1;
     };
     std::optional<Fade> fade_;
-    // The slideshow bar: its slide counter (+0x74, 0..FadeFrames), shown (+0x90 2) or not (5, as
+    // The slideshow bar: its slide counter (+0x74, 0..FadeFrames()), shown (+0x90 2) or not (5, as
     // made), the control under the pointer (0-3 rows 55-58, 4 the slider row 59; the hovered
     // object [0x632ce8] + 0x24), and the slider being dragged.
     int ss_t_ = 0;
@@ -1092,7 +1138,12 @@ private:
     };
     std::vector<EventPanel> panels_;
     int panel_entry_ = -1; // the event entry whose panel is shown ([0x64113c])
+    std::map<int, int64_t> marked_at_; // when each play list entry was marked here (its marker's fade)
     void hover_panel(int hit);
+    int key_index_ = 0;                // +0x2d0: the item the keys last chose
+    void key_hover(int i);             // 0x48be60
+    int nearest(int from, int dir) const; // 0x4302d0
+    void key_move(int dir);            // the list's pad bits (0x489ffd …)
     void open_panel(int item);
     void close_panel();
     void draw_panel(DrawList& list, const EventPanel& panel);
@@ -1164,7 +1215,12 @@ void ExtrasScreen::build() {
 }
 
 double ExtrasScreen::bar_c(int64_t frame) const {
-    return std::clamp(static_cast<double>(frame - opened_frame_) / FadeFrames, 0.0, 1.0);
+    return std::clamp(static_cast<double>(frame - opened_frame_) / FadeFrames(), 0.0, 1.0);
+}
+
+double ExtrasScreen::page_c(int64_t frame) const {
+    if (leaving_) return 1 - std::clamp(static_cast<double>(frame - leaving_->start) / FadeFrames(), 0.0, 1.0);
+    return std::clamp(static_cast<double>(frame - page_frame_) / FadeFrames(), 0.0, 1.0);
 }
 
 int ExtrasScreen::box_frame() const {
@@ -1188,6 +1244,7 @@ void ExtrasScreen::step(int64_t frame) {
         if (mouse_used_ && ++mouse_idle_ >= 0x80) mouse_used_ = false;
         step_slideshow_bar();
         if (fade_ && ++fade_->t >= fade_->n) fade_.reset();
+        if (leaving_ && stepped_ + 1 - leaving_->wait_from >= FadeFrames()) finish_switch(stepped_ + 1);
         // Music mode with the play list on an entry (0x489bcb): a track that has reached its end
         // once fades out over 400 / 100 s (0x41c8d0: 240 frames); with no BGM sounding, after
         // 180 frames the next entry (0x48f1b0).
@@ -1217,7 +1274,7 @@ void ExtrasScreen::step(int64_t frame) {
             if (viewer_frame_ > (35 - speed) * 10) viewer_advance();
         }
     }
-    if (built_scroll_ != extras::g_scroll[mode_]) build();
+    if (!leaving_ && built_scroll_ != extras::g_scroll[mode_]) build();
 }
 
 void ExtrasScreen::draw_picture(DrawList& list, const Item& it, double x, double y, double cw, double ch, int a) {
@@ -1334,33 +1391,76 @@ void ExtrasScreen::draw_content(DrawList& list, int64_t frame) {
 }
 
 void ExtrasScreen::draw_list(DrawList& list, int64_t frame) {
+    // While a switch waits, the old mode's page is drawn (its background stays until the new
+    // page sets its own, 0x48f3b0), its parts counting back.
+    if (leaving_) {
+        std::swap(mode_, leaving_->mode), std::swap(items_, leaving_->items), std::swap(bar_, leaving_->bar);
+        draw_page(list, frame);
+        std::swap(mode_, leaving_->mode), std::swap(items_, leaving_->items), std::swap(bar_, leaving_->bar);
+    } else {
+        draw_page(list, frame);
+    }
+    if (!hide_) draw_bars(list, frame);
+}
+
+void ExtrasScreen::draw_page(DrawList& list, int64_t frame) {
     const GameProfile& p = game_.profile();
     Engine& e = game_.engine();
     // The mode's background (0x48f3b0: Visual.dat row from System.dat 264-267).
     auto bg = e.background(p.number(264 + mode_, 0), ImageEffect{});
     if (bg.image.valid()) game_.draw_texture(list, {bg.image.archive, bg.image.file, false, {}}, 0, 0, W, H);
     if (hide_) return;
-    double c = bar_c(frame);
-    int a = static_cast<int>(std::clamp<int64_t>((frame - built_frame_) * 256 / FadeFrames, 0, 256));
+    double c = page_c(frame);
+    int a = static_cast<int>(std::clamp<int64_t>((frame - built_frame_) * 256 / FadeFrames(), 0, 256));
+    if (leaving_) a = static_cast<int>(256 * std::clamp<int64_t>(FadeFrames() - (frame - leaving_->start), 0, FadeFrames()) / FadeFrames());
 
     extras::Page pg = extras::page_of(p, mode_);
     for (int i = 0; i < static_cast<int>(items_.size()); ++i)
         draw_item(list, items_[i], pg.x + (i % pg.cols) * pg.dx, pg.y + (i / pg.cols) * pg.dy, a);
 
-    // Play list markers (CPlayList 0x492e10): System.dat 308's frame on each marked item of the page.
+    // Play list markers (CPlayList: ctor 0x492e10, update 0x492e80, draw 0x492ef0), on the marked
+    // items of the page: System.dat 308's frame at the item + System.dat 300 + 2 × mode / 301 + 2 ×
+    // mode; over it the entry's place in the list (+0x100: [0x632cf8] + 1 when made, one less for
+    // each entry taken out before it, 0x48e6a8) in the digits of System.dat 309-318 (0x493260),
+    // from x - (the widths + 2 of all digits but the first) / 2, each the last one's width + 2 on.
+    // A new marker fades in by 32 a frame (state 3, blit 0x80), then is drawn plain.
     if (static_cast<int>(extras::g_list_mode) == mode_) {
         int marker = game_.interface_frame(p.number(308, 239));
         for (int i = 0; i < static_cast<int>(items_.size()); ++i) {
             auto at = std::find(extras::g_list.begin(), extras::g_list.end(), items_[i].entry);
-            if (at != extras::g_list.end() && items_[i].valid)
-                game_.draw_frame(list, marker, pg.x + (i % pg.cols) * pg.dx, pg.y + (i / pg.cols) * pg.dy, a / 256.0);
+            if (at == extras::g_list.end() || !items_[i].valid) continue;
+            int x = pg.x + (i % pg.cols) * pg.dx + p.number(300 + 2 * mode_, 0);
+            int y = pg.y + (i / pg.cols) * pg.dy + p.number(301 + 2 * mode_, 0);
+            auto made = marked_at_.find(*at);
+            int fade = made == marked_at_.end() ? 256 : static_cast<int>(std::min<int64_t>(256, 32 * (frame - made->second)));
+            if (fade <= 0) continue;
+            game_.draw_frame(list, marker, x, y, fade / 256.0);
+            std::string number = std::to_string(at - extras::g_list.begin() + 1);
+            std::vector<std::pair<int, int>> digits; // frame, width
+            for (char d : number) {
+                int f = game_.interface_frame(p.number(309 + (d - '0'), 240 + (d - '0')));
+                double x0, y0, x1, y1;
+                digits.push_back({f, game_.frame_rect(f, x0, y0, x1, y1) ? static_cast<int>(x1 - x0) : 0});
+            }
+            int width = 0;
+            for (size_t k = 1; k < digits.size(); ++k) width += digits[k].second + 2;
+            int dx = x - width / 2;
+            for (const auto& [f, w] : digits) {
+                game_.draw_frame(list, f, dx, y, fade / 256.0);
+                dx += w + 2;
+            }
         }
     }
 
-    bar_->draw(list, c, frame - opened_frame_);
+    if (bar_) bar_->draw(list, c, frame - page_frame_);
 
     // Title bar (CTitleBar 0x484590, type 3 + mode): column 237 + type at (0, 35 c - 35).
     game_.draw_frame(list, game_.interface_frame(p.number(240 + mode_, 75 + mode_)), 0, 35 * c - 35, c);
+}
+
+void ExtrasScreen::draw_bars(DrawList& list, int64_t frame) {
+    const GameProfile& p = game_.profile();
+    double c = bar_c(frame);
 
     // Mode bar (CExtraModeBar 0x482200): column 195 at (column 196, h c - h), rows 60-63 on it; a
     // tab shows `on` while its mode may be opened ([0x57ee4c] + 4k = 1).
@@ -1526,7 +1626,7 @@ std::string ExtrasScreen::help_at(double x, double y) {
             if (on) return d["Help"].as_string();
         }
     }
-    return bar_->help(x, y, c);
+    return bar_ ? bar_->help(x, y, page_c(game_.now() * 60 / 1000)) : std::string();
 }
 
 void ExtrasScreen::pointer(int type, double x, double y, int button) {
@@ -1537,7 +1637,7 @@ void ExtrasScreen::pointer(int type, double x, double y, int button) {
         return;
     }
     if (type == 0) {
-        if (bar_->drag(y)) return;
+        if (bar_ && bar_->drag(y)) return;
         int hit = hide_ ? -1 : item_at(x, y);
         hover_panel(hit);
         for (int i = 0; i < static_cast<int>(items_.size()); ++i) items_[i].hovered = i == hit;
@@ -1545,7 +1645,7 @@ void ExtrasScreen::pointer(int type, double x, double y, int button) {
         return;
     }
     if (type == 2) {
-        bar_->release();
+        if (bar_) bar_->release();
         return;
     }
     if (button == 1) { // right / B (0x48a763): empty the play list (0x48e790) when it has entries, else close; SE 2
@@ -1558,15 +1658,21 @@ void ExtrasScreen::pointer(int type, double x, double y, int button) {
         hide_ = false;
         return;
     }
-    double c = bar_c(game_.now() * 60 / 1000);
-    if (button == 0 && bar_->press(x, y, c)) return;
+    if (button == 0 && bar_ && bar_->press(x, y, page_c(game_.now() * 60 / 1000))) return;
     for (int k = 0; k < Modes; ++k)
         if (button == 0 && mode_buttons_[k].hovered) {
-            if (k != mode_ && (allowed_ >> k & 1)) switch_mode(k);
+            // 0x42afa4…: the mode shown already: nothing; not allowed ([0x57ee4c] + 4k = 0):
+            // SystemSE_Fail (0x42b143); else the play list emptied (0x48e790), the switch
+            // (0x48b0b0) and system voice line 6 + k (silent here, see "System voices").
+            // SystemSE_Select otherwise (0x42bd3c).
+            bool refused = k != mode_ && !(allowed_ >> k & 1);
+            game_.play_system_se(refused ? 3 : 1);
+            if (k != mode_ && !refused) switch_mode(k);
             return;
         }
     for (int k = 0; k < 6; ++k)
         if (button == 0 && sound_buttons_[k].hovered) {
+            game_.play_system_se(1); // 0x42bd3c
             sound_button(k);
             return;
         }
@@ -1584,7 +1690,7 @@ void ExtrasScreen::wheel(double dy) {
         if (!fade_) viewer_move(dy > 0 ? -1 : 1, false);
         return;
     }
-    bar_->wheel(dy);
+    if (bar_) bar_->wheel(dy);
 }
 
 bool ExtrasScreen::key(const std::string& name) {
@@ -1615,7 +1721,116 @@ bool ExtrasScreen::key(const std::string& name) {
         pointer(1, mx_, my_, 1);
         return true;
     }
+    if (hide_ || leaving_) return false;
+    static const char* const dirs[4] = {"Up", "Down", "Left", "Right"};
+    for (int d = 0; d < 4; ++d)
+        if (name == dirs[d]) {
+            key_move(d);
+            return true;
+        }
+    // A (0x100) on the hovered item opens it as a left click does (0x489d98 → 0x48bfa0).
+    if (name == game_.settings().key(Settings::KeyA)) {
+        for (auto& it : items_)
+            if (it.hovered) {
+                open(it);
+                return true;
+            }
+    }
     return false;
+}
+
+// 0x48be60: the item i becomes the hovered one (the old one let go, 0x48bf40), +0x2d0 = i, and a
+// valid one plays SystemSE_Cursor (0x409590 with 0).
+void ExtrasScreen::key_hover(int i) {
+    if (i < 0 || i >= static_cast<int>(items_.size())) return;
+    if (items_[i].hovered) return;
+    for (int k = 0; k < static_cast<int>(items_.size()); ++k) items_[k].hovered = k == i;
+    hover_panel(i);
+    key_index_ = i;
+    if (items_[i].valid) game_.play_system_se(0);
+}
+
+// 0x4302d0 over the valid items (0x48f490 collects them): dir 0 up / 1 down takes the nearest row
+// above / below the item (none: the last / first row), 2 left / 3 right the nearest column (none:
+// the last / first); on that line the item nearest in the other direction, the upper / left one
+// on a tie. -1 when there is no valid item.
+int ExtrasScreen::nearest(int from, int dir) const {
+    extras::Page pg = extras::page_of(game_.profile(), mode_);
+    auto pos = [&](int i, int& x, int& y) {
+        x = pg.x + (i % pg.cols) * pg.dx;
+        y = pg.y + (i / pg.cols) * pg.dy;
+    };
+    int fx, fy;
+    pos(from, fx, fy);
+    bool vertical = dir < 2;
+    int best = 10000, line = 0, far_line = 0;
+    bool found = false, any = false;
+    for (int i = 0; i < static_cast<int>(items_.size()); ++i) {
+        if (!items_[i].valid) continue;
+        int x, y;
+        pos(i, x, y);
+        int v = vertical ? y : x, f = vertical ? fy : fx;
+        int d = dir == 0 || dir == 2 ? f - v : v - f;
+        if (d > 0 && d < best) best = d, line = v, found = true;
+        bool further = dir == 0 || dir == 2 ? v > far_line : v < far_line;
+        if (!any || further) far_line = v;
+        any = true;
+    }
+    if (!any) return -1;
+    if (!found) line = far_line;
+    int pick = -1, pick_d = 0, pick_o = 0;
+    for (int i = 0; i < static_cast<int>(items_.size()); ++i) {
+        if (!items_[i].valid) continue;
+        int x, y;
+        pos(i, x, y);
+        if ((vertical ? y : x) != line) continue;
+        int o = vertical ? x : y, d = std::abs((vertical ? fx : fy) - o);
+        if (pick < 0 || d < pick_d || (d == pick_d && o < pick_o)) pick = i, pick_d = d, pick_o = o;
+    }
+    return pick;
+}
+
+// The list's pad bits (state 2: 1 up 0x489ffd, 0x10 down 0x48a156, 0x40 left / 4 right
+// 0x48a361). With nothing hovered the item the keys last chose is hovered again (0x489fd9).
+// Up on the top row scrolls the list a row up (0x483320, 0x48bba0) and keeps the place; at the
+// top it goes to the end and on to the last row. Down on the bottom row scrolls a row down,
+// taking the item above when the place is empty; at the end it goes back to the top and on to
+// the first row. Otherwise, and left / right, the nearest item that way (0x48f490).
+void ExtrasScreen::key_move(int dir) {
+    int h = -1;
+    for (int i = 0; i < static_cast<int>(items_.size()); ++i)
+        if (items_[i].hovered) h = i;
+    if (h < 0) {
+        key_hover(std::min(key_index_, static_cast<int>(items_.size()) - 1));
+        return;
+    }
+    extras::Page pg = extras::page_of(game_.profile(), mode_);
+    int& scroll = extras::g_scroll[mode_];
+    auto rebuild = [&](int to) {
+        if (bar_) bar_->set(to);
+        else scroll = to;
+        build();
+    };
+    int max = bar_ ? bar_->max() : 0;
+    if (dir == 0 && h < pg.cols) {
+        if (scroll > 0) {
+            rebuild(scroll - 1);
+            key_index_ = -1;
+            key_hover(h);
+            return;
+        }
+        rebuild(max);
+    } else if (dir == 1 && h >= (pg.rows - 1) * pg.cols) {
+        if (scroll < max) {
+            rebuild(scroll + 1);
+            int at = h < static_cast<int>(items_.size()) && items_[h].valid ? h : h - pg.cols;
+            key_hover(at);
+            return;
+        }
+        rebuild(0);
+    }
+    int to = nearest(h, dir);
+    if (to >= 0) key_hover(to);
 }
 
 // Not seen: the info message (0x43b3f0) and SE 3.
@@ -1645,6 +1860,7 @@ void ExtrasScreen::mark(Item& it) {
         if (extras::g_list.empty()) pos = -1;
     } else {
         extras::g_list.push_back(it.entry);
+        marked_at_[it.entry] = game_.now() * 60 / 1000;
     }
     game_.play_system_se(1);
 }
@@ -1782,13 +1998,32 @@ void ExtrasScreen::sound_button(int k) {
 
 void ExtrasScreen::switch_mode(int mode) {
     close_panel();
-    extras::g_list.clear();
+    extras::g_list.clear(); // 0x48e790: the BGM plays on
     extras::g_list_mode = -1;
-    stop_music();
+    extras::g_list_pos = -1;
+    int64_t frame = game_.now() * 60 / 1000;
+    if (!leaving_) {
+        leaving_.emplace();
+        leaving_->items = std::move(items_);
+        leaving_->mode = mode_;
+        leaving_->bar = std::move(bar_);
+        leaving_->start = frame;
+    }
+    leaving_->wait_from = frame; // a second switch starts the wait again; the old page keeps fading
+    items_.clear();
     mode_ = mode;
-    bar_.reset();
     built_scroll_ = -1;
+}
+
+// The wait over (0x48ab44): the new page (items fading in, the title and scroll bars made again)
+// with a crossfade from the screen as it is (0x48bb75).
+void ExtrasScreen::finish_switch(int64_t frame) {
+    DrawList old;
+    draw_content(old, frame);
+    leaving_.reset();
     build();
+    page_frame_ = built_frame_ = frame;
+    begin_fade(std::move(old));
 }
 
 // The crossfade between what was on the screen (`old_pic`, taken before the change) and what is
@@ -1829,7 +2064,7 @@ void ExtrasScreen::close_viewer() {
     draw_content(old, frame);
     viewer_.clear();
     ss_drag_ = false;
-    opened_frame_ = frame; // the bars from the start of their slide (they slid out in the viewer)
+    opened_frame_ = page_frame_ = frame; // the bars from the start of their slide (they slid out in the viewer)
     begin_fade(std::move(old));
 }
 
@@ -1876,6 +2111,7 @@ void ExtrasScreen::viewer_pointer(int type, double x, double y, int button) {
         return;
     }
     if (button == 0 && ss_hover_ >= 0) {
+        game_.play_system_se(1); // 0x42bd3c (the slider's row 59 too, 0x42aa01)
         if (ss_hover_ == 4) {
             ss_drag_ = true; // 0x465320: the value follows the pointer while the button is held
             drag_speed(x);
@@ -1928,7 +2164,7 @@ void ExtrasScreen::step_slideshow_bar() {
     if (game_.settings().option(55) != 0) ss_shown_ = true;
     if (viewer_.empty()) ss_shown_ = false;
     if (ss_shown_) {
-        ss_t_ = std::min(ss_t_ + 1, FadeFrames);
+        ss_t_ = std::min(ss_t_ + 1, FadeFrames());
     } else if (ss_t_ > 0) {
         --ss_t_;
     } else if (ss_hover_ >= 0) {
@@ -1942,7 +2178,7 @@ double ExtrasScreen::slideshow_bar_y() const {
     double x0, y0, x1, y1;
     int frame = const_cast<Game&>(game_).interface_frame(game_.profile().number(199, 40));
     int h = const_cast<Game&>(game_).frame_rect(frame, x0, y0, x1, y1) ? static_cast<int>(y1 - y0) : 0;
-    return H - h * ss_t_ / FadeFrames;
+    return H - h * ss_t_ / FadeFrames();
 }
 
 // The bar's control under a point: a button inside its picture (ExeButton::hit), the slider from 6
@@ -1974,7 +2210,7 @@ void ExtrasScreen::drag_speed(double x) {
 void ExtrasScreen::draw_slideshow_bar(DrawList& list) {
     if (ss_t_ == 0) return;
     const GameProfile& p = game_.profile();
-    int a = 256 * ss_t_ / FadeFrames; // +0xd0: the counter's value of 256
+    int a = 256 * ss_t_ / FadeFrames(); // +0xd0: the counter's value of 256
     double bx = p.number(200, 380), by = slideshow_bar_y();
     game_.draw_frame(list, game_.interface_frame(p.number(199, 40)), bx, by, a / 256.0);
     bool pinned = game_.settings().option(55) != 0;
@@ -2090,9 +2326,10 @@ private:
     // (0x45aa64, state 6) and the menu goes.
     double slide() const {
         int64_t now = game_.now() * 60 / 1000;
-        int64_t open = std::min<int64_t>(8, (closing_ < 0 ? now : closing_) - opened_frame_);
+        int n = menu_frames(8, 16);
+        int64_t open = std::min<int64_t>(n, (closing_ < 0 ? now : closing_) - opened_frame_);
         if (closing_ >= 0) open = std::max<int64_t>(0, open - (now - closing_));
-        return static_cast<double>(open) / 8;
+        return static_cast<double>(open) / n;
     }
     void begin_close() override {
         if (closing_ < 0) closing_ = game_.now() * 60 / 1000;
@@ -2112,9 +2349,82 @@ private:
     ExeButton* hovered_ = nullptr;
     std::array<ExeButton, 5> tabs_;  // the tab bar's CButtons, Button.dat rows 44-48
     static int last_scroll_;
+
+    // サンプルメッセージ (CConfigString type 0, update 0x45b7e0): while row 129's switch is on, the
+    // strings of System.dat columns 27-31 (the empty ones skipped, in turn) are typed one at a time
+    // as a text of type 0x2000 at ConfigString.dat row 0 (40, 219) of its page, at the text speed;
+    // once typed, each stays the auto mode's wait ((2 × glyphs + 100) × (32 - auto speed) / 20 + 1
+    // frames, 0x45ba0a) and fades out over 6 frames (0x469b40) while the next one starts.
+    struct Sample {
+        MessageText text;
+        std::vector<int> times;
+        int64_t start = 0, typed = -1, out = -1;
+    };
+    std::optional<Sample> sample_;
+    std::vector<Sample> samples_out_;
+    int sample_next_ = 0;
+    void step_sample(int64_t frame);
+    void draw_sample(DrawList& list, double x, double y, int64_t frame);
 };
 
 int ConfigScreen::last_scroll_ = 0;
+
+void ConfigScreen::step_sample(int64_t frame) {
+    const Settings& s = game_.settings();
+    const GameProfile& prof = game_.profile();
+    samples_out_.erase(std::remove_if(samples_out_.begin(), samples_out_.end(),
+                                      [&](const Sample& o) { return frame - o.out >= 6; }),
+                       samples_out_.end());
+    if (s.option(129) == 0) { // the player hides it with the switch (the exe's update only stops)
+        sample_.reset();
+        samples_out_.clear();
+        return;
+    }
+    if (sample_) {
+        Sample& cur = *sample_;
+        int elapsed = static_cast<int>((frame - cur.start) * 1000 / 60);
+        if (cur.typed < 0 && (cur.times.empty() || elapsed >= cur.times.back())) cur.typed = frame;
+        if (cur.typed >= 0) {
+            int glyphs = cur.text.new_glyphs();
+            int wait = (2 * glyphs + 100) * (32 - std::clamp(s.auto_speed, 0, 32)) / 20 + 1;
+            if (frame - cur.typed >= wait) {
+                cur.out = frame;
+                samples_out_.push_back(std::move(cur));
+                sample_.reset();
+            }
+        }
+        return;
+    }
+    auto text_of = [&](int i) { return prof.text(27 + i, ""); };
+    if (text_of(sample_next_).empty()) return; // 0x45b885
+    Sample next;
+    next.text = MessageText::parse(text_of(sample_next_));
+    next.times = next.text.schedule(s.text_speed, s.option(Settings::PunctuationWaitRow) == 0);
+    next.start = frame;
+    sample_ = std::move(next);
+    for (int k = 0; k < 5; ++k) { // the next non-empty one (0x45b960)
+        sample_next_ = (sample_next_ + 1) % 5;
+        if (!text_of(sample_next_).empty()) break;
+    }
+}
+
+// The text in size group 1 (columns 428-431: 20 × 27, rows 14 apart); its colour is taken as the
+// message's.
+void ConfigScreen::draw_sample(DrawList& list, double x, double y, int64_t frame) {
+    const GameProfile& prof = game_.profile();
+    TextStyle st;
+    st.char_width = prof.number(428, 20) + prof.number(430, 0);
+    st.font_size = prof.number(429, 27);
+    st.row_pitch = st.font_size + prof.number(431, 14);
+    st.max_row_width = W - 40;
+    auto draw_one = [&](const Sample& smp, double alpha) {
+        int elapsed = static_cast<int>((frame - smp.start) * 1000 / 60), visible = 0;
+        while (visible < static_cast<int>(smp.times.size()) && smp.times[visible] <= elapsed) ++visible;
+        draw_text(list, smp.text.text, smp.text.sizes, st, x, y + Game::GlyphTop, visible, alpha);
+    };
+    for (const auto& o : samples_out_) draw_one(o, static_cast<double>(256 * (6 - (frame - o.out)) / 6) / 256);
+    if (sample_) draw_one(*sample_, 1);
+}
 
 // How まじこい.exe treats each config row. The heads of Button.dat rows 0-199 are filled by the
 // system init (0x4026a0, copied at 0x40776b; tools/re/btnheads.py): +0 the kind (12 CButton, 13
@@ -2372,6 +2682,9 @@ void ConfigScreen::draw(DrawList& list) {
     // 1 (470, 480), taken on the MESSAGE page like rows 135 / 136.
     draw_text(list, s.font.empty() ? prof.text(13, "ＭＳ ゴシック") : s.font, style(16, 14), left + 470,
               top + page_top(1) + 480 - 9); // the key boxes' text style (the exe's 0x4395a0 not read)
+    int64_t now_frame = game_.now() * 60 / 1000;
+    step_sample(now_frame);
+    draw_sample(list, left + 40, top + page_top(1) + 219, now_frame);
     for (size_t i = first; i < list.items.size(); ++i) {
         if (list.items[i].kind == static_cast<int32_t>(DrawKind::Text)) list.items[i].opacity *= static_cast<float>(c_open);
         list.items[i].clip_x = 0;
@@ -2441,6 +2754,9 @@ void ConfigScreen::pointer(int type, double x, double y, int button) {
     if (Control* c = in_page ? control_at(x, py) : nullptr) {
         capturing_ = -1;
         Settings& s = game_.settings();
+        // Every row's handler leaves the button switch through 0x42bd3c, which plays the system
+        // sound [esp + 0x14]: 1 (SystemSE_Select) unless the handler set 3 (refused; not read here).
+        game_.play_system_se(1);
         switch (c->kind) {
         case Kind::Slider:
             dragging_ = c;
@@ -2459,6 +2775,7 @@ void ConfigScreen::pointer(int type, double x, double y, int button) {
 
     // The tabs and デフォルトに戻す.
     if (int tab = tab_at(x, y); tab >= 0) {
+        game_.play_system_se(1); // 0x42bd3c
         if (tab == 4) { // after confirmation 4 (0x42ac6b)
             Game& game = game_;
             game_.confirm(4, [&game] {

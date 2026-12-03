@@ -150,7 +150,7 @@ int main() {
     printf("game audio: %d of %d frames with sound (first at %d ms), peak %.3f\n", sounding, frames, first, peak);
 
     // The save list: save slot 3, open the load list, let it slide in, point at the third item,
-    // scroll, and count what it draws.
+    // turn the wheel on it (protects slot 3, kept in global.json), and count what it draws.
     nexas_game_call(g, R"({"Op":"SaveSlot","Slot":3})");
     std::string opened = nexas_game_call(g, R"({"Op":"OpenScreen","Screen":"Load"})");
     int drawn = 0;
