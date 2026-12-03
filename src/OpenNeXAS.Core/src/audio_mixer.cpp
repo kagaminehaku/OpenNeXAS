@@ -115,6 +115,8 @@ public:
         else volume_step_ = std::fabs(volume - volume_) / std::max(1.0f, fade_ms * SampleRate / 1000.0f);
     }
 
+    int loops() const { return loops_; }
+
     void fade_out(int ms) {
         gain_target_ = 0;
         gain_step_ = 1.0f / std::max(1.0f, ms * SampleRate / 1000.0f);
@@ -171,6 +173,7 @@ private:
             chunk_length_ = source_->read(chunk_.data(), static_cast<int>(chunk_.size()));
             chunk_pos_ = 0;
             if (chunk_length_ <= 0 && loop_) {
+                ++loops_;
                 source_->rewind();
                 chunk_length_ = source_->read(chunk_.data(), static_cast<int>(chunk_.size()));
             }
@@ -196,6 +199,7 @@ private:
     float cur_l_ = 0, cur_r_ = 0, next_l_ = 0, next_r_ = 0;
     double frac_ = 0;
     bool ended_ = false;
+    int loops_ = 0; // times the end was reached and the track went round again
     float gain_ = 1, gain_target_ = 1, gain_step_ = 0;
 };
 
@@ -238,6 +242,12 @@ void AudioMixer::stop_all() {
     std::map<std::string, std::unique_ptr<Track>> old;
     std::lock_guard<std::mutex> g(lock_);
     old.swap(tracks_);
+}
+
+int AudioMixer::loops(const std::string& channel) const {
+    std::lock_guard<std::mutex> g(lock_);
+    auto it = tracks_.find(channel);
+    return it == tracks_.end() ? -1 : it->second->loops();
 }
 
 bool AudioMixer::is_playing(const std::string& channel) const {

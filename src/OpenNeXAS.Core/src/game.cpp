@@ -495,11 +495,11 @@ void Game::play_bgm_row(int row) {
     for (const auto& c : audio.items()) request(c);
 }
 
-void Game::stop_bgm() {
+void Game::stop_bgm(int fade_ms) {
     Json stop = Json::object();
     stop["Op"] = "stop";
     stop["Channel"] = "bgm";
-    stop["FadeMs"] = 0;
+    stop["FadeMs"] = fade_ms;
     request(stop);
 }
 
@@ -1402,6 +1402,12 @@ void Game::add_picture(DrawList& list, int id, const Picture& p, float opacity, 
         list.items.push_back(item);
     }
     list.add(DrawKind::GroupEnd).flags = DrawWorld;
+}
+
+void Game::draw_crossfade(DrawList& list, int old_id, const DrawList& old_pic, int new_id, const DrawList& new_pic, int cut) {
+    add_picture(list, old_id, {old_pic.items, old_pic.strings}, 0, 0, 0, 0); // kept, not shown
+    add_picture(list, new_id, {new_pic.items, new_pic.strings}, 1, ExeBlend | (SceneState::TransitionCross << 24),
+                std::clamp(cut, 0, 256), old_id);
 }
 
 // --- Typewriter ---

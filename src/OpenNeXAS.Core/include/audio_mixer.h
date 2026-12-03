@@ -31,6 +31,8 @@ public:
     void stop(const std::string& channel, int fade_out_ms);
     void stop_all();
     bool is_playing(const std::string& channel) const;
+    // How many times what plays on a channel has reached its end and started again; -1 when nothing plays.
+    int loops(const std::string& channel) const;
     void set_master(float volume);
 
     // Fills `count` floats (interleaved stereo) and returns count; finished tracks are dropped.

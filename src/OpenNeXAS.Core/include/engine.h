@@ -104,6 +104,11 @@ public:
     int global_list(int list, int index);
     // Event.dat column 7: the character whose CharIcon.spm icon an event's extras item shows (-1: none).
     int event_character(int event_row) const;
+    // What the extras' event panel (CEventInfo 0x45c130) shows of an Event.dat row: Name (column
+    // 1), Text / Text2 (columns 2 / 3), Type (its EventType.dat row's name, with the Char.dat names
+    // of columns 7-14 as （A，B）) and TypeColour (that row's R / G / B as 0xRRGGBB). Null when
+    // there is no such row.
+    Json event_info(int event_row) const;
     Json voice_file(const std::string& voice) const;
     bool event_seen(const std::string& file, int function);
     int hit_button(double x, double y);

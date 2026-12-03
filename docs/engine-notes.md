@@ -268,7 +268,9 @@ CButton, CCheckWindow, CSaveEditBox, CConfigMenu.
   above / below, 2 / 3 left / right of it and centred, 4 / 5 left-aligned above / below, 6 / 7
   right-aligned above / below, 2 px off the item; 0 / 1 keep 8 px inside the screen's width, 2-7
   inside its height. Items 1-5 use 7, items 6-10 use 6, the save bar's items 2. It fades in on a
-  counter of mode 2 (steps 8, 7, … 1 of 36, 0x45f6ee). Inside (0x45fae0, 0x45f840, column 40 = 0):
+  counter of mode 2 (steps 8, 7, … 1 of 36, 0x45f6ee); while it fades (states 3 / 6) the box
+  is stretched about its centre to ± w × s / 512, ± h × s / 512 (toward zero), s the counter's
+  value from 0x120 to 0x100 (0x45da60, shared with CEventInfo). Inside (0x45fae0, 0x45f840, column 40 = 0):
   the 133 × 100 thumbnail (columns 38 / 39) at (6, 5), or NoData (column 228 = 67) for an empty
   slot; the comment (type 0x200 → group 14, columns 480-483: 16 × 21; 16 × column 229 / 4 = 176
   wide, in the slot's FontColor or colour 7) at (150, 21), the date ("@c%d/%02d/%02d
@@ -473,12 +475,78 @@ modes the mode bar may switch to ([0x57ee4c] + 4k; マジこい！ passes -1). T
   EventMode.bin (72) at the function ReplayMode.dat / EventMode.dat gives. Not seen: the info message
   一度も見たことがないＣＧです / …曲です / …シーンです / …イベントです and SE 3. Middle on a seen item
   marks it into the play list (CPlayList 0x492e10: System.dat 308's frame, numbered; list 0x64b7a0)
-  or out of it. Right: stops a track played here (0x48e790), else closes (SE 2). When 0x007 / 0x008
+  or out of it. Right / B (0x48a763): empties the play list (0x48e790: markers gone, count 0,
+  position at its end) when it has entries, else closes; SE 2 either way. When 0x007 / 0x008
   run again (System.bin 14 / 15 after a 回想 / event), the list's next entry runs at once (0x48e980).
-- **CG viewer** ([0x632cec] = 0x20000, 0x48eac0): the picture as the background, one larger than the
-  screen offset by (size - screen) × pointer / screen; left: next (after the last, back, SE 1);
-  right: back (SE 2); wheel: previous / next; 0x432100 (20) between pictures; with the slideshow speed
-  (row 59, [0x632988], 0-32, 0 at start) above 0, the next one after (35 - speed) × 10 frames.
+- **CG viewer** ([0x632cec] = 0x20000, CExtraMode state 4, 0x48a80d; opened by 0x48bfa0: items
+  hidden (vt+0x10, state 9), mode / sound bars sliding out (vt+8, state 5), title and scroll bars
+  gone): 0x48eac0 sets the picture as the background, one larger than the screen offset by (size -
+  screen) × pointer / screen, restarts the slideshow count +0x310 and, with argument 0, starts a
+  crossfade: 0x432100 (20) → CCrossFade (ctor 0x494730: 20 × 3 / 5 × (32 - [0x632abc]) / 16 frames)
+  and [0x641118] = it. While [0x641118] is set state 4 does nothing. Input, with "a control under
+  the pointer" = the hovered object [0x632ce8] + 0x24 (the slideshow bar's): left click or pad bit
+  0x100 (A) with none: the next picture with a crossfade, after the last back to the list (both SE
+  1); right click or bit 0x200 (B): back (SE 2); with none, bit 0x40 (left) / 4 (right): previous /
+  next without a crossfade (0x48f000 / 0x48f0c0 with 1: no wrap, nothing past the ends); wheel
+  ([0x57ef18]) > 0 previous, < 0 next, also without. Slideshow: with the speed (row 59,
+  [0x632988], 0-32, 0 at start) above 0 and no control under the pointer +0x310 counts; past (35 -
+  speed) × 10 the next picture with a crossfade, after the last back to the list without a sound.
+  Back (0x48bcf0): [0x632cec] = 0x1000, the title bar and scroll bar made again, the mode / sound
+  bars to state 2, the items to state 3 (vt+0xc; their counter is long done, so at once), a
+  crossfade, state 5. The pad bits ([0x57ef10], 0x524e30): 1 up, 4 right, 0x10 down, 0x40 left
+  (diagonals set both neighbours), 0x100 A, 0x200 B.
+- **Slideshow bar** (CSlideshowBar 0x4839d0, update 0x483c20; made by the CExtraMode ctor,
+  0x488b23): column 199 (animation 40, 420 × 30) at x column 200 (380), y 600 - its counter's value
+  of its height, alpha its value of 256; counter max(1, (32 - [0x632ac8]) × 8 / 16) frames, up in
+  state 2, down in state 5 (as made). Button.dat rows 55-58 (CButton, kind 0x10) and 59 (CSlider,
+  kind 0x11, [0x632988], maximum 32) at its place + their X / Y. State 5 → 2 while the mouse is in
+  use ([0x57eecb]) and the pointer is at x ≥ column 200, 600 - column 42 ≤ y < 600; 2 → 5 when the
+  mouse in use leaves that strip; always 2 while pinned ([0x632808], row 55) or +0x100 is set
+  (vtable slot 6, 0x483de0; its caller not found); always 5 outside state 4. Once fully down, a
+  kind 0x10 / 0x11 object keeping the hover lets go of it (0x42dc20). Buttons (switch 0x42958f):
+  55 toggles [0x632808], 56 back to the list (0x48bcf0), 57 / 58 previous / next with a crossfade
+  (0x48f000 / 0x48f0c0 with 0). [0x57eecb], the mouse in use (0x427090): set when the pointer
+  moves or a button or the wheel is used, cleared after 0x80 frames without that ([0x57eec4]), by
+  any pad / key bit, or when the window is inactive.
+- **Event panel** (CEventInfo: ctor 0x45c130 via 0x43b1d0, update 0x45d8f0, draw 0x45cc80): the
+  pointer entering a seen event item (vt slot 6, 0x488750) makes it (0x488780; again when a
+  scroll refreshes the hovered item, 0x488735); leaving the item (0x488770 → 0x43b180) sends it to
+  state 6, where its mode-2 counter runs back (0x41dfe4: the step grows by one, then comes off)
+  and it goes. At x = the item's centre, y = its centre + 20 as the top (item y < 280) or - 20 as
+  the bottom. 340 wide from x - 170, left ≥ 10; with right > 790 the left becomes 800 + 10 - 340
+  and the right 790 (320 wide). Height 60, + text height + 5 for each of Event.dat columns 2 and 3
+  that is set (CString +0x1fc - +0xa4 + +0x1a4: rows - 1 pitches + the cell); top ≥ 10, past 590
+  the top becomes 600 + 10 - h and the bottom 590. Contents (type 0x400 CStrings, window-type entry
+  10: size group 14, field 5 = 2 → +0x1c4: each row moved by (width - glyph width - last glyph x +
+  first glyph x) / 2 at its end, 0x46c200), all at x 0 in the panel's width: column 1 in
+  interface colour 12 at y 7; the type line at y 34 — the EventType.dat row of column 0 (name, R,
+  G, B; its colour) and, when column 7 is set, "（" + the Char.dat names of columns 7-14 that are
+  set, "，" before all but column 7's, + "）"; column 2 in colour 13 at y 61; column 3 in colour 14
+  at 5 below that. Rules (the screen surface's rectangle and line, CD3DSurface vt+0x78 0x519970 /
+  vt+0x88 0x516df0; the rectangle covers [x0, x1) × [y0, y1), vertices at - 0.5): black box (7, y
+  - 1) to (w - 6, y + 2), interface colour 15 line x 8 to w - 8, at y 30, at 58 with column 2, and
+  at 2 below column 2's text with column 3. Fading: the box as CSaveInfo's (0x45da60), rules and
+  text (one texture, +0x124) at the counter's alpha with blit 0x80. マジこい！'s Event.dat sets only
+  columns 0-2 and 5; EventType.dat has 回想イベント / 終了時イベント, both white.
+- **Sound bar and play list** (button switch 0x42af13-0x42af70; list 0x64b7a0, count [0x64b7b8],
+  position [0x64b7bc] / [0x64b7c0], "at its end" when not on an entry; track [0x6322bc]). Play
+  (0x48ec00): with entries, the position goes to the first one, or to the playing track's entry
+  (0x48f360: its MusicMode.dat index, 0 for no track, -1 when not listed) when that is listed,
+  +0x314 = 0, and that entry's track (MusicMode.dat [0x64b594]) plays; without, the track again, or
+  next when there is none. Next / previous (0x48f1b0 / 0x48ed80): with entries and the position
+  on one, the next / previous entry, wrapping; otherwise the MusicMode.dat index after / before the
+  track's (0x48f360), wrapping, skipping tracks not heard (list 0x164). Stop (0x42af4a): the BGM
+  object goes at once, [0x6322bc] stays. Back to the title (0x42af70): the list emptied, then the
+  screen closes. A music item clicked (0x48c3c5): [0x6322bc] = its track; listed, play as above,
+  else the position to the end and the track plays (0x408e50, volume 100). Unmarking the entry the
+  position is on moves it to the one before, the first to the last (0x48e5a2). In music mode with
+  the position on an entry (0x489bcb), once a frame: no BGM object or its sound stopped → +0x314
+  counts, past 180 the next entry; else when the sound has reached its end once (+0x88, counted
+  at 0x52684d) and the object is not fading → 0x41c8d0 (400: 240 frames) fades it out.
+- **Character mode** (0x10000): no data in マジこい！ — CharaMode.dat, CharaModeBG.dat and the
+  CharaMode*.spm sprites (System.dat 96, 97, 108-113) are in none of its archives, and Button.dat
+  row 64 is empty, so the mode bar's ctor (0x482200, a CButton only for rows with column 3 or 5 ≥
+  0) makes no tab for it.
 
 ## Scripts
 
@@ -758,13 +826,14 @@ Measured against screenshots of the original, or not understood; each is a task:
   MESSAGE page, in the key boxes' style); the colour defaults; a slider grabbed with the keyboard (+0xec = 2: its arrows, columns 4
   and 5, 16 px out at the pulse); defaults read from System.dat columns are kept as マジこい！'s
   values in `Settings`.
-- The extras (see "Extras"): the character mode (0x10000, CharaMode.dat, CCharaModeArrow); the
-  slideshow bar (CSlideshowBar 0x4839d0, column 199 at x column 200, rows 55-59) and when it shows;
-  the event info panel on a hovered event (CEventInfo 0x45c130 via 0x43b1d0); the page fading
-  out and in again on a scroll (state 6); the CG pictures' variant cycling (+0x2c4); what the
-  sound bar's play / previous / next do with the play list (0x48ec00 / 0x48ed80 / 0x48f1b0: the
-  player plays the heard tracks in list order); the play list's numbers on the markers; the
-  system voice lines of the mode tabs; the crossfade between viewer pictures; keyboard moves.
+- The extras (see "Extras"): the page fading out and in again on a scroll (state 6); the CG
+  pictures' variant cycling (+0x2c4); the play list's numbers on the markers; whether switching
+  modes (0x48b0b0) stops the BGM (the player stops it); the system voice lines of the mode tabs; keyboard moves in the
+  list. The slideshow bar's +0x100 (who calls its slot 6). Where the bar is in the draw order
+  against the crossfade (the player draws it live over it; the crossfade's pictures are the
+  screen without it, taken when it starts). The list state (0x489d4f) does not check [0x641118]
+  but [0x632ce8] + 0xe8 (not read), so the player lets the list take input during a crossfade.
+  The event panel's line (vt+0x88) is taken to cover [x0, x1) like the rectangle.
 - Whether the D3D draw clamps an alpha of 256 with blit 0x80: 0x5177c0 builds the vertex colour
   as alpha << 24 | 0xffffff, which would make 256 transparent; the player draws 256 as opaque.
 - The save list: protected slots ([0x632608], "このデータは保護されています"); the panel when the

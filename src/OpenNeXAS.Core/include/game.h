@@ -137,6 +137,11 @@ public:
                             double opacity = 1);
     int interface_frame(int anim, int64_t ticks = 0); // the frame Interface animation `anim` shows, or -1
     bool frame_rect(int frame, double& x0, double& y0, double& x1, double& y1);
+    // A screen's own CCrossFade (draw 0x4949b0): the pictures `old_pic` and `new_pic` (each drawn
+    // once by the frontend and kept by its id while it is drawn) as the transition_blend frame at
+    // `cut` (0..256): old darkened to 256 - cut, new over it at cut. new_group_id() gives the ids.
+    int new_group_id() { return ++transition_serial_; }
+    void draw_crossfade(DrawList& list, int old_id, const DrawList& old_pic, int new_id, const DrawList& new_pic, int cut);
     // Asks with the confirmation window of `type` (see game_ui.cpp) and runs `yes` once it is
     // answered yes and gone; at once when that confirmation is switched off in the config.
     void confirm(int type, std::function<void()> yes, std::function<void()> no = nullptr);
@@ -170,8 +175,10 @@ public:
     void edit_text(double x, double y, double w, double h, const std::string& text, int max_bytes,
                    std::function<void(bool, const std::string&)> done);
     bool editing() const { return static_cast<bool>(edit_done_); }
-    void stop_bgm();
+    void stop_bgm(int fade_ms = 0);
     bool bgm_playing() { return audio_.is_playing("bgm"); }
+    // The sound object's +0x88: how often the BGM reached its end (0x52684d); -1 when none plays.
+    int bgm_loops() { return audio_.loops("bgm"); }
     void show_help(const std::string& text, double x, double y);
     void hide_help() { help_text_.clear(); }
     void status(const std::string& text);

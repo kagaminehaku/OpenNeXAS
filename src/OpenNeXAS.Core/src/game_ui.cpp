@@ -8,6 +8,8 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <map>
+#include <optional>
 
 namespace nexas {
 
@@ -23,7 +25,14 @@ struct Mode2Counter {
     void step() {
         if (t < total) t += inc, --inc;
     }
+    // Backwards (0x41dfe4): the step grows back by one, then comes off, so it retraces the steps.
+    void back() {
+        if (t > 0) ++inc, t -= inc;
+    }
     bool done() const { return t >= total; }
+    bool at_start() const { return t <= 0; } // 0x41e070
+    // value(from, to) (0x41e120): from + (to - from) × t / total, the division toward zero.
+    int value(int from, int to) const { return from + (to - from) * t / total; }
 };
 
 struct Hit {
@@ -256,6 +265,117 @@ namespace {
 // The scroll position, kept between openings like the exe's [0x632828].
 int g_save_scroll = 0;
 
+// A help-chip box (0x45dc40): System.dat columns 251-259 (top left, top, top right, left,
+// middle, right, bottom left, bottom, bottom right) at w × h, the right and bottom pieces
+// starting one middle piece in from the edge (they carry the shadow); the edges and middle
+// repeat, each copy cut at the next piece.
+void draw_help_chip(Game& game_, DrawList& list, const GameProfile& p, double x, double y, double w, double h, double opacity) {
+    int f[9];
+    for (int i = 0; i < 9; ++i) f[i] = game_.interface_frame(p.number(251 + i, 86 + i));
+    auto size = [&](int frame, double& fw, double& fh) {
+        fw = fh = 0;
+        for (const auto& piece : game_.frame_pieces(frame)) {
+            fw = std::max(fw, piece.dx + piece.dw);
+            fh = std::max(fh, piece.dy + piece.dh);
+        }
+    };
+    double lw, th, mw, mh;
+    size(f[0], lw, th);
+    size(f[4], mw, mh);
+    if (mw <= 0 || mh <= 0) return;
+    double right = x + w - mw, bottom = y + h - mh;
+    auto tile = [&](int frame, double fx, double fy, double cx0, double cy0, double cx1, double cy1) {
+        size_t first = list.items.size();
+        game_.draw_frame(list, frame, fx, fy, opacity);
+        for (size_t i = first; i < list.items.size(); ++i) {
+            DrawItem& it = list.items[i];
+            it.clip_x = static_cast<float>(cx0);
+            it.clip_y = static_cast<float>(cy0);
+            it.clip_w = static_cast<float>(cx1 - cx0);
+            it.clip_h = static_cast<float>(cy1 - cy0);
+        }
+    };
+    for (double ty = y + th; ty < bottom; ty += mh)
+        for (double tx = x + lw; tx < right; tx += mw) tile(f[4], tx, ty, x + lw, y + th, right, bottom);
+    for (double tx = x + lw; tx < right; tx += mw) {
+        tile(f[1], tx, y, x + lw, y, right, y + th);
+        tile(f[7], tx, bottom, x + lw, bottom, right, H);
+    }
+    for (double ty = y + th; ty < bottom; ty += mh) {
+        tile(f[3], x, ty, x, y + th, x + lw, bottom);
+        tile(f[5], right, ty, right, y + th, W, bottom);
+    }
+    game_.draw_frame(list, f[0], x, y, opacity);
+    game_.draw_frame(list, f[2], right, y, opacity);
+    game_.draw_frame(list, f[6], x, bottom, opacity);
+    game_.draw_frame(list, f[8], right, bottom, opacity);
+}
+
+// The box of the info panels (CSaveInfo, CEventInfo) as their draw's first step (0x45da60) puts
+// it: the help chip (made once as a texture of w × h by 0x45dc40) at its place while shown; while
+// fading in or out (states 3 / 6) stretched about the centre (cx, cy) to cx ± w × s / 512, cy ±
+// h × s / 512 (toward zero), s = the panel's counter's value from 0x120 to 0x100, at its alpha.
+void draw_info_chip(Game& g, DrawList& list, const GameProfile& p, int cx, int cy, int w, int h, int s, double alpha) {
+    int left = cx - w / 2, top = cy - h / 2;
+    size_t first = list.items.size();
+    draw_help_chip(g, list, p, left, top, w, h, alpha);
+    if (s == 256 || w <= 0 || h <= 0) return;
+    double l = cx - w * s / 512, r = cx + w * s / 512, t = cy - h * s / 512, b = cy + h * s / 512;
+    double kx = (r - l) / w, ky = (b - t) / h;
+    for (size_t i = first; i < list.items.size(); ++i) {
+        DrawItem& it = list.items[i];
+        it.x = static_cast<float>(l + (it.x - left) * kx);
+        it.y = static_cast<float>(t + (it.y - top) * ky);
+        it.w = static_cast<float>(it.w * kx);
+        it.h = static_cast<float>(it.h * ky);
+        if (it.clip_w > 0) {
+            it.clip_x = static_cast<float>(l + (it.clip_x - left) * kx);
+            it.clip_y = static_cast<float>(t + (it.clip_y - top) * ky);
+            it.clip_w = static_cast<float>(it.clip_w * kx);
+            it.clip_h = static_cast<float>(it.clip_h * ky);
+        }
+    }
+}
+
+// The text of the extras' event panel: type 0x400, window-type table entry 10 (0x57d288): size
+// group 14 (columns 480-483), wrapped at the panel's width.
+TextStyle extras_text_style(const GameProfile& p, uint32_t rgb, int width) {
+    TextStyle s;
+    s.char_width = p.number(480, 16);
+    s.font_size = p.number(481, 21);
+    s.row_pitch = s.font_size + p.number(483, 0);
+    s.max_row_width = width;
+    s.top = s.bottom = 0xFF000000u | rgb;
+    s.gradient = false;
+    s.outline = 0;
+    return s;
+}
+
+// A text whose rows are each centred in `width` (CString +0x1c4, set by entry field 5 = 2; the
+// row's glyphs moved at each row end by (width - glyph width - last glyph's x + first glyph's x) /
+// 2, toward zero, 0x46c200).
+void draw_centred_rows(DrawList& list, const std::string& utf8, const TextStyle& style, double x, double y, int width,
+                       double opacity) {
+    auto runs = layout_text(utf8_to_utf32(utf8), {}, style);
+    std::map<int, std::pair<double, double>> rows; // row → first and last glyph x
+    for (const auto& r : runs) {
+        double gx = r.x;
+        for (char32_t c : r.text) {
+            auto it = rows.find(r.row);
+            if (it == rows.end()) rows[r.row] = {gx, gx};
+            else it->second.second = gx;
+            gx += c < 0x100 || (c >= 0xFF61 && c <= 0xFF9F) ? r.w / 2 : r.w;
+        }
+    }
+    TextStyle one = style;
+    one.max_row_width = 1e9;
+    for (const auto& r : runs) {
+        const auto& row = rows[r.row];
+        double offset = std::trunc((width - style.char_width - row.second + row.first) / 2);
+        draw_text(list, utf32_to_utf8(r.text), one, x + r.x + offset, y + r.y, opacity);
+    }
+}
+
 class SaveScreen : public HitScreen {
 public:
     SaveScreen(Game& game, bool save)
@@ -484,8 +604,10 @@ private:
         }
         if (hover < 0) return;
         int n = BarFrames, k = static_cast<int>(std::min<int64_t>(n, frame - panel_frame_));
-        double alpha = static_cast<double>(256 * (k * n - k * (k - 1) / 2) / (n * (n + 1) / 2)) / 256;
+        int pos = k * n - k * (k - 1) / 2, total = n * (n + 1) / 2;
+        double alpha = static_cast<double>(256 * pos / total) / 256;
         if (alpha <= 0) return;
+        int scale = 0x120 + (0x100 - 0x120) * pos / total; // the box's stretch (0x45da60)
 
         int row = g_save_scroll + hover, slot = slot_of(row);
         Json info = engine.save_info(slot);
@@ -498,7 +620,8 @@ private:
             top = item_y + std::trunc((50 - h) / 2);
         }
         top = std::max(8.0, std::min(top, H - 8 - h));
-        draw_chip(list, p, left, top, w, h, alpha);
+        draw_info_chip(game_, list, p, static_cast<int>(left + w / 2), static_cast<int>(top + h / 2), static_cast<int>(w),
+                       static_cast<int>(h), scale, alpha);
 
         double tw = p.number(38, 133), th = p.number(39, 100);
         std::string thumb = game_.thumbnail_path(slot);
@@ -527,52 +650,6 @@ private:
         draw_text(list, info["Summary"].as_string(), comment, left + 150, top + 21 + Game::GlyphTop, alpha);
         TextStyle date = group_style(p, 14, ui_colour(p, 8));
         draw_text(list, format_time(info["Time"].as_string()), date, left + 145, top + 81 + Game::GlyphTop, alpha);
-    }
-
-    // A help-chip box (0x45dc40): System.dat columns 251-259 (top left, top, top right, left,
-    // middle, right, bottom left, bottom, bottom right) at w × h, the right and bottom pieces
-    // starting one middle piece in from the edge (they carry the shadow); the edges and middle
-    // repeat, each copy cut at the next piece.
-    void draw_chip(DrawList& list, const GameProfile& p, double x, double y, double w, double h, double opacity) {
-        int f[9];
-        for (int i = 0; i < 9; ++i) f[i] = game_.interface_frame(p.number(251 + i, 86 + i));
-        auto size = [&](int frame, double& fw, double& fh) {
-            fw = fh = 0;
-            for (const auto& piece : game_.frame_pieces(frame)) {
-                fw = std::max(fw, piece.dx + piece.dw);
-                fh = std::max(fh, piece.dy + piece.dh);
-            }
-        };
-        double lw, th, mw, mh;
-        size(f[0], lw, th);
-        size(f[4], mw, mh);
-        if (mw <= 0 || mh <= 0) return;
-        double right = x + w - mw, bottom = y + h - mh;
-        auto tile = [&](int frame, double fx, double fy, double cx0, double cy0, double cx1, double cy1) {
-            size_t first = list.items.size();
-            game_.draw_frame(list, frame, fx, fy, opacity);
-            for (size_t i = first; i < list.items.size(); ++i) {
-                DrawItem& it = list.items[i];
-                it.clip_x = static_cast<float>(cx0);
-                it.clip_y = static_cast<float>(cy0);
-                it.clip_w = static_cast<float>(cx1 - cx0);
-                it.clip_h = static_cast<float>(cy1 - cy0);
-            }
-        };
-        for (double ty = y + th; ty < bottom; ty += mh)
-            for (double tx = x + lw; tx < right; tx += mw) tile(f[4], tx, ty, x + lw, y + th, right, bottom);
-        for (double tx = x + lw; tx < right; tx += mw) {
-            tile(f[1], tx, y, x + lw, y, right, y + th);
-            tile(f[7], tx, bottom, x + lw, bottom, right, H);
-        }
-        for (double ty = y + th; ty < bottom; ty += mh) {
-            tile(f[3], x, ty, x, y + th, x + lw, bottom);
-            tile(f[5], right, ty, right, y + th, W, bottom);
-        }
-        game_.draw_frame(list, f[0], x, y, opacity);
-        game_.draw_frame(list, f[2], right, y, opacity);
-        game_.draw_frame(list, f[6], x, bottom, opacity);
-        game_.draw_frame(list, f[8], right, bottom, opacity);
     }
 
     // The slot a row shows: rows 0-98 are slots 1-99, rows 99-118 the autosaves (slots 100-119 here).
@@ -940,10 +1017,28 @@ private:
     void stop_music();
     void play_music(int bgm);
     void sound_button(int k);
-    // CG viewer ([0x632cec] = 0x20000, 0x48eac0): the pictures one at a time, full screen.
+    int music_entry(int bgm) const;
+    void play_listed();
+    void move_music(int d);
+    // CG viewer ([0x632cec] = 0x20000, CExtraMode state 4, 0x48a80d): the pictures one at a time.
     void draw_viewer(DrawList& list, int64_t frame);
     void viewer_pointer(int type, double x, double y, int button);
-    void viewer_step(int d);
+    void open_viewer(std::vector<int> pictures);
+    void close_viewer();               // 0x48bcf0
+    void viewer_show(int index, bool fade); // 0x48eac0
+    void viewer_advance();             // a click, A, the slideshow: the next, after the last back
+    void viewer_move(int d, bool fade); // 0x48f000 / 0x48f0c0: previous / next, none past the ends
+    // The list (state 2) or the viewer, as the screen shows it; a capture of it for a crossfade.
+    void draw_list(DrawList& list, int64_t frame);
+    void draw_content(DrawList& list, int64_t frame);
+    void begin_fade(DrawList old_pic);
+    // The slideshow bar (CSlideshowBar 0x4839d0, update 0x483c20).
+    void step_slideshow_bar();
+    void draw_slideshow_bar(DrawList& list);
+    double slideshow_bar_y() const;
+    int slideshow_control_at(double x, double y) const;
+    void slideshow_button(int k);
+    void drag_speed(double x);
     std::string help_at(double x, double y);
 
     int mode_, allowed_;
@@ -957,11 +1052,50 @@ private:
     ExeButton sound_buttons_[6], mode_buttons_[Modes], show_buttons_[5];
     bool hide_ = false;        // row 49: the items and bars hidden
     int playing_bgm_ = -1;     // [0x6322bc]: the track played from here
+    // The play list in music mode: frames without a sounding BGM (+0x314) and whether the
+    // track has been sent fading out after its first loop (the BGM object's state 5).
+    int track_gap_ = 0;
+    bool bgm_fading_ = false;
     // CG viewer
     std::vector<int> viewer_;
     int viewer_index_ = 0;
     int64_t viewer_frame_ = 0; // auto advance: frames since the picture showed (+0x310)
     double mx_ = 0, my_ = 0;
+    // The crossfade the viewer starts (0x432100 (20) → CCrossFade 0x494730): the screen before and
+    // after, its counter t of n frames. While it runs ([0x641118] set) the viewer takes no input
+    // and its slideshow does not count (0x48a80d); the list's state (0x489d4f) does not check it.
+    struct Fade {
+        int old_id = 0, new_id = 0;
+        DrawList old_pic, new_pic;
+        int t = 0, n = 1;
+    };
+    std::optional<Fade> fade_;
+    // The slideshow bar: its slide counter (+0x74, 0..FadeFrames), shown (+0x90 2) or not (5, as
+    // made), the control under the pointer (0-3 rows 55-58, 4 the slider row 59; the hovered
+    // object [0x632ce8] + 0x24), and the slider being dragged.
+    int ss_t_ = 0;
+    bool ss_shown_ = false;
+    int ss_hover_ = -1;
+    bool ss_drag_ = false;
+    // The mouse in use ([0x57eecb], 0x427090): set by a pointer move, click or wheel; cleared by a
+    // key, or after 128 frames without one ([0x57eec4]).
+    bool mouse_used_ = false;
+    int mouse_idle_ = 0;
+    // Event panels (CEventInfo 0x45c130, made by 0x43b1d0): the one for the hovered event last,
+    // the ones let go before it fading out.
+    struct EventPanel {
+        int left = 0, top = 0, right = 0, bottom = 0; // +0x114 / +0x118 / +0x11c / +0x120
+        int sep = -1, sep2 = -1, text2_y = 0;          // +0x148 / +0x14c: rules under the lines
+        Json info;
+        Mode2Counter fade;
+        bool closing = false;                          // state 6
+    };
+    std::vector<EventPanel> panels_;
+    int panel_entry_ = -1; // the event entry whose panel is shown ([0x64113c])
+    void hover_panel(int hit);
+    void open_panel(int item);
+    void close_panel();
+    void draw_panel(DrawList& list, const EventPanel& panel);
 };
 
 int ExtrasScreen::count() const {
@@ -1021,6 +1155,12 @@ void ExtrasScreen::build() {
             break;
         }
     }
+    // A scroll refreshes the items (0x4886c5): the one under the pointer shows its new event's
+    // panel when that one is seen (0x488735 → 0x488780); otherwise the old panel stays.
+    if (mode_ == 3 && panel_entry_ >= 0) {
+        int hit = item_at(mx_, my_);
+        if (hit >= 0 && items_[hit].seen && items_[hit].entry != panel_entry_) open_panel(hit);
+    }
 }
 
 double ExtrasScreen::bar_c(int64_t frame) const {
@@ -1045,12 +1185,36 @@ void ExtrasScreen::step(int64_t frame) {
         for (auto& b : sound_buttons_) b.step();
         for (auto& b : mode_buttons_) b.step();
         for (auto& b : show_buttons_) b.step();
-        if (!viewer_.empty()) {
-            // Slideshow speed (row 59, [0x632988], 0..32, 0 = off): the next picture after
-            // (35 - speed) × 10 frames (0x48a959).
+        if (mouse_used_ && ++mouse_idle_ >= 0x80) mouse_used_ = false;
+        step_slideshow_bar();
+        if (fade_ && ++fade_->t >= fade_->n) fade_.reset();
+        // Music mode with the play list on an entry (0x489bcb): a track that has reached its end
+        // once fades out over 400 / 100 s (0x41c8d0: 240 frames); with no BGM sounding, after
+        // 180 frames the next entry (0x48f1b0).
+        if (mode_ == 1 && viewer_.empty() && !extras::g_list.empty() && extras::g_list_pos >= 0) {
+            if (!game_.bgm_playing()) {
+                if (++track_gap_ > 180) {
+                    move_music(1);
+                    track_gap_ = 0;
+                }
+            } else if (game_.bgm_loops() > 0 && !bgm_fading_) {
+                game_.stop_bgm(4000);
+                bgm_fading_ = true;
+            }
+        }
+        // The event panels (0x45d8f0): state 3 counts up to 2; state 6 counts back, then the panel goes.
+        for (auto& panel : panels_) panel.closing ? panel.fade.back() : panel.fade.step();
+        panels_.erase(std::remove_if(panels_.begin(), panels_.end(),
+                                     [](const EventPanel& e) { return e.closing && e.fade.at_start(); }),
+                      panels_.end());
+        if (!viewer_.empty() && !fade_) {
+            // Slideshow speed (row 59, [0x632988], 0..32, 0 = off): +0x310 counts while nothing is
+            // under the pointer; past (35 - speed) × 10 frames the next picture, after the last
+            // back to the list without a sound (0x48a959).
             const auto& sliders = game_.settings().sliders;
             int speed = sliders.count(59) ? static_cast<int>(std::lround(sliders.at(59) * 32)) : 0; // 0 at 0x408125
-            if (speed > 0 && ++viewer_frame_ > (35 - speed) * 10) viewer_step(1);
+            if (speed > 0 && ss_hover_ < 0) ++viewer_frame_;
+            if (viewer_frame_ > (35 - speed) * 10) viewer_advance();
         }
     }
     if (built_scroll_ != extras::g_scroll[mode_]) build();
@@ -1157,12 +1321,21 @@ void ExtrasScreen::draw_item(DrawList& list, const Item& it, double x, double y,
 void ExtrasScreen::draw(DrawList& list) {
     int64_t frame = game_.now() * 60 / 1000;
     step(frame);
+    // A crossfade draws only its two pictures until it ends; the slideshow bar is drawn live over
+    // it (where the exe's bar is in the draw order against the transition is not read).
+    if (fade_) game_.draw_crossfade(list, fade_->old_id, fade_->old_pic, fade_->new_id, fade_->new_pic, 256 * fade_->t / fade_->n);
+    else draw_content(list, frame);
+    draw_slideshow_bar(list);
+}
+
+void ExtrasScreen::draw_content(DrawList& list, int64_t frame) {
+    if (!viewer_.empty()) draw_viewer(list, frame);
+    else draw_list(list, frame);
+}
+
+void ExtrasScreen::draw_list(DrawList& list, int64_t frame) {
     const GameProfile& p = game_.profile();
     Engine& e = game_.engine();
-    if (!viewer_.empty()) {
-        draw_viewer(list, frame);
-        return;
-    }
     // The mode's background (0x48f3b0: Visual.dat row from System.dat 264-267).
     auto bg = e.background(p.number(264 + mode_, 0), ImageEffect{});
     if (bg.image.valid()) game_.draw_texture(list, {bg.image.archive, bg.image.file, false, {}}, 0, 0, W, H);
@@ -1211,6 +1384,108 @@ void ExtrasScreen::draw(DrawList& list) {
             if (!d.is_null()) sound_buttons_[k].draw(game_, list, sx + d["X"].as_double(), sy + d["Y"].as_double(), true, static_cast<int>(256 * c));
         }
     }
+    for (const auto& panel : panels_) draw_panel(list, panel);
+}
+
+// --- The event panel (CEventInfo: ctor 0x45c130, update 0x45d8f0, draw 0x45cc80) ---
+
+// The pointer over item `hit` of the event list (-1: none). Entering a seen item (vt slot 6,
+// 0x488750 → 0x488780) shows its panel; leaving one (0x488770 → 0x43b180) lets the panel go.
+void ExtrasScreen::hover_panel(int hit) {
+    int entry = mode_ == 3 && hit >= 0 ? items_[hit].entry : -1;
+    if (entry == panel_entry_) return;
+    close_panel();
+    if (entry >= 0 && items_[hit].seen) open_panel(hit);
+}
+
+// 0x43b180: the shown panel to state 6 (0x45dc10), where its counter runs back and it goes.
+void ExtrasScreen::close_panel() {
+    for (auto& panel : panels_) panel.closing = true;
+    panel_entry_ = -1;
+}
+
+// 0x488780 → 0x43b1d0 → 0x45c130. The item's centre x and, for an item above y 280, its centre y
+// + 20 as the panel's top, else its centre y - 20 as its bottom. The panel is 340 wide from that x
+// - 170, at least 10 from the left; past 790 on the right it becomes 470-790 (the exe moves the
+// left edge to 800 + 10 - 340 and keeps the right one at 790, so it is 320 wide then). It is 60
+// high plus, for each of Event.dat columns 2 and 3 that is set, the text's height + 5; at least
+// 10 from the top, and past 590 at the bottom it becomes 610 - height to 590 (again 20 shorter).
+// Inside (type 0x400 texts: size group 14, each row centred in the width; 0x46c200): the name
+// (column 1, interface colour 12) at y 7, the type line (the EventType.dat colour) at y 34, column
+// 2 (colour 13) at y 61 and column 3 (colour 14) 5 below it; a rule at y 30, and one at 58 / 3
+// above column 3's text when they are set.
+void ExtrasScreen::open_panel(int item) {
+    const GameProfile& p = game_.profile();
+    Json info = game_.engine().event_info(items_[item].entry < static_cast<int>(event_.size()) ? event_[items_[item].entry] : -1);
+    if (info.is_null()) return;
+    extras::Page pg = extras::page_of(p, mode_);
+    double x0, y0, x1, y1;
+    if (!game_.frame_rect(box_frame(), x0, y0, x1, y1)) return;
+    int bw = static_cast<int>(x1 - x0), bh = static_cast<int>(y1 - y0);
+    int ix = pg.x + (item % pg.cols) * pg.dx, iy = pg.y + (item / pg.cols) * pg.dy;
+    int cx = ix + bw / 2;
+    bool above = iy >= 0x118;
+    int py = above ? iy + bh / 2 - 20 : iy + bh / 2 + 20;
+
+    EventPanel panel;
+    panel.info = info;
+    panel.left = std::max(10, cx - 170);
+    panel.right = panel.left + 340;
+    if (panel.right > static_cast<int>(W) - 10) panel.left = static_cast<int>(W) + 10 - 340, panel.right = static_cast<int>(W) - 10;
+    int w = panel.right - panel.left;
+    TextStyle s = extras_text_style(p, 0, w);
+    auto text_height = [&](const std::string& text) {
+        int rows = text_rows(utf8_to_utf32(text), {}, s);
+        return static_cast<int>((rows - 1) * s.row_pitch + s.font_size); // +0x1fc - +0xa4 + +0x1a4
+    };
+    int h = 60, y = 56;
+    std::string text = info["Text"].as_string(), text2 = info["Text2"].as_string();
+    if (!text.empty()) {
+        int th = text_height(text);
+        h += th + 5;
+        panel.sep = 58;
+        y = th + 61;
+    }
+    if (!text2.empty()) {
+        h += text_height(text2) + 5;
+        panel.sep2 = y + 2;
+        panel.text2_y = y + 5;
+    }
+    panel.top = std::max(10, py - (above ? h : 0));
+    panel.bottom = panel.top + h;
+    if (panel.bottom > static_cast<int>(H) - 10) panel.top = static_cast<int>(H) + 10 - h, panel.bottom = static_cast<int>(H) - 10;
+    panel.fade.start();
+    close_panel();
+    panels_.push_back(std::move(panel));
+    panel_entry_ = items_[item].entry;
+}
+
+void ExtrasScreen::draw_panel(DrawList& list, const EventPanel& panel) {
+    const GameProfile& p = game_.profile();
+    int w = panel.right - panel.left, h = panel.bottom - panel.top;
+    bool shown = !panel.closing && panel.fade.done(); // state 2
+    double alpha = shown ? 1 : panel.fade.value(0, 256) / 256.0;
+    draw_info_chip(game_, list, p, (panel.left + panel.right) / 2, (panel.top + panel.bottom) / 2, w, h,
+                   shown ? 256 : panel.fade.value(0x120, 0x100), alpha);
+    // The rules: a black box from (7, y - 1) to (w - 6, y + 2) and a line of interface colour 15
+    // from x 8 to w - 8 (the screen surface's rectangle and line, CD3DSurface vt+0x78 / +0x88:
+    // the rectangle covers [x0, x1) × [y0, y1); the line is taken the same way, one row high).
+    uint32_t a = static_cast<uint32_t>(std::lround(std::min(alpha * 256, 255.0))) << 24;
+    auto rule = [&](int y) {
+        game_.fill(list, panel.left + 7, panel.top + y - 1, w - 13, 3, a);
+        game_.fill(list, panel.left + 8, panel.top + y, w - 16, 1, a | ui_colour(p, 15));
+    };
+    rule(30);
+    if (panel.sep >= 0) rule(panel.sep);
+    if (panel.sep2 >= 0) rule(panel.sep2);
+    auto text = [&](const std::string& t, uint32_t rgb, int y) {
+        if (t.empty()) return;
+        draw_centred_rows(list, t, extras_text_style(p, rgb, w), panel.left, panel.top + y + Game::GlyphTop, w, alpha);
+    };
+    text(panel.info["Name"].as_string(), ui_colour(p, 12), 7);
+    text(panel.info["Type"].as_string(), static_cast<uint32_t>(panel.info["TypeColour"].as_int(0xffffff)), 34);
+    text(panel.info["Text"].as_string(), ui_colour(p, 13), 61);
+    text(panel.info["Text2"].as_string(), ui_colour(p, 14), panel.text2_y);
 }
 
 int ExtrasScreen::item_at(double px, double py) {
@@ -1256,6 +1531,7 @@ std::string ExtrasScreen::help_at(double x, double y) {
 
 void ExtrasScreen::pointer(int type, double x, double y, int button) {
     mx_ = x, my_ = y;
+    mouse_used_ = true, mouse_idle_ = 0;
     if (!viewer_.empty()) {
         viewer_pointer(type, x, y, button);
         return;
@@ -1263,6 +1539,7 @@ void ExtrasScreen::pointer(int type, double x, double y, int button) {
     if (type == 0) {
         if (bar_->drag(y)) return;
         int hit = hide_ ? -1 : item_at(x, y);
+        hover_panel(hit);
         for (int i = 0; i < static_cast<int>(items_.size()); ++i) items_[i].hovered = i == hit;
         game_.show_help(help_at(x, y), x, y);
         return;
@@ -1271,9 +1548,9 @@ void ExtrasScreen::pointer(int type, double x, double y, int button) {
         bar_->release();
         return;
     }
-    if (button == 1) { // right: stop the music played from here, else close (SE 2)
+    if (button == 1) { // right / B (0x48a763): empty the play list (0x48e790) when it has entries, else close; SE 2
         game_.play_system_se(2);
-        if (game_.bgm_playing() && playing_bgm_ >= 0) stop_music();
+        if (!extras::g_list.empty()) extras::g_list.clear(), extras::g_list_mode = -1, extras::g_list_pos = -1;
         else close();
         return;
     }
@@ -1301,14 +1578,39 @@ void ExtrasScreen::pointer(int type, double x, double y, int button) {
 }
 
 void ExtrasScreen::wheel(double dy) {
+    mouse_used_ = true, mouse_idle_ = 0;
     if (!viewer_.empty()) {
-        viewer_step(dy > 0 ? -1 : 1);
+        // [0x57ef18] > 0 the previous picture, < 0 the next, without a crossfade (0x48a90e).
+        if (!fade_) viewer_move(dy > 0 ? -1 : 1, false);
         return;
     }
     bar_->wheel(dy);
 }
 
 bool ExtrasScreen::key(const std::string& name) {
+    mouse_used_ = false; // a key leaves mouse mode (0x4270d3)
+    if (!viewer_.empty()) {
+        // The pad bits of [0x57ef10] (0x524e30): 0x100 A (the A key, Return by default), 0x200 B
+        // (the B key; Escape here as everywhere in the player), 0x40 left, 4 right. A and the
+        // arrows only while no control is under the pointer.
+        const Settings& s = game_.settings();
+        bool a = name == s.key(Settings::KeyA), b = name == "Escape" || name == s.key(Settings::KeyB);
+        if (fade_) return a || b || name == "Left" || name == "Right";
+        if (a && ss_hover_ < 0) {
+            game_.play_system_se(1);
+            viewer_advance();
+        } else if (b) {
+            close_viewer();
+            game_.play_system_se(2);
+        } else if (name == "Left" && ss_hover_ < 0) {
+            viewer_move(-1, false);
+        } else if (name == "Right" && ss_hover_ < 0) {
+            viewer_move(1, false);
+        } else {
+            return false;
+        }
+        return true;
+    }
     if (name == "Escape") {
         pointer(1, mx_, my_, 1);
         return true;
@@ -1330,10 +1632,20 @@ void ExtrasScreen::mark(Item& it) {
         locked();
         return;
     }
-    if (extras::g_list_mode != mode_) extras::g_list.clear(), extras::g_list_mode = mode_;
+    if (extras::g_list_mode != mode_) extras::g_list.clear(), extras::g_list_mode = mode_, extras::g_list_pos = -1;
     auto at = std::find(extras::g_list.begin(), extras::g_list.end(), it.entry);
-    if (at != extras::g_list.end()) extras::g_list.erase(at);
-    else extras::g_list.push_back(it.entry);
+    if (at != extras::g_list.end()) {
+        // Taking out the entry the list position is on moves the position to the one before it,
+        // from the first to the last (0x48e5a2).
+        int k = static_cast<int>(at - extras::g_list.begin()), n = static_cast<int>(extras::g_list.size());
+        int& pos = extras::g_list_pos;
+        if (pos == k) pos = k == 0 ? n - 1 : k - 1;
+        extras::g_list.erase(at);
+        if (pos > k) --pos;
+        if (extras::g_list.empty()) pos = -1;
+    } else {
+        extras::g_list.push_back(it.entry);
+    }
     game_.play_system_se(1);
 }
 
@@ -1348,21 +1660,27 @@ void ExtrasScreen::open(Item& it) {
     switch (mode_) {
     case 0: {
         // The CG viewer: this CG's seen pictures, or those of every listed CG in list order.
-        viewer_.clear();
+        std::vector<int> pictures;
         if (listed) {
             for (int entry : extras::g_list)
                 if (entry >= 0 && entry < static_cast<int>(cg_.size()))
-                    for (int v : cg_[entry]) if (v >= 0 && game_.engine().global_list(0x162, v)) viewer_.push_back(v);
+                    for (int v : cg_[entry]) if (v >= 0 && game_.engine().global_list(0x162, v)) pictures.push_back(v);
         } else {
-            viewer_ = it.visuals;
+            pictures = it.visuals;
         }
-        viewer_index_ = 0;
-        viewer_frame_ = 0;
-        game_.hide_help();
+        open_viewer(std::move(pictures));
         break;
     }
     case 1:
-        play_music(it.bgm);
+        // 0x48c3c5: the track becomes [0x6322bc]; listed, the list plays on from it (0x48ec00),
+        // else the list position goes to its end and the track plays.
+        playing_bgm_ = it.bgm;
+        if (listed) {
+            sound_button(2);
+        } else {
+            extras::g_list_pos = -1;
+            play_music(it.bgm);
+        }
         break;
     default:
         // 回想 / event ([0x57a754] / [0x57a758], [0x57ee4a] = 1): run once the screen is gone; a
@@ -1379,37 +1697,91 @@ void ExtrasScreen::open(Item& it) {
 void ExtrasScreen::play_music(int bgm) {
     if (bgm < 0) return;
     playing_bgm_ = bgm;
+    bgm_fading_ = false;
     game_.play_bgm_row(bgm);
 }
 
+// Row 53 (0x42af4a): the BGM object goes at once; the track ([0x6322bc]) is kept, so play starts
+// it again.
 void ExtrasScreen::stop_music() {
-    playing_bgm_ = -1;
     game_.stop_bgm();
+}
+
+// 0x48f360: the MusicMode.dat entry of a track: 0 for no track (bgm < 0), -1 when not listed.
+int ExtrasScreen::music_entry(int bgm) const {
+    if (music_.empty()) return -1;
+    if (bgm < 0) return 0;
+    auto at = std::find(music_.begin(), music_.end(), bgm);
+    return at == music_.end() ? -1 : static_cast<int>(at - music_.begin());
+}
+
+// The play list's entry at the list position as a track (MusicMode.dat[entry], [0x64b594]).
+void ExtrasScreen::play_listed() {
+    int pos = extras::g_list_pos;
+    if (pos < 0 || pos >= static_cast<int>(extras::g_list.size())) return;
+    int entry = extras::g_list[pos];
+    if (entry >= 0 && entry < static_cast<int>(music_.size())) play_music(music_[entry]);
+}
+
+// Previous (d -1, 0x48ed80) / next (d 1, 0x48f1b0). With a play list whose position is on an
+// entry ([0x64b7bc] not at its end): the list's previous / next entry, wrapping. Otherwise the
+// MusicMode.dat entry before / after the track's (0x48f360), wrapping, skipping tracks not heard
+// (list 0x164).
+void ExtrasScreen::move_music(int d) {
+    int n = static_cast<int>(extras::g_list.size());
+    if (n > 0 && extras::g_list_pos >= 0 && extras::g_list_pos < n) {
+        extras::g_list_pos = (extras::g_list_pos + d + n) % n;
+        play_listed();
+        return;
+    }
+    int count = static_cast<int>(music_.size());
+    bool any = false;
+    for (int b : music_) any = any || (b >= 0 && game_.engine().global_list(0x164, b) != 0);
+    if (!any) return; // the exe would search for ever
+    int i = music_entry(playing_bgm_);
+    do {
+        i += d;
+        if (i < 0) i = count - 1;
+        if (i >= count) i = 0;
+    } while (music_[i] < 0 || game_.engine().global_list(0x164, music_[i]) == 0);
+    play_music(music_[i]);
 }
 
 // The sound bar's buttons (the button switch, 0x42af13-0x42af70).
 void ExtrasScreen::sound_button(int k) {
-    // The heard tracks of the music list, for previous / next.
-    std::vector<int> heard;
-    for (int b : music_)
-        if (b >= 0 && game_.engine().global_list(0x164, b)) heard.push_back(b);
-    auto move = [&](int d) {
-        if (heard.empty()) return;
-        auto at = std::find(heard.begin(), heard.end(), playing_bgm_);
-        int i = at == heard.end() ? 0 : static_cast<int>((at - heard.begin() + d + heard.size()) % heard.size());
-        play_music(heard[i]);
-    };
     switch (k) {
-    case 0: hide_ = true; game_.hide_help(); break; // row 49: hide the items and bars
-    case 1: move(-1); break;                        // 50: previous track
-    case 2: play_music(playing_bgm_ >= 0 ? playing_bgm_ : heard.empty() ? -1 : heard[0]); break; // 51
-    case 3: move(1); break;                         // 52: next track
-    case 4: stop_music(); break;                    // 53: stop
-    case 5: stop_music(); close(); break;           // 54: back to the title
+    case 0: hide_ = true; game_.hide_help(); break; // row 49: hide the items and bars (CExtraMode vt+0x10)
+    case 1: move_music(-1); break;                  // 50
+    case 2: {                                       // 51, 0x48ec00
+        // With a play list: from its first entry, or from the playing track's entry when that is
+        // listed; the track gap counter (+0x314) starts again. Without one: the track again, or
+        // the next one when there is none.
+        if (!extras::g_list.empty()) {
+            extras::g_list_pos = 0;
+            if (playing_bgm_ >= 0) {
+                auto at = std::find(extras::g_list.begin(), extras::g_list.end(), music_entry(playing_bgm_));
+                if (at != extras::g_list.end()) extras::g_list_pos = static_cast<int>(at - extras::g_list.begin());
+            }
+            track_gap_ = 0;
+            play_listed();
+        } else if (playing_bgm_ >= 0) {
+            play_music(playing_bgm_);
+        } else {
+            move_music(1);
+        }
+        break;
+    }
+    case 3: move_music(1); break;                   // 52
+    case 4: stop_music(); break;                    // 53
+    case 5:                                         // 54: the play list emptied (0x48e790), then closed
+        extras::g_list.clear(), extras::g_list_mode = -1, extras::g_list_pos = -1;
+        close();
+        break;
     }
 }
 
 void ExtrasScreen::switch_mode(int mode) {
+    close_panel();
     extras::g_list.clear();
     extras::g_list_mode = -1;
     stop_music();
@@ -1419,26 +1791,213 @@ void ExtrasScreen::switch_mode(int mode) {
     build();
 }
 
-void ExtrasScreen::viewer_step(int d) {
-    viewer_frame_ = 0;
-    int next = viewer_index_ + d;
-    if (next < 0) next = 0;
-    if (next >= static_cast<int>(viewer_.size())) {
-        viewer_.clear(); // after the last picture: back to the list (0x48bcf0)
-        return;
-    }
-    viewer_index_ = next;
+// The crossfade between what was on the screen (`old_pic`, taken before the change) and what is
+// now: CCrossFade with time 20, which its ctor (0x494730) makes 20 × 3 / 5 × (32 - [0x632abc]) / 16
+// frames at the screen-effect speed, counted linearly.
+void ExtrasScreen::begin_fade(DrawList old_pic) {
+    Fade f;
+    f.old_id = game_.new_group_id();
+    f.new_id = game_.new_group_id();
+    f.old_pic = std::move(old_pic);
+    draw_content(f.new_pic, game_.now() * 60 / 1000);
+    f.n = std::max(1, 20 * 3 / 5 * (32 - game_.settings().effect_speed(Settings::ScreenEffectRow)) / 16);
+    fade_ = std::move(f);
 }
 
+// A seen CG picked (0x48bfa0): the items hide (vt+0x10, state 9), the mode and sound bars slide
+// out (vt+8, state 5), the title and scroll bars go, and the first picture shows with a crossfade
+// from the list (0x48eac0 with 0); CExtraMode state 4.
+void ExtrasScreen::open_viewer(std::vector<int> pictures) {
+    if (pictures.empty()) return;
+    close_panel();
+    int64_t frame = game_.now() * 60 / 1000;
+    DrawList old;
+    draw_content(old, frame);
+    viewer_ = std::move(pictures);
+    viewer_index_ = 0;
+    viewer_frame_ = 0;
+    game_.hide_help();
+    begin_fade(std::move(old));
+}
+
+// 0x48bcf0: back to the CG list ([0x632cec] = 0x1000, state 5): the title bar and the scroll bar
+// made again, the mode and sound bars sliding back in (state 2), the items shown again (vt+0xc:
+// state 3, their fade long over, so at once), with a crossfade from the picture (0x432100 (20)).
+void ExtrasScreen::close_viewer() {
+    int64_t frame = game_.now() * 60 / 1000;
+    DrawList old;
+    draw_content(old, frame);
+    viewer_.clear();
+    ss_drag_ = false;
+    opened_frame_ = frame; // the bars from the start of their slide (they slid out in the viewer)
+    begin_fade(std::move(old));
+}
+
+// 0x48eac0: picture `index` as the background (0x431810), offset for the pointer; with fade 0 a
+// crossfade (0x432100 (20)); the slideshow count (+0x310) starts again.
+void ExtrasScreen::viewer_show(int index, bool fade) {
+    DrawList old;
+    if (fade) draw_content(old, game_.now() * 60 / 1000);
+    viewer_index_ = index;
+    viewer_frame_ = 0;
+    if (fade) begin_fade(std::move(old));
+}
+
+// A left click or A with no control under the pointer, and the slideshow: the next picture with a
+// crossfade, after the last back to the list (0x48a853, 0x48a984).
+void ExtrasScreen::viewer_advance() {
+    if (viewer_index_ + 1 >= static_cast<int>(viewer_.size())) close_viewer();
+    else viewer_show(viewer_index_ + 1, true);
+}
+
+// 0x48f000 / 0x48f0c0: the previous / next picture while there is one (no wrap, no closing).
+void ExtrasScreen::viewer_move(int d, bool fade) {
+    int next = viewer_index_ + d;
+    if (next < 0 || next >= static_cast<int>(viewer_.size())) return;
+    viewer_show(next, fade);
+}
+
+// The viewer's input (state 4, 0x48a80d). The slideshow bar's controls take the pointer first
+// (the hovered object [0x632ce8] + 0x24): a left click on one is the bar's; a right click goes back
+// whatever is under the pointer.
 void ExtrasScreen::viewer_pointer(int type, double x, double y, int button) {
-    (void)x, (void)y;
-    if (type != 1) return;
-    if (button == 0) { // the next picture; after the last, back (SE 1)
+    if (type == 0) {
+        if (ss_drag_) drag_speed(x);
+        int hit = slideshow_control_at(x, y);
+        if (hit != ss_hover_ && hit >= 0) game_.play_system_se(0); // 0x42d982
+        ss_hover_ = hit;
+        for (int k = 0; k < 5; ++k) show_buttons_[k].hovered = k == hit;
+        if (hit >= 0) game_.show_help(game_.button_def(55 + hit)["Help"].as_string(), x, y);
+        else game_.hide_help();
+        return;
+    }
+    if (type == 2) {
+        ss_drag_ = false;
+        return;
+    }
+    if (button == 0 && ss_hover_ >= 0) {
+        if (ss_hover_ == 4) {
+            ss_drag_ = true; // 0x465320: the value follows the pointer while the button is held
+            drag_speed(x);
+        } else {
+            slideshow_button(ss_hover_);
+        }
+        return;
+    }
+    if (fade_) return; // [0x641118]
+    if (button == 0) { // the next picture; after the last, back to the list (SE 1)
         game_.play_system_se(1);
-        viewer_step(1);
-    } else if (button == 1) { // back (SE 2)
+        viewer_advance();
+    } else if (button == 1) { // back to the list (SE 2)
+        close_viewer();
         game_.play_system_se(2);
-        viewer_.clear();
+    }
+}
+
+// The bar's buttons (the button switch 0x42958f, rows 55-58): 55 pins / unpins it ([0x632808]
+// 0 ↔ 1, 0x42aa8d), 56 ends the slideshow (0x48bcf0), 57 / 58 the previous / next picture with a
+// crossfade (0x48f000 / 0x48f0c0 with 0).
+void ExtrasScreen::slideshow_button(int k) {
+    Settings& s = game_.settings();
+    switch (k) {
+    case 0: s.options[55] = s.option(55) ? 0 : 1; break;
+    case 1: close_viewer(); break;
+    case 2: viewer_move(-1, true); break;
+    case 3: viewer_move(1, true); break;
+    }
+}
+
+// CSlideshowBar (ctor 0x4839d0, update 0x483c20; made with the extras screen, 0x488b23): System.dat
+// 199 (Interface animation 40, 420 × 30) at x column 200 (380), y 600 - its slide counter's value
+// of its height; Button.dat rows 55-58 (CButtons, kind 0x10) and 59 (a CSlider, kind 0x11: the
+// slideshow speed [0x632988], 0..32) at its place + their X / Y. Shown (state 2) while the mouse is
+// in use and the pointer is at x ≥ column 200, 600 - column 42 ≤ y < 600, or while pinned (row 55,
+// [0x632808]); it hides (5) when the mouse in use leaves that strip, and always outside the viewer
+// (CExtraMode +0x2c8 ≠ 4). The counter (max(1, (32 - [0x632ac8]) × 8 / 16) frames) moves up while
+// shown and down while hidden; once down, a control of the bar keeping the hover lets go of it
+// (0x42dc20 for kinds 0x10 / 0x11). Not read: what calls its vtable slot 6 (0x483de0, +0x100 = 1,
+// keeping it shown until the mouse is used again).
+void ExtrasScreen::step_slideshow_bar() {
+    const GameProfile& p = game_.profile();
+    bool in_strip = mx_ >= p.number(200, 380) && my_ >= H - p.number(42, 30) && my_ < H;
+    if (!ss_shown_) {
+        if (in_strip && mouse_used_) ss_shown_ = true;
+    } else if (!in_strip && mouse_used_) {
+        ss_shown_ = false;
+    }
+    if (game_.settings().option(55) != 0) ss_shown_ = true;
+    if (viewer_.empty()) ss_shown_ = false;
+    if (ss_shown_) {
+        ss_t_ = std::min(ss_t_ + 1, FadeFrames);
+    } else if (ss_t_ > 0) {
+        --ss_t_;
+    } else if (ss_hover_ >= 0) {
+        show_buttons_[ss_hover_].hovered = false;
+        ss_hover_ = -1;
+        ss_drag_ = false;
+    }
+}
+
+double ExtrasScreen::slideshow_bar_y() const {
+    double x0, y0, x1, y1;
+    int frame = const_cast<Game&>(game_).interface_frame(game_.profile().number(199, 40));
+    int h = const_cast<Game&>(game_).frame_rect(frame, x0, y0, x1, y1) ? static_cast<int>(y1 - y0) : 0;
+    return H - h * ss_t_ / FadeFrames;
+}
+
+// The bar's control under a point: a button inside its picture (ExeButton::hit), the slider from 6
+// left of its track to 6 past its end, 12 above and below (0x465200); -1 for none.
+int ExtrasScreen::slideshow_control_at(double x, double y) const {
+    if (ss_t_ == 0) return -1;
+    double bx = game_.profile().number(200, 380), by = slideshow_bar_y();
+    for (int k = 0; k < 5; ++k) {
+        Json d = const_cast<Game&>(game_).button_def(55 + k);
+        if (d.is_null()) continue;
+        double cx = bx + d["X"].as_double(), cy = by + d["Y"].as_double();
+        bool hit = k == 4 ? x >= cx - 6 && x < cx + d["Width"].as_double() + 6 && y >= cy - 12 && y < cy + 12
+                          : show_buttons_[k].hit(const_cast<Game&>(game_), cx, cy, x, y);
+        if (hit) return k;
+    }
+    return -1;
+}
+
+// The slider (0x465320): (x - track + width / max / 2) × max / width, kept in 0..max.
+void ExtrasScreen::drag_speed(double x) {
+    Json d = game_.button_def(59);
+    int w = d.is_null() ? 0 : d["Width"].as_int(0), m = 32;
+    if (w <= 0) return;
+    int track = static_cast<int>(game_.profile().number(200, 380) + d["X"].as_double());
+    int v = (static_cast<int>(std::floor(x)) - track + w / m / 2) * m / w;
+    game_.settings().sliders[59] = std::clamp(v, 0, m) / static_cast<double>(m);
+}
+
+void ExtrasScreen::draw_slideshow_bar(DrawList& list) {
+    if (ss_t_ == 0) return;
+    const GameProfile& p = game_.profile();
+    int a = 256 * ss_t_ / FadeFrames; // +0xd0: the counter's value of 256
+    double bx = p.number(200, 380), by = slideshow_bar_y();
+    game_.draw_frame(list, game_.interface_frame(p.number(199, 40)), bx, by, a / 256.0);
+    bool pinned = game_.settings().option(55) != 0;
+    for (int k = 0; k < 4; ++k) {
+        Json d = game_.button_def(55 + k);
+        // Row 55's setting is the pin (value 1): column 3 while pinned, column 4 while not.
+        if (!d.is_null()) show_buttons_[k].draw(game_, list, bx + d["X"].as_double(), by + d["Y"].as_double(), k != 0 || pinned, a);
+    }
+    // The speed's knob (CSlider draw 0x464ec0): column 3 at the track's x + value × width / 32;
+    // shown, drawn and then added in the glow colour, else at the bar's alpha.
+    Json d = game_.button_def(59);
+    if (!d.is_null()) {
+        const auto& sliders = game_.settings().sliders;
+        int speed = sliders.count(59) ? static_cast<int>(std::lround(sliders.at(59) * 32)) : 0;
+        int knob = d["On"].as_int(-1), w = d["Width"].as_int(0);
+        double kx = bx + d["X"].as_double() + speed * w / 32, ky = by + d["Y"].as_double();
+        if (a < 256) {
+            game_.draw_frame(list, knob, kx, ky, a / 256.0);
+        } else {
+            game_.draw_frame(list, knob, kx, ky);
+            uint32_t glow = glow_colour(p, show_buttons_[4].hover_value(), show_buttons_[4].pulse);
+            if (glow) game_.draw_frame_blit(list, knob, kx, ky, 0x2000, glow);
+        }
     }
 }
 

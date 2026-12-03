@@ -79,7 +79,9 @@ Status (1 Dec 2026): 210 / 210 scenes played end to end, 112,661 message lines, 
 - ~~Info line at the bottom left (CInfoMessage): box, colours, opening / closing, sticky prompts~~
 - ~~Confirmation dialogs: the system voice (needs a mascot; マジこい！ has none)~~
 - ~~Extras: one screen for CG / music / 回想 / event modes — page layout, unlocks from the scripts' lists, thumbnails (panned CG thumbnails, track and event names), scroll bar, title / mode / sound bars, play list marks, CG viewer, 回想 and events run through ReplayMode.bin / EventMode.bin~~
-- Extras: character mode, slideshow bar, event info panel, page fade on scroll, play-list playback of the sound bar
+- ~~Extras: slideshow bar, viewer input and crossfades, event info panel (character mode: no data in マジこい！)~~
+- ~~Extras: sound bar play / previous / next and the play list (positions, auto advance after one loop)~~
+- Extras: page fade on scroll, CG variant cycling, mode-tab voice lines, play-list numbers
 
 ## Audio
 

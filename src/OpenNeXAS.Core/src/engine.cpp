@@ -910,6 +910,43 @@ int Engine::event_character(int event_row) const {
     return event_table_->get_int(event_row, 7);
 }
 
+Json Engine::event_info(int event_row) const {
+    const DatTable* t = event_table_.get();
+    if (!t || event_row < 0 || event_row >= t->count()) return Json();
+    auto str = [&](int c) { return c < t->columns() && t->is_string(c) ? t->get_str(event_row, c) : std::string(); };
+    auto num = [&](int c) { return c < t->columns() && !t->is_string(c) ? t->get_int(event_row, c) : -1; };
+    Json j = Json::object();
+    j["Name"] = str(1);
+    j["Text"] = str(2);
+    j["Text2"] = str(3);
+    // The type line (0x45c683-0x45c869): the EventType.dat row of column 0 ([0x64b69c], 0x28-byte
+    // rows: name, R, G, B), then when column 7 is set "（", the Char.dat names ([0x64b534]) of
+    // columns 7-14 that are set, "，" before each but the first column, and "）".
+    std::string type;
+    int rgb = 0xffffff;
+    auto types = load_table("EventType.dat");
+    int kind = num(0);
+    if (types && kind >= 0 && kind < types->count()) {
+        type = types->get_str(kind, 0);
+        auto byte = [&](int c) { return c < types->columns() ? types->get_int(kind, c) & 0xff : 0; };
+        rgb = byte(1) << 16 | byte(2) << 8 | byte(3);
+    }
+    if (num(7) >= 0) {
+        auto chars = load_table("Char.dat");
+        type += "（";
+        for (int k = 0; k < 8; ++k) {
+            int c = num(7 + k);
+            if (c < 0) continue;
+            if (k > 0) type += "，";
+            if (chars && c < chars->count()) type += chars->get_str(c, 0);
+        }
+        type += "）";
+    }
+    j["Type"] = type;
+    j["TypeColour"] = rgb;
+    return j;
+}
+
 // --- Audio ---
 
 static const char* kVoiceArchives[] = {"Update", "Update2", "Update3", "Update4", "Update5",
