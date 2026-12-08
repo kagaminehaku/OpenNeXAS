@@ -5,6 +5,8 @@
 
 namespace nexas {
 
+struct GameProfile;
+
 // Player settings from the config screen (settings.json, shared by all games). Options and
 // Sliders hold every Button.dat control by its row, so controls the player does not act on yet
 // still keep their state.
@@ -37,7 +39,9 @@ public:
     // Button.dat rows of the options the player acts on.
     static constexpr int ScreenModeRow = 68;   // フルスクリーン / 仮想フルスクリーン / ウィンドウ
     static constexpr int CursorRow = 71;       // マウスカーソル: TYPE1 / TYPE2 / システム
+    static constexpr int CursorAutoHideRow = 74; // カーソル自動非表示 (0x6328d8: 0 = ON, 1 = OFF)
     static constexpr int HelpRow = 78;         // 簡易ヘルプ: 表示 / 非表示
+    static constexpr int BgmTitleRow = 82;     // BGMタイトル表示 (0x6328f8: 0 = ON, 1 = OFF)
     static constexpr int SkipModeRow = 121;    // 全文 / 既読文のみ
     static constexpr int UnderlineRow = 125;   // 表示 / 非表示
     // 句読点で少しウェイトがかかる / かけない (0x632904, default on at 0x408155): 、。… wait 4 × as
@@ -48,12 +52,16 @@ public:
     static constexpr int RightClickRow = 176, WheelRow = 180, BButtonRow = 184, CButtonRow = 188,
                          CtrlRow = 192, ShiftRow = 196;
     static constexpr int ScreenEffectRow = 92, StandEffectRow = 93, WindowEffectRow = 94;
-    static constexpr int KeyA = 161, KeyB = 162, KeyC = 163;
+    static constexpr int KeyA = 161, KeyB = 162, KeyC = 163, KeyD = 164;
     static constexpr int KeyPanic = 169, KeyFast = 170, KeyScreenshot = 171, KeyScreenMode = 172,
                          KeySave = 173, KeyLoad = 174, KeyConfig = 175;
 
     // Functions for right-click / wheel / B / C / CTRL / SHIFT (rows 176-199).
     enum class InputFunction { CloseWindow, Auto, ReadSkip, AllSkip };
+
+    // Defaults the exe reads from System.dat (columns 14-26, 0x40802c-0x408228), kept separate
+    // from saved overrides so reset_to_defaults() restores them.
+    void set_profile_defaults(const GameProfile& profile);
 
     int option(int row) const;
     double slider(int row) const;
@@ -66,6 +74,10 @@ public:
 
     bool load(const std::string& path);
     bool save(const std::string& path) const;
+
+private:
+    std::map<int, int> profile_options_;
+    std::map<int, double> profile_sliders_;
 };
 
 } // namespace nexas

@@ -12,10 +12,9 @@ namespace nexas {
 
 // NeXAS games come in generations that differ in their table format, sprites, builtins and boot.
 // Each is named after the first game of it OpenNeXAS met:
-//   Parfait  (2005)  Table.pac with *Info.dat fixed-size records, .bmp images, .wav music, no System.bin
+//   Parfait  (2005)  Table.pac with *Info.dat fixed-size records, .bmp/.ani sprites, .wav music, System.bin
 //   Aozora   (2006)  Config.pac, System.dat of 0x80-byte string cells, other tables fixed-size records, .ani sprites
 //   Majikoi  (2009-) Config.pac tables with a column header (DatTable), System.dat one settings row, .spm sprites
-// Only Majikoi plays; for the others the profile says what was found and the player stops with a message.
 enum class Generation { Unknown, Parfait, Aozora, Majikoi };
 
 const char* generation_name(Generation g);
@@ -39,6 +38,9 @@ struct GameProfile {
         int window_x = 19, window_y = 426;   // 117, 118: the window frame (0x468788, 0x44f631)
         int text_x = 144, text_y = 28;       // 119, 120: text box, from the window (0x44f62b: box at window + this)
         int text_width = 616;                // 121: the box's width
+        // 32 / 33 (マジこい！ 1 / 1): the line-break rule (0x46b7f0) and the indent under an
+        // opening bracket (0x46aa3d, 0x46b8d0) of message and backlog text (types 1, 2, 0x10).
+        bool kinsoku = false, hang_indent = false;
         int row_inset = 12;                  // 122: the first row's top below the box, messages of type 1 / 2 (0x4690a3)
         // The message text's size group: the text object of a message (type 1, ctor 0x468d30
         // called at 0x4458d3) takes group 2 of the exe's window-type table 0x57d288, columns
@@ -63,6 +65,8 @@ struct GameProfile {
         // (0x45ef2d; 0x41afb0 looks an id up).
         int wait_anim = 5, wait_anim_read = 6, enter_mark_anim = 7, read_mark_anim = 8;
         int face_x = -20, face_y = -46;      // 133, 134: face graphic, from the window (0x45d2f9)
+        int name_x = 19, name_y = 358;       // Aozora: CNameWindow frame (System.dat +0x4dc/+0x4e0)
+        int name_text_x = 108, name_text_y = 24; // Aozora: name text inside CNameWindow (+0x4e4/+0x4e8)
         int control_bar_x = 195;             // 187: control bar (0x481d97)
         int system_bar_x = 505;              // 190: right-click system bar (0x4840c7)
         // 191-194: the auto / skip mode bar's Interface animation and x (0x481820 / 0x4835d7)
@@ -92,7 +96,14 @@ struct GameProfile {
         return column >= 0 && column < static_cast<int>(texts.size()) && !texts[column].empty() ? texts[column] : fallback;
     }
 
-    bool playable() const { return generation == Generation::Majikoi && !boot_script.empty(); }
+    // Aozora System.dat +0x8cc..+0x8ec: sys_var index for choice/button results and CallFile/CallLocal args.
+    int result_sys_var = 34;
+    int call_arg_sys_vars[8] = {35, 36, 37, 38, 39, 40, 41, 42};
+
+    bool playable() const {
+        return (generation == Generation::Majikoi || generation == Generation::Aozora ||
+                generation == Generation::Parfait) && !boot_script.empty();
+    }
 
     // read: a file by name (case-insensitive) from any archive; archives: the .pac names without extension.
     static GameProfile detect(const std::string& game_dir,

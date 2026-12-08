@@ -26,8 +26,8 @@ Status (1 Dec 2026): 210 / 210 scenes played end to end, 112,661 message lines, 
 - ~~Effect waits, global lists, timed choices, auto / skip stops, menus, cursor~~
 - ~~System.bin hover callback (function 4): 0x0ab's function run on hover, click, cancel, wheel~~
 - ~~0x139 afterimages: how the copies move and fade~~
-- Queued sprite actions (the `queued` flag of 0x064 / 0x065 / 0x130 / 0x13b; Majikoi never sets it)
-- 0x102's effect (its only call draws nothing)
+- ~~Queued sprite actions (the `queued` flag of 0x064 / 0x065 / 0x130 / 0x13a / 0x13b)~~
+- ~~0x102's effect (persistent screen trail feedback buffer; Majikoi's call `(50, 0, 0)` disables it)~~
 
 ## Graphics and effects
 
@@ -39,15 +39,23 @@ Status (1 Dec 2026): 210 / 210 scenes played end to end, 112,661 message lines, 
 - ~~Movies: MPEG-1 video with Layer II sound~~
 - ~~Draw group 0x40: the second pass used by the title buttons~~
 - ~~Culling of a picture turned past 90° (none: D3DCULL_NONE)~~
-- ~~Sprite wave: kept in saves; none on a turned sprite~~; the row cut of a scaled one
+- ~~Sprite wave: kept in saves; none on a turned sprite; the row cut of a scaled one~~
+- ~~Screen shake 0x0f5 as the exe moves it (flags pick the direction, the amplitude dies away, world and message window offsets, endless shakes kept in saves)~~
+- ~~0x0f8: the second row wave (rows moved up and down), not a shake~~
+- ~~Module audit fixes: stand offsets (0x127 queued / wait), stand slot swap (0x123), entry slides (0x120 / 0x121), face row stand swap (0x159), sprite shakes (0x131 / 0x05b), 0x06f as a wait, crossfade blend, BGM track volume, SE loop flag, control bar zone~~
+- ~~Message wrapping: indent under an opening bracket, line-break rule with row stretch~~
+- ~~Saves keep screen effects, looping sounds and the BGM volume~~
+- Stands while a transition runs (0x123 glide, 0x122 slide-out, 0x159 crossfade); the audit's medium items (ref code/organized/_audit/_SUMMARY.md)
+- Speed and radial lines (0x107 / 0x108, SpeedLine.spm / RadialLine.spm): not drawn yet; never called in Majikoi
 
 ## Text and message window
 
 - ~~Text timing and `@w` waits; read lines shown at once~~
 - ~~Message font size group, row pitch, row inset, underlines~~
 - ~~Click-wait icon, read mark and ENTER mark with their fades~~
-- ~~Glyph placement by GDI's tmAscent (GetGlyphOutline metrics)~~; the 2 px of `GlyphTop` still measured
-- Speaker name: where the original shows it (later; it only appears in some places, test slowly)
+- ~~Holding the button (or pad A) for 61 frames makes the text go on by itself~~
+- ~~Glyph placement by GDI's tmAscent (GetGlyphOutline metrics; `GlyphTop` verified 0 in exe)~~
+- ~~Speaker name (`CNameWindow` from System.dat cols 34–35, 138, 140–149, size group 7, per-character `FontColor` + 4-mode gradient `[0x632990]`)~~
 
 ## Interface
 
@@ -72,7 +80,7 @@ Status (1 Dec 2026): 210 / 210 scenes played end to end, 112,661 message lines, 
 - ~~Autosaves (0x2c: the AUTO rows shift down, the newest on top)~~
 - ~~Config menu: the four pages as one scrolling column, tabs jumping to each page, slide-in, title and tab bars, the shared backdrop~~
 - ~~Config menu: which rows are buttons, radio groups, checks, key boxes or sliders, their pages and slider ranges; the exe's defaults~~
-- Config menu: ~~the controls' own look and hover~~, ~~what the opacity / volume / effect-speed values do~~, ~~font type buttons~~, ~~the sample message~~, ~~the menu speed (row 95)~~, the other config strings
+- ~~Config menu: the controls' own look and hover, what the opacity / volume / effect-speed values do, font type buttons, the sample message, the menu speed (row 95), the other config strings (rows 1-27, FontColor defaults, System.dat defaults)~~
 - ~~Message window fading in and out at the window effect speed~~
 - ~~0x157 / 0x158 as the exe's window open / close (the plain frame chosen by 0x157's argument, the script waiting for the fades, text without a window)~~
 - ~~Confirmation dialogs (save, load, move, delete, defaults, previous / next choice, title, quit)~~

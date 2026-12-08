@@ -1,0 +1,64 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace OpenNeXAS.Player.UI;
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum AppTheme
+{
+    MidnightSky,
+    SkyPaper,
+    Graphite,
+    White,
+    System,
+}
+
+public enum SettingsPage
+{
+    Appearance,
+    Graphics,
+    Controls,
+    Storage,
+}
+
+public sealed class PlayerUiSettings
+{
+    public AppTheme Theme { get; set; } = AppTheme.MidnightSky;
+    public string Language { get; set; } = "auto";
+    public bool LibraryByName { get; set; }
+    public bool StretchFill { get; set; }
+    public bool CrispPixels { get; set; }
+    public bool StartFullscreen { get; set; }
+    public bool ShowFps { get; set; }
+
+    public static string AppDataDir =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenNeXAS");
+
+    private static string FilePath => Path.Combine(AppDataDir, "ui_settings.json");
+
+    private static readonly JsonSerializerOptions s_json = new() { WriteIndented = true };
+
+    public static PlayerUiSettings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+            {
+                var loaded = JsonSerializer.Deserialize<PlayerUiSettings>(File.ReadAllText(FilePath), s_json);
+                if (loaded != null) return loaded;
+            }
+        }
+        catch { }
+        return new PlayerUiSettings();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(AppDataDir);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, s_json));
+        }
+        catch { }
+    }
+}

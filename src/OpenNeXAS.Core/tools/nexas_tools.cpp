@@ -402,13 +402,16 @@ int opcheck(const Game& game, bool all) {
         return 2;
     }
     std::map<uint32_t, Use> ops, builtins;
+    std::vector<std::string> arc_names;
+    for (const auto& [n, a] : game.archives) arc_names.push_back(n);
+    GameProfile prof = GameProfile::detect(game.dir, [&](const std::string& n) { return game.find(n); }, arc_names);
     int files = 0, failed = 0;
     size_t codes = 0;
     for (const auto& e : scripts->entries()) {
         std::string name = sjis_to_utf8(e.name);
         if (name.size() < 4 || lower(name.substr(name.size() - 4)) != ".bin") continue;
         auto data = scripts->read_entry(e);
-        auto program = ScriptProgram::load(name, data.data(), data.size());
+        auto program = ScriptProgram::load(name, data.data(), data.size(), prof.generation);
         if (!program) {
             if (failed < 10) printf("  %s: cannot load (%zu bytes)\n", name.c_str(), data.size());
             ++failed;
@@ -669,16 +672,44 @@ int scenes(const Game& game) {
         printf("no Script.pac\n");
         return 2;
     }
+    std::vector<std::string> arc_names;
+    for (const auto& [n, a] : game.archives) arc_names.push_back(n);
+    GameProfile prof = GameProfile::detect(game.dir, [&](const std::string& n) { return game.find(n); }, arc_names);
+    uint32_t msg_id = prof.generation == Generation::Aozora ? 0x0a4u
+                    : prof.generation == Generation::Parfait ? 0x04du : builtin::Message;
     std::map<std::pair<std::string, int>, std::string> titles;
-    if (auto data = game.find("Event.dat"))
-        if (auto t = DatTable::parse(data->data(), data->size()); t && t->columns() > 5 && t->is_string(4) && !t->is_string(5))
+    if (prof.generation == Generation::Parfait) {
+        if (auto data = game.find("EventInfo.dat")) {
+            using K = DatTable::FixedKind;
+            using F = DatTable::FixedField;
+            auto t = DatTable::parse_fixed(data->data(), data->size(), 224,
+                {F{K::SjisFixed, 32, 64, 0}, F{K::SjisFixed, 96, 64, 0}});
+            if (t) for (int r = 0; r < t->count(); ++r) titles[{lower(t->get_str(r, 1)), 0}] = t->get_str(r, 0);
+        }
+    } else if (auto data = game.find("Event.dat")) {
+        if (prof.generation == Generation::Aozora) {
+            using K = DatTable::FixedKind;
+            using F = DatTable::FixedField;
+            auto t = DatTable::parse_fixed(data->data(), data->size(), 0x18c,
+                {F{K::SjisFixed, 4, 64, 0}, F{K::SjisFixed, 324, 32, 0}, F{K::Int32, 356, 4, 0}});
+            if (t) for (int r = 0; r < t->count(); ++r) titles[{lower(t->get_str(r, 1)), t->get_int(r, 2)}] = t->get_str(r, 0);
+        } else if (auto t = DatTable::parse(data->data(), data->size()); t && t->columns() > 5 && t->is_string(4) && !t->is_string(5)) {
             for (int r = 0; r < t->count(); ++r) titles[{lower(t->get_str(r, 4)), t->get_int(r, 5)}] = t->get_str(r, 2);
+        }
+    }
     int count = 0;
-    for (const auto& e : scripts->entries()) {
+    std::set<std::string> seen_bins;
+    std::vector<const PacArchive*> script_arcs;
+    for (const char* ov : {"Update", "Reorder", "Reorder2"})
+        if (const PacArchive* a = game.archive(ov)) script_arcs.push_back(a);
+    script_arcs.push_back(scripts);
+    for (const PacArchive* arc : script_arcs)
+    for (const auto& e : arc->entries()) {
         std::string name = sjis_to_utf8(e.name);
-        if (name.size() < 4 || lower(name.substr(name.size() - 4)) != ".bin") continue;
-        auto data = scripts->read_entry(e);
-        auto program = ScriptProgram::load(name, data.data(), data.size());
+        std::string low = lower(name);
+        if (low.size() < 4 || low.substr(low.size() - 4) != ".bin" || !seen_bins.insert(low).second) continue;
+        auto data = arc->read_entry(e);
+        auto program = ScriptProgram::load(name, data.data(), data.size(), prof.generation);
         if (!program) continue;
         const auto& starts = program->function_starts;
         for (size_t f = 0; f < starts.size(); ++f) {
@@ -687,7 +718,7 @@ int scenes(const Game& game) {
             size_t end = f + 1 < starts.size() ? starts[f + 1] : program->ops.size();
             int messages = 0;
             for (size_t i = starts[f]; i < end; ++i)
-                if (program->ops[i] == op::Call && (program->operands[i] & 0xffff) == builtin::Message) ++messages;
+                if (program->ops[i] == op::Call && (program->operands[i] & 0xffff) == msg_id) ++messages;
             if (!messages) continue;
             auto title = titles.find({lower(name), number});
             printf("%s\t%d\t%d\t%s\n", name.c_str(), number, messages, title == titles.end() ? "" : title->second.c_str());

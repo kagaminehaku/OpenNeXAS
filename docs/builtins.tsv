@@ -47,7 +47,7 @@ id	name	calls	first file	vm	note
 0x06c	RegisterButton	5	CharSelect.bin	case	(layer, ?, enabled?, 0, 1) layer becomes clickable for 0x0ab
 0x06d	SetLayerFlags	1	System.bin	case	(layer, flags) — exe 0x43e52d: the flags 0x044 / 0x045 take (record +0x60, sprite +0x150)
 0x06e	WaitLayer	8	ACT_A_OP.bin	case	(layer, finishNow) — any animation of the layer
-0x06f	RemoveImage2	127	ACT_A_OP.bin	case	(layer, 0)
+0x06f	WaitLayerMove	127	ACT_A_OP.bin	case	(layer, queued) — exe 0x448f00: waits for the layer's move (type 1); queued puts a wait marker on its queue; removes nothing
 0x073	WaitLayerScale	3	ACT_A_OP.bin	case	(layer, finishNow) — type 5
 0x074	WaitLayerRotate	1	ACT_A_OP.bin	case	(layer, finishNow) — type 6
 0x07e	WaitLayerFade	78	ACT_A_OP.bin	case	(layer, finishNow) — type 0x10
@@ -93,9 +93,9 @@ id	name	calls	first file	vm	note
 0x0ee	Transition0ee	2	ACT_D_京シナリオ.bin	case	(time, a, b, noWait) — exe 0x445420, closes
 0x0f0	WaitTransition	120	ACT_A_OP.bin	case	() — waits for the screen transition (0x80 type 0)
 0x0f2	ScreenWhite	25	ACT_A_OP.bin	case	(easing<<16 | time, value %, wait) — exe 0x443560: screen effect type 2 (0x632ce8 +0x14c), the picture under the window whitened by value (blit 0x20, 0x47c0f0); opens the curtain when there is a background
-0x0f5	ScreenShake	557	ACT_A_OP.bin	case	(time, ampX, ampY, period, wait) — exe 0x443f70, type 2
+0x0f5	ScreenShake	557	ACT_A_OP.bin	case	(time, flags, amplitude, period, wait) — exe 0x443f70 → 0x433810, stepped by 0x427310: direction from the flags (1 random), amplitude dying away over the time (0 = endless); type 2
 0x0f6	ScreenWave	16	ACT_A_OP.bin	case	(easing<<16 | time, amplitude px, frequency, speed, wait) — exe 0x444000 → 0x4338d0: the picture's rows sway sideways (surface +0xa0); type 3
-0x0f8	ScreenShake0f8	4	ACT_A_OP.bin	case	(time, ampX, ampY, period, wait) — exe 0x444080, type 5; drawn as 0x0f5
+0x0f8	ScreenShake0f8	4	ACT_A_OP.bin	case	(easing<<16 | time, amplitude px, frequency, speed, wait) — exe 0x444080 → 0x433cd0: the second row wave, rows taken from source rows moved up / down (surface 0x510700); type 5
 0x0fc	ScreenBlur	2	ACT_A_OP.bin	case	(easing<<16 | time, pattern 0-4, strength %, distance px, copies, wait) — exe 0x444100 → 0x4344d0: copies of the picture shifted along the pattern's directions (0x47cf3f, table 0x57d678); type 9
 0x0ff	ScreenZoom0ff	6	ACT_A_OP.bin	case	(time, sx%, sy%, cx, cy, wait) — exe 0x4441a0 → 0x434ac0, type 0xc
 0x101	ScreenTurn	5	ACT_B_百代シナリオ.bin	case	(time, yaw°, pitch°, wait) — exe 0x444260 → 0x434fa0, type 0xe
@@ -145,9 +145,9 @@ id	name	calls	first file	vm	note
 0x16d	CallFile	1424	ACT_A_OP.bin	case	(file, function, params...) — Effect.bin
 0x16e	CallLocal2	62	CharSelect.bin	case	like 0x16c
 0x16f	ReturnFile	56	CharSelect.bin	case	() — exe 0x44a770: back to the file and place that called this one with 0x16d (record stack 0x62dfb8, top 0x632270)
-0x174	PlaySe	6293	ACT_A_OP.bin	case	(name, volume, ?, 100, loop)
-0x175	PlaySeChannel	672	ACT_A_OP.bin	case	(channel, name, volume, ?, 100, loop)
-0x176	PlaySeChannelEx	1	ACT_A_OP.bin	case	(channel, name, volume, ?, ?, ?, ?, loop) — exe 0x44ab40
+0x174	PlaySe	6293	ACT_A_OP.bin	case	(name, volume, ?, pitch %, wait) — exe 0x44a950: channel -1, never loops
+0x175	PlaySeChannel	672	ACT_A_OP.bin	case	(channel, name, volume, ?, pitch %, once) — exe 0x44aa00: loops when channel >= 0 and once == 0 (ctor 0x41fdd0)
+0x176	PlaySeChannelEx	1	ACT_A_OP.bin	case	(channel, name, volume, ?, ?, ?, ?, once) — exe 0x44ab40: loops as 0x175
 0x177	StopSe	441	ACT_A_OP.bin	case	(channel | -1, fade, 0) — exe 0x44ac80
 0x17b	StopSeNow	617	ACT_A_OP.bin	case	(channel | -1) — exe 0x44ad80: clears the channel record, releases the sound (method +0x2c, as 0x18e for BGM)
 0x17c	WaitSe	65	ACT_A_OP.bin	case	(channel | -1) — exe 0x44adc0: the script waits until the channel stops (0x1000)

@@ -1,5 +1,6 @@
 #include "settings.h"
 #include "json.h"
+#include "profile.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,10 +10,9 @@
 
 namespace nexas {
 
-// The exe's defaults (0x407fd0-0x4081cd), as the index of the chosen row in each radio group (the
-// rows sharing one variable, in row order; tools/re/btnheads.py) or a checkbox's 0 / 1. Groups
-// whose default comes from System.dat (columns 14-18, 24-26) carry マジこい！'s values; the rest
-// start at their first row (index 0) or unchecked.
+// The exe's constant defaults (0x407fd0-0x408228), as the index of the chosen row in each radio
+// group (the rows sharing one variable, in row order; tools/re/btnheads.py) or a checkbox's 0 / 1.
+// Columns 14-26 of System.dat override these via set_profile_defaults().
 static const std::map<int, int>& default_options() {
     static const std::map<int, int> d = {
         {Settings::ScreenModeRow, 2},     // 0x632958 = 2: window
@@ -31,21 +31,56 @@ static const std::map<int, int>& default_options() {
     return d;
 }
 
+void Settings::set_profile_defaults(const GameProfile& p) {
+    profile_options_.clear();
+    profile_sliders_.clear();
+    // 0x40802c-0x408228: System.dat columns 14-26 copied into settings variables.
+    profile_options_[CursorRow] = std::clamp(p.number(14, 0), 0, 2); // 0x632978
+    profile_options_[74] = p.number(15, 1) != 0 ? 0 : 1;             // 0x6328d8 (74=1 ON, 75=0 OFF)
+    profile_options_[HelpRow] = p.number(16, 1) != 0 ? 0 : 1;        // 0x6328e8
+    profile_options_[80] = p.number(17, 1) != 0 ? 0 : 1;             // 0x6328ec (info)
+    profile_options_[82] = p.number(18, 0) != 0 ? 0 : 1;             // 0x6328f8 (BGM title)
+    profile_options_[SkipModeRow] = p.number(24, 1) != 0 ? 1 : 0;    // 0x6328dc (121=0 all, 122=1 read)
+    profile_options_[158] = p.number(25, 0) != 0 ? 1 : 0;            // 0x6328e0
+    profile_options_[159] = p.number(26, 0) != 0 ? 1 : 0;            // 0x6328e4
+    // Columns 19-23: backdrop RGB (0..16, sliders 86-88) and alphas (0..32, sliders 90-91).
+    profile_sliders_[86] = std::clamp(p.number(19, 0), 0, 16) / 16.0;
+    profile_sliders_[87] = std::clamp(p.number(20, 0), 0, 16) / 16.0;
+    profile_sliders_[88] = std::clamp(p.number(21, 0), 0, 16) / 16.0;
+    profile_sliders_[90] = std::clamp(p.number(22, 16), 0, 32) / 32.0;
+    profile_sliders_[91] = std::clamp(p.number(23, 16), 0, 32) / 32.0;
+}
+
 int Settings::option(int row) const {
     if (auto it = options.find(row); it != options.end()) return it->second;
+    if (auto it = profile_options_.find(row); it != profile_options_.end()) return it->second;
     if (auto it = default_options().find(row); it != default_options().end()) return it->second;
     return row >= 244 && row <= 272 ? 1 : 0; // character voices start ON
 }
 
 double Settings::slider(int row) const {
-    auto it = sliders.find(row);
-    return it == sliders.end() ? 0.5 : it->second;
+    if (auto it = sliders.find(row); it != sliders.end()) return it->second;
+    if (auto it = profile_sliders_.find(row); it != profile_sliders_.end()) return it->second;
+    return 0.5;
 }
 
 std::string Settings::key(int row) const {
     if (auto it = keys.find(row); it != keys.end()) return it->second;
-    // Only A is bound by default, so Space / Esc / the letter shortcuts keep working.
-    return row == KeyA ? "Return" : "";
+    // The exe's default key bindings (0x4081d3-0x408266): Z/X/C/V for A/B/C/D, F1-F7 for shortcuts.
+    switch (row) {
+    case KeyA: return "Z";
+    case KeyB: return "X";
+    case KeyC: return "C";
+    case KeyD: return "V";
+    case KeyPanic: return "F1";
+    case KeyFast: return "F2";
+    case KeyScreenshot: return "F3";
+    case KeyScreenMode: return "F4";
+    case KeySave: return "F5";
+    case KeyLoad: return "F6";
+    case KeyConfig: return "F7";
+    default: return "";
+    }
 }
 
 Settings::InputFunction Settings::function(int row) const {
@@ -54,7 +89,13 @@ Settings::InputFunction Settings::function(int row) const {
 
 int Settings::effect_speed(int row) const { return std::clamp(static_cast<int>(std::lround(slider(row) * 32)), 0, 32); }
 
-void Settings::reset_to_defaults() { *this = Settings{}; }
+void Settings::reset_to_defaults() {
+    auto po = std::move(profile_options_);
+    auto ps = std::move(profile_sliders_);
+    *this = Settings{};
+    profile_options_ = std::move(po);
+    profile_sliders_ = std::move(ps);
+}
 
 static std::filesystem::path u8path_of(const std::string& s) {
 #if defined(__cpp_char8_t)
@@ -73,7 +114,11 @@ bool Settings::load(const std::string& path) {
     bool ok = false;
     Json j = Json::parse(ss.str(), &ok);
     if (!ok) return false;
+    auto po = std::move(profile_options_);
+    auto ps = std::move(profile_sliders_);
     *this = Settings{};
+    profile_options_ = std::move(po);
+    profile_sliders_ = std::move(ps);
     if (j.has("TextSpeed")) text_speed = std::clamp(j["TextSpeed"].as_int(text_speed), 0, 32);
     else if (j.has("TextSpeedMs")) // earlier settings: ms a character
         text_speed = std::clamp(32 - static_cast<int>(std::lround(j["TextSpeedMs"].as_int() * 0.48)), 0, 32);

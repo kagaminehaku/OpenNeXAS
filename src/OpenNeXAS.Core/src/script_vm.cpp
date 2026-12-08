@@ -69,6 +69,51 @@ void ScriptVm::reset_state() {
     args_.clear();
     busy_.clear();
     ended_ = true;
+    parfait_choice_ = ParfaitChoice::None;
+    parfait_pending_menu_ = -1;
+}
+
+void ScriptVm::resume(int result) {
+    r_[0] = result;
+    if (generation == Generation::Aozora) {
+        sys_vars_[result_sys_var] = result;
+    } else if (generation == Generation::Parfait) {
+        ParfaitChoice mode = parfait_choice_;
+        parfait_choice_ = ParfaitChoice::None;
+        if (mode == ParfaitChoice::Title) {
+            scene_.images.erase(900);
+            scene_.images.erase(901);
+            if (result == 0) {
+                // New Game (Parfait.exe 0x42841b): reset playthrough state and jump to プロローグ.bin #0.
+                scene_.reset();
+                sys_vars_.clear();
+                busy_.clear();
+                start("プロローグ.bin", 0);
+            } else if (result == 10 || result == 11 || result == 12) {
+                // Parfait Re-order bonus scenarios (reorder1.bin / reorder2.bin / reorder3.bin).
+                static const char* const kReorderBins[] = {"reorder1.bin", "reorder2.bin", "reorder3.bin"};
+                scene_.reset();
+                sys_vars_.clear();
+                busy_.clear();
+                start(kReorderBins[result - 10], 0);
+            } else if (result == 1) {
+                parfait_pending_menu_ = 3; // Load
+            } else if (result == 2) {
+                parfait_pending_menu_ = 4; // Config
+            } else if (result == 3) {
+                parfait_pending_menu_ = 5; // CG / Extras
+            } else if (result == 4) {
+                parfait_pending_menu_ = 10; // Quit
+            }
+        } else if (mode == ParfaitChoice::MapEvent) {
+            // Normal day event select (Parfait.exe 0x423615): store selected event id and mark done/status.
+            sys_vars_[-1] = result;
+            sys_vars_[-1000 - result] = 1;
+            if (global_.lists[0x168][result] != 2) global_.lists[0x168][result] = 2;
+        } else {
+            sys_vars_[result_sys_var] = result;
+        }
+    }
 }
 
 VmSnapshot ScriptVm::capture() const {
@@ -126,10 +171,21 @@ void ScriptVm::call_function(const ScriptProgram* program, int function, const s
     }
     calls_.push_back({program_, pc_});
     enter(program);
-    auto params = program->function_params.find(function);
-    if (params != program->function_params.end())
-        for (size_t i = 0; i < params->second.size() && first_arg + i < args.size(); ++i)
-            (*vars_)[params->second[i]] = args[first_arg + i].value;
+    if (generation == Generation::Aozora) {
+        for (size_t i = 0; i < 8 && first_arg + i < args.size(); ++i)
+            sys_vars_[call_arg_sys_vars[i]] = args[first_arg + i].value;
+    } else {
+        auto params = program->function_params.find(function);
+        auto defs = program->function_defaults.find(function);
+        if (params != program->function_params.end()) {
+            for (size_t i = 0; i < params->second.size(); ++i) {
+                int val = first_arg + i < args.size() ? args[first_arg + i].value : 99999;
+                if (val == 99999 && defs != program->function_defaults.end() && i < defs->second.size())
+                    val = defs->second[i];
+                (*vars_)[params->second[i]] = val;
+            }
+        }
+    }
     pc_ = it->second + 1;
 }
 
@@ -174,6 +230,16 @@ int ScriptVm::get_var(int index) const {
 }
 
 VmWait ScriptVm::run() {
+    if (parfait_pending_menu_ >= 0) {
+        int m = parfait_pending_menu_;
+        parfait_pending_menu_ = -1;
+        // Re-enter title loop after returning from system menu.
+        if (program_ && program_->name == "System.bin") {
+            auto it = program_->functions.find(1);
+            if (it != program_->functions.end()) pc_ = it->second + 1;
+        }
+        return {WaitKind::SystemMenu, m};
+    }
     if (ended_ || !program_) return {WaitKind::Ended, 0};
 
     for (int steps = 0; steps < StepsPerSlice; ++steps) {
@@ -392,7 +458,12 @@ void ScriptVm::play_se(int channel, const std::string& name, bool loop) {
 }
 
 // Returns true when the script has to wait (wait is filled in).
+// A sprite builtin's time in frames (0x44cc30 / 0x447de0): 1 stays 1, else (v & 0xffff) x 3 / 5.
+static int sprite_frames(int v) { return v == 1 ? 1 : (v & 0xffff) * 3 / 5; }
+
 bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait) {
+    if (generation == Generation::Aozora) return call_builtin_aozora(prog, id, argc, wait);
+    if (generation == Generation::Parfait) return call_builtin_parfait(prog, id, argc, wait);
     argc = std::min(argc, static_cast<int>(args_.size()));
     std::vector<Arg> args(args_.end() - argc, args_.end());
     args_.resize(args_.size() - argc);
@@ -441,19 +512,32 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     }
     // A second opacity swinging between two values (sprite 0x478600); the script does not wait.
-    // With `queued` set the exe starts it after the sprite's queued actions (0x479320); every
-    // call in マジこい！ has it 0.
+    // With `queued` (I(4)) set, pushes onto the sprite's FIFO queue (0x479320).
     case builtin::PulseLayer:
     case builtin::PulseStand: {
+        bool is_stand = id == builtin::PulseStand;
         Pulse* p = nullptr;
-        if (id == builtin::PulseLayer) {
+        if (!is_stand) {
             if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) p = &it->second.pulse;
         } else if (auto it = scene_.stands.find(I(0)); it != scene_.stands.end()) {
             p = &it->second.pulse;
         }
         if (p) {
             int serial = p->serial + 1;
-            *p = Pulse{I(2) / 100.0, I(3) / 100.0, I(1) > 0 ? time_ms(I(1)) : 0, serial};
+            // Exe 0x478635 + 0x473cf4: time == 0 marks the pulse counter done, so draw skips multiplying by pulse (factor 1).
+            Pulse next = I(1) > 0 ? Pulse{I(2) / 100.0, I(3) / 100.0, time_ms(I(1)), serial}
+                                  : Pulse{1.0, 1.0, 0, serial};
+            if (I(4) != 0) {
+                QueuedSpriteAction q;
+                q.is_stand = is_stand;
+                q.target = I(0);
+                q.kind = QueuedSpriteAction::Kind::Pulse;
+                q.pulse = next;
+                scene_.queued_actions.push_back(q);
+            } else {
+                *p = next;
+                scene_.queued_actions.push_back({is_stand, I(0), QueuedSpriteAction::Kind::Clear});
+            }
         }
         break;
     }
@@ -466,9 +550,26 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end())
             r_[0] = id == builtin::GetLayerX ? it->second.put_x : it->second.put_y;
         break;
-    // Object groups are made by 0x090, which マジこい！'s scripts never call: none to delete.
-    case builtin::DeleteObjectGroup:
+    // 0x090 / 0x091: CScriptObjectGroup records (exe 0x449b50 / 0x449c90).
+    case builtin::CreateObjectGroup: {
+        int group = I(0);
+        auto& members = scene_.object_groups[group];
+        for (int k = 1; k < n; ++k)
+            if (I(k) >= 0) members.push_back(I(k));
         break;
+    }
+    case builtin::DeleteObjectGroup: {
+        int group = I(0);
+        if (group < 0) {
+            for (const auto& [g, ids] : scene_.object_groups)
+                for (int lid : ids) scene_.images.erase(lid);
+            scene_.object_groups.clear();
+        } else if (auto it = scene_.object_groups.find(group); it != scene_.object_groups.end()) {
+            for (int lid : it->second) scene_.images.erase(lid);
+            scene_.object_groups.erase(it);
+        }
+        break;
+    }
     case builtin::SetSpmFrame: {
         auto it = scene_.images.find(I(0));
         if (it != scene_.images.end()) it->second.frame = I(1);
@@ -478,13 +579,29 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     // argument is set; 0x06e/0x073/0x074/0x07e wait for them later.
     case builtin::FadeLayer: {
         auto it = scene_.images.find(I(0));
+        int ms = time_ms(I(1));
         if (it != scene_.images.end()) {
-            it->second.opacity = std::clamp(I(3), 0, 100) / 100.0;
-            it->second.fade_ms = time_ms(I(1));
-            it->second.fade_easing = fade_easing(I(1));
-            it->second.blit = fade_blit(I(2));
+            double op = std::clamp(I(3), 0, 100) / 100.0;
+            int easing = fade_easing(I(1)), blit = fade_blit(I(2));
+            if (I(4) != 0) {
+                QueuedSpriteAction q;
+                q.is_stand = false;
+                q.target = I(0);
+                q.kind = QueuedSpriteAction::Kind::Fade;
+                q.opacity = op;
+                q.ms = ms;
+                q.easing = easing;
+                q.blit = blit;
+                scene_.queued_actions.push_back(q);
+            } else {
+                it->second.opacity = op;
+                it->second.fade_ms = ms;
+                it->second.fade_easing = easing;
+                it->second.blit = blit;
+                scene_.queued_actions.push_back({false, I(0), QueuedSpriteAction::Kind::Clear});
+            }
         }
-        if (start_effect(Busy::Layer, I(0), 0x10, time_ms(I(1)), I(5) != 0, wait)) return true;
+        if (start_effect(Busy::Layer, I(0), 0x10, ms, I(5) != 0, wait)) return true;
         break;
     }
     case builtin::MoveLayer: {
@@ -519,7 +636,11 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     }
     case builtin::ShakeLayer: {
         int ms = I(1) == 0 ? 0 : time_ms(I(1)); // time 0 shakes until stopped
-        scene_.layer_shakes.push_back({I(0), ms, I(2), I(3), std::max(16, time_ms(I(4)))});
+        // (layer, time, flags, amplitude, period, queued, wait): 0x447de0 -> 0x477b90.
+        StandShake sh{I(0), ms, I(2), I(3), std::max(16, time_ms(I(4)))};
+        sh.exe_model = true;
+        sh.frames = sprite_frames(I(1)), sh.flags = I(2), sh.amp = I(3), sh.period_frames = std::max(1, sprite_frames(I(4)));
+        scene_.layer_shakes.push_back(sh);
         if (start_effect(Busy::Layer, I(0), 0xa, ms, I(6) != 0, wait)) return true;
         break;
     }
@@ -655,11 +776,33 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
 
     // Screen effects (time, …, wait), 0x80 + type: the script waits when the last argument is set.
-    case builtin::ScreenShake:
+    case builtin::ScreenShake: {
+        // (time, flags, amplitude, period, wait): 0x43f59d -> 0x443f70 -> 0x433810. Times in
+        // frames: 1 stays 1, else (v & 0xffff) x 3 / 5; time 0 shakes until the next call.
+        auto frames = [](int v) { return v == 1 ? 1 : (v & 0xffff) * 3 / 5; };
+        int flags = I(1);
+        if ((flags & 0x3000) == 0) flags |= 0x3000; // 0x43381f
+        int dur = frames(I(0)), period = std::max(1, frames(I(3)));
+        ScreenShake sh;
+        sh.exe_model = true;
+        sh.flags = flags, sh.frames = dur, sh.amp = I(2), sh.period_frames = period;
+        sh.ms = dur * 1000 / 60;
+        scene_.screen_shake = sh;
+        scene_.shake_flags = flags, scene_.shake_amp = dur < 1 ? I(2) : 0, scene_.shake_period = period;
+        if (start_effect(Busy::Screen, 0, 2, sh.ms, I(4) != 0, wait)) return true;
+        break;
+    }
     case builtin::ScreenShake0f8: {
-        int ms = time_ms(I(0));
-        scene_.screen_shake = ScreenShake{ms, I(1), I(2), std::max(16, time_ms(I(3)))};
-        if (start_effect(Busy::Screen, 0, id == builtin::ScreenShake ? 2 : 5, ms, I(4) != 0, wait)) return true;
+        // (time, amplitude px, frequency, speed, wait): 0x43f60d -> 0x444080 -> 0x433cd0, the
+        // second row wave of the screen (amplitude +0x3f0 and speed +0x40c counters, frequency
+        // +0x428 at once; easing in the time's 0x10000 / 0x20000 bits). Not a shake.
+        ScreenView& v = scene_.screen;
+        v.vwave_amp = I(1);
+        v.vwave_freq = I(2);
+        v.vwave_speed = I(3);
+        v.vwave_ms = time_ms(I(0));
+        v.vwave_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0;
+        if (start_effect(Busy::Screen, 0, 5, v.vwave_ms, I(4) != 0, wait)) return true;
         break;
     }
     // The background sprite (made again by every 0x0ae, so a new background is not zoomed):
@@ -685,6 +828,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         v.cx = I(3) == -999999 ? 400 : I(3);
         v.cy = I(4) == -999999 ? 300 : I(4);
         v.zoom_ms = time_ms(I(0));
+        v.zoom_easing = fade_easing(I(0));
         if (start_effect(Busy::Screen, 0, 0xc, v.zoom_ms, I(5) != 0, wait)) return true;
         break;
     }
@@ -698,8 +842,39 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         scene_.screen.dx = I(1);
         scene_.screen.dy = I(2);
         scene_.screen.scroll_ms = time_ms(I(0));
+        scene_.screen.scroll_easing = fade_easing(I(0));
         if (start_effect(Busy::Screen, 0, 0x10, time_ms(I(0)), I(3) != 0, wait)) return true;
         break;
+    case builtin::SpeedLine: {
+        // 0x107: the dispatcher passes args 0, 1, 3, 4, 5, 7, 8, 9 (args 2 and 6 are not read) and
+        // wait = arg 10 (0x43d620 case 0x107 -> 0x444350 -> 0x4357c0). Not drawn yet (see scene.h).
+        scene_.screen.speed_line_args = {I(0), I(1), I(3), I(4), I(5), I(7), I(8), I(9)};
+        if (start_effect(Busy::Screen, 0, 0x12, time_ms(I(0)), I(10) != 0, wait)) return true;
+        break;
+    }
+    case builtin::RadialLine: {
+        // 0x108: args 0-6 and 8-11 (arg 7 is not read), wait = arg 12 (0x4443f0 -> 0x435900).
+        scene_.screen.radial_line_args = {I(0), I(1), I(2), I(3), I(4), I(5), I(6), I(8), I(9), I(10), I(11)};
+        if (start_effect(Busy::Screen, 0, 0x13, time_ms(I(0)), I(12) != 0, wait)) return true;
+        break;
+    }
+    case builtin::ScreenRoll: {
+        // 0x109 (exe 0x444480): screen roll angle
+        int ms = time_ms(I(0));
+        scene_.screen.roll = I(1);
+        scene_.screen.roll_ms = ms;
+        if (start_effect(Busy::Screen, 0, 0x14, ms, n > 0 && I(n - 1) != 0, wait)) return true;
+        break;
+    }
+    case builtin::ScreenDarken: {
+        // 0x0f1 (exe 0x443240): screen effect type 1 (blit 0x10 darken to value %)
+        if (scene_.background_row >= 0) scene_.curtain_closed = false;
+        scene_.screen.darken = std::clamp(I(1), 0, 100) / 100.0;
+        scene_.screen.darken_ms = time_ms(I(0));
+        scene_.screen.darken_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0;
+        if (start_effect(Busy::Screen, 0, 1, scene_.screen.darken_ms, n > 0 && I(n - 1) != 0, wait)) return true;
+        break;
+    }
     case builtin::ScreenWhite: {
         // exe 0x443560: screen effect type 2 at value % (counter +0x150, × 256 / 100); a picture
         // under the curtain (background row 0x632280 ≥ 0) opens it (0x6311b8 = 0).
@@ -708,6 +883,28 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         scene_.screen.white_ms = time_ms(I(0));
         scene_.screen.white_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0; // bits (0x4435fe)
         if (start_effect(Busy::Screen, 0, 1, time_ms(I(0)), n > 0 && I(n - 1) != 0, wait)) return true;
+        break;
+    }
+    case builtin::ScreenMultiply: {
+        // 0x0f3 (exe 0x443890): screen effect type 9 (RGB multiply, 0..255)
+        if (scene_.background_row >= 0) scene_.curtain_closed = false;
+        scene_.screen.mul_r = std::clamp(I(1), 0, 255);
+        scene_.screen.mul_g = std::clamp(I(2), 0, 255);
+        scene_.screen.mul_b = std::clamp(I(3), 0, 255);
+        scene_.screen.mul_ms = time_ms(I(0));
+        scene_.screen.mul_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0;
+        if (start_effect(Busy::Screen, 0, 1, scene_.screen.mul_ms, n > 4 && I(4) != 0, wait)) return true;
+        break;
+    }
+    case builtin::ScreenAdd: {
+        // 0x0f4 (exe 0x443c00): screen effect type 10 (RGB additive tint, 0..255)
+        if (scene_.background_row >= 0) scene_.curtain_closed = false;
+        scene_.screen.add_r = std::clamp(I(1), 0, 255);
+        scene_.screen.add_g = std::clamp(I(2), 0, 255);
+        scene_.screen.add_b = std::clamp(I(3), 0, 255);
+        scene_.screen.add_ms = time_ms(I(0));
+        scene_.screen.add_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0;
+        if (start_effect(Busy::Screen, 0, 1, scene_.screen.add_ms, n > 4 && I(4) != 0, wait)) return true;
         break;
     }
     case builtin::ScreenWave: {
@@ -736,10 +933,18 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (start_effect(Busy::Screen, 0, 9, v.blur_ms, n > 0 && I(n - 1) != 0, wait)) return true;
         break;
     }
-    // Not drawn yet: only their time.
     case builtin::ScreenEffect102: {
-        int type = 0xf;
-        if (start_effect(Busy::Screen, 0, type, time_ms(I(0)), n > 0 && I(n - 1) != 0, wait)) return true;
+        // exe 0x4442d0 → 0x4351b0 (time, a, wait): persistent feedback buffer when alpha < 256;
+        // alpha = a <= 0 ? 256 : 256 / (a + 1), zoom = 0, speed = 0, angle = 0.
+        ScreenView& v = scene_.screen;
+        int a = I(1);
+        v.trail_alpha = a <= 0 ? 256 : 256 / (a + 1);
+        v.trail_zoom = 0;
+        v.trail_speed = 0;
+        v.trail_angle = 0;
+        v.trail_ms = time_ms(I(0));
+        v.trail_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0;
+        if (start_effect(Busy::Screen, 0, 0xf, v.trail_ms, n > 0 && I(n - 1) != 0, wait)) return true;
         break;
     }
     case builtin::WaitScreenWhite:
@@ -804,8 +1009,13 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (start_effect(Busy::Layer, I(0), 5, time_ms(I(1)), I(5) != 0, wait)) return true;
         break;
     }
+    case builtin::WaitLayerMove:
+        // 0x448f00: (layer, queued). Not queued: the script waits for the layer's move (sub-state
+        // 0x200000, type 1); queued: a wait marker (0x1f) goes on the sprite's queue instead.
+        // Nothing is removed. マジこい！ calls it 127 times, always (layer, 0).
+        if (I(1) == 0 && wait_effects(Busy::Layer, I(0), 1, false, wait)) return true;
+        break;
     case builtin::RemoveImage:
-    case builtin::RemoveImage2:
         if (I(0) < 0) {
             log("remove all layers (0x" + hex(id) + ")");
             scene_.images.clear();
@@ -834,12 +1044,22 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
 
     case builtin::Background:
         scene_.background_row = I(0);
-        // a new background sprite: not zoomed (0x0b0)
+        // a new background resets bg zoom/tint AND screen scroll/zoom/turn/roll (0x4500d0 -> 0x431810)
         scene_.screen.bg_zoom_x = scene_.screen.bg_zoom_y = 1;
         scene_.screen.bg_zoom_ms = 0;
         scene_.screen.bg_blit = 0; // and drawn as it is (0x4500e1)
         scene_.screen.bg_value = 1;
         scene_.screen.bg_value_ms = 0;
+        scene_.screen.dx = scene_.screen.dy = 0;
+        scene_.screen.scroll_ms = scene_.screen.scroll_easing = 0;
+        scene_.screen.zoom_x = scene_.screen.zoom_y = 1;
+        scene_.screen.cx = 400;
+        scene_.screen.cy = 300;
+        scene_.screen.zoom_ms = scene_.screen.zoom_easing = 0;
+        scene_.screen.yaw = scene_.screen.pitch = 0;
+        scene_.screen.turn_ms = 0;
+        scene_.screen.roll = 0;
+        scene_.screen.roll_ms = 0;
         scene_.background_effect = effect_args(1);
         global_.seen_visuals.insert(I(0));
         log("bg " + std::to_string(I(0)));
@@ -865,8 +1085,12 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         // A stand without an effect takes the background's when it carries 0x40000 (0x422779).
         if (effect.flags == 0 && (scene_.background_effect.flags & ImageEffect::InheritFlag) != 0)
             effect = scene_.background_effect;
+        bool entering = !scene_.stands.count(slot);
         scene_.stands[slot] = StandState{I(1), slot, ms, 1.0, effect};
         scene_.stands[slot].depth = depth;
+        // The slide mode (0x120 arg 2, 0x121 arg 5; dispatcher 0x43d620): a sprite made in an
+        // empty slot starts moved by it and glides in over the fade (CStand 0x4216a0).
+        if (entering) scene_.stands[slot].slide_mode = ex ? I(5) : I(2);
         if (start_effect(Busy::Stand, slot, 0, ms, !no_wait, wait)) return true;
         break;
     }
@@ -891,8 +1115,18 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::OffsetStand: {
         int timing = I(1);
         int ms = stand_ms(timing);
-        scene_.stand_offsets[I(0)] = StandOffset{I(2), I(3), ms, (timing >> 16) & 0xffff};
-        if (start_effect(Busy::Stand, I(0), 1, ms, I(4) != 0, wait)) return true;
+        // (slot, time, x, y, queued, wait): dispatcher 0x43fe44 -> 0x44bfe0 -> 0x422f50. The slot
+        // record keeps the offset either way; queued puts the move on the stand's queue
+        // (0x478940), else the queue is applied at once and the move starts (0x475c50, 0x476340).
+        bool queued = I(4) != 0;
+        scene_.stand_offsets[I(0)] = StandOffset{I(2), I(3), ms, (timing >> 16) & 0xffff, queued};
+        QueuedSpriteAction q;
+        q.is_stand = true;
+        q.target = I(0);
+        q.kind = queued ? QueuedSpriteAction::Kind::Move : QueuedSpriteAction::Kind::Clear;
+        q.ms = ms, q.easing = (timing >> 16) & 0xffff, q.move_x = I(2), q.move_y = I(3);
+        scene_.queued_actions.push_back(q);
+        if (start_effect(Busy::Stand, I(0), 1, ms, I(5) != 0, wait)) return true;
         break;
     }
     case builtin::RotateStand:
@@ -916,7 +1150,17 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         }
         auto old = scene_.stand_turns.find(I(0));
         t.serial = old == scene_.stand_turns.end() ? 1 : old->second.serial + 1;
-        scene_.stand_turns[I(0)] = t;
+        if (I(6) != 0) {
+            QueuedSpriteAction q;
+            q.is_stand = true;
+            q.target = I(0);
+            q.kind = QueuedSpriteAction::Kind::Swing;
+            q.turn = t;
+            scene_.queued_actions.push_back(q);
+        } else {
+            scene_.stand_turns[I(0)] = t;
+            scene_.queued_actions.push_back({true, I(0), QueuedSpriteAction::Kind::Clear});
+        }
         break;
     }
     case builtin::LayerValue081:
@@ -930,19 +1174,42 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (start_effect(Busy::Stand, I(0), 6, stand_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
     case builtin::ShakeStand:
-        scene_.stand_shakes.push_back({I(0), I(1) == 0 ? 0 : time_ms(I(1)), I(2), I(3), std::max(16, time_ms(I(4)))});
+    {
+        // (slot, time, flags, amplitude, period, queued, wait): 0x44cc30 -> 0x477b90. Times in
+        // frames, not scaled by the effect speed. (queued, 4 calls in マジこい！, starts at once here.)
+        StandShake sh{I(0), I(1) == 0 ? 0 : time_ms(I(1)), I(2), I(3), std::max(16, time_ms(I(4)))};
+        sh.exe_model = true;
+        sh.frames = sprite_frames(I(1)), sh.flags = I(2), sh.amp = I(3), sh.period_frames = std::max(1, sprite_frames(I(4)));
+        scene_.stand_shakes.push_back(sh);
+    }
         // time 0 shakes until stopped: nothing to wait for
         if (start_effect(Busy::Stand, I(0), 8, I(1) == 0 ? 0 : time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
     case builtin::FadeStand: { // the stand version of 0x064
         auto it = scene_.stands.find(I(0));
+        int ms = stand_ms(I(1));
         if (it != scene_.stands.end()) {
-            it->second.opacity = std::clamp(I(3), 0, 100) / 100.0;
-            it->second.alpha_ms = stand_ms(I(1));
-            it->second.alpha_easing = fade_easing(I(1));
-            it->second.blit = fade_blit(I(2));
+            double op = std::clamp(I(3), 0, 100) / 100.0;
+            int easing = fade_easing(I(1)), blit = fade_blit(I(2));
+            if (I(4) != 0) {
+                QueuedSpriteAction q;
+                q.is_stand = true;
+                q.target = I(0);
+                q.kind = QueuedSpriteAction::Kind::Fade;
+                q.opacity = op;
+                q.ms = ms;
+                q.easing = easing;
+                q.blit = blit;
+                scene_.queued_actions.push_back(q);
+            } else {
+                it->second.opacity = op;
+                it->second.alpha_ms = ms;
+                it->second.alpha_easing = easing;
+                it->second.blit = blit;
+                scene_.queued_actions.push_back({true, I(0), QueuedSpriteAction::Kind::Clear});
+            }
         }
-        if (start_effect(Busy::Stand, I(0), 0xe, stand_ms(I(1)), I(5) != 0, wait)) return true;
+        if (start_effect(Busy::Stand, I(0), 0xe, ms, I(5) != 0, wait)) return true;
         break;
     }
     // Not drawn yet: only their time.
@@ -975,22 +1242,32 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     }
     case builtin::MoveStand: {
-        auto it = scene_.stands.find(I(0));
-        if (it != scene_.stands.end()) {
-            StandState moved = it->second;
-            scene_.stands.erase(it);
-            moved.slot = I(1);
-            scene_.stands[I(1)] = moved;
-            // the sprite keeps its rotation and turn in the new slot
-            forget_stand_motion(I(1));
-            if (auto r = scene_.stand_rotations.find(I(0)); r != scene_.stand_rotations.end()) {
-                scene_.stand_rotations[I(1)] = r->second;
-                scene_.stand_rotations.erase(r);
-            }
-            if (auto t = scene_.stand_turns.find(I(0)); t != scene_.stand_turns.end()) {
-                scene_.stand_turns[I(1)] = t->second;
-                scene_.stand_turns.erase(t);
-            }
+        // (from, to, time, noWait): 0x44b920 swaps the two slot records (0x6286a8 + slot × 0xe4)
+        // and the two sprites (0x44e5d0), each going to its new slot's StandPos.dat place plus its
+        // own offset. With no transition running (0x454c70 = 1) both are put there at once and
+        // the script goes on; only while a transition runs do they glide (0x20000, the time × the
+        // stand speed) and the script waits - that case is not modelled.
+        int from = I(0), to = I(1);
+        if (from != to) {
+            auto swap_maps = [&](auto& m) {
+                auto a = m.find(from), b = m.find(to);
+                bool ha = a != m.end(), hb = b != m.end();
+                auto va = ha ? a->second : typename std::decay_t<decltype(m)>::mapped_type{};
+                auto vb = hb ? b->second : typename std::decay_t<decltype(m)>::mapped_type{};
+                if (ha) m.erase(from);
+                if (hb) m.erase(to);
+                if (ha) m[to] = va;
+                if (hb) m[from] = vb;
+            };
+            swap_maps(scene_.stands);
+            swap_maps(scene_.stand_offsets);
+            swap_maps(scene_.stand_rotations);
+            swap_maps(scene_.stand_turns);
+            if (auto it = scene_.stands.find(to); it != scene_.stands.end()) it->second.slot = to, it->second.fade_ms = 0;
+            if (auto it = scene_.stands.find(from); it != scene_.stands.end()) it->second.slot = from, it->second.fade_ms = 0;
+            for (int s : {from, to})
+                if (auto o = scene_.stand_offsets.find(s); o != scene_.stand_offsets.end()) o->second.move_ms = 0, o->second.queued = false;
+            scene_.stand_swaps.push_back({from, to});
         }
         break;
     }
@@ -1027,7 +1304,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     }
     case builtin::Message:
-        return show_message(I(1), S(2), S(3), wait);
+        return show_message(I(0), I(1), S(2), S(3), wait);
     case builtin::AppendMessage:
         return append_message(S(0), wait);
 
@@ -1048,9 +1325,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::GetGlobalList164:
     case builtin::GetGlobalList166:
     case builtin::GetEventSeen: {
-        const auto& list = global_.lists[static_cast<int>(id) - 1];
-        auto it = list.find(I(0));
-        r_[0] = it == list.end() ? 0 : it->second;
+        r_[0] = read_global_list(static_cast<int>(id) - 1, I(0));
         break;
     }
     // UI state the scripts switch around endings and timed choices.
@@ -1062,10 +1337,15 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::StopSkip: scene_.stop_skip = true; break;
     case builtin::AllTextReadOn: scene_.all_text_read = true; break;
     case builtin::AllTextReadOff: scene_.all_text_read = false; break;
-    // A skip key press jumping to a function: every call in マジこい！ is (-1, 1), which never
-    // jumps (exe 0x425d1d). While it is set (0x6311b9) skip and Ctrl do not fast-forward.
-    case builtin::SetSkipJump: scene_.skip_jump = true; break;
-    case builtin::ClearSkipJump: scene_.skip_jump = false; break;
+    // A skip key press jumping to a function (exe 0x425d14): function >= 0 jumps when skipping.
+    case builtin::SetSkipJump:
+        scene_.skip_jump = true;
+        scene_.skip_jump_func = I(0);
+        break;
+    case builtin::ClearSkipJump:
+        scene_.skip_jump = false;
+        scene_.skip_jump_func = -1;
+        break;
     case builtin::NoFastForward: scene_.no_fast_forward = true; break;
     case builtin::AllowFastForward: scene_.no_fast_forward = false; break;
     case builtin::Random: {
@@ -1110,6 +1390,12 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         scene_.date_weekday = ((before + I(1) + weekday_base - 1) % 7 + 7) % 7;
         break;
     }
+    case builtin::ShowDayWindow:
+        scene_.day_window_visible = true;
+        break;
+    case builtin::HideDayWindow:
+        scene_.day_window_visible = false;
+        break;
     case builtin::JumpEvent: {
         if (!event_entry) break;
         auto [file, function] = event_entry(I(0));
@@ -1140,8 +1426,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     case builtin::SetFlag: global_.flags[I(0)] = I(2); break;
     case builtin::GetFlag: {
-        auto it = global_.flags.find(I(0));
-        r_[0] = it == global_.flags.end() ? 0 : it->second;
+        r_[0] = read_global_flag(I(0));
         break;
     }
     case builtin::GetDate: {
@@ -1208,20 +1493,33 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     }
 
+    // A CSE loops when its channel is >= 0 and its "once" argument is 0 (ctor 0x41fdd0); 0x174
+    // has channel -1 and never loops (0x44a950). The looping ones are also kept for a load
+    // (0x44aa00: 0x62f438 + channel × 0x50).
     case builtin::PlaySe:
-        scene_.pending_audio.push_back({AudioKind::Se, -1, true, S(0), I(1), I(4) != 0, 0});
-        play_se(-1, S(0), I(4) != 0);
+        scene_.pending_audio.push_back({AudioKind::Se, -1, true, S(0), I(1), false, 0});
+        play_se(-1, S(0), false);
         break;
-    case builtin::PlaySeChannel:
-        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(2), I(5) != 0, 0});
-        play_se(I(0), S(1), I(5) != 0);
+    case builtin::PlaySeChannel: { // (channel, name, volume, ?, pitch %, once)
+        bool loop = I(0) >= 0 && I(5) == 0;
+        if (loop) scene_.looping_se[I(0)] = {S(1), I(2)};
+        else if (I(0) >= 0) scene_.looping_se.erase(I(0));
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(2), loop, 0});
+        play_se(I(0), S(1), loop);
         break;
-    case builtin::PlaySeChannelEx: // (channel, name, volume, ?, ?, ?, ?, loop)
-        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(2), I(7) != 0, 0});
-        play_se(I(0), S(1), I(7) != 0);
+    }
+    case builtin::PlaySeChannelEx: { // (channel, name, volume, ?, ?, ?, ?, once): 0x44ab40
+        bool loop = I(0) >= 0 && I(7) == 0;
+        if (loop) scene_.looping_se[I(0)] = {S(1), I(2)};
+        else if (I(0) >= 0) scene_.looping_se.erase(I(0));
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(2), loop, 0});
+        play_se(I(0), S(1), loop);
         break;
+    }
     case builtin::StopSe: { // (channel, fade, 0): fade in 1/100 s (exe 0x4204d0)
         int fade = I(1) > 0 ? time_ms(I(1)) : 0;
+        if (I(0) < 0) scene_.looping_se.clear();
+        else scene_.looping_se.erase(I(0));
         scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 100, false, fade});
         VmWait ignore;
         wait_effects(Busy::Se, I(0), -1, true, ignore);
@@ -1283,6 +1581,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (start_effect(Busy::Bgm, 0, 0, fade, I(1) != 0, wait)) return true;
         break;
     }
+    case builtin::SaveColour: scene_.save_char = I(0); break; // 0x43d926: [0x6323d8] = arg 0
     default:
         ++unhandled_[id];
         break;
@@ -1298,19 +1597,62 @@ bool ScriptVm::message_wait(const MessageText& message, VmWait& wait) const {
 }
 
 // 0x159: voice ids already carry the route letter (@vB00010001 → B00010001.ogg).
-bool ScriptVm::show_message(int face_row, const std::string& name, const std::string& text, VmWait& wait) {
+bool ScriptVm::show_message(int char_id, int face_row, const std::string& name, const std::string& text, VmWait& wait) {
     // A message is identified by its file and the statement number (op 29) before it.
     scene_.message_was_read = !global_.read_lines.insert(program_->name + ":" + std::to_string(last_line_)).second ||
                               scene_.all_text_read;
 
-    MessageText message = MessageText::parse(text);
+    MessageText message = MessageText::parse(text, &sys_vars_);
     if (!message.voice.empty())
         scene_.pending_audio.push_back({AudioKind::Voice, 0, true, message.voice, 100, false, 0});
 
     // A message does not open the window: without one the exe draws the text alone (0x43ab88).
+    int old_face = scene_.face_row;
+    if (generation == Generation::Majikoi) {
+        // 0x43a500: face -2 = the row of the first stand on screen that belongs to the speaker.
+        if (face_row == -2) {
+            face_row = -1;
+            for (const auto& [slot, st] : scene_.stands)
+                if (stand_row_speaker && stand_row_speaker(st.row) == char_id) {
+                    face_row = st.row;
+                    break;
+                }
+        }
+        // A face that changes (the face object closes when its row differs, 0x43af80): every
+        // stand on screen with the face row's Stand.dat column 0 and another row takes the face
+        // row at once (a new CStand at full alpha, 0x4216a0, or 0x422440), its record too.
+        if (face_row >= 0 && face_row != old_face && stand_char_id) {
+            int key = stand_char_id(face_row);
+            for (auto& [slot, st] : scene_.stands)
+                if (st.row != face_row && stand_char_id(st.row) == key) {
+                    st.row = face_row;
+                    st.fade_ms = 0;
+                }
+        }
+    }
     scene_.speaker = name;
+    scene_.speaker_char = char_id;
     scene_.face_row = face_row;
     scene_.face_file = message.face;
+    // Aozora (0x430560) & Parfait (0x427080): @h<SUFFIX> swaps matching speaker's stand & face mid-dialogue.
+    if ((generation == Generation::Aozora || generation == Generation::Parfait) &&
+        !message.face_suffix.empty() && stand_by_suffix) {
+        int ch = (face_row >= 0 && stand_char_id) ? stand_char_id(face_row) : char_id;
+        int matched = stand_by_suffix(ch, message.face_suffix);
+        if (matched >= 0) {
+            scene_.face_row = matched;
+            scene_.face_file.clear();
+            int mch = stand_char_id ? stand_char_id(matched) : ch;
+            if (mch >= 0) {
+                for (auto& [slot, st] : scene_.stands) {
+                    if (st.row != matched && stand_char_id && stand_char_id(st.row) == mch) {
+                        st.row = matched;
+                        st.fade_ms = 200;
+                    }
+                }
+            }
+        }
+    }
     scene_.add_history({name, utf32_to_utf8(message.text), message.voice, message.sizes});
     scene_.message = std::move(message);
     ++scene_.message_serial;
@@ -1321,11 +1663,29 @@ bool ScriptVm::show_message(int face_row, const std::string& name, const std::st
 bool ScriptVm::append_message(const std::string& text, VmWait& wait) {
     scene_.message_was_read = !global_.read_lines.insert(program_->name + ":" + std::to_string(last_line_)).second;
 
-    MessageText message = scene_.message.append(text);
+    MessageText message = scene_.message.append(text, &sys_vars_);
     if (!message.voice.empty())
         scene_.pending_audio.push_back({AudioKind::Voice, 0, true, message.voice, 100, false, 0});
 
     scene_.face_file = message.face;
+    if ((generation == Generation::Aozora || generation == Generation::Parfait) &&
+        !message.face_suffix.empty() && stand_by_suffix) {
+        int ch = (scene_.face_row >= 0 && stand_char_id) ? stand_char_id(scene_.face_row) : scene_.speaker_char;
+        int matched = stand_by_suffix(ch, message.face_suffix);
+        if (matched >= 0) {
+            scene_.face_row = matched;
+            scene_.face_file.clear();
+            int mch = stand_char_id ? stand_char_id(matched) : ch;
+            if (mch >= 0) {
+                for (auto& [slot, st] : scene_.stands) {
+                    if (st.row != matched && stand_char_id && stand_char_id(st.row) == mch) {
+                        st.row = matched;
+                        st.fade_ms = 200;
+                    }
+                }
+            }
+        }
+    }
     std::string all = utf32_to_utf8(message.text);
     if (!scene_.history.empty()) {
         auto& last = scene_.history.back();
@@ -1338,6 +1698,1245 @@ bool ScriptVm::append_message(const std::string& text, VmWait& wait) {
     scene_.message = std::move(message);
     ++scene_.message_serial;
     return message_wait(scene_.message, wait);
+}
+
+// Aozora (2006) builtin dispatcher: jump table at 0x421cf4 in Aozora.exe (cases 0x000..0x0cd).
+bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait) {
+    argc = std::min(argc, static_cast<int>(args_.size()));
+    std::vector<Arg> args(args_.end() - argc, args_.end());
+    args_.resize(args_.size() - argc);
+
+    const int n = static_cast<int>(args.size());
+    auto I = [&](int i) { return i < n ? args[i].value : 0; };
+    auto S = [&](int i) -> const std::string& {
+        static const std::string empty;
+        return i < n && args[i].is_string ? prog.str(args[i].value) : empty;
+    };
+    auto aozora_fade_blit = [](int mode) {
+        static const int table[] = {0x10, 0x20, 0x80, 0x100, 0x200};
+        return mode >= 0 && mode < 5 ? table[mode] : 0x80;
+    };
+
+    r_[0] = 0;
+    switch (id) {
+    // --- System screens & flow ---
+    case 0x000: { // ResetScene / NewGame init (called right before JumpFile('プロローグ01.bin', 0))
+        auto audio = std::move(scene_.pending_audio);
+        scene_.reset();
+        scene_.pending_audio = std::move(audio);
+        sys_vars_.clear();
+        busy_.clear();
+        break;
+    }
+    case 0x001:
+    case 0x002: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenLoadMenu)}; return true;
+    case 0x003: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenConfig)}; return true;
+    case 0x004: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenEventMode)}; return true;
+    case 0x005: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenCgMode)}; return true;
+    case 0x006: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenMusicMode)}; return true;
+    case 0x007: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenReplayMode)}; return true;
+    case 0x008: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenEventMode)}; return true;
+    case 0x009: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::Quit)}; return true;
+    case 0x00b: { // Random(range)
+        random_seed = random_seed * 214013u + 2531011u;
+        int raw = static_cast<int>((random_seed >> 16) & 0x7fff);
+        r_[0] = I(0) > 0 ? raw % I(0) : raw;
+        break;
+    }
+    case 0x00c: // PlayMovie(file, vol, canSkip)
+        scene_.movie_file = S(0);
+        scene_.movie_volume = n > 1 ? I(1) : 100;
+        wait = {WaitKind::Movie, 0};
+        return true;
+    case 0x00d: // Wait(time, canSkip)
+        if (I(0) > 0) { wait = {WaitKind::Time, time_ms(I(0))}; return true; }
+        break;
+    case 0x00f: // ResetScene
+        scene_.reset();
+        busy_.clear();
+        break;
+    case 0x010: break; // RefreshDisplay (Aozora.exe 0x420853 case 0x10)
+    case 0x011: scene_.menus_enabled = true; break;
+    case 0x012: scene_.menus_enabled = false; break;
+    case 0x015: // MessageBox(text)
+        return show_message(-1, -1, "", S(0), wait);
+    case 0x016: { // SetCurrentEvent(id): marks event_seen[id] = 2 if 0
+        int ev = I(0);
+        auto& list = global_.lists[0x168];
+        if (list[ev] == 0) list[ev] = 2;
+        break;
+    }
+    case 0x017: r_[0] = event_group_entry ? event_group_entry(I(0), I(1)) : -1; break;
+    case 0x018: r_[0] = event_extra ? event_extra(I(0)) : -1; break;
+    case 0x019: r_[0] = event_char ? event_char(I(0), I(1)) : -1; break;
+    case 0x01a: { // SetDate(month, day) (Aozora.exe CMain_0041b160 / 0x4226f0)
+        int month = I(0), day = I(1);
+        scene_.date_month = month;
+        scene_.date_day = day;
+        static constexpr int kDays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+        int sum = std::max(0, day - 1);
+        for (int m = 1; m < month && m <= 12; ++m) sum += (m == 2 && leap_year) ? 29 : kDays[m - 1];
+        scene_.date_weekday = (weekday_base + sum) % 7;
+        break;
+    }
+    case 0x01b: scene_.day_window_visible = true; break;  // ShowDayWindow (CMain_0041b190 -> CDayWindow)
+    case 0x01c: scene_.day_window_visible = false; break; // HideDayWindow (CMain_0041b1b0)
+    case 0x01d: break; // FlushObjectList (CMain_0041b220)
+    case 0x01e: { // PlaySystemVoice(id)
+        char buf[32];
+        snprintf(buf, sizeof(buf), "SystemVoice%02d00", I(0));
+        scene_.pending_audio.push_back({AudioKind::SystemVoice, 0, true, buf, 100, false, 0});
+        break;
+    }
+    case 0x01f: // ShowInfoMessage(text, color_mode) (Aozora.exe CMain_0041a7e0 -> CInfoMessage)
+        scene_.info_message = S(0);
+        scene_.info_message_color = I(1);
+        ++scene_.info_message_serial;
+        break;
+    case 0x020: scene_.save_caption = S(0); break;
+    case 0x021: scene_.stop_auto = true; break;
+    case 0x022: scene_.stop_skip = true; break;
+    case 0x023: scene_.skip_jump = false; break;
+    case 0x024: scene_.skip_jump = true; break;
+    case 0x025: scene_.no_fast_forward = false; break; // Aozora.exe DAT_00a8513c = 0
+    case 0x026: scene_.no_fast_forward = true; break;  // Aozora.exe DAT_00a8513c = 1
+    case 0x027: scene_.autosave = true; break;
+    case 0x028: // StandCharRange(char_id, find_last) (Aozora.exe CMain_0041b2e0)
+        r_[0] = stand_char_range ? stand_char_range(I(0), I(1) != 0) : 0;
+        break;
+    case 0x029: { // GetDate(sv0..sv5)
+        std::time_t t = std::time(nullptr);
+        std::tm lt{};
+#ifdef _WIN32
+        localtime_s(&lt, &t);
+#else
+        localtime_r(&t, &lt);
+#endif
+        int vals[6] = {lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday, lt.tm_hour, lt.tm_min, lt.tm_sec};
+        for (int i = 0; i < 6 && i < n; ++i)
+            if (I(i) >= 0) sys_vars_[I(i)] = vals[i];
+        break;
+    }
+    case 0x02a: // DebugMessage(fmt, ...) (Aozora.exe CMain_0041b400)
+        log("aozora debug: " + S(0));
+        break;
+    case 0x02b:
+    case 0x02c: r_[0] = replay ? 1 : 0; break;
+    case 0x02d: scene_.cursor_hidden = false; break; // Aozora.exe DAT_00a8641c = 0
+    case 0x02e: scene_.cursor_hidden = true; break;  // Aozora.exe DAT_00a8641c = 1
+
+    // --- Image / .ani layers (0x02f..0x04d) ---
+    case 0x02f: { // ShowImage(id, file, x, y, flags)
+        ImageLayer layer;
+        layer.file = S(1);
+        layer.x = I(2);
+        layer.y = I(3);
+        int fl = I(4);
+        if (fl & 0x10) fl |= 0x40; // Aozora screen-fixed overlay -> second pass (un-scrolled)
+        layer.flags = fl;
+        layer.put_x = layer.x;
+        layer.put_y = layer.y;
+        scene_.images[I(0)] = layer;
+        break;
+    }
+    case 0x030: { // ShowAni(id, ani, anim, x, y, flags)
+        ImageLayer layer;
+        layer.file = S(1);
+        layer.frame = I(2);
+        layer.x = I(3);
+        layer.y = I(4);
+        int fl = I(5);
+        if (fl & 0x10) fl |= 0x40;
+        layer.flags = fl;
+        layer.put_x = layer.x;
+        layer.put_y = layer.y;
+        scene_.images[I(0)] = layer;
+        break;
+    }
+    case 0x031: { // ShowRect(id, x0, y0, x1, y1, r, g, b, flags)
+        ImageLayer layer;
+        layer.x = I(1);
+        layer.y = I(2);
+        layer.put_x = layer.x;
+        layer.put_y = layer.y;
+        layer.fill_w = std::max(0, I(3) - I(1));
+        layer.fill_h = std::max(0, I(4) - I(2));
+        layer.fill_color = 0xFF000000u | ((I(5) & 0xff) << 16) | ((I(6) & 0xff) << 8) | (I(7) & 0xff);
+        int fl = I(8);
+        if (fl & 0x10) fl |= 0x40;
+        layer.flags = fl;
+        scene_.images[I(0)] = layer;
+        break;
+    }
+    case 0x033: // RemoveImage(id)
+        if (I(0) < 0) {
+            scene_.images.clear();
+            scene_.buttons.clear();
+        } else {
+            scene_.images.erase(I(0));
+            scene_.buttons.erase(I(0));
+        }
+        break;
+    case 0x034: { // MoveLayer(id, ms, x, y, wait)
+        int id0 = I(0), ms = I(1) > 0 ? time_ms(I(1)) : 0;
+        if (auto it = scene_.images.find(id0); it != scene_.images.end()) {
+            it->second.x = I(2);
+            it->second.y = I(3);
+            it->second.move_ms = ms;
+            it->second.easing = fade_easing(I(1));
+        }
+        return start_effect(Busy::Layer, id0, 1, ms, I(4) != 0, wait);
+    }
+    case 0x035: // SetLayerVelocity(id, ms, vx, vy, wait)
+    case 0x036: // SetLayerOscillate(id, ms, rx, ry, wait)
+        return start_effect(Busy::Layer, I(0), 1, I(1) > 0 ? time_ms(I(1)) : 0, I(4) != 0, wait);
+    case 0x037: { // ScaleLayer(id, ms, sx, sy, wait)
+        int id0 = I(0), ms = I(1) > 0 ? time_ms(I(1)) : 0;
+        if (auto it = scene_.images.find(id0); it != scene_.images.end()) {
+            it->second.scale_x = I(2) / 100.0;
+            it->second.scale_y = I(3) / 100.0;
+            it->second.scale_ms = ms;
+        }
+        return start_effect(Busy::Layer, id0, 2, ms, I(4) != 0, wait);
+    }
+    case 0x038: break; // SetLayerScalePulse(id, ms, sx, sy)
+    case 0x039: { // RotateLayer(id, ms, deg, wait)
+        int id0 = I(0), ms = I(1) > 0 ? time_ms(I(1)) : 0;
+        if (auto it = scene_.images.find(id0); it != scene_.images.end()) {
+            it->second.angle = I(2);
+            it->second.rotate_ms = ms;
+        }
+        return start_effect(Busy::Layer, id0, 3, ms, I(3) != 0, wait);
+    }
+    case 0x03a: // SetLayerSpin(id, ms, speed, wait)
+        return start_effect(Busy::Layer, I(0), 3, I(1) > 0 ? time_ms(I(1)) : 0, I(3) != 0, wait);
+    case 0x03b: // SetLayerTurn/Effect(id, ms, val1, val2, wait) (Aozora.exe CMain_0041bb60 -> CScriptObject_00429d00)
+        return start_effect(Busy::Layer, I(0), 4, I(1) > 0 ? time_ms(I(1)) : 0, I(4) != 0, wait);
+    case 0x03c: { // SetLayerWave(id, ms, amp, wavelength, speed, wait)
+        int id0 = I(0), ms = I(1) > 0 ? time_ms(I(1)) : 0;
+        if (auto it = scene_.images.find(id0); it != scene_.images.end()) {
+            auto& w = it->second.wave;
+            w.a_amp = I(2); w.a_freq = I(3); w.a_speed = I(4);
+            w.a_ms = ms; w.a_easing = fade_easing(I(1)); ++w.a_serial;
+        }
+        return start_effect(Busy::Layer, id0, 5, ms, I(5) != 0, wait);
+    }
+    case 0x03d: { // FadeLayer(id, ms, mode, alpha, wait): wait==2 fades out & removes layer without blocking
+        int id0 = I(0), ms = I(1) > 0 ? time_ms(I(1)) : 0;
+        if (I(4) == 2) {
+            scene_.images.erase(id0);
+            scene_.buttons.erase(id0);
+            return start_effect(Busy::Layer, id0, 6, ms, false, wait);
+        }
+        if (auto it = scene_.images.find(id0); it != scene_.images.end()) {
+            it->second.blit = aozora_fade_blit(I(2));
+            it->second.opacity = std::clamp(I(3), 0, 100) / 100.0;
+            it->second.fade_ms = ms;
+            it->second.fade_easing = fade_easing(I(1));
+        }
+        return start_effect(Busy::Layer, id0, 6, ms, I(4) == 1, wait);
+    }
+    case 0x03e: { // PulseLayer(id, period, max, min)
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            Pulse& p = it->second.pulse;
+            p = Pulse{I(2) / 100.0, I(3) / 100.0, I(1) > 0 ? time_ms(I(1)) : 0, p.serial + 1};
+        }
+        break;
+    }
+    case 0x03f: case 0x040: case 0x041: break; // clip / time-scroll / repeat
+    case 0x042: { // RegisterButton(id, enabled, hover, click, mode)
+        int id0 = I(0);
+        if (I(1) != 0) scene_.buttons.insert(id0);
+        else scene_.buttons.erase(id0);
+        break;
+    }
+    case 0x043:
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) it->second.flags = I(1);
+        break;
+    case 0x044: return wait_effects(Busy::Layer, I(0), -1, false, wait);
+    case 0x045: return wait_effects(Busy::Layer, I(0), 1, false, wait); // WaitLayerMove (CMain_0041c040)
+    case 0x046: return wait_effects(Busy::Layer, I(0), 2, false, wait); // WaitLayerScale (CMain_0041c070)
+    case 0x047: return wait_effects(Busy::Layer, I(0), 3, false, wait); // WaitLayerRotate (CMain_0041c0a0)
+    case 0x048: return wait_effects(Busy::Layer, I(0), 4, false, wait); // WaitLayerEffect (CMain_0041c0d0)
+    case 0x04a: return wait_effects(Busy::Layer, I(0), 6, false, wait);
+    case 0x04b: break; // SetLayerPause
+    case 0x04c: {
+        auto it = scene_.images.find(I(0));
+        r_[0] = it != scene_.images.end() ? it->second.x : 0;
+        break;
+    }
+    case 0x04d: {
+        auto it = scene_.images.find(I(0));
+        r_[0] = it != scene_.images.end() ? it->second.y : 0;
+        break;
+    }
+
+    // --- Particle & preload / CBufferObject slots (0x04e..0x05d) ---
+    case 0x04e: case 0x04f: case 0x050: case 0x051: case 0x052: case 0x053:
+    case 0x054: case 0x055: case 0x056: case 0x057: case 0x058: case 0x059: case 0x05a:
+        break;
+    case 0x05b:
+        if (I(6) != 0 && I(1) > 0) { wait = {WaitKind::Time, time_ms(I(1))}; return true; }
+        break;
+    case 0x05c:
+    case 0x05d:
+        if (I(4) != 0 && I(1) > 0) { wait = {WaitKind::Time, time_ms(I(1))}; return true; }
+        break;
+
+    // --- Choices & WaitButton (0x05e..0x062) ---
+    case 0x05e: // AddChoice(value, text)
+        scene_.choices.push_back({I(0), S(1)});
+        break;
+    case 0x05f: // RunChoice()
+        wait = {WaitKind::Choice, 0};
+        return true;
+    case 0x060: // WaitButton(callback_fn, can_cancel)
+        scene_.button_function = I(0);
+        scene_.button_cancel = I(1) != 0;
+        wait = {WaitKind::Button, 0};
+        return true;
+    case 0x061: case 0x062: break; // Show/HideHelpChip
+
+    // --- Background & transitions (0x063..0x09a) ---
+    case 0x063: { // Background(row, effect, v1, v2, v3) — Aozora.exe CMain_0041cc90 resets scroll & overlays
+        int row = I(0);
+        scene_.background_row = row;
+        if (row >= 0) {
+            global_.seen_visuals.insert(row);
+            global_.lists[0x162][row] = 1;
+        }
+        int raw = I(1);
+        int fl = raw & 0xffff;
+        if (raw & 0x800000) fl |= ImageEffect::InheritFlag;
+        if (raw & 0x10000000) fl |= ImageEffect::FlipXFlag;
+        if (raw & 0x20000000) fl |= ImageEffect::FlipYFlag;
+        scene_.background_effect = ImageEffect{fl, n > 2 ? I(2) : 100, n > 3 ? I(3) : 100, n > 4 ? I(4) : 100};
+        scene_.screen.bg_blit = 0;
+        scene_.screen.bg_value = 1;
+        scene_.screen.bg_value_ms = 0;
+        scene_.screen.dx = 0;
+        scene_.screen.dy = 0;
+        scene_.screen.scroll_ms = 0;
+        scene_.screen.scroll_easing = 0;
+        scene_.images.erase(999);
+        break;
+    }
+    case 0x064: // ClearBackground (CMain_0041cd70)
+        scene_.background_row = -1;
+        scene_.background_effect = ImageEffect{};
+        scene_.screen.bg_blit = 0;
+        scene_.screen.bg_value = 1;
+        scene_.screen.bg_value_ms = 0;
+        scene_.images.erase(999);
+        break;
+    case 0x065: { // BackgroundOverlay(file, ...)
+        if (!S(0).empty()) {
+            ImageLayer layer;
+            layer.file = S(0);
+            layer.flags = 0x40;
+            scene_.images[999] = layer;
+        } else {
+            scene_.images.erase(999);
+        }
+        break;
+    }
+    case 0x06c: { // BackgroundDarken(ms, brightness_pct, noWait)
+        int ms = I(0) > 0 ? screen_ms(I(0)) : 0;
+        scene_.screen.bg_blit = 0x10;
+        scene_.screen.bg_value = std::clamp(I(1), 0, 100) / 100.0;
+        scene_.screen.bg_value_ms = ms;
+        scene_.screen.bg_value_easing = fade_easing(I(0));
+        return start_effect(Busy::Screen, 0, 0, ms, I(2) == 0, wait);
+    }
+    case 0x066: case 0x067: case 0x068: case 0x069: case 0x06a: case 0x06b: case 0x06d:
+    case 0x06e: case 0x06f: case 0x070: case 0x071: case 0x072: case 0x073: case 0x074:
+    case 0x075: case 0x076: case 0x077: case 0x078: case 0x079: case 0x07a: case 0x07b:
+    case 0x07c: case 0x07d: case 0x07e: case 0x07f:
+    case 0x080: case 0x081: case 0x082: case 0x083: case 0x084:
+    case 0x085: case 0x086:
+    case 0x087: case 0x088: case 0x089: case 0x08a: case 0x08b:
+    case 0x08c: case 0x08d: case 0x08e: case 0x08f: {
+        bool closes = (id == 0x067 || id == 0x069 || id == 0x06b || id == 0x06f || id == 0x071 ||
+                       id == 0x073 || id == 0x076 || id == 0x078 || id == 0x07a ||
+                       id == 0x07d || id == 0x07f || id == 0x081 || id == 0x083 ||
+                       id == 0x086 || id == 0x088 || id == 0x08a || id == 0x08d || id == 0x08f);
+        bool white = (id == 0x068 || id == 0x069 || id == 0x06a || id == 0x06b ||
+                      id == 0x070 || id == 0x071 || id == 0x072 || id == 0x073 ||
+                      id == 0x077 || id == 0x078 || id == 0x079 || id == 0x07a ||
+                      id == 0x07e || id == 0x07f || id == 0x082 || id == 0x083 ||
+                      id == 0x089 || id == 0x08a || id == 0x08e || id == 0x08f);
+        bool cross = (id == 0x06d || id == 0x074 || id == 0x07b || id == 0x084 || id == 0x08b);
+        int kind = (id >= 0x087 && id <= 0x08b) ? SceneState::TransitionRule
+                 : (id >= 0x08c && id <= 0x08f) ? SceneState::TransitionWave
+                 : (id >= 0x080 && id <= 0x083) ? SceneState::TransitionScroll
+                 : (id == 0x084) ? SceneState::TransitionScrollCross
+                 : (id >= 0x07c && id <= 0x07f) ? SceneState::TransitionMosaic
+                 : (id == 0x085 || id == 0x086) ? SceneState::TransitionCurtain
+                 : cross ? SceneState::TransitionCross : SceneState::TransitionFade;
+        int rule = (id >= 0x087 && id <= 0x08b) ? I(1) : 0;
+        int dir = (id >= 0x080 && id <= 0x084) ? I(1) : 0;
+        int arg2 = (id == 0x084) ? I(2) : 0;
+        int no_wait_idx = (id >= 0x087 && id <= 0x08b) ? 2
+                        : (id >= 0x080 && id <= 0x083) ? 2
+                        : (id == 0x084) ? 3
+                        : (id == 0x07b) ? 11
+                        : (id == 0x074) ? 9
+                        : (id >= 0x075 && id <= 0x07a) ? 6
+                        : (id >= 0x06e && id <= 0x073) ? 5 : 1;
+        int ms = I(0) > 0 ? screen_ms(I(0)) : 0;
+        scene_.transition_ms = ms;
+        scene_.transition_rule = rule;
+        scene_.transition_kind = kind;
+        scene_.transition_mode = (closes ? 2 : 0) + (white ? 1 : 0);
+        scene_.transition_dir = dir;
+        scene_.transition_arg2 = arg2;
+        scene_.transition_easing = fade_easing(I(0));
+        scene_.transition_closes = closes;
+        scene_.curtain_closed = closes;
+        scene_.curtain_color = white ? 0xFFFFFFu : 0x000000u;
+        scene_.transition_zoom_x = scene_.transition_zoom_y = 256;
+        scene_.transition_cx = 400;
+        scene_.transition_cy = 300;
+        // 0x06e..0x07b zoom ONLY the transition object (CMain_00415e40..004166e0), never persistent screen zoom.
+        if (id >= 0x06e && id <= 0x073) {
+            scene_.transition_zoom_x = (I(1) << 8) / 100;
+            scene_.transition_zoom_y = (I(2) << 8) / 100;
+            scene_.transition_cx = I(3);
+            scene_.transition_cy = I(4);
+        } else if (id >= 0x075 && id <= 0x07a) {
+            scene_.transition_zoom_x = (I(2) << 8) / 100;
+            scene_.transition_zoom_y = (I(3) << 8) / 100;
+            scene_.transition_cx = I(4);
+            scene_.transition_cy = I(5);
+        } else if (id == 0x074) {
+            scene_.transition_zoom_x = (I(5) << 8) / 100;
+            scene_.transition_zoom_y = (I(6) << 8) / 100;
+            scene_.transition_cx = I(7);
+            scene_.transition_cy = I(8);
+        } else if (id == 0x07b) {
+            scene_.transition_zoom_x = (I(6) << 8) / 100;
+            scene_.transition_zoom_y = (I(7) << 8) / 100;
+            scene_.transition_cx = I(8);
+            scene_.transition_cy = I(9);
+        }
+        return start_effect(Busy::Screen, 0, 0, ms, I(no_wait_idx) == 0, wait);
+    }
+    case 0x090: return wait_effects(Busy::Screen, 0, -1, false, wait);
+    case 0x091: { // ScreenShake(amp, ms, flags, wait)
+        int ms = I(1) > 0 ? time_ms(I(1)) : 0;
+        int amp = I(0);
+        int fl = I(2);
+        int ax = (fl & 1) || !(fl & 3) ? amp : 0;
+        int ay = (fl & 2) || !(fl & 3) ? amp : 0;
+        scene_.screen_shake = ScreenShake{ms, ax, ay, 16, 0x3000};
+        return start_effect(Busy::Screen, 0, 1, ms, I(3) != 0, wait);
+    }
+    case 0x092: { // ScreenWave(ms, amp, freq, speed, wait)
+        int ms = I(0) > 0 ? time_ms(I(0)) : 0;
+        scene_.screen.wave_amp = I(1);
+        scene_.screen.wave_freq = I(2);
+        scene_.screen.wave_speed = I(3);
+        scene_.screen.wave_ms = ms;
+        scene_.screen.wave_easing = fade_easing(I(0));
+        return start_effect(Busy::Screen, 0, 2, ms, I(4) != 0, wait);
+    }
+    case 0x093: { // ScreenZoom(ms, sx, sy, cx, cy, wait) — CMain_0041dda0
+        int ms = I(0) > 0 ? time_ms(I(0)) : 0;
+        scene_.screen.zoom_x = I(1) / 100.0;
+        scene_.screen.zoom_y = I(2) / 100.0;
+        scene_.screen.cx = I(3);
+        scene_.screen.cy = I(4);
+        scene_.screen.zoom_ms = ms;
+        scene_.screen.zoom_easing = fade_easing(I(0));
+        return start_effect(Busy::Zoom, 0, 0, ms, I(5) != 0, wait);
+    }
+    case 0x094: // ScreenTrail(ms, level, wait)
+        return start_effect(Busy::Screen, 0, 3, I(0) > 0 ? time_ms(I(0)) : 0, I(2) != 0, wait);
+    case 0x095: { // ScreenScroll(ms, cam_x, cam_y, wait, unused) — dispatch passes I(0..3) to CMain_0041dff0
+        int ms = I(0) > 0 ? time_ms(I(0)) : 0;
+        scene_.screen.dx = -I(1);
+        scene_.screen.dy = -I(2);
+        scene_.screen.scroll_ms = ms;
+        scene_.screen.scroll_easing = fade_easing(I(0));
+        return start_effect(Busy::Zoom, 0, 1, ms, I(3) != 0, wait);
+    }
+    case 0x096: return wait_effects(Busy::Screen, 0, 1, false, wait); // WaitScreenShake (CMain_0041e140)
+    case 0x097: return wait_effects(Busy::Screen, 0, 2, false, wait); // WaitScreenWave (CMain_0041e160)
+    case 0x098: return wait_effects(Busy::Zoom, 0, 0, false, wait);
+    case 0x09a: return wait_effects(Busy::Zoom, 0, 1, false, wait);
+
+    // --- Stands (0x09b..0x0a1) ---
+    case 0x09b: { // ShowStand(row=arg0, slot=arg1, slide=arg2, time=arg3, noWait=arg4) — CMain_0041fa30 / CStand_Update_0042f470
+        int row = I(0), slot = I(1);
+        int col = ((slot % 11) + 11) % 11;
+        int ms = I(3) > 0 ? stand_ms(I(3)) : 0;
+        scene_.stand_offsets.erase(slot);
+        forget_stand_motion(slot);
+        if (col < 2 || row < 0) {
+            scene_.stands.erase(slot);
+        } else {
+            StandState st;
+            st.row = row;
+            st.slot = slot;
+            st.fade_ms = ms;
+            st.opacity = 1;
+            st.slide_mode = I(2); // 0=fade, 1=left(-50), 2=right(+50), 3=bottom(+200) — NOT ImageEffect
+            if (scene_.background_effect.flags & ImageEffect::InheritFlag)
+                st.effect = scene_.background_effect;
+            scene_.stands[slot] = st;
+        }
+        return start_effect(Busy::Stand, slot, 0, ms, I(4) == 0, wait);
+    }
+    case 0x09c: { // HideStand(slot, effect, time, noWait)
+        int slot = I(0), ms = I(2) > 0 ? stand_ms(I(2)) : 0;
+        scene_.stand_hide_ms = ms;
+        if (slot < 0) {
+            scene_.stands.clear();
+            scene_.stand_offsets.clear();
+        } else {
+            scene_.stands.erase(slot);
+            scene_.stand_offsets.erase(slot);
+            forget_stand_motion(slot);
+        }
+        return start_effect(Busy::Stand, slot, 0, ms, I(3) == 0, wait);
+    }
+    case 0x09d: { // MoveStand(from, to, time, noWait)
+        int from = I(0), to = I(1), ms = I(2) > 0 ? stand_ms(I(2)) : 0;
+        int col = ((to % 11) + 11) % 11;
+        auto it = scene_.stands.find(from);
+        if (it != scene_.stands.end()) {
+            StandState st = it->second;
+            scene_.stands.erase(it);
+            if (col >= 2) {
+                st.slot = to;
+                st.fade_ms = 0;
+                scene_.stands[to] = st;
+            }
+        }
+        if (auto oit = scene_.stand_offsets.find(from); oit != scene_.stand_offsets.end()) {
+            StandOffset off = oit->second;
+            scene_.stand_offsets.erase(oit);
+            if (col >= 2) {
+                off.move_ms = ms;
+                scene_.stand_offsets[to] = off;
+            }
+        }
+        return start_effect(Busy::Stand, to, 1, ms, I(3) == 0, wait);
+    }
+    case 0x09e: // StandJump(slot, noWait)
+        scene_.stand_shakes.push_back({I(0), 250, 0, 16, 125});
+        return start_effect(Busy::Stand, I(0), 2, 250, I(1) == 0, wait);
+    case 0x09f: // StandNod(slot, noWait)
+        scene_.stand_shakes.push_back({I(0), 250, 0, 10, 125});
+        return start_effect(Busy::Stand, I(0), 2, 250, I(1) == 0, wait);
+    case 0x0a0: // StandShake(slot, noWait)
+        scene_.stand_shakes.push_back({I(0), 300, 10, 0, 50});
+        return start_effect(Busy::Stand, I(0), 2, 300, I(1) == 0, wait);
+    case 0x0a1: { // OffsetStand(slot, dx, dy, time, noWait)
+        int slot = I(0), ms = I(3) > 0 ? stand_ms(I(3)) : 0;
+        scene_.stand_offsets[slot] = {I(1), I(2), ms, fade_easing(I(3))};
+        return start_effect(Busy::Stand, slot, 1, ms, I(4) == 0, wait);
+    }
+
+    // --- Messages (0x0a2..0x0a7) ---
+    case 0x0a2:
+        scene_.window_visible = true;
+        scene_.window_plain = I(0) != 0;
+        break;
+    case 0x0a3:
+        scene_.window_visible = false;
+        scene_.window_plain = false;
+        scene_.clear_message();
+        break;
+    case 0x0a4: return show_message(I(0), I(1), S(2), S(3), wait);
+    case 0x0a5: return append_message(S(0), wait);
+    case 0x0a6: scene_.clear_message(); break;
+    case 0x0a7: wait = {WaitKind::Click, 0}; return true;
+
+    // --- System vars & global lists (0x0a8..0x0b3) ---
+    case 0x0a8: sys_vars_[I(0)] = I(1); break;
+    case 0x0a9: {
+        auto it = sys_vars_.find(I(0));
+        r_[0] = it == sys_vars_.end() ? 0 : it->second;
+        break;
+    }
+    case 0x0aa: global_.flags[I(0)] = I(1); break;
+    case 0x0ab: r_[0] = read_global_flag(I(0)); break;
+    case 0x0ac: global_.lists[0x162][I(0)] = I(1); if (I(1)) global_.seen_visuals.insert(I(0)); break;
+    case 0x0ad: r_[0] = read_global_list(0x162, I(0)); break;
+    case 0x0ae: global_.lists[0x164][I(0)] = I(1); break;
+    case 0x0af: r_[0] = read_global_list(0x164, I(0)); break;
+    case 0x0b0: global_.lists[0x166][I(0)] = I(1); break;
+    case 0x0b1: r_[0] = read_global_list(0x166, I(0)); break;
+    case 0x0b2: global_.lists[0x168][I(0)] = I(1); break;
+    case 0x0b3: r_[0] = read_global_list(0x168, I(0)); break;
+
+    // --- Script jumps & calls (0x0b4..0x0b9) ---
+    case 0x0b4: { // JumpFile(file, fn)
+        const ScriptProgram* next = loader_(S(0));
+        if (!next) { log("JumpFile: missing " + S(0)); return false; }
+        auto it = next->functions.find(I(1));
+        if (it == next->functions.end()) { log("JumpFile: missing func"); return false; }
+        calls_.clear();
+        enter(next);
+        pc_ = it->second + 1;
+        break;
+    }
+    case 0x0b5: { // JumpEvent(event_row)
+        if (!event_entry) break;
+        auto [file, fn] = event_entry(I(0));
+        const ScriptProgram* next = !file.empty() ? loader_(file) : nullptr;
+        if (!next) { log("JumpEvent: missing row " + std::to_string(I(0))); return false; }
+        auto it = next->functions.find(fn);
+        if (it == next->functions.end()) return false;
+        calls_.clear();
+        enter(next);
+        pc_ = it->second + 1;
+        break;
+    }
+    case 0x0b6: { // JumpLocal(fn)
+        auto it = prog.functions.find(I(0));
+        if (it != prog.functions.end()) pc_ = it->second + 1;
+        break;
+    }
+    case 0x0b7: { // CallFile(file, fn, a0..a7)
+        const ScriptProgram* next = loader_(S(0));
+        if (!next) { log("CallFile: missing " + S(0)); return false; }
+        call_function(next, I(1), args, 2);
+        break;
+    }
+    case 0x0b8: // CallLocal(fn, a0..a7)
+        call_function(&prog, I(0), args, 1);
+        break;
+    case 0x0b9: // Return
+        if (!return_from_function()) { wait = end(); return true; }
+        break;
+
+    // --- SE (0x0ba..0x0c0) ---
+    case 0x0ba: { // PlaySe(name, vol, wait)
+        scene_.pending_audio.push_back({AudioKind::Se, -1, true, S(0), n > 1 ? I(1) : 100, false, 0});
+        play_se(-1, S(0), false);
+        if (I(2) != 0) return wait_effects(Busy::Se, -1, -1, false, wait);
+        break;
+    }
+    case 0x0bb: { // PlaySeChannel(ch, name, vol, loop)
+        bool loop = n > 3 ? (I(3) == 0) : true; // Aozora: 0 = loop on channel
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), n > 2 ? I(2) : 100, loop, 0});
+        play_se(I(0), S(1), loop);
+        break;
+    }
+    case 0x0bc: { // PlaySeChannelFade(ch, name, fade, vol, ?, loop)
+        bool loop = n > 5 ? (I(5) == 0) : true;
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), n > 3 ? I(3) : 100, loop, I(2) > 0 ? time_ms(I(2)) : 0});
+        play_se(I(0), S(1), loop);
+        break;
+    }
+    case 0x0bd: { // StopSe(ch, fade, wait)
+        int fade = I(1) > 0 ? time_ms(I(1)) : 0;
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 0, false, fade});
+        VmWait ignore;
+        wait_effects(Busy::Se, I(0), -1, true, ignore);
+        return start_effect(Busy::Se, I(0), 1, fade, I(2) != 0, wait);
+    }
+    case 0x0be: // FadeSeVolume(ch, fade, vol)
+        scene_.pending_audio.push_back({AudioKind::SeVolume, I(0), true, "", I(2), false, I(1) > 0 ? time_ms(I(1)) : 0});
+        break;
+    case 0x0bf: { // StopSeNow(ch)
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 0, false, 0});
+        VmWait ignore;
+        wait_effects(Busy::Se, I(0), -1, true, ignore);
+        break;
+    }
+    case 0x0c0: return wait_effects(Busy::Se, I(0), -1, false, wait);
+
+    // --- BGM (0x0c1..0x0cd) ---
+    case 0x0c1:
+    case 0x0c2: { // PlayBgm(row, vol, ?) / Bgm2
+        int row = I(0);
+        global_.lists[0x164][row] = 1;
+        if (id == 0x0c1) {
+            scene_.pending_audio.push_back({AudioKind::Bgm, row, true, "", n > 1 ? I(1) : 100, true, 0});
+            bgm_started_ = now();
+            bgm_wait_position_ = 0;
+        } else {
+            scene_.pending_audio.push_back({AudioKind::Bgm2, row, true, "", n > 1 ? I(1) : 100, true, 0});
+        }
+        break;
+    }
+    case 0x0c3:
+    case 0x0c4: { // PlayBgmFade(row, fade, vol, ?, ?) / Bgm2
+        int row = I(0), fade = I(1) > 0 ? time_ms(I(1)) : 0;
+        global_.lists[0x164][row] = 1;
+        if (id == 0x0c3) {
+            scene_.pending_audio.push_back({AudioKind::Bgm, row, true, "", n > 2 ? I(2) : 100, true, fade});
+            bgm_started_ = now();
+            bgm_wait_position_ = 0;
+        } else {
+            scene_.pending_audio.push_back({AudioKind::Bgm2, row, true, "", n > 2 ? I(2) : 100, true, fade});
+        }
+        break;
+    }
+    case 0x0c5:
+    case 0x0c6: { // StopBgm(fade, wait) / Bgm2
+        int fade = I(0) > 0 ? time_ms(I(0)) : 0;
+        scene_.pending_audio.push_back({id == 0x0c5 ? AudioKind::Bgm : AudioKind::Bgm2, 0, false, "", 0, false, fade});
+        return start_effect(Busy::Bgm, id == 0x0c5 ? 0 : 1, 0, fade, I(1) != 0, wait);
+    }
+    case 0x0c7:
+    case 0x0c8: { // FadeBgmVolume(fade, vol) / Bgm2
+        scene_.pending_audio.push_back({id == 0x0c7 ? AudioKind::BgmVolume : AudioKind::Bgm2Volume, 0, true, "", I(1), false, I(0) > 0 ? time_ms(I(0)) : 0});
+        break;
+    }
+    case 0x0c9: // StopBgmNow
+        scene_.pending_audio.push_back({AudioKind::Bgm, 0, false, "", 0, false, 0});
+        break;
+    case 0x0ca: // StopBgm2Now (Aozora.exe CMain_0041ee50)
+        scene_.pending_audio.push_back({AudioKind::Bgm2, 0, false, "", 0, false, 0});
+        break;
+    case 0x0cb: // PauseBgm
+        scene_.pending_audio.push_back({AudioKind::BgmPause, 0, false, "", 0, false, 0});
+        break;
+    case 0x0cc: // ResumeBgm
+        scene_.pending_audio.push_back({AudioKind::BgmResume, 0, false, "", 0, false, 0});
+        break;
+    case 0x0cd: { // WaitBgm(ms, relative)
+        int pos = I(0);
+        if (pos <= 0) break;
+        if (I(1) != 0) bgm_wait_position_ += pos;
+        else bgm_wait_position_ = pos;
+        int64_t left = bgm_started_ + bgm_wait_position_ - now();
+        if (left > 0) { wait = {WaitKind::Time, static_cast<int>(left)}; return true; }
+        break;
+    }
+
+    default:
+        ++unhandled_[id];
+        log("unhandled aozora builtin 0x" + hex(id) + " (" + std::to_string(n) + " args)");
+        break;
+    }
+    return false;
+}
+
+// ============================================================================
+// Parfait (2005, パルフェ ～ショコラ second brew～) builtin dispatcher
+// Verified against Parfait.exe (dispatcher 0x41b3e3 -> jump table 0x41ce58,
+// 115 cases 0x000..0x072; sys_vars @ 0xe7bcf8, choice result = sys_vars[22]).
+// ============================================================================
+bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait) {
+    argc = std::min(argc, static_cast<int>(args_.size()));
+    std::vector<Arg> args(args_.end() - argc, args_.end());
+    args_.resize(args_.size() - argc);
+
+    const int n = static_cast<int>(args.size());
+    auto I = [&](int i) { return i < n ? args[i].value : 0; };
+    auto S = [&](int i) -> const std::string& {
+        static const std::string empty;
+        return i < n && args[i].is_string ? prog.str(args[i].value) : empty;
+    };
+    auto set_event_date = [&](int ev) {
+        if (!event_date) return;
+        auto [m, d] = event_date(ev);
+        if (m > 0) { scene_.date_month = m; scene_.date_day = d; }
+    };
+
+    r_[0] = 0;
+    switch (id) {
+    // --- System / title / movie / wait / scene reset (0x000..0x00b) ---
+    case 0x000: { // TitleScreen (Parfait.exe CTitle @ 0x428490)
+        scene_.background_row = -1;
+        scene_.stands.clear();
+        scene_.images.clear();
+        scene_.choices.clear();
+        scene_.window_visible = false;
+        scene_.clear_message();
+        wait = {WaitKind::SystemMenu, static_cast<int>(builtin::ParfaitTitle)};
+        return true;
+    }
+    case 0x001: // EndScenario / ClearBg & ReturnToTitle
+        scene_.background_row = -1;
+        scene_.stands.clear();
+        scene_.window_visible = false;
+        scene_.clear_message();
+        break;
+    case 0x002: case 0x003: case 0x004: case 0x007:
+    case 0x00f: case 0x010: case 0x011: case 0x012: case 0x013: case 0x014: case 0x015:
+        break; // no-ops in Parfait.exe (all jump directly to 0x41ce3b)
+    case 0x005: { // PlayMovie(file, vol, canSkip)
+        std::string file = S(0);
+        if (!file.empty()) {
+            scene_.movie_file = file;
+            scene_.movie_volume = n > 1 ? I(1) : 100;
+            wait = {WaitKind::Movie, 0};
+            return true;
+        }
+        break;
+    }
+    case 0x006: // Wait(time, canSkip)
+        if (I(0) > 0) { wait = {WaitKind::Time, time_ms(I(0))}; return true; }
+        break;
+    case 0x008: { // ResetScene / ClearAll
+        auto history = std::move(scene_.history);
+        auto audio = std::move(scene_.pending_audio);
+        scene_.reset();
+        scene_.history = std::move(history);
+        scene_.pending_audio = std::move(audio);
+        busy_.clear();
+        break;
+    }
+    case 0x009: // ClearEffects / ResetSub
+        scene_.images.clear();
+        break;
+    case 0x00a: scene_.menus_enabled = true; break;
+    case 0x00b: scene_.menus_enabled = false; break;
+
+    // --- Map / event select & choices (0x00c..0x00e) ---
+    case 0x00c: { // MapSelect (Parfait.exe CSelectMap @ 0x4239f0)
+        scene_.choices.clear();
+        if (sys_vars_[0] == 0) {
+            // Normal day event select: up to 4 slots for current day (base = (cur/4)*4).
+            int cur = sys_vars_[-1];
+            if (parfait_day_events) {
+                for (const auto& [ev, title] : parfait_day_events(cur))
+                    scene_.choices.push_back({ev, title.empty() ? ("イベント " + std::to_string(ev)) : title});
+            }
+            if (!scene_.choices.empty()) {
+                parfait_choice_ = ParfaitChoice::MapEvent;
+                scene_.menu_arg = 1; // 1 = isometric day map (SelectMapA/B)
+                wait = {WaitKind::SystemMenu, static_cast<int>(builtin::ParfaitSelectMap)};
+                return true;
+            }
+        } else {
+            // Heroine route choice (sys_vars[1..4] hold unlocked heroine ids 1..5).
+            static const char* const kHeroines[] = {"", "風美 由飛", "花鳥 玲愛", "夏海 里伽子", "杉澤 恵麻", "雪乃 明日香"};
+            for (int k = 1; k <= 4; ++k) {
+                int h = sys_vars_[k];
+                if (h > 0) {
+                    std::string label = (h < 6) ? kHeroines[h] : ("ルート " + std::to_string(h));
+                    scene_.choices.push_back({h, label});
+                }
+            }
+            if (scene_.choices.empty()) scene_.choices.push_back({5, kHeroines[5]});
+            parfait_choice_ = ParfaitChoice::Normal;
+            scene_.menu_arg = 0; // 0 = heroine route choice
+            wait = {WaitKind::SystemMenu, static_cast<int>(builtin::ParfaitSelectMap)};
+            return true;
+        }
+        break;
+    }
+    case 0x00d: { // AddChoice(slot, text)
+        Choice c{I(0), utf32_to_utf8(MessageText::parse(S(1)).text)};
+        auto it = std::find_if(scene_.choices.begin(), scene_.choices.end(), [&](const Choice& o) { return o.value >= c.value; });
+        if (it != scene_.choices.end() && it->value == c.value) *it = std::move(c);
+        else scene_.choices.insert(it, std::move(c));
+        break;
+    }
+    case 0x00e: // RunChoice() -> writes sys_vars[22]
+        if (!scene_.choices.empty()) {
+            parfait_choice_ = ParfaitChoice::Normal;
+            wait = {WaitKind::Choice, 0};
+            return true;
+        }
+        break;
+
+    // --- Date, eyecatch, system voice, particle effects (0x016..0x01d) ---
+    case 0x016: // SetDate(month, day)
+        scene_.date_month = I(0);
+        scene_.date_day = I(1);
+        break;
+    case 0x017: scene_.day_window_visible = true; break;  // ShowDateWindow (Parfait.exe CMainInit_Sub_0041abf0)
+    case 0x018: scene_.day_window_visible = false; break; // HideDateWindow (Parfait.exe CMainInit_Sub_0041ac80)
+    case 0x019: // Eyecatch / DayEffect screen (Parfait.exe CDayEffect @ 0x461880)
+        wait = {WaitKind::SystemMenu, static_cast<int>(builtin::ParfaitDayEffect)};
+        return true;
+    case 0x01a: { // AdvanceDaySlot: cur = (cur / 4) * 4 + 4 (0x41b6eb)
+        int cur = (sys_vars_[-1] / 4) * 4 + 4;
+        sys_vars_[-1] = cur;
+        set_event_date(cur);
+        break;
+    }
+    case 0x01b: { // PlaySystemVoice(event_id): SystemVoice<char 01..06><event 01..15>.ogg in System.pac
+        random_seed = random_seed * 0x343fd + 0x269ec3;
+        int ch = static_cast<int>((random_seed >> 16) & 0x7fff) % 6 + 1;
+        char buf[32];
+        snprintf(buf, sizeof(buf), "SystemVoice%02d%02d", ch, std::max(1, I(0)));
+        scene_.pending_audio.push_back({AudioKind::SystemVoice, 0, true, buf, 100, false, 0});
+        break;
+    }
+    case 0x01c: { // CreateEffect(slot, type, a, b, c, d, ...) (Parfait.exe 0x41bd90)
+        int slot = I(0);
+        SceneState::ParfaitEffect fx;
+        fx.slot = slot;
+        fx.type = I(1);
+        for (int k = 0; k < 8; ++k) fx.args[k] = (k + 2 < n) ? I(k + 2) : -1;
+        scene_.parfait_effects[slot] = fx;
+        break;
+    }
+    case 0x01d: { // RemoveEffect(slot | -1 = all) (Parfait.exe 0x41c090)
+        int slot = I(0);
+        if (slot < 0) scene_.parfait_effects.clear();
+        else scene_.parfait_effects.erase(slot);
+        break;
+    }
+
+    // --- Background & transitions (0x01e..0x044) ---
+    case 0x01e: { // Background(row, effect, v1, v2, v3)
+        int row = I(0);
+        scene_.background_row = row;
+        if (row >= 0) {
+            global_.seen_visuals.insert(row);
+            global_.lists[0x162][row] = 1;
+        }
+        int raw = I(1);
+        int fl = raw & 0xffff;
+        if (raw & 0x800000) fl |= ImageEffect::InheritFlag;
+        if (raw & 0x10000000) fl |= ImageEffect::FlipXFlag;
+        if (raw & 0x20000000) fl |= ImageEffect::FlipYFlag;
+        scene_.background_effect = ImageEffect{fl, n > 2 ? I(2) : 100, n > 3 ? I(3) : 100, n > 4 ? I(4) : 100};
+        scene_.screen.bg_blit = 0;
+        scene_.screen.bg_value = 1;
+        scene_.screen.bg_value_ms = 0;
+        break;
+    }
+    case 0x01f: // ClearBackground
+        scene_.background_row = -1;
+        scene_.background_effect = ImageEffect{};
+        break;
+    case 0x02c: { // BackgroundDarken(time, brightness, noWait)
+        int ms = I(0) > 0 ? screen_ms(I(0)) : 0;
+        scene_.screen.bg_blit = 0x10;
+        scene_.screen.bg_value = std::clamp(I(1), 0, 100) / 100.0;
+        scene_.screen.bg_value_ms = ms;
+        scene_.screen.bg_value_easing = fade_easing(I(0));
+        return start_effect(Busy::Screen, 0, 0, ms, I(2) == 0, wait);
+    }
+    case 0x020: case 0x021: case 0x022: case 0x023:
+    case 0x024: case 0x025: case 0x026: case 0x027:
+    case 0x028: case 0x029: case 0x02a: case 0x02b:
+    case 0x02d: case 0x02e:
+    case 0x02f: case 0x030: case 0x031: case 0x032: case 0x033:
+    case 0x034: case 0x035:
+    case 0x036: case 0x037: case 0x038: case 0x039: case 0x03a:
+    case 0x03b: case 0x03c: case 0x03d: case 0x03e: {
+        bool closes = (id == 0x021 || id == 0x023 || id == 0x025 || id == 0x027 ||
+                       id == 0x029 || id == 0x02b || id == 0x030 || id == 0x032 ||
+                       id == 0x035 || id == 0x037 || id == 0x039 || id == 0x03c || id == 0x03e);
+        bool white = (id == 0x022 || id == 0x023 || id == 0x026 || id == 0x027 ||
+                      id == 0x02a || id == 0x02b || id == 0x031 || id == 0x032 ||
+                      id == 0x038 || id == 0x039 || id == 0x03d || id == 0x03e);
+        bool cross = (id == 0x02d || id == 0x02e || id == 0x033 || id == 0x03a);
+        int kind = (id >= 0x02f && id <= 0x033) ? SceneState::TransitionRule
+                 : (id == 0x034 || id == 0x035) ? SceneState::TransitionCurtain
+                 : (id >= 0x036 && id <= 0x039) ? SceneState::TransitionScroll
+                 : (id == 0x03a) ? SceneState::TransitionScrollCross
+                 : (id >= 0x03b && id <= 0x03e) ? SceneState::TransitionMosaic
+                 : cross ? SceneState::TransitionCross : SceneState::TransitionFade;
+        int rule = (id >= 0x02f && id <= 0x033) ? I(1) : 0;
+        int ms = I(0) > 0 ? screen_ms(I(0)) : 0;
+        int no_wait_idx = ((id >= 0x024 && id <= 0x027) || id == 0x02e) ? 4
+                        : ((id >= 0x02f && id <= 0x033) || (id >= 0x036 && id <= 0x03a)) ? 2 : 1;
+        bool no_wait = I(no_wait_idx) != 0;
+        scene_.transition_ms = ms;
+        scene_.transition_rule = rule;
+        scene_.transition_kind = kind;
+        scene_.transition_mode = (closes ? 2 : 0) + (white ? 1 : 0);
+        scene_.transition_dir = (id >= 0x036 && id <= 0x03a) ? I(1) : 0;
+        scene_.transition_easing = fade_easing(I(0));
+        scene_.transition_closes = closes;
+        scene_.curtain_closed = closes;
+        scene_.curtain_color = white ? 0xFFFFFFu : 0x000000u;
+        scene_.transition_zoom_x = scene_.transition_zoom_y = 256;
+        scene_.transition_cx = 400;
+        scene_.transition_cy = 300;
+        if ((id >= 0x024 && id <= 0x027) || id == 0x02e) {
+            scene_.transition_zoom_x = (I(1) << 8) / 100;
+            scene_.transition_zoom_y = (I(1) << 8) / 100;
+            scene_.transition_cx = I(2);
+            scene_.transition_cy = I(3);
+        }
+        return start_effect(Busy::Screen, 0, 0, ms, !no_wait, wait);
+    }
+    case 0x03f: return wait_effects(Busy::Screen, 0, -1, false, wait);
+    case 0x040: case 0x041: case 0x042: { // ScreenShake(amp, time, wait, flags)
+        int ms = I(1) > 0 ? time_ms(I(1)) : 0;
+        int amp = I(0);
+        scene_.screen_shake = ScreenShake{ms, amp, amp, 16, 0x3000};
+        return start_effect(Busy::Screen, 0, 1, ms, I(2) != 0, wait);
+    }
+    case 0x043: { // ScreenWave(amp, freq, time, wait)
+        int ms = I(2) > 0 ? time_ms(I(2)) : 0;
+        scene_.screen.wave_amp = I(0);
+        scene_.screen.wave_freq = I(1);
+        scene_.screen.wave_speed = 4;
+        scene_.screen.wave_ms = ms;
+        return start_effect(Busy::Screen, 0, 2, ms, I(3) != 0, wait);
+    }
+    case 0x044: { // ScreenZoom(zoom%, cx, cy, easing, time, wait) — Parfait.exe case 0x44
+        int ms = I(4) > 0 ? time_ms(I(4)) : 0;
+        double z = I(0) > 0 ? I(0) / 100.0 : 1.0;
+        scene_.screen.zoom_x = z;
+        scene_.screen.zoom_y = z;
+        scene_.screen.cx = I(1);
+        scene_.screen.cy = I(2);
+        scene_.screen.zoom_ms = ms;
+        scene_.screen.zoom_easing = I(3);
+        return start_effect(Busy::Zoom, 0, 0, ms, I(5) != 0, wait);
+    }
+
+    // --- Stands (0x045..0x04a) ---
+    case 0x045: { // ShowStand(row=I(0), slot=I(1), slide=I(2), time=I(3), noWait=I(4))
+        int row = I(0), slot = I(1);
+        int ms = I(3) > 0 ? stand_ms(I(3)) : 0;
+        scene_.stand_offsets.erase(slot);
+        forget_stand_motion(slot);
+        if (row < 0) {
+            scene_.stands.erase(slot);
+        } else {
+            StandState st;
+            st.row = row;
+            st.slot = slot;
+            st.fade_ms = ms;
+            st.opacity = 1;
+            st.slide_mode = I(2); // 0=fade, 1=left(-50), 2=right(+50) — NOT ImageEffect
+            if (scene_.background_effect.flags & ImageEffect::InheritFlag)
+                st.effect = scene_.background_effect;
+            scene_.stands[slot] = st;
+        }
+        return start_effect(Busy::Stand, slot, 0, ms, I(4) == 0, wait);
+    }
+    case 0x046: { // HideStand(slot, effect, time, noWait)
+        int slot = I(0), ms = I(2) > 0 ? stand_ms(I(2)) : 0;
+        scene_.stand_hide_ms = ms;
+        if (slot < 0) {
+            scene_.stands.clear();
+            scene_.stand_offsets.clear();
+        } else {
+            scene_.stands.erase(slot);
+            scene_.stand_offsets.erase(slot);
+            forget_stand_motion(slot);
+        }
+        return start_effect(Busy::Stand, slot, 0, ms, I(3) == 0, wait);
+    }
+    case 0x047: { // MoveStand(from, to, time, noWait)
+        int from = I(0), to = I(1), ms = I(2) > 0 ? stand_ms(I(2)) : 0;
+        auto it = scene_.stands.find(from);
+        if (it != scene_.stands.end()) {
+            StandState st = it->second;
+            scene_.stands.erase(it);
+            st.slot = to;
+            st.fade_ms = 0;
+            scene_.stands[to] = st;
+        }
+        if (auto oit = scene_.stand_offsets.find(from); oit != scene_.stand_offsets.end()) {
+            StandOffset off = oit->second;
+            scene_.stand_offsets.erase(oit);
+            off.move_ms = ms;
+            scene_.stand_offsets[to] = off;
+        }
+        return start_effect(Busy::Stand, to, 1, ms, I(3) == 0, wait);
+    }
+    case 0x048: // StandJump(slot, noWait)
+        scene_.stand_shakes.push_back({I(0), 250, 0, 16, 125});
+        return start_effect(Busy::Stand, I(0), 2, 250, I(1) == 0, wait);
+    case 0x049: // StandNod(slot, noWait)
+        scene_.stand_shakes.push_back({I(0), 250, 0, 10, 125});
+        return start_effect(Busy::Stand, I(0), 2, 250, I(1) == 0, wait);
+    case 0x04a: // StandShake(slot, noWait)
+        scene_.stand_shakes.push_back({I(0), 300, 10, 0, 50});
+        return start_effect(Busy::Stand, I(0), 2, 300, I(1) == 0, wait);
+
+    // --- Messages (0x04b..0x050) ---
+    case 0x04b:
+        scene_.window_visible = true;
+        scene_.window_plain = I(0) != 0;
+        break;
+    case 0x04c:
+        scene_.window_visible = false;
+        scene_.window_plain = false;
+        scene_.clear_message();
+        break;
+    case 0x04d: { // Message(char_id, face_row, name, text)
+        int face_row = I(1);
+        // Parfait.exe 0x41a11c: auto-update matching on-screen stand's expression to face_row.
+        if (face_row >= 0 && stand_char_id) {
+            int fch = stand_char_id(face_row);
+            if (fch >= 0) {
+                for (auto& [slot, st] : scene_.stands) {
+                    if (st.row != face_row && stand_char_id(st.row) == fch) {
+                        st.row = face_row;
+                        st.fade_ms = 0;
+                    }
+                }
+            }
+        }
+        return show_message(I(0), face_row, S(2), S(3), wait);
+    }
+    case 0x04e: return append_message(S(0), wait);
+    case 0x04f: scene_.clear_message(); break;
+    case 0x050: wait = {WaitKind::Click, 0}; return true;
+
+    // --- Variables, flags, events & unlocks (0x051..0x05c) ---
+    case 0x051: sys_vars_[I(0)] = I(1); break;
+    case 0x052: {
+        auto it = sys_vars_.find(I(0));
+        r_[0] = it == sys_vars_.end() ? 0 : it->second;
+        break;
+    }
+    case 0x053: global_.flags[I(0)] = I(1); break;
+    case 0x054: r_[0] = read_global_flag(I(0)); break;
+    case 0x055: global_.lists[0x166][I(0)] = 1; break; // UnlockReplay
+    case 0x056: // SetCurrentEvent(id)
+        sys_vars_[-1] = I(0);
+        set_event_date(I(0));
+        break;
+    case 0x057: r_[0] = sys_vars_[-1]; break; // GetCurrentEvent
+    case 0x058: { // GetEventDone(id)
+        auto it = sys_vars_.find(-1000 - I(0));
+        r_[0] = it == sys_vars_.end() ? 0 : it->second;
+        break;
+    }
+    case 0x059: r_[0] = read_global_list(0x168, I(0)); break; // GetEventStatus(id)
+    case 0x05a: r_[0] = (unlock_all || global_.seen_visuals.count(I(0))) ? 1 : 0; break; // GetVisualSeen
+    case 0x05b: global_.lists[0x164][I(0)] = 1; break; // UnlockBgm
+    case 0x05c: // CountCharEventsDone(char_id) (0x41e540)
+        if (parfait_count_char_events) {
+            r_[0] = parfait_count_char_events(I(0), [&](int ev) {
+                auto it = sys_vars_.find(-1000 - ev);
+                return it != sys_vars_.end() && it->second != 0;
+            });
+        }
+        break;
+
+    // --- Script jumps (0x05d..0x05f) ---
+    case 0x05d: { // JumpFile(file, fn)
+        const ScriptProgram* next = loader_(S(0));
+        if (!next) { log("JumpFile: missing " + S(0)); return false; }
+        auto it = next->functions.find(I(1));
+        if (it == next->functions.end()) { log("JumpFile: missing func"); return false; }
+        calls_.clear();
+        enter(next);
+        pc_ = it->second + 1;
+        break;
+    }
+    case 0x05e: { // JumpEvent(ev) (0x41c78d)
+        int ev = I(0);
+        sys_vars_[-1] = ev;
+        set_event_date(ev);
+        sys_vars_[-1000 - ev] = 1;
+        if (global_.lists[0x168][ev] != 3) global_.lists[0x168][ev] = 2;
+        if (!event_entry) break;
+        auto [file, fn] = event_entry(ev);
+        const ScriptProgram* next = !file.empty() ? loader_(file) : nullptr;
+        if (!next) { log("JumpEvent: missing row " + std::to_string(ev)); return false; }
+        auto it = next->functions.find(fn);
+        if (it == next->functions.end()) return false;
+        calls_.clear();
+        enter(next);
+        pc_ = it->second + 1;
+        break;
+    }
+    case 0x05f: { // JumpLocal(fn)
+        auto it = prog.functions.find(I(0));
+        if (it != prog.functions.end()) pc_ = it->second + 1;
+        break;
+    }
+
+    // --- SE (0x060..0x065) ---
+    case 0x060: { // PlaySe(name, vol, wait)
+        scene_.pending_audio.push_back({AudioKind::Se, -1, true, S(0), n > 1 ? I(1) : 100, false, 0});
+        play_se(-1, S(0), false);
+        if (I(2) != 0) return wait_effects(Busy::Se, -1, -1, false, wait);
+        break;
+    }
+    case 0x061: { // PlaySeChannel(ch, name, vol)
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), n > 2 ? I(2) : 100, true, 0});
+        play_se(I(0), S(1), true);
+        break;
+    }
+    case 0x062: { // PlaySeChannelFade(ch, name, fade, vol)
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), n > 3 ? I(3) : 100, true, I(2) > 0 ? time_ms(I(2)) : 0});
+        play_se(I(0), S(1), true);
+        break;
+    }
+    case 0x063: { // StopSe(ch, fade, wait)
+        int fade = I(1) > 0 ? time_ms(I(1)) : 0;
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 0, false, fade});
+        VmWait ignore;
+        wait_effects(Busy::Se, I(0), -1, true, ignore);
+        return start_effect(Busy::Se, I(0), 1, fade, I(2) != 0, wait);
+    }
+    case 0x064: // FadeSeVolume(ch, fade, vol)
+        scene_.pending_audio.push_back({AudioKind::SeVolume, I(0), true, "", I(2), false, I(1) > 0 ? time_ms(I(1)) : 0});
+        break;
+    case 0x065: { // StopSeNow(ch)
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 0, false, 0});
+        VmWait ignore;
+        wait_effects(Busy::Se, I(0), -1, true, ignore);
+        break;
+    }
+
+    // --- BGM (0x066..0x072) ---
+    case 0x066:
+    case 0x067: { // PlayBgm(row, vol, ?) / Bgm2
+        int row = I(0);
+        global_.lists[0x164][row] = 1;
+        if (id == 0x066) {
+            scene_.pending_audio.push_back({AudioKind::Bgm, row, true, "", n > 1 ? I(1) : 100, true, 0});
+            bgm_started_ = now();
+            bgm_wait_position_ = 0;
+        } else {
+            scene_.pending_audio.push_back({AudioKind::Bgm2, row, true, "", n > 1 ? I(1) : 100, true, 0});
+        }
+        break;
+    }
+    case 0x068:
+    case 0x069: { // PlayBgmFade(row, fade, vol, ?, ?) / Bgm2
+        int row = I(0), fade = I(1) > 0 ? time_ms(I(1)) : 0;
+        global_.lists[0x164][row] = 1;
+        if (id == 0x068) {
+            scene_.pending_audio.push_back({AudioKind::Bgm, row, true, "", n > 2 ? I(2) : 100, true, fade});
+            bgm_started_ = now();
+            bgm_wait_position_ = 0;
+        } else {
+            scene_.pending_audio.push_back({AudioKind::Bgm2, row, true, "", n > 2 ? I(2) : 100, true, fade});
+        }
+        break;
+    }
+    case 0x06a:
+    case 0x06b: { // StopBgm(fade, wait) / Bgm2
+        int fade = I(0) > 0 ? time_ms(I(0)) : 0;
+        scene_.pending_audio.push_back({id == 0x06a ? AudioKind::Bgm : AudioKind::Bgm2, 0, false, "", 0, false, fade});
+        return start_effect(Busy::Bgm, id == 0x06a ? 0 : 1, 0, fade, I(1) != 0, wait);
+    }
+    case 0x06c:
+    case 0x06d: { // FadeBgmVolume(fade, vol) / Bgm2
+        scene_.pending_audio.push_back({id == 0x06c ? AudioKind::BgmVolume : AudioKind::Bgm2Volume, 0, true, "", I(1), false, I(0) > 0 ? time_ms(I(0)) : 0});
+        break;
+    }
+    case 0x06e: // StopBgmNow
+    case 0x06f: // StopBgm2Now
+        scene_.pending_audio.push_back({id == 0x06e ? AudioKind::Bgm : AudioKind::Bgm2, 0, false, "", 0, false, 0});
+        break;
+    case 0x070: // PauseBgm
+        scene_.pending_audio.push_back({AudioKind::BgmPause, 0, false, "", 0, false, 0});
+        break;
+    case 0x071: // ResumeBgm
+        scene_.pending_audio.push_back({AudioKind::BgmResume, 0, false, "", 0, false, 0});
+        break;
+    case 0x072: { // WaitBgm(ms)
+        int pos = I(0);
+        if (pos <= 0) { bgm_wait_position_ = 0; break; }
+        bgm_wait_position_ = pos;
+        int64_t left = bgm_started_ + bgm_wait_position_ - now();
+        if (left > 0) { wait = {WaitKind::Time, static_cast<int>(left)}; return true; }
+        break;
+    }
+
+    default:
+        ++unhandled_[id];
+        log("unhandled parfait builtin 0x" + hex(id) + " (" + std::to_string(n) + " args)");
+        break;
+    }
+    return false;
 }
 
 } // namespace nexas

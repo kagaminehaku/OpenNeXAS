@@ -121,6 +121,10 @@ NEXAS_API int32_t nexas_engine_rule_mask(NexasEngine* engine, int32_t rule, uint
 NEXAS_API int32_t nexas_image_decode(const uint8_t* data, uint32_t size, int32_t black_is_transparent,
                                      uint8_t** out_bgra, int32_t* out_width, int32_t* out_height);
 
+// Applies a raw .fil or grayscale BMP alpha mask in place to premultiplied BGRA pixels.
+NEXAS_API void nexas_image_apply_mask(uint8_t* bgra, int32_t width, int32_t height, int32_t stride,
+                                      const uint8_t* mask, uint32_t mask_size);
+
 // Applies an image effect (flags, v1..v3 as in the scene's Effect objects) in place to
 // premultiplied BGRA pixels.
 NEXAS_API void nexas_image_apply_effect(uint8_t* bgra, int32_t width, int32_t height, int32_t stride,
@@ -155,6 +159,8 @@ NEXAS_API NexasGame* nexas_game_create(void);
 NEXAS_API void nexas_game_destroy(NexasGame* game);
 // Opens the game folder and starts its boot script. Returns 0 on success.
 NEXAS_API int32_t nexas_game_open(NexasGame* game, const char* game_dir, const char* save_dir, const char* settings_path);
+// Enables/disables the non-destructive "Unlock All" overlay (call before nexas_game_open).
+NEXAS_API void nexas_game_set_unlock_all(NexasGame* game, int32_t on);
 NEXAS_API void nexas_game_step(NexasGame* game, int32_t dt_ms);
 // The game's sound, decoded and mixed by the core: fills `count` floats of interleaved 44.1 kHz
 // stereo and returns count. Called from the frontend's audio thread; the game must outlive it.

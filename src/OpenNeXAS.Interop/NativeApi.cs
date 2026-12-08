@@ -35,6 +35,10 @@ public static partial class NativeApi
         byte** outBgra, int* outWidth, int* outHeight);
 
     [LibraryImport(Lib)]
+    public static unsafe partial void nexas_image_apply_mask(byte* bgra, int width, int height, int stride,
+        byte* mask, uint maskSize);
+
+    [LibraryImport(Lib)]
     public static unsafe partial void nexas_image_apply_effect(byte* bgra, int width, int height, int stride,
         int flags, int v1, int v2, int v3);
 
@@ -48,6 +52,9 @@ public static partial class NativeApi
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     public static partial int nexas_game_open(nint game, string gameDir, string saveDir, string settingsPath);
+
+    [LibraryImport(Lib)]
+    public static partial void nexas_game_set_unlock_all(nint game, int on);
 
     [LibraryImport(Lib)]
     public static partial void nexas_game_step(nint game, int dtMs);

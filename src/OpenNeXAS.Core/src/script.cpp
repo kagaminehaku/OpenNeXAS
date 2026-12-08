@@ -69,6 +69,40 @@ bool Script::parse_pc(const uint8_t* data, size_t size) {
     }
 
     strings_ = std::move(strings);
+    function_defs_.clear();
+    // Optional trailer (Majikoi generation): u32 var_name_count, NUL-terminated var names,
+    // then u32 func_count, func_count * {i32 id, i32 param_vars[8], i32 param_defaults[8]} (68B each).
+    if (str_pos + 4 <= size) {
+        size_t p = str_pos;
+        uint32_t var_count = read_u32(data + p);
+        p += 4;
+        bool ok = var_count <= size - p;
+        for (uint32_t i = 0; ok && i < var_count; ++i) {
+            const void* nul = memchr(data + p, 0, size - p);
+            if (!nul) { ok = false; break; }
+            p = static_cast<size_t>((const uint8_t*)nul - data) + 1;
+        }
+        if (ok && p + 4 <= size) {
+            uint32_t fn_count = read_u32(data + p);
+            p += 4;
+            if (fn_count <= (size - p) / 68) {
+                std::vector<ScriptFunctionDef> defs;
+                defs.reserve(fn_count);
+                for (uint32_t i = 0; i < fn_count; ++i, p += 68) {
+                    ScriptFunctionDef def;
+                    def.id = static_cast<int32_t>(read_u32(data + p));
+                    for (int k = 0; k < 8; ++k) {
+                        int32_t slot = static_cast<int32_t>(read_u32(data + p + 4 + k * 4));
+                        if (slot < 0) break;
+                        def.param_vars.push_back(slot);
+                        def.param_defaults.push_back(static_cast<int32_t>(read_u32(data + p + 36 + k * 4)));
+                    }
+                    defs.push_back(std::move(def));
+                }
+                function_defs_ = std::move(defs);
+            }
+        }
+    }
     return true;
 }
 

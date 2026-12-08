@@ -21,6 +21,9 @@ struct TextStyle {
     double outline = 2;
     bool bold = true;
     bool gradient = true;
+    bool centered = false;
+    // System.dat 32 / 33 (message and backlog text only): see layout_text.
+    bool kinsoku = false, hang_indent = false;
 };
 
 // A run of characters on one row with one box size; start indexes the text.
@@ -42,7 +45,8 @@ double text_width(const std::u32string& text, const TextStyle& style);
 
 // Adds the first `visible` characters of the text at (x, y).
 void draw_text(DrawList& list, const std::u32string& text, const std::vector<CharSize>& sizes, const TextStyle& style,
-               double x, double y, int visible = 1 << 30, double opacity = 1, int32_t flags = 0);
+               double x, double y, int visible = 1 << 30, double opacity = 1, int32_t flags = 0,
+               const std::vector<RubySpan>* rubies = nullptr);
 void draw_text(DrawList& list, const std::string& utf8, const TextStyle& style, double x, double y,
                double opacity = 1, int32_t flags = 0);
 

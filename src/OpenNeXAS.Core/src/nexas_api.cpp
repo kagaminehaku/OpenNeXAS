@@ -345,6 +345,11 @@ NEXAS_API int32_t nexas_image_decode(const uint8_t* data, uint32_t size, int32_t
     }
 }
 
+NEXAS_API void nexas_image_apply_mask(uint8_t* bgra, int32_t width, int32_t height, int32_t stride,
+                                      const uint8_t* mask, uint32_t mask_size) {
+    nexas::apply_mask(bgra, width, height, stride, mask, mask_size);
+}
+
 NEXAS_API void nexas_image_apply_effect(uint8_t* bgra, int32_t width, int32_t height, int32_t stride,
                                         int32_t flags, int32_t v1, int32_t v2, int32_t v3) {
     nexas::apply_effect(bgra, width, height, stride, nexas::ImageEffect{flags, v1, v2, v3});
@@ -385,6 +390,10 @@ NEXAS_API int32_t nexas_game_open(NexasGame* g, const char* game_dir, const char
         set_error(e.what());
         return -1;
     }
+}
+
+NEXAS_API void nexas_game_set_unlock_all(NexasGame* g, int32_t on) {
+    if (g) g->game.set_unlock_all(on != 0);
 }
 
 NEXAS_API void nexas_game_step(NexasGame* g, int32_t dt_ms) {

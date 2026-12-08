@@ -4,6 +4,8 @@
 param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Debug",
+    # Publish a standalone single-file OpenNeXAS.exe (automatically enabled for Release).
+    [switch]$SingleFile,
     # Also build libnexas_core.so for arm64-v8a/x86_64 with the NDK and package a signed APK (CoreCLR).
     [switch]$Android,
     # Also build libnexas_core.so with g++ in WSL and publish a self-contained linux-x64 player.
@@ -68,6 +70,23 @@ if ($DllPath) {
     }
 }
 
+# --- 3b. Publish single-file standalone Windows EXE ---
+$PublishExe = $null
+if ($SingleFile -or $Configuration -eq "Release") {
+    Write-Host "=== Publishing Single-File Windows EXE ===" -ForegroundColor Cyan
+    $PublishOut = "$Root\build\publish"
+    if (Test-Path $PublishOut) { Remove-Item -Recurse -Force $PublishOut }
+    $pubArgs = @("$Root\src\OpenNeXAS.Player.Desktop\OpenNeXAS.Player.Desktop.csproj", "-c", $Configuration, "-r", "win-x64", "-o", $PublishOut)
+    if ($Configuration -eq "Release") { $pubArgs += @("-p:DebugType=None", "-p:DebugSymbols=false") }
+    dotnet publish @pubArgs
+    if ($LASTEXITCODE -ne 0) { throw "Single-file publish failed" }
+    $PublishExe = Join-Path $PublishOut "OpenNeXAS.exe"
+    if (Test-Path $PublishExe) {
+        $mb = [math]::Round((Get-Item $PublishExe).Length / 1MB, 1)
+        Write-Host "Published single EXE: $PublishExe ($mb MB)" -ForegroundColor Green
+    }
+}
+
 # --- 4. Android: native core per ABI + APK ---
 if ($Android) {
     Write-Host "=== Building Android ===" -ForegroundColor Cyan
@@ -97,11 +116,14 @@ if ($Linux) {
     $WslRoot = (wsl wslpath -a ($Root -replace '\\', '/')).Trim()
     wsl --cd $WslRoot -- sh -c "g++ -std=c++17 -O2 -fPIC -shared -fvisibility=hidden -DNEXAS_BUILD_DLL -DHAS_ZLIB -Isrc/OpenNeXAS.Core/include -Isrc/OpenNeXAS.Core/third_party src/OpenNeXAS.Core/src/*.cpp -lz -pthread -o build/linux-x64/libnexas_core.so"
     if ($LASTEXITCODE -ne 0) { throw "WSL g++ build failed" }
-    Write-Host "Linux: build\linux-x64\OpenNeXAS.Player.Desktop (needs libpulse-simple0 for sound)" -ForegroundColor Green
+    Write-Host "Linux: build\linux-x64\OpenNeXAS (needs libpulse-simple0 for sound)" -ForegroundColor Green
 }
 
 Write-Host ""
 Write-Host "=== Build Complete ===" -ForegroundColor Green
+if ($PublishExe -and (Test-Path $PublishExe)) {
+    Write-Host "Single EXE: $PublishExe" -ForegroundColor Green
+}
 Write-Host "Desktop: dotnet run --project src\OpenNeXAS.Player.Desktop -c $Configuration"
 Write-Host "Android: .\build.ps1 -Configuration Release -Android   (install the APK with adb install)"
 Write-Host "Linux:   .\build.ps1 -Configuration Release -Linux"

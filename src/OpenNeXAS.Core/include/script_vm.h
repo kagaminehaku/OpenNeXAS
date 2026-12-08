@@ -1,5 +1,6 @@
 #pragma once
 
+#include "profile.h"
 #include "scene.h"
 #include "script_program.h"
 
@@ -68,7 +69,7 @@ public:
     bool start(const std::string& file, int function);
     void reset_state(); // forget variables and system variables for a fresh start
     void resume() {}
-    void resume(int result) { r_[0] = result; }
+    void resume(int result);
     VmWait run();
     void run_callback(int function, const std::vector<int>& values);
 
@@ -85,6 +86,31 @@ public:
 
     // Set while an event plays from the 回想 / event lists (0x034 returns it).
     bool replay = false;
+    // Non-destructive "Unlock All" overlay (never persisted to global.json).
+    bool unlock_all = false;
+    std::map<int, int> unlock_flags;
+
+    int read_global_flag(int id) const {
+        auto it = global_.flags.find(id);
+        int v = it == global_.flags.end() ? 0 : it->second;
+        if (unlock_all) {
+            if (auto u = unlock_flags.find(id); u != unlock_flags.end() && u->second > v) return u->second;
+        }
+        return v;
+    }
+    int read_global_list(int list_id, int index) const {
+        int v = 0;
+        if (auto l = global_.lists.find(list_id); l != global_.lists.end()) {
+            if (auto it = l->second.find(index); it != l->second.end()) v = it->second;
+        }
+        if (unlock_all && index >= 0) {
+            // Aozora EventStatus (0x168): 0=unseen, 2=in-progress, 1=cleared -> force 1 so unfinished prologue never hides Extra!
+            if (list_id == 0x168 && generation == Generation::Aozora) return 1;
+            int floor_val = (list_id == 0x168) ? 2 : 1;
+            if (floor_val > v) return floor_val;
+        }
+        return v;
+    }
     // 画面 / 立ちキャラの演出速度 (Button.dat rows 92 / 93, [0x632abc] / [0x632ac0], 0..32,
     // default 16): the screen transitions and the stand builtins run (32 - speed) / 16 as long.
     int screen_effect_speed = 16, stand_effect_speed = 16;
@@ -103,8 +129,27 @@ public:
     // The calendar of 0x01a (System.dat 63 / 64).
     int weekday_base = 0;
     bool leap_year = false;
-    // Event.dat row → (file, function), for 0x16b.
+    // Generation-specific VM dispatch & parameter conventions.
+    Generation generation = Generation::Majikoi;
+    int result_sys_var = 34;
+    int call_arg_sys_vars[8] = {35, 36, 37, 38, 39, 40, 41, 42};
+    // Event.dat row → (file, function), for 0x16b (Majikoi) / 0x0b5 (Aozora).
     std::function<std::pair<std::string, int>(int)> event_entry;
+    // Aozora EventGroup.dat / Event.dat queries (0x017 / 0x018 / 0x019).
+    std::function<int(int, int)> event_group_entry;
+    std::function<int(int)> event_extra;
+    std::function<int(int, int)> event_char;
+    // Parfait EventInfo.dat / StandInfo.dat queries (0x00c, 0x01a, 0x04d, 0x056, 0x05c, 0x05e).
+    std::function<std::pair<int, int>(int)> event_date;
+    std::function<std::vector<std::pair<int, std::string>>(int)> parfait_day_events;
+    std::function<int(int, const std::function<bool(int)>&)> parfait_count_char_events;
+    std::function<int(int)> stand_char_id;
+    // マジこい！ 0x423030: the Char.dat row (speaker) a Stand.dat row belongs to, -1 if none.
+    std::function<int(int)> stand_row_speaker;
+    // Aozora / Parfait @h<SUFFIX> live stand/face expression lookup: (char_id, suffix) -> Stand.dat row (-1 if none).
+    std::function<int(int, const std::string&)> stand_by_suffix;
+    // Aozora 0x028: Stand.dat char_id range lookup (char_id, find_last) -> first/last row matching char_id.
+    std::function<int(int, bool)> stand_char_range;
     // A sound's length in ms (Se.pac name without extension; -1 when not found), for 0x17c.
     std::function<int(const std::string&)> se_length;
 
@@ -129,6 +174,8 @@ private:
     void jump_local(const ScriptProgram& prog, int pc, uint32_t label);
     void jump_search(const ScriptProgram& prog, int from, uint32_t label_op, uint32_t label);
     bool call_builtin(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
+    bool call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
+    bool call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     int64_t now() const { return clock ? clock() : own_clock_; }
     // A builtin's time scaled by an effect speed: frames × (32 - speed) / 16.
     int screen_ms(int value) const;
@@ -138,7 +185,7 @@ private:
     bool start_effect(Busy kind, int target, int type, int ms, bool wait, VmWait& out);
     // Time left of the effects on target (-1: all) of type (-1: all); finish_now forgets them.
     bool wait_effects(Busy kind, int target, int type, bool finish_now, VmWait& out);
-    bool show_message(int face_row, const std::string& name, const std::string& text, VmWait& wait);
+    bool show_message(int char_id, int face_row, const std::string& name, const std::string& text, VmWait& wait);
     bool append_message(const std::string& text, VmWait& wait);
     bool message_wait(const MessageText& message, VmWait& wait) const;
     void log(const std::string& s) const { if (trace) trace(s); }
@@ -172,6 +219,9 @@ private:
     const ScriptProgram* program_ = nullptr;
     int pc_ = 0;
     bool ended_ = true;
+    enum class ParfaitChoice { None, Normal, Title, MapEvent };
+    ParfaitChoice parfait_choice_ = ParfaitChoice::None;
+    int parfait_pending_menu_ = -1;
 };
 
 // Engine time arguments: low 16 bits in 1/100 s, 1 = a single frame.

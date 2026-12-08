@@ -11,7 +11,9 @@
 // result: "ended" (the function returned), "left <file>" (the script jumped to another file, e.g.
 // back to System.bin), "out of waits", or "cannot start". Exit code 0 unless it cannot start.
 #include "opcodes.h"
+#include "formats.h"
 #include "pac_archive.h"
+#include "profile.h"
 #include "script_program.h"
 #include "script_vm.h"
 #include "text.h"
@@ -83,8 +85,37 @@ int main(int argc, char** argv) {
         fprintf(stderr, "cannot open Script.pac\n");
         return 1;
     }
-    std::map<std::string, const PacEntry*> by_name;
-    for (const auto& e : pac->entries()) by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), &e);
+    std::vector<std::unique_ptr<PacArchive>> overlays;
+    for (const char* ov : {"Update.pac", "Reorder.pac", "Reorder2.pac"})
+        if (auto p = PacArchive::open(game + "/" + ov)) overlays.push_back(std::move(p));
+    std::map<std::string, std::pair<PacArchive*, const PacEntry*>> by_name;
+    for (auto& ov : overlays)
+        for (const auto& e : ov->entries()) by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), std::make_pair(ov.get(), &e));
+    for (const auto& e : pac->entries()) by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), std::make_pair(pac.get(), &e));
+
+    // Detect generation from Config.pac / Table.pac so Aozora / Parfait scripts normalize opcodes & dispatch cleanly.
+    std::vector<std::string> cfg_names;
+    auto cfg_pac = PacArchive::open(game + "/Config.pac");
+    if (cfg_pac) cfg_names.push_back("Config");
+    auto tbl_pac = PacArchive::open(game + "/Table.pac");
+    if (tbl_pac) cfg_names.push_back("Table");
+    auto read_cfg = [&](const std::string& name) -> std::optional<std::vector<uint8_t>> {
+        std::string key = lower_ascii(name);
+        std::vector<PacArchive*> order;
+        for (auto& ov : overlays) order.push_back(ov.get());
+        if (cfg_pac) order.push_back(cfg_pac.get());
+        if (tbl_pac) order.push_back(tbl_pac.get());
+        for (PacArchive* a : order) {
+            for (const auto& e : a->entries()) {
+                std::string en = lower_ascii(sjis_to_utf8(e.name));
+                if (en == key || (en.size() > key.size() && en.compare(en.size() - key.size(), key.size(), key) == 0 &&
+                                  (en[en.size() - key.size() - 1] == '/' || en[en.size() - key.size() - 1] == '\\')))
+                    return a->read_entry(e);
+            }
+        }
+        return std::nullopt;
+    };
+    GameProfile profile = GameProfile::detect(game, read_cfg, cfg_names);
 
     std::map<std::string, std::unique_ptr<ScriptProgram>> cache;
     auto load = [&](const std::string& name) -> const ScriptProgram* {
@@ -94,14 +125,79 @@ int main(int argc, char** argv) {
         std::unique_ptr<ScriptProgram> program;
         auto it = by_name.find(key);
         if (it != by_name.end()) {
-            auto data = pac->read_entry(*it->second);
-            program = ScriptProgram::load(name, data.data(), data.size());
+            auto data = it->second.first->read_entry(*it->second.second);
+            program = ScriptProgram::load(name, data.data(), data.size(), profile.generation);
         }
         return (cache[key] = std::move(program)).get();
     };
 
     SceneState scene;
     ScriptVm vm(load, scene);
+    vm.generation = profile.generation;
+    vm.result_sys_var = profile.result_sys_var;
+    std::copy(std::begin(profile.call_arg_sys_vars), std::end(profile.call_arg_sys_vars), vm.call_arg_sys_vars);
+    std::unique_ptr<DatTable> ev_table, ev_group;
+    if (profile.generation == Generation::Aozora) {
+        using K = DatTable::FixedKind;
+        using F = DatTable::FixedField;
+        auto I = [](size_t off) { return F{K::Int32, off, 4, 0}; };
+        auto S = [](size_t off, size_t sz) { return F{K::SjisFixed, off, sz, 0}; };
+        if (auto d = read_cfg("Event.dat"))
+            ev_table = DatTable::parse_fixed(d->data(), d->size(), 0x18c,
+                {I(0), S(4, 64), S(68, 128), S(196, 128), S(324, 32), I(356), I(360),
+                 I(364), I(368), I(372), I(376), I(380), I(384), I(388), I(392)});
+        if (auto d = read_cfg("EventGroup.dat")) {
+            std::vector<F> fields;
+            for (size_t i = 0; i < 17; ++i) fields.push_back(I(i * 4));
+            ev_group = DatTable::parse_fixed(d->data(), d->size(), 0x44, fields);
+        }
+        vm.event_entry = [&](int row) -> std::pair<std::string, int> {
+            if (!ev_table || row < 0 || row >= ev_table->count()) return {};
+            return {ev_table->get_str(row, 4), ev_table->get_int(row, 5)};
+        };
+        vm.event_group_entry = [&](int g, int i) -> int {
+            if (!ev_group || g < 0 || g >= ev_group->count() || i < 0 || i >= 16) return -1;
+            return i < ev_group->get_int(g, 0) ? ev_group->get_int(g, 1 + i) : -1;
+        };
+        vm.event_extra = [&](int r) -> int { return ev_table && r >= 0 && r < ev_table->count() ? ev_table->get_int(r, 6) : -1; };
+        vm.event_char = [&](int r, int i) -> int { return ev_table && r >= 0 && r < ev_table->count() && i >= 0 && i < 8 ? ev_table->get_int(r, 7 + i) : -1; };
+    } else if (profile.generation == Generation::Parfait) {
+        using K = DatTable::FixedKind;
+        using F = DatTable::FixedField;
+        auto I = [](size_t off) { return F{K::Int32, off, 4, 0}; };
+        auto S = [](size_t off, size_t sz) { return F{K::SjisFixed, off, sz, 0}; };
+        auto C = [](int32_t v) { return F{K::ConstInt, 0, 0, v}; };
+        if (auto d = read_cfg("EventInfo.dat"))
+            ev_table = DatTable::parse_fixed(d->data(), d->size(), 224,
+                {I(28), S(32, 64), S(32, 64), S(32, 1), S(96, 64), C(0), I(0), I(4), I(20), I(24)});
+        vm.event_entry = [&](int row) -> std::pair<std::string, int> {
+            if (!ev_table || row < 0 || row >= ev_table->count()) return {};
+            return {ev_table->get_str(row, 4), ev_table->get_int(row, 5)};
+        };
+        vm.event_date = [&](int row) -> std::pair<int, int> {
+            if (!ev_table || row < 0 || row >= ev_table->count()) return {0, 0};
+            return {ev_table->get_int(row, 6), ev_table->get_int(row, 7)};
+        };
+        vm.parfait_day_events = [&](int cur) -> std::vector<std::pair<int, std::string>> {
+            std::vector<std::pair<int, std::string>> out;
+            if (!ev_table) return out;
+            int base = (cur / 4) * 4;
+            for (int i = 0; i < 4; ++i) {
+                int ev = base + i;
+                if (ev >= 0 && ev < ev_table->count() && !ev_table->get_str(ev, 4).empty())
+                    out.emplace_back(ev, ev_table->get_str(ev, 1));
+            }
+            return out;
+        };
+        vm.parfait_count_char_events = [&](int ch, const std::function<bool(int)>& is_done) -> int {
+            if (!ev_table) return 0;
+            int cnt = 0, lim = std::min(120, ev_table->count());
+            for (int i = 0; i < lim; ++i)
+                if (ev_table->get_int(i, 0) == 0 && (ev_table->get_int(i, 8) == ch || ev_table->get_int(i, 9) == ch) && is_done(i))
+                    ++cnt;
+            return cnt;
+        };
+    }
     if (!sweep) vm.trace = [](const std::string& s) { printf("   ~ %s\n", s.c_str()); };
     bool started = vm.start(file, function);
     if (!sweep) printf("start %s #%d: %s\n", file.c_str(), function, started ? "True" : "False");

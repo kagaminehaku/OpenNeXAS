@@ -1,0 +1,170 @@
+using System.Globalization;
+
+namespace OpenNeXAS.Player.UI;
+
+/// <summary>
+/// UI strings in Vietnamese, English and Japanese (matching OpenShiina's multi-language experience).
+/// </summary>
+public static class UiStrings
+{
+    public static string CurrentCode { get; private set; } = "en";
+
+    public static IReadOnlyList<(string Code, string Name)> Languages { get; } =
+    [
+        ("auto", "System / Tự động"),
+        ("vi", "Tiếng Việt"),
+        ("en", "English"),
+        ("ja", "日本語"),
+    ];
+
+    public static void Apply(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code) || code == "auto")
+        {
+            string iso = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.ToLowerInvariant();
+            CurrentCode = iso is "vi" or "ja" ? iso : "en";
+        }
+        else
+        {
+            CurrentCode = code is "vi" or "ja" or "en" ? code : "en";
+        }
+    }
+
+    private static string T(string vi, string en, string ja) => CurrentCode switch
+    {
+        "vi" => vi,
+        "ja" => ja,
+        _ => en,
+    };
+
+    // Navigation & library
+    public static string Library => T("Thư viện", "Library", "ライブラリ");
+    public static string AddGame => T("Thêm game…", "Add games…", "ゲームを追加…");
+    public static string Settings => T("Cài đặt", "Settings", "設定");
+    public static string SearchGames => T("Tìm kiếm game… (Ctrl+F)", "Search games… (Ctrl+F)", "ゲームを検索… (Ctrl+F)");
+    public static string OrderRecent => T("Gần đây", "Recent", "最近プレイ");
+    public static string OrderByName => T("Tên A–Z", "Name A–Z", "名前順");
+    public static string OrderTip => T("Đổi thứ tự sắp xếp", "Change sort order", "並び順を切り替え");
+    public static string NoGamesYet => T("Chưa có game nào trong thư viện.", "No games in your library yet.", "ライブラリにゲームがありません。");
+    public static string NoGamesMatch => T("Không tìm thấy game nào khớp từ khóa.", "No games match your search.", "検索に一致するゲームがありません。");
+    public static string WelcomeText => T(
+        "Chọn thư mục chứa game NeXAS (hoặc thư mục cha chứa nhiều game) để thêm vào thư viện. Hỗ trợ đầy đủ các thế hệ Parfait (2005), Aozora (2006) và Majikoi (2009).",
+        "Add a NeXAS game folder — or a parent folder containing multiple games — to begin. Supports Parfait (2005), Aozora (2006), and Majikoi (2009) generations.",
+        "NeXASゲームのフォルダ（または複数ゲームの親フォルダ）を追加してください。パルフェ(2005)・この青空に約束を―(2006)・まじこい(2009)世代に対応しています。");
+    public static string Continue => T("Tiếp tục", "Continue", "つづきから");
+    public static string Play => T("Chơi", "Play", "プレイ");
+    public static string PlayGame => T("Chơi {0}", "Play {0}", "{0} をプレイ");
+    public static string More => T("Tùy chọn khác", "More options", "その他");
+    public static string OpenSaveFolder => T("Mở thư mục lưu (Save)", "Open save folder", "セーブフォルダを開く");
+    public static string OpenGameFolder => T("Mở thư mục game", "Open game folder", "ゲームフォルダを開く");
+    public static string UnlockAll => T("Mở khóa tất cả (Unlock All)", "Unlock All", "全開放 (Unlock All)");
+    public static string UnlockAllHelp => T(
+        "Mở toàn bộ CG, Music, Replay, Event & Extra ở màn hình Title (không sửa save thật).",
+        "Unlocks all CG, Music, Replay, Event & Title Extra without modifying your real save.",
+        "実際のセーブを変更せずに全CG・BGM・回想・イベント・Extraを開放します。");
+    public static string UnlockAllBadge => T("★ Unlock All", "★ Unlock All", "★ 全開放");
+    public static string RemoveMenu => T("Xóa khỏi thư viện…", "Remove…", "削除…");
+    public static string BackToLibrary => T("← Thư viện", "← Library", "← ライブラリ");
+    public static string SelectGameFolder => T("Chọn thư mục game NeXAS (hoặc thư mục chứa nhiều game)", "Select a NeXAS game folder (or folder of games)", "NeXASゲームのフォルダを選択");
+    public static string AddedGames => T("Đã thêm {0} game vào thư viện.", "Added {0} game(s) to library.", "{0} 本のゲームを追加しました。");
+    public static string NoNexasFound => T("Không tìm thấy gói .pac NeXAS nào trong thư mục đã chọn.", "No NeXAS .pac archives found in the selected folder.", "選択したフォルダにNeXASの .pac が見つかりません。");
+    public static string FolderNoLocalPath => T("Thư mục này không có đường dẫn cục bộ.", "This folder has no local file path.", "このフォルダにはローカルパスがありません。");
+
+    // Facts & sizes
+    public static string PlayedWhen => T("Chơi gần nhất: {0}", "Last played {0}", "最終プレイ: {0}");
+    public static string NotPlayedYet => T("Chưa chơi lần nào", "Not played yet", "未プレイ");
+    public static string FolderGone => T("Không tìm thấy thư mục game", "Game folder not found", "フォルダが見つかりません");
+    public static string FolderGoneMessage => T("Không tìm thấy thư mục của {0}:\n{1}", "Could not find folder for {0}:\n{1}", "{0} のフォルダが見つかりません:\n{1}");
+    public static string PlayTimeUnderMinute => T("Thời gian chơi: dưới 1 phút", "Played under a minute", "プレイ時間: 1分未満");
+    public static string PlayTime => T("Thời gian chơi: {0}", "Played {0}", "プレイ時間: {0}");
+    public static string Measuring => T("Đang tính dung lượng…", "Measuring size…", "サイズを計算中…");
+    public static string SavesSize => T("Save: {0}", "Saves: {0}", "セーブ: {0}");
+    public static string NoSavesYet => T("Chưa có save", "No saves yet", "セーブなし");
+    public static string SavesOnly => T("Chỉ còn save: {0}", "Saves only: {0}", "セーブのみ: {0}");
+    public static string SizeBytes => T("{0} B", "{0} B", "{0} B");
+    public static string AgoJustNow => T("vừa xong", "just now", "たった今");
+    public static string AgoMinute => T("1 phút trước", "1 minute ago", "1分前");
+    public static string AgoMinutes => T("{0} phút trước", "{0} minutes ago", "{0}分前");
+    public static string AgoHour => T("1 giờ trước", "1 hour ago", "1時間前");
+    public static string AgoHours => T("{0} giờ trước", "{0} hours ago", "{0}時間前");
+    public static string AgoYesterday => T("hôm qua", "yesterday", "昨日");
+    public static string AgoDays => T("{0} ngày trước", "{0} days ago", "{0}日前");
+    public static string AgoDate => T("ngày {0}", "on {0}", "{0}");
+    public static string DurationMinutes => T("{0} phút", "{0} min", "{0}分");
+    public static string DurationHours => T("{0} giờ", "{0} h", "{0}時間");
+    public static string DurationHoursMinutes => T("{0} giờ {1} phút", "{0} h {1} min", "{0}時間{1}分");
+
+    // Remove dialog & toast
+    public static string RemoveTitle => T("Xóa {0}?", "Remove {0}?", "{0} を削除しますか？");
+    public static string RemoveListOnly => T("Chỉ gỡ khỏi danh sách (giữ nguyên file game và save)", "Remove from library only (keeps game files and saves)", "ライブラリからのみ削除（ファイルとセーブは残ります）");
+    public static string RemoveDelete => T("Xóa vĩnh viễn thư mục game khỏi ổ đĩa", "Delete game folder from disk", "ゲームフォルダをディスクから削除");
+    public static string RemoveDeleteFrees => T("Xóa vĩnh viễn thư mục game (giải phóng {0})", "Delete game folder from disk (frees {0})", "ゲームフォルダを削除（{0} 解放）");
+    public static string RemoveSaves => T("Xóa luôn dữ liệu save của game này", "Also delete saves for this game", "セーブデータも削除する");
+    public static string RemoveSavesSize => T("Xóa luôn dữ liệu save ({0})", "Also delete saves ({0})", "セーブデータも削除（{0}）");
+    public static string Cancel => T("Hủy", "Cancel", "キャンセル");
+    public static string Remove => T("Gỡ bỏ", "Remove", "削除");
+    public static string Delete => T("Xóa vĩnh viễn", "Delete", "完全削除");
+    public static string DeleteSize => T("Xóa ({0})", "Delete ({0})", "削除 ({0})");
+    public static string Undo => T("Hoàn tác", "Undo", "元に戻す");
+    public static string Removed => T("Đã gỡ {0} khỏi thư viện.", "Removed {0} from library.", "{0} をライブラリから削除しました。");
+    public static string Deleting => T("Đang xóa {0}…", "Deleting {0}…", "{0} を削除中…");
+    public static string Deleted => T("Đã xóa {0}.", "Deleted {0}.", "{0} を削除しました。");
+    public static string DeletedFreed => T("Đã xóa {0} (giải phóng {1}).", "Deleted {0} (freed {1}).", "{0} を削除しました（{1} 解放）。");
+    public static string CouldNotOpen => T("Không thể mở {0}: {1}", "Could not open {0}: {1}", "{0} を開けませんでした: {1}");
+
+    // Settings
+    public static string SettingsNote => T("Thay đổi giao diện có hiệu lực ngay lập tức.", "Appearance changes apply immediately.", "外観の変更はすぐに反映されます。");
+    public static string PageAppearance => T("Giao diện", "Appearance", "外観");
+    public static string PageGraphics => T("Đồ họa", "Graphics", "グラフィック");
+    public static string PageControls => T("Điều khiển", "Controls", "操作");
+    public static string PageStorage => T("Lưu trữ", "Storage", "ストレージ");
+    public static string GroupTheme => T("Chủ đề màu sắc", "Color theme", "カラーテーマ");
+    public static string GroupLanguage => T("Ngôn ngữ", "Language", "言語");
+    public static string GroupDisplay => T("Hiển thị", "Display", "表示");
+    public static string GroupShortcuts => T("Phím tắt khi chơi", "In-game shortcuts", "プレイ中のショートカット");
+    public static string GroupData => T("Dữ liệu người dùng", "User data", "ユーザーデータ");
+
+    public static string Language => T("Ngôn ngữ giao diện", "Interface language", "表示言語");
+    public static string LanguageHelp => T("Áp dụng cho màn hình thư viện và cài đặt.", "Applies to the library and settings screens.", "ライブラリと設定画面に適用されます。");
+
+    public static string ThemeMidnight => T("Midnight Sky", "Midnight Sky", "ミッドナイトスカイ");
+    public static string ThemeMidnightHelp => T("Xanh lam đêm sâu & xanh thiên thanh đặc trưng của OpenNeXAS.", "Deep cobalt night with luminous sky-cyan accents.", "OpenNeXAS標準の深い藍とシアン。");
+    public static string ThemeSkyPaper => T("Sky Paper", "Sky Paper", "スカイペーパー");
+    public static string ThemeSkyPaperHelp => T("Nền sáng xanh bạc nhẹ dịu cho ban ngày.", "Clean ice-blue light theme for daytime.", "明るく爽やかなライトテーマ。");
+    public static string ThemeGraphite => T("Graphite", "Graphite", "グラファイト");
+    public static string ThemeGraphiteHelp => T("Nền tối trung tính ít tương phản gắt.", "Neutral dark gray with cobalt accents.", "落ち着いたニュートラルダーク。");
+    public static string ThemeWhite => T("White", "White", "ホワイト");
+    public static string ThemeWhiteHelp => T("Nền trắng tối giản trung tính.", "Clean neutral light theme.", "シンプルなライトテーマ。");
+    public static string ThemeSystem => T("Theo hệ thống", "System", "システム設定");
+    public static string ThemeSystemHelp => T("Tự động đổi sáng/tối theo Windows.", "Follows your OS light or dark mode.", "OSのライト/ダーク設定に連動。");
+
+    public static string Scaling => T("Tỉ lệ màn hình", "Aspect scaling", "スケーリング");
+    public static string ScalingHelp => T("Giữ đúng khung hình 4:3 hoặc kéo giãn kín cửa sổ.", "Keep original 4:3 proportions or stretch to fill.", "元の4:3比率を維持するか画面いっぱいに引き伸ばします。");
+    public static string ScalingUniform => T("Giữ đúng tỉ lệ 4:3", "Keep 4:3 aspect", "アスペクト比を維持 (4:3)");
+    public static string ScalingFill => T("Kéo đầy cửa sổ", "Stretch to fill", "画面いっぱいに表示");
+    public static string Filtering => T("Lọc ảnh khi phóng to", "Image filtering", "拡大フィルタ");
+    public static string FilteringHelp => T("Mịn mượt (HighQuality) hoặc sắc nét điểm ảnh (Nearest).", "Smooth interpolation or crisp nearest-neighbor pixels.", "滑らかな補間またはドット重視のニアレストネイバー。");
+    public static string FilteringSmooth => T("Mịn mượt (High Quality)", "Smooth (High Quality)", "滑らか (高品質)");
+    public static string FilteringCrisp => T("Sắc nét (Nearest)", "Crisp (Nearest)", "くっきり (ニアレスト)");
+    public static string StartFullscreen => T("Vào game ở chế độ toàn màn hình", "Start games in fullscreen", "フルスクリーンで起動");
+    public static string StartFullscreenHelp => T("Bạn luôn có thể nhấn Alt+Enter hoặc F11 để chuyển đổi bất cứ lúc nào.", "You can always press Alt+Enter or F11 while playing.", "プレイ中いつでも Alt+Enter / F11 で切り替え可能です。");
+    public static string ShowFps => T("Hiện bộ đếm FPS", "Show FPS counter", "FPSカウンターを表示");
+    public static string ShowFpsHelp => T("Hiển thị số khung hình mỗi giây ở góc trên trái khi chơi.", "Displays frames per second in the top-left corner.", "プレイ中に左上にFPSを表示します。");
+    public static string On => T("Bật", "On", "オン");
+    public static string Off => T("Tắt", "Off", "オフ");
+
+    public static string SaveRoot => T("Thư mục dữ liệu & Save", "Data & saves folder", "データ・セーブフォルダ");
+    public static string OpenFolder => T("Mở thư mục", "Open folder", "フォルダを開く");
+
+    public static IReadOnlyList<(string Key, string Desc)> Shortcuts =>
+    [
+        ("Click / Enter / Space", T("Tiếp tục hội thoại / chọn mục", "Advance text / confirm", "テキスト送り / 決定")),
+        ("Right Click / Esc", T("Mở menu trong game / quay lại / ẩn hộp thoại", "In-game menu / cancel / hide text box", "メニュー / キャンセル / ウィンドウ消去")),
+        ("Wheel Up / PageUp", T("Mở nhật ký thoại (Backlog)", "Open text backlog", "バックログを開く")),
+        ("Ctrl (giữ)", T("Tua nhanh hội thoại (Fast-forward)", "Hold to fast-forward", "押している間スキップ")),
+        ("F1", T("Chế độ ẩn màn hình (Boss Key / Panic Mode)", "Boss key (Panic Mode)", "ボスキー（パニックモード）")),
+        ("F5 / F9", T("Lưu nhanh / Tải nhanh (Quick Save / Load)", "Quick save / Quick load", "クイックセーブ / ロード")),
+        ("Alt+Enter / F11", T("Chuyển toàn màn hình / cửa sổ", "Toggle fullscreen", "フルスクリーン切り替え")),
+        ("Đóng cửa sổ (×)", T("Quay về màn hình Thư viện (nhấn × lần nữa để thoát)", "Return to Library (close again on Library to exit)", "ライブラリに戻る（ライブラリで閉じると終了）")),
+    ];
+}

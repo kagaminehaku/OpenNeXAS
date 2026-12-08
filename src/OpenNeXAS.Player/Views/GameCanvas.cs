@@ -166,7 +166,8 @@ public sealed class GameCanvas : Control
 
     private void DrawSprite(DrawingContext ctx, in DrawItem item)
     {
-        if (item.Opacity <= 0 || item.W <= 0 || item.H <= 0) return;
+        bool opaqueBlit = item.Aux == 1 || item.Aux == 0x10 || item.Aux == 0x20;
+        if ((!opaqueBlit && item.Opacity <= 0) || item.W <= 0 || item.H <= 0) return;
         var bitmap = Texture(item.Texture);
         if (bitmap == null) return;
         var size = bitmap.PixelSize;
@@ -181,20 +182,25 @@ public sealed class GameCanvas : Control
         // aux = the exe's blit flag (draw.h): how the picture meets the screen at opacity v.
         switch (item.Aux)
         {
+            case 1: // exe blit 0 (0x51782e): opaque copy (blending off)
+                ctx.DrawImage(bitmap, src, dest);
+                return;
             case 0x10: // opaque, colour × v
             case 0x20: // opaque, then white at v
-                ctx.DrawImage(bitmap, src, dest);
-                Tint(ctx, bitmap, src, dest, item.Aux == 0x10 ? Colors.Black : Colors.White, item.Aux == 0x10 ? 1 - v : v);
+                DrawFadeTint(ctx, EnsureWriteable(item.Texture, bitmap), src, dest, item.Aux == 0x20, v);
                 return;
             case 0x100: // added at v
                 DrawPlus(ctx, bitmap, src, dest, v);
+                return;
+            case 0x200: // subtracted: max(0, dst - src × v) (0x517b2f: invert, add, invert)
+                DrawSubtract(ctx, bitmap, src, dest, v);
                 return;
             case 0x100000: // alpha v, then added at v
                 using (ctx.PushOpacity(v)) ctx.DrawImage(bitmap, src, dest);
                 DrawPlus(ctx, bitmap, src, dest, v);
                 return;
             case 0x2000: // added (ONE, ONE): the picture × item.Color (0xRRGGBB), nothing when black
-                DrawAddTinted(ctx, bitmap, src, dest, item.Color);
+                DrawAddTinted(ctx, EnsureWriteable(item.Texture, bitmap), src, dest, item.Color);
                 return;
         }
         using var opacity = item.Opacity < 1 ? ctx.PushOpacity(item.Opacity) : (IDisposable?)null;
@@ -238,11 +244,78 @@ public sealed class GameCanvas : Control
     // texture's pixels; it only ever covers the save list item under the pointer.
     private readonly List<WriteableBitmap> _tinted = new();
 
-    private unsafe void DrawAddTinted(DrawingContext ctx, Bitmap bitmap, Rect src, Rect dest, uint color)
+    private WriteableBitmap EnsureWriteable(int textureId, Bitmap bitmap)
+    {
+        if (bitmap is WriteableBitmap wb) return wb;
+        var converted = new WriteableBitmap(bitmap.PixelSize, bitmap.Dpi, PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using (var fb = converted.Lock())
+            bitmap.CopyPixels(fb, AlphaFormat.Premul);
+        if (textureId != MovieTextureId && _textures.TryGetValue(textureId, out var cur) && ReferenceEquals(cur, bitmap))
+        {
+            _textures[textureId] = converted;
+            bitmap.Dispose();
+        }
+        return converted;
+    }
+
+    // Exe blit 0x10 (darken: rgb × v) and 0x20 (whiten: lerp(rgb, 255, v)), preserving premultiplied alpha.
+    private unsafe void DrawFadeTint(DrawingContext ctx, WriteableBitmap wb, Rect src, Rect dest, bool toWhite, double v)
+    {
+        double clamped = Math.Clamp(v, 0.0, 1.0);
+        if (toWhite ? clamped <= 0.001 : clamped >= 0.999)
+        {
+            ctx.DrawImage(wb, src, dest);
+            return;
+        }
+        int sx = Math.Clamp((int)src.X, 0, wb.PixelSize.Width);
+        int sy = Math.Clamp((int)src.Y, 0, wb.PixelSize.Height);
+        int w = Math.Min((int)src.Width, wb.PixelSize.Width - sx);
+        int h = Math.Min((int)src.Height, wb.PixelSize.Height - sy);
+        if (w <= 0 || h <= 0) return;
+        uint iv = (uint)Math.Round(clamped * 255.0);
+        var tinted = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using (var from = wb.Lock())
+        using (var to = tinted.Lock())
+        {
+            for (int y = 0; y < h; ++y)
+            {
+                byte* s = (byte*)from.Address + (sy + y) * from.RowBytes + sx * 4;
+                byte* d = (byte*)to.Address + y * to.RowBytes;
+                if (toWhite)
+                {
+                    for (int x = 0; x < w; ++x, s += 4, d += 4)
+                    {
+                        uint a = s[3];
+                        d[0] = (byte)(s[0] + (a > s[0] ? (a - s[0]) * iv / 255 : 0));
+                        d[1] = (byte)(s[1] + (a > s[1] ? (a - s[1]) * iv / 255 : 0));
+                        d[2] = (byte)(s[2] + (a > s[2] ? (a - s[2]) * iv / 255 : 0));
+                        d[3] = (byte)a;
+                    }
+                }
+                else
+                {
+                    for (int x = 0; x < w; ++x, s += 4, d += 4)
+                    {
+                        d[0] = (byte)(s[0] * iv / 255);
+                        d[1] = (byte)(s[1] * iv / 255);
+                        d[2] = (byte)(s[2] * iv / 255);
+                        d[3] = s[3];
+                    }
+                }
+            }
+        }
+        ctx.DrawImage(tinted, new Rect(0, 0, w, h), dest);
+        _tinted.Add(tinted);
+    }
+
+    private unsafe void DrawAddTinted(DrawingContext ctx, WriteableBitmap wb, Rect src, Rect dest, uint color)
     {
         uint r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF, b = color & 0xFF;
-        if ((r | g | b) == 0 || bitmap is not WriteableBitmap wb) return;
-        int sx = (int)src.X, sy = (int)src.Y, w = (int)src.Width, h = (int)src.Height;
+        if ((r | g | b) == 0) return;
+        int sx = Math.Clamp((int)src.X, 0, wb.PixelSize.Width);
+        int sy = Math.Clamp((int)src.Y, 0, wb.PixelSize.Height);
+        int w = Math.Min((int)src.Width, wb.PixelSize.Width - sx);
+        int h = Math.Min((int)src.Height, wb.PixelSize.Height - sy);
         if (w <= 0 || h <= 0) return;
         var tinted = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
         using (var from = wb.Lock())
@@ -272,18 +345,27 @@ public sealed class GameCanvas : Control
         ctx.DrawImage(bitmap, src, dest);
     }
 
-    // A colour at the given strength over the picture, where the picture is (its own alpha as the mask).
-    private static void Tint(DrawingContext ctx, Bitmap bitmap, Rect src, Rect dest, Color color, double strength)
+    private WriteableBitmap? _whitePixel;
+
+    private WriteableBitmap WhitePixel()
     {
-        if (strength <= 0) return;
-        var mask = new ImageBrush(bitmap)
-        {
-            SourceRect = new RelativeRect(src, RelativeUnit.Absolute),
-            DestinationRect = new RelativeRect(dest, RelativeUnit.Absolute),
-            Stretch = Stretch.Fill,
-        };
-        using var masked = ctx.PushOpacityMask(mask, dest);
-        ctx.FillRectangle(new SolidColorBrush(color, strength), dest);
+        if (_whitePixel != null) return _whitePixel;
+        _whitePixel = new WriteableBitmap(new PixelSize(1, 1), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using var fb = _whitePixel.Lock();
+        Marshal.WriteInt32(fb.Address, unchecked((int)0xFFFFFFFF));
+        return _whitePixel;
+    }
+
+    // Exe blit 0x200 (0x517b2f): invert destination (Difference with white), add src × v, invert again.
+    private void DrawSubtract(DrawingContext ctx, Bitmap bitmap, Rect src, Rect dest, double v)
+    {
+        var white = WhitePixel();
+        var unit = new Rect(0, 0, 1, 1);
+        using (ctx.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BitmapBlendingMode.Difference }))
+            ctx.DrawImage(white, unit, dest);
+        DrawPlus(ctx, bitmap, src, dest, v);
+        using (ctx.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BitmapBlendingMode.Difference }))
+            ctx.DrawImage(white, unit, dest);
     }
 
     private static void DrawFill(DrawingContext ctx, in DrawItem item)
@@ -454,14 +536,59 @@ public sealed class GameCanvas : Control
 
         var e = info.GetProperty("Effect");
         int flags = e.GetProperty("Flags").GetInt32() & ~0x40000;
-        if (flags == 0) return bitmap;
+        byte[]? maskData = null;
+        if (info.TryGetProperty("MaskArchive", out var ma) && info.TryGetProperty("MaskFile", out var mf))
+            maskData = _game.ReadFile(ma.GetString() ?? "", mf.GetString() ?? "");
+        byte[]? patchData = null;
+        int patchX = 0, patchY = 0;
+        if (info.TryGetProperty("PatchArchive", out var pa) && info.TryGetProperty("PatchFile", out var pf))
+        {
+            patchData = _game.ReadFile(pa.GetString() ?? "", pf.GetString() ?? "");
+            if (info.TryGetProperty("PatchX", out var px)) patchX = px.GetInt32();
+            if (info.TryGetProperty("PatchY", out var py)) patchY = py.GetInt32();
+        }
+        if (flags == 0 && maskData == null && patchData == null) return bitmap;
         var size = bitmap.PixelSize;
         var result = new WriteableBitmap(size, bitmap.Dpi, PixelFormat.Bgra8888, AlphaFormat.Premul);
         using (var fb = result.Lock())
         {
             bitmap.CopyPixels(fb, AlphaFormat.Premul);
-            NativeImage.ApplyEffect(fb.Address, size.Width, size.Height, fb.RowBytes, flags,
-                e.GetProperty("V1").GetInt32(), e.GetProperty("V2").GetInt32(), e.GetProperty("V3").GetInt32());
+            if (patchData != null)
+            {
+                var decodedPatch = NativeImage.Decode(patchData, blackIsTransparent: true);
+                if (decodedPatch != null)
+                {
+                    var (pbgra, pw, ph) = decodedPatch.Value;
+                    unsafe
+                    {
+                        byte* dstBase = (byte*)fb.Address;
+                        for (int py = 0; py < ph; ++py)
+                        {
+                            int dy = patchY + py;
+                            if (dy < 0 || dy >= size.Height) continue;
+                            byte* dstRow = dstBase + dy * fb.RowBytes;
+                            int srcRowOff = py * pw * 4;
+                            for (int px = 0; px < pw; ++px)
+                            {
+                                int dx = patchX + px;
+                                if (dx < 0 || dx >= size.Width) continue;
+                                int so = srcRowOff + px * 4;
+                                if (pbgra[so + 3] == 0) continue;
+                                byte* d = dstRow + dx * 4;
+                                d[0] = pbgra[so];
+                                d[1] = pbgra[so + 1];
+                                d[2] = pbgra[so + 2];
+                                d[3] = 255;
+                            }
+                        }
+                    }
+                }
+            }
+            if (maskData != null)
+                NativeImage.ApplyMask(fb.Address, size.Width, size.Height, fb.RowBytes, maskData);
+            if (flags != 0)
+                NativeImage.ApplyEffect(fb.Address, size.Width, size.Height, fb.RowBytes, flags,
+                    e.GetProperty("V1").GetInt32(), e.GetProperty("V2").GetInt32(), e.GetProperty("V3").GetInt32());
         }
         bitmap.Dispose();
         return result;

@@ -18,13 +18,13 @@ Cách lọc:
 
 - [ ] **BALDR FORCE** · 2002 · [v221](https://vndb.org/v221)
   <br>tải: Baldr Force EXE - Download Edition [r83534](https://vndb.org/r83534) · +7 ấn bản Win tương đương đã gộp
-- [ ] **Parfait ~Chocolat Second Brew~ — bản gốc 2005** (パルフェ ～ショコラ second brew～) · 2005 · [v683](https://vndb.org/v683)
+- [x] **Parfait ~Chocolat Second Brew~ — bản gốc 2005** (パルフェ ～ショコラ second brew～) · 2005 · [v683](https://vndb.org/v683)
   <br>tải: Parfait ~Chocolat Second Brew~"Re-order" - First Press Edition [r1360](https://vndb.org/r1360) — gói 2 game
-- [ ] **Kono Aozora ni Yakusoku o — bản gốc 2006** (この青空に約束を―) · 2006 · [v182](https://vndb.org/v182)
+- [x] **Kono Aozora ni Yakusoku o — bản gốc 2006** (この青空に約束を―) · 2006 · [v182](https://vndb.org/v182)
   <br>tải: Kono Aozora ni Yakusoku o - First Press Edition [r462](https://vndb.org/r462)
 - [ ] **Sakaagari Hurricane - Let's Pile Up Our School!!** (さかあがりハリケーン) · 2008 · [v1199](https://vndb.org/v1199)
   <br>tải: Sakaagari Hurricane - Download Edition [r80886](https://vndb.org/r80886) · +1 ấn bản Win tương đương đã gộp
-- [ ] **Maji de Watashi ni Koi Shinasai!** (真剣で私に恋しなさい！) · 2009 · [v1143](https://vndb.org/v1143)
+- [x] **Maji de Watashi ni Koi Shinasai!** (真剣で私に恋しなさい！) · 2009 · [v1143](https://vndb.org/v1143)
   <br>tải: Maji de Watashi ni Koi Shinasai! - Regular Edition [r5408](https://vndb.org/r5408) · +2 ấn bản Win tương đương đã gộp · bản dịch chính thức: en
 - [ ] **"Maji de Watashi ni Koishinasai!" Drama CD** (「真剣で私に恋しなさい！」ドラマCD) · 2010 · [v16539](https://vndb.org/v16539)
   <br>tải: Drama CD Vol.1–Vol.5 ([r37897](https://vndb.org/r37897) … [r37901](https://vndb.org/r37901)), mỗi tập là một phần riêng, không phải ấn bản trùng · Drama CD kèm phần chơi nhỏ

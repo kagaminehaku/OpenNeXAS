@@ -3,6 +3,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>OpenNeXAS</AssemblyName>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -14,6 +15,35 @@
          and this drops the libicu dependency on Linux. -->
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
+
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
+  </PropertyGroup>
+
+  <!-- Native core + zlib DLLs built by CMake, bundled into the single-file exe on Windows publish -->
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == '' Or $(RuntimeIdentifier.StartsWith('win-'))">
+    <Content Include="..\..\build\cpp-$(Configuration)\$(Configuration)\nexas_core.dll"
+             Condition="Exists('..\..\build\cpp-$(Configuration)\$(Configuration)\nexas_core.dll')"
+             Link="nexas_core.dll"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\build\cpp-$(Configuration)\$(Configuration)\zlib1.dll"
+             Condition="Exists('..\..\build\cpp-$(Configuration)\$(Configuration)\zlib1.dll')"
+             Link="zlib1.dll"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\build\cpp-$(Configuration)\$(Configuration)\zlibd1.dll"
+             Condition="Exists('..\..\build\cpp-$(Configuration)\$(Configuration)\zlibd1.dll')"
+             Link="zlibd1.dll"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.3.0" />

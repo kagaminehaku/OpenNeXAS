@@ -1,5 +1,7 @@
 #pragma once
 
+#include "profile.h"
+
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -12,7 +14,8 @@ namespace nexas {
 // A loaded script file: flat code arrays, its UTF-8 strings and its function table.
 class ScriptProgram {
 public:
-    static std::unique_ptr<ScriptProgram> load(const std::string& name, const uint8_t* data, size_t size);
+    static std::unique_ptr<ScriptProgram> load(const std::string& name, const uint8_t* data, size_t size,
+                                               Generation generation = Generation::Majikoi);
 
     std::string name;
     std::vector<uint32_t> ops;
@@ -25,14 +28,15 @@ public:
     std::vector<int> function_starts;
     // Functions called with builtin 0x16c from this file (subroutines, not scenes).
     std::set<int> local_call_targets;
-    // Variable slots that receive a function's call arguments. The compiler emits
-    // "op0 N, op0 slot1, op0 slot2, …" right before "op27 N".
+    // Variable slots (and default values for sentinel 99999) that receive a function's call arguments,
+    // read from the .bin trailer function table (exe 0x51f6b0).
     std::map<int, std::vector<int>> function_params;
+    std::map<int, std::vector<int>> function_defaults;
 
     const std::string& str(int index) const;
 
 private:
-    void analyse();
+    void analyse(Generation generation);
 };
 
 } // namespace nexas

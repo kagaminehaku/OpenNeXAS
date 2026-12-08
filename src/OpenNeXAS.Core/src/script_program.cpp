@@ -7,7 +7,18 @@
 
 namespace nexas {
 
-std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, const uint8_t* data, size_t size) {
+static uint32_t normalize_opcode(uint32_t opcode, Generation generation) {
+    // Parfait (2005) and Aozora (2006) predated Mod (13), BitXor (19) and BitNot (20):
+    // 0..12 match Majikoi; 13..17 are +1 (StoreVar..BitAnd); 18..40 are +3 (CmpLe..LogicNot).
+    if (generation == Generation::Aozora || generation == Generation::Parfait) {
+        if (opcode >= 18) return opcode + 3;
+        if (opcode >= 13) return opcode + 1;
+    }
+    return opcode;
+}
+
+std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, const uint8_t* data, size_t size,
+                                                   Generation generation) {
     auto script = Script::parse(data, size);
     if (!script) return nullptr;
 
@@ -17,12 +28,16 @@ std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, cons
     program->ops.reserve(codes.size());
     program->operands.reserve(codes.size());
     for (const auto& c : codes) {
-        program->ops.push_back(c.opcode);
+        program->ops.push_back(normalize_opcode(c.opcode, generation));
         program->operands.push_back(c.operand);
     }
     program->strings.reserve(script->strings().size());
     for (const auto& s : script->strings()) program->strings.push_back(sjis_to_utf8(s));
-    program->analyse();
+    for (const auto& def : script->function_defs()) {
+        program->function_params[def.id] = def.param_vars;
+        program->function_defaults[def.id] = def.param_defaults;
+    }
+    program->analyse(generation);
     return program;
 }
 
@@ -31,7 +46,9 @@ const std::string& ScriptProgram::str(int index) const {
     return index >= 0 && index < static_cast<int>(strings.size()) ? strings[index] : empty;
 }
 
-void ScriptProgram::analyse() {
+void ScriptProgram::analyse(Generation generation) {
+    uint32_t call_local_id = generation == Generation::Aozora ? 0x0b8u
+                           : generation == Generation::Parfait ? 0xffffffffu : builtin::CallLocal;
     uint32_t r0 = 0;
     std::vector<uint32_t> args;
     for (size_t i = 0; i < ops.size(); ++i) {
@@ -48,7 +65,7 @@ void ScriptProgram::analyse() {
             break;
         case op::Call: {
             size_t argc = operands[i] >> 16;
-            if ((operands[i] & 0xffff) == builtin::CallLocal && argc > 0 && args.size() >= argc)
+            if ((operands[i] & 0xffff) == call_local_id && argc > 0 && args.size() >= argc)
                 local_call_targets.insert(static_cast<int>(args[args.size() - argc]));
             args.resize(args.size() - std::min(argc, args.size()));
             break;
@@ -56,15 +73,17 @@ void ScriptProgram::analyse() {
         }
     }
 
-    for (const auto& [number, start] : functions) {
-        std::vector<int> slots;
-        for (int i = start - 1; i >= 0 && ops[i] == op::LoadImm; --i) {
-            if (static_cast<int>(operands[i]) == number) {
-                std::reverse(slots.begin(), slots.end());
-                function_params[number] = slots;
-                break;
+    if (function_params.empty()) {
+        for (const auto& [number, start] : functions) {
+            std::vector<int> slots;
+            for (int i = start - 1; i >= 0 && ops[i] == op::LoadImm; --i) {
+                if (static_cast<int>(operands[i]) == number) {
+                    std::reverse(slots.begin(), slots.end());
+                    function_params[number] = slots;
+                    break;
+                }
+                slots.push_back(static_cast<int>(operands[i]));
             }
-            slots.push_back(static_cast<int>(operands[i]));
         }
     }
 }

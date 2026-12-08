@@ -18,6 +18,12 @@ struct ScriptDialogue {
     int code_index;
 };
 
+struct ScriptFunctionDef {
+    int id = 0;
+    std::vector<int> param_vars;
+    std::vector<int> param_defaults;
+};
+
 class Script {
 public:
     static std::unique_ptr<Script> parse(const uint8_t* data, size_t size);
@@ -26,6 +32,7 @@ public:
     const std::vector<ScriptCode>& codes() const { return codes_; }
     const std::vector<std::string>& strings() const { return strings_; }
     const std::vector<ScriptDialogue>& dialogues() const { return dialogues_; }
+    const std::vector<ScriptFunctionDef>& function_defs() const { return function_defs_; }
 
     const std::string& get_string(uint32_t index) const;
 
@@ -43,6 +50,7 @@ private:
     std::vector<ScriptCode> codes_;
     std::vector<std::string> strings_;
     std::vector<ScriptDialogue> dialogues_;
+    std::vector<ScriptFunctionDef> function_defs_;
     static const std::string empty_;
 };
 

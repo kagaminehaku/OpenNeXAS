@@ -46,6 +46,37 @@ std::unique_ptr<DatTable> DatTable::parse(const uint8_t* data, size_t size) {
     return table;
 }
 
+std::unique_ptr<DatTable> DatTable::parse_fixed(const uint8_t* data, size_t size, size_t record_size,
+                                                const std::vector<FixedField>& fields) {
+    if (!data || record_size == 0 || fields.empty()) return nullptr;
+    auto table = std::unique_ptr<DatTable>(new DatTable());
+    table->columns_ = static_cast<int>(fields.size());
+    table->types_.reserve(fields.size());
+    for (const auto& f : fields) table->types_.push_back(f.kind == FixedKind::SjisFixed ? 1 : 2);
+
+    size_t count = size / record_size;
+    table->rows_.reserve(count);
+    for (size_t r = 0; r < count; ++r) {
+        const uint8_t* rec = data + r * record_size;
+        std::vector<Cell> row;
+        row.reserve(fields.size());
+        for (const auto& f : fields) {
+            if (f.kind == FixedKind::ConstInt) {
+                row.emplace_back(f.const_value);
+            } else if (f.kind == FixedKind::Int32) {
+                int32_t v = (f.offset + 4 <= record_size) ? read_i32(rec + f.offset) : 0;
+                row.emplace_back(v);
+            } else {
+                size_t avail = f.offset < record_size ? std::min(f.size, record_size - f.offset) : 0;
+                const char* p = reinterpret_cast<const char*>(rec + f.offset);
+                row.emplace_back(sjis_to_utf8(std::string_view(p, strnlen(p, avail))));
+            }
+        }
+        table->rows_.push_back(std::move(row));
+    }
+    return table;
+}
+
 int32_t DatTable::get_int(int row, int col) const {
     if (row < 0 || row >= count() || col < 0 || col >= columns_) return 0;
     auto* v = std::get_if<int32_t>(&rows_[row][col]);
@@ -79,7 +110,66 @@ int SpmAnimation::frame_at(int64_t ticks, bool loop) const {
     return steps.back().frame;
 }
 
+static std::unique_ptr<SpmFile> parse_ani(const uint8_t* data, size_t size) {
+    // "ANI\0", i32 version (100 or 200), char image[32], i32 num_frames, i32 num_anims,
+    // num_frames × (sx, sy, sw, sh, ox, oy, flag), then num_anims × (count, count × (frame, duration)).
+    if (size < 48) return nullptr;
+    const char* img = reinterpret_cast<const char*>(data + 8);
+    int num_frames = read_i32(data + 40);
+    int num_anims = read_i32(data + 44);
+    if (num_frames < 0 || num_frames > 100000 || num_anims < 0 || num_anims > 100000) return nullptr;
+    size_t pos = 48;
+    if (pos + static_cast<size_t>(num_frames) * 28 > size) return nullptr;
+
+    auto spm = std::make_unique<SpmFile>();
+    spm->is_ani = true;
+    spm->images.push_back(sjis_to_utf8(std::string_view(img, strnlen(img, 32))));
+    spm->frames.reserve(num_frames);
+    for (int f = 0; f < num_frames; ++f) {
+        int sx = read_i32(data + pos + 0), sy = read_i32(data + pos + 4);
+        int sw = read_i32(data + pos + 8), sh = read_i32(data + pos + 12);
+        int ox = read_i32(data + pos + 16), oy = read_i32(data + pos + 20);
+        pos += 28;
+        SpmFrame frame{};
+        frame.left = -ox;
+        frame.top = -oy;
+        frame.right = sw - ox;
+        frame.bottom = sh - oy;
+        SpmPart part{};
+        part.image = 0;
+        part.src_left = sx;
+        part.src_top = sy;
+        part.src_right = sx + sw;
+        part.src_bottom = sy + sh;
+        part.dest_left = -ox;
+        part.dest_top = -oy;
+        part.dest_right = sw - ox;
+        part.dest_bottom = sh - oy;
+        frame.parts.push_back(part);
+        spm->frames.push_back(std::move(frame));
+    }
+    spm->animations.reserve(num_anims);
+    for (int a = 0; a < num_anims; ++a) {
+        if (pos + 4 > size) break;
+        int count = read_i32(data + pos);
+        pos += 4;
+        if (count < 0 || count > 100000 || pos + static_cast<size_t>(count) * 8 > size) break;
+        SpmAnimation anim;
+        anim.steps.reserve(count);
+        for (int s = 0; s < count; ++s) {
+            int frame_idx = read_i32(data + pos);
+            int dur = read_i32(data + pos + 4);
+            pos += 8;
+            // SpmAnimation adds 1 to step.duration (0 -> 1 frame); ANI stores 1-based frame durations.
+            anim.steps.push_back({std::max(0, dur - 1), frame_idx});
+        }
+        spm->animations.push_back(std::move(anim));
+    }
+    return spm;
+}
+
 std::unique_ptr<SpmFile> SpmFile::parse(const uint8_t* data, size_t size) {
+    if (size >= 48 && memcmp(data, "ANI\0", 4) == 0) return parse_ani(data, size);
     static const char magic[] = "SPM VER-2.00";
     if (size < 17 || memcmp(data, magic, sizeof(magic) - 1) != 0) return nullptr;
 

@@ -90,7 +90,10 @@ constexpr uint32_t JumpFwd38 = 59;
     X(HideCursor, 0x012)             /* () — method +0x10 clears it (endings) */                                                                                   \
     X(EnableMenus, 0x013)            /* () — 0x57eec9 = 1 (when the menu object exists): right-click menu, bars and shortcut keys */                               \
     X(DisableMenus, 0x014)           /* () — 0x57eec9 = 0 */                                                                                                       \
+    X(SaveColour, 0x016)             /* (character) — exe 0x43d926: [0x6323d8] = the character whose FontColor the save list draws the slot's comment in (saved at 0x450cd3 as slot +0xd418; -1 = colour 7, reset by 0x438430); never called in マジこい！ */ \
     X(SetDate, 0x01a)                /* (month, day) — exe 0x43d9bb: the story's date (0x6323cc / 0x6323d0, in saves) and its weekday (0x4542e0, System.dat 63 / 64) */                \
+    X(ShowDayWindow, 0x01b)          /* () — exe 0x43afd0: shows CDayWindow date HUD at System.dat cols 150/151 */                                                     \
+    X(HideDayWindow, 0x01c)          /* () — exe 0x43b060: hides CDayWindow date HUD */                                                                                \
     X(PlaySystemVoice, 0x01e)        /* (line, character) — exe 0x4095d0: System.pac SystemVoice<character><line+1>.ogg (.wav), %02d each; not while skipping */   \
     X(SaveCaption, 0x021)            /* (text) — exe 0x43daa1: 0x630cb8, a slot's text when there is no message window and no choice menu (0x450dca) */                                \
     X(StopAuto, 0x023)               /* () — mode 0x632cec: auto (0x400) back to normal (1) */                                                                     \
@@ -124,7 +127,7 @@ constexpr uint32_t JumpFwd38 = 59;
     /* Waits for a layer animation (layer, finishNow): 0 = wait, else end it at once. */                                                                           \
     X(SetLayerFlags, 0x06d)          /* (layer, flags) — exe 0x43e52d: the flags 0x044 / 0x045 take (record +0x60, sprite +0x150) */                               \
     X(WaitLayer, 0x06e)              /* (layer, finishNow) — any animation of the layer */                                                                         \
-    X(RemoveImage2, 0x06f)           /* (layer, 0) */                                                                                                              \
+    X(WaitLayerMove, 0x06f)          /* (layer, queued) — exe 0x448f00: waits for the layer's move (type 1); queued puts a wait marker on its queue; removes nothing */ \
     X(LayerValue081, 0x081)          /* (layer, a, b) — exe 0x4499b0: record +0xa0 / +0xa4, sprite +0x158 / +0x15c (copied into its draw parameters at 0x4224bb; meaning not found); マジこい！ only writes the default 0, 0 */ \
     X(LayerCenter, 0x082)            /* (layer, cx, cy) — exe 0x4499f0: transform centre of the layer (-999999 = its middle) */                                    \
     X(WaitLayerScale, 0x073)         /* (layer, finishNow) — type 5 */                                                                                             \
@@ -134,6 +137,7 @@ constexpr uint32_t JumpFwd38 = 59;
     X(GetLayerX, 0x086)              /* (layer) — exe 0x43e7db: layer record +0x98 */                                                                              \
     X(GetLayerY, 0x087)              /* (layer) — exe 0x43e7ef: layer record +0x9c */                                                                              \
     X(LayerExists, 0x08e)            /* (layer) → 1 if the image layer exists */                                                                                   \
+    X(CreateObjectGroup, 0x090)      /* (group, ...) — exe 0x449b50: creates CScriptObjectGroup record */                                                              \
     X(DeleteObjectGroup, 0x091)      /* (group | -1) — exe 0x449c90: CScriptObjectGroup records 0x5ed6e8 (0x090 makes them; マジこい！ never does) */                   \
     X(AddChoice, 0x0a8)              /* (value, text, 0) */                                                                                                        \
     X(RunChoice, 0x0a9)              /* (a, b, time, c) → chosen value; time > 0: -2 when it runs out (exe 0x44ae40 / 0x4640a4) */                                 \
@@ -175,15 +179,21 @@ constexpr uint32_t JumpFwd38 = 59;
     X(Transition0ee, 0x0ee)          /* (time, a, b, noWait) — exe 0x445420, closes */                                                                             \
     X(WaitTransition, 0x0f0)         /* () — waits for the screen transition (0x80 type 0) */                                                                      \
     /* Screen effects (time, …, wait), 0x80 + type: the last argument set = the script waits. */                                                                   \
+    X(ScreenDarken, 0x0f1)           /* (easing<<16 | time, value %, wait) — exe 0x443240: screen effect type 1 (blit 0x10 darken) */                                  \
     X(ScreenWhite, 0x0f2)            /* (easing<<16 | time, value %, wait) — exe 0x443560: screen effect type 2 (0x632ce8 +0x14c), the picture under the window whitened by value (blit 0x20, 0x47c0f0); opens the curtain when there is a background */ \
-    X(ScreenShake, 0x0f5)            /* (time, ampX, ampY, period, wait) — exe 0x443f70, type 2 */                                                                 \
+    X(ScreenMultiply, 0x0f3)         /* (easing<<16 | time, r, g, b, wait) — exe 0x443890: screen effect type 9 (RGB colour multiply) */                               \
+    X(ScreenAdd, 0x0f4)              /* (easing<<16 | time, r, g, b, wait) — exe 0x443c00: screen effect type 10 (RGB colour add) */                                   \
+    X(ScreenShake, 0x0f5)            /* (time, flags, amplitude, period, wait) — exe 0x443f70 → 0x433810, stepped by 0x427310: direction from the flags (1 random), amplitude dying away over the time (0 = endless); type 2 */ \
     X(ScreenWave, 0x0f6)             /* (easing<<16 | time, amplitude px, frequency, speed, wait) — exe 0x444000 → 0x4338d0: the picture's rows sway sideways (surface +0xa0); type 3 */                                                                 \
-    X(ScreenShake0f8, 0x0f8)         /* (time, ampX, ampY, period, wait) — exe 0x444080, type 5; drawn as 0x0f5 */                                                 \
+    X(ScreenShake0f8, 0x0f8)         /* (easing<<16 | time, amplitude px, frequency, speed, wait) — exe 0x444080 → 0x433cd0: the second row wave, rows taken from source rows moved up / down (surface 0x510700); type 5 */ \
     X(ScreenBlur, 0x0fc)             /* (easing<<16 | time, pattern 0-4, strength %, distance px, copies, wait) — exe 0x444100 → 0x4344d0: copies of the picture shifted along the pattern's directions (0x47cf3f, table 0x57d678); type 9 */            \
     X(ScreenZoom0ff, 0x0ff)          /* (time, sx%, sy%, cx, cy, wait) — exe 0x4441a0 → 0x434ac0, type 0xc */                                                      \
     X(ScreenTurn, 0x101)             /* (time, yaw°, pitch°, wait) — exe 0x444260 → 0x434fa0, type 0xe */                                                          \
     X(ScreenEffect102, 0x102)        /* (time, a, wait) — exe 0x4442d0, type 0xf */                                                                                \
     X(ScreenScroll, 0x105)           /* (time, x, y, wait) — exe 0x4354c0, type 0x10: offset of the whole picture */                                               \
+    X(SpeedLine, 0x107)              /* (args 0-10; 2 and 6 unused, wait 10) - exe 0x444350 -> 0x4357c0 -> CSpeedLineManager (SpeedLine.spm); not drawn, never called in Majikoi */ \
+    X(RadialLine, 0x108)             /* (args 0-12; 7 unused, wait 12) - exe 0x4443f0 -> 0x435900 -> CRadialLineManager (RadialLine.spm); not drawn, never called in Majikoi */ \
+    X(ScreenRoll, 0x109)             /* (time, angle°, ..., wait) — exe 0x444480: screen roll / line effect 0x14 */                                                    \
     X(WaitScreenWhite, 0x10b)        /* () — type 1 (0x0f2) */                                                                                                                                                                             \
     X(WaitScreenWave, 0x10d)         /* () — type 3 (0x0f6) */                                                                                                                                                                                           \
     X(WaitScreenZoom0ff, 0x116)      /* () — type 0xc (0x0ff) */                                                                                                   \
@@ -234,9 +244,9 @@ constexpr uint32_t JumpFwd38 = 59;
     X(CallFile, 0x16d)               /* (file, function, params...) — Effect.bin */                                                                                \
     X(CallLocal2, 0x16e)             /* like 0x16c */                                                                                                              \
     X(ReturnFile, 0x16f)             /* () — exe 0x44a770: back to the file and place that called this one with 0x16d (record stack 0x62dfb8, top 0x632270) */     \
-    X(PlaySe, 0x174)                 /* (name, volume, ?, 100, loop) */                                                                                            \
-    X(PlaySeChannel, 0x175)          /* (channel, name, volume, ?, 100, loop) */                                                                                   \
-    X(PlaySeChannelEx, 0x176)        /* (channel, name, volume, ?, ?, ?, ?, loop) — exe 0x44ab40 */                                                                \
+    X(PlaySe, 0x174)                 /* (name, volume, ?, pitch %, wait) — exe 0x44a950: channel -1, never loops */                                                \
+    X(PlaySeChannel, 0x175)          /* (channel, name, volume, ?, pitch %, once) — exe 0x44aa00: loops when channel >= 0 and once == 0 (ctor 0x41fdd0) */          \
+    X(PlaySeChannelEx, 0x176)        /* (channel, name, volume, ?, ?, ?, ?, once) — exe 0x44ab40: loops as 0x175 */                                               \
     X(StopSe, 0x177)                 /* (channel | -1, fade, 0) — exe 0x44ac80 */                                                                                  \
     X(StopSeNow, 0x17b)              /* (channel | -1) — exe 0x44ad80: clears the channel record, releases the sound (method +0x2c, as 0x18e for BGM) */           \
     X(WaitSe, 0x17c)                 /* (channel | -1) — exe 0x44adc0: the script waits until the channel stops (0x1000) */                                        \
@@ -252,6 +262,11 @@ namespace builtin {
 #define NEXAS_BUILTIN_CONSTANT(n, value) constexpr uint32_t n = value;
 NEXAS_BUILTINS(NEXAS_BUILTIN_CONSTANT)
 #undef NEXAS_BUILTIN_CONSTANT
+
+// Synthetic WaitKind::SystemMenu ids for legacy generation hardcoded screens (outside 0x000..0x1ff).
+constexpr uint32_t ParfaitTitle = 0x1000;
+constexpr uint32_t ParfaitSelectMap = 0x1001;
+constexpr uint32_t ParfaitDayEffect = 0x1002;
 
 // The name of an identified builtin, nullptr for an id not identified yet.
 inline const char* name(uint32_t id) {

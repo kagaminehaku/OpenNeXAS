@@ -48,20 +48,44 @@ private:
     stb_vorbis_info info_{};
 };
 
-// A RIFF WAVE of 16-bit PCM ("fmt " then "data").
+// A RIFF WAVE decoder supporting 8/16-bit PCM (tag 1), MS ADPCM (tag 2, matching まじこい.exe
+// CWaveDecodeADPCM 0x4fea30), and IMA/DVI ADPCM (tag 0x11).
 class WaveSource : public Source {
 public:
     explicit WaveSource(std::vector<uint8_t> data) : data_(std::move(data)) {
         const uint8_t* d = data_.data();
         auto u16 = [&](size_t o) { return static_cast<int>(d[o] | (d[o + 1] << 8)); };
-        auto u32 = [&](size_t o) { return static_cast<uint32_t>(d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (static_cast<uint32_t>(d[o + 3]) << 24)); };
+        auto s16 = [&](size_t o) { return static_cast<int16_t>(d[o] | (d[o + 1] << 8)); };
+        auto u32 = [&](size_t o) {
+            return static_cast<uint32_t>(d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) |
+                                         (static_cast<uint32_t>(d[o + 3]) << 24));
+        };
+        int format = 0, bits = 0, block_align = 0, samples_per_block = 0;
+        std::vector<std::pair<int, int>> ms_coeffs = {
+            {256, 0}, {512, -256}, {0, 0}, {192, 64}, {240, 0}, {460, -208}, {392, -232},
+        };
         size_t pos = 12;
         while (pos + 8 <= data_.size()) {
             uint32_t size = u32(pos + 4);
             if (memcmp(d + pos, "fmt ", 4) == 0 && pos + 24 <= data_.size()) {
-                if (u16(pos + 8) != 1 || u16(pos + 22) != 16) return; // not 16-bit PCM
+                format = u16(pos + 8);
                 channels_ = u16(pos + 10);
                 rate_ = static_cast<int>(u32(pos + 12));
+                block_align = u16(pos + 20);
+                bits = u16(pos + 22);
+                if (format == 2 && pos + 28 <= data_.size()) {
+                    samples_per_block = u16(pos + 26);
+                    if (pos + 30 <= data_.size()) {
+                        int ncoef = u16(pos + 28);
+                        if (ncoef > 0 && ncoef <= 32 && pos + 30 + static_cast<size_t>(ncoef) * 4 <= data_.size()) {
+                            ms_coeffs.clear();
+                            for (int c = 0; c < ncoef; ++c)
+                                ms_coeffs.push_back({s16(pos + 30 + c * 4), s16(pos + 32 + c * 4)});
+                        }
+                    }
+                } else if (format == 0x11 && pos + 28 <= data_.size()) {
+                    samples_per_block = u16(pos + 26);
+                }
             } else if (memcmp(d + pos, "data", 4) == 0) {
                 start_ = pos + 8;
                 end_ = std::min<size_t>(data_.size(), start_ + size);
@@ -69,23 +93,158 @@ public:
             }
             pos += 8 + static_cast<size_t>(size) + (size & 1);
         }
-        pos_ = start_;
+        if (channels_ <= 0 || channels_ > 2 || rate_ <= 0 || end_ <= start_) return;
+        if (format == 1 && (bits == 16 || bits == 8)) {
+            bits_ = bits;
+            pos_ = start_;
+            ok_ = true;
+        } else if (format == 2 && block_align >= 7 * channels_) {
+            decode_ms_adpcm(d + start_, end_ - start_, block_align, samples_per_block, ms_coeffs);
+            ok_ = !decoded_.empty();
+        } else if (format == 0x11 && block_align >= 4 * channels_) {
+            decode_ima_adpcm(d + start_, end_ - start_, block_align, samples_per_block);
+            ok_ = !decoded_.empty();
+        }
     }
-    bool ok() const { return channels_ > 0 && rate_ > 0 && end_ > start_; }
+    bool ok() const { return ok_; }
     int channels() const override { return channels_; }
     int sample_rate() const override { return rate_; }
     int read(float* out, int count) override {
+        if (!decoded_.empty()) {
+            int n = static_cast<int>(std::min<size_t>(count, decoded_.size() - decoded_pos_));
+            if (n > 0) {
+                std::memcpy(out, decoded_.data() + decoded_pos_, static_cast<size_t>(n) * sizeof(float));
+                decoded_pos_ += static_cast<size_t>(n);
+            }
+            return n;
+        }
+        if (bits_ == 8) {
+            int n = static_cast<int>(std::min<size_t>(count, end_ - pos_));
+            for (int i = 0; i < n; ++i, ++pos_) out[i] = (static_cast<int>(data_[pos_]) - 128) / 128.0f;
+            return n;
+        }
         int n = static_cast<int>(std::min<size_t>(count, (end_ - pos_) / 2));
         for (int i = 0; i < n; i++, pos_ += 2)
             out[i] = static_cast<int16_t>(data_[pos_] | (data_[pos_ + 1] << 8)) / 32768.0f;
         return n;
     }
-    void rewind() override { pos_ = start_; }
+    void rewind() override {
+        pos_ = start_;
+        decoded_pos_ = 0;
+    }
 
 private:
+    void decode_ms_adpcm(const uint8_t* src, size_t len, int block_align, int samples_per_block,
+                         const std::vector<std::pair<int, int>>& coeffs) {
+        static constexpr int kAdapt[16] = {230, 230, 230, 230, 307, 409, 512, 614,
+                                           768, 614, 512, 409, 307, 230, 230, 230};
+        if (coeffs.empty()) return;
+        const int ch = channels_;
+        const int hdr = 7 * ch;
+        const int max_spb = samples_per_block > 0 ? samples_per_block : ((block_align - hdr) * 2 / ch + 2);
+        decoded_.reserve((len / static_cast<size_t>(block_align) + 1) * static_cast<size_t>(max_spb * ch));
+        for (size_t off = 0; off + static_cast<size_t>(hdr) <= len; off += static_cast<size_t>(block_align)) {
+            const uint8_t* b = src + off;
+            size_t blen = std::min<size_t>(static_cast<size_t>(block_align), len - off);
+            int pred[2] = {}, delta[2] = {}, s1[2] = {}, s2[2] = {};
+            size_t p = 0;
+            for (int c = 0; c < ch; ++c) pred[c] = std::clamp<int>(b[p++], 0, static_cast<int>(coeffs.size()) - 1);
+            for (int c = 0; c < ch; ++c, p += 2) delta[c] = static_cast<int16_t>(b[p] | (b[p + 1] << 8));
+            for (int c = 0; c < ch; ++c, p += 2) s1[c] = static_cast<int16_t>(b[p] | (b[p + 1] << 8));
+            for (int c = 0; c < ch; ++c, p += 2) s2[c] = static_cast<int16_t>(b[p] | (b[p + 1] << 8));
+            for (int c = 0; c < ch; ++c) decoded_.push_back(s2[c] / 32768.0f);
+            for (int c = 0; c < ch; ++c) decoded_.push_back(s1[c] / 32768.0f);
+            auto step = [&](int c, int nibble) -> int16_t {
+                int sn = (nibble & 8) ? (nibble - 16) : nibble;
+                int v = ((s1[c] * coeffs[pred[c]].first + s2[c] * coeffs[pred[c]].second) >> 8) + sn * delta[c];
+                v = std::clamp(v, -32768, 32767);
+                s2[c] = s1[c];
+                s1[c] = v;
+                delta[c] = std::max(16, (kAdapt[nibble] * delta[c]) >> 8);
+                return static_cast<int16_t>(v);
+            };
+            int emitted = 2;
+            int cur_ch = 0;
+            while (p < blen && emitted < max_spb) {
+                uint8_t byte = b[p++];
+                int hi = (byte >> 4) & 0xf, lo = byte & 0xf;
+                decoded_.push_back(step(cur_ch, hi) / 32768.0f);
+                cur_ch = (cur_ch + 1) % ch;
+                if (cur_ch == 0) ++emitted;
+                if (emitted >= max_spb) break;
+                decoded_.push_back(step(cur_ch, lo) / 32768.0f);
+                cur_ch = (cur_ch + 1) % ch;
+                if (cur_ch == 0) ++emitted;
+            }
+        }
+    }
+
+    void decode_ima_adpcm(const uint8_t* src, size_t len, int block_align, int samples_per_block) {
+        static constexpr int kIndex[16] = {-1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8};
+        static constexpr int kStep[89] = {
+            7,     8,     9,     10,    11,    12,    13,    14,    16,    17,    19,    21,    23,    25,    28,
+            31,    34,    37,    41,    45,    50,    55,    60,    66,    73,    80,    88,    97,    107,   118,
+            130,   143,   157,   173,   190,   209,   230,   253,   279,   307,   337,   371,   408,   449,   494,
+            544,   598,   658,   724,   796,   876,   963,   1060,  1166,  1282,  1411,  1552,  1707,  1878,  2066,
+            2272,  2499,  2749,  3024,  3327,  3660,  4026,  4428,  4871,  5358,  5894,  6484,  7132,  7845,  8630,
+            9493,  10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
+        const int ch = channels_;
+        const int hdr = 4 * ch;
+        const int max_spb = samples_per_block > 0 ? samples_per_block : ((block_align - hdr) * 2 / ch + 1);
+        decoded_.reserve((len / static_cast<size_t>(block_align) + 1) * static_cast<size_t>(max_spb * ch));
+        for (size_t off = 0; off + static_cast<size_t>(hdr) <= len; off += static_cast<size_t>(block_align)) {
+            const uint8_t* b = src + off;
+            size_t blen = std::min<size_t>(static_cast<size_t>(block_align), len - off);
+            int pred[2] = {}, idx[2] = {};
+            for (int c = 0; c < ch; ++c) {
+                pred[c] = static_cast<int16_t>(b[c * 4] | (b[c * 4 + 1] << 8));
+                idx[c] = std::clamp<int>(b[c * 4 + 2], 0, 88);
+                decoded_.push_back(pred[c] / 32768.0f);
+            }
+            auto step = [&](int c, int nib) -> float {
+                int s = kStep[idx[c]];
+                int diff = s >> 3;
+                if (nib & 1) diff += s >> 2;
+                if (nib & 2) diff += s >> 1;
+                if (nib & 4) diff += s;
+                pred[c] = std::clamp(pred[c] + ((nib & 8) ? -diff : diff), -32768, 32767);
+                idx[c] = std::clamp(idx[c] + kIndex[nib], 0, 88);
+                return pred[c] / 32768.0f;
+            };
+            size_t p = static_cast<size_t>(hdr);
+            int emitted = 1;
+            if (ch == 1) {
+                while (p < blen && emitted < max_spb) {
+                    uint8_t byte = b[p++];
+                    decoded_.push_back(step(0, byte & 0xf));
+                    if (++emitted >= max_spb) break;
+                    decoded_.push_back(step(0, (byte >> 4) & 0xf));
+                    ++emitted;
+                }
+            } else {
+                while (p + 8 <= blen && emitted < max_spb) {
+                    float l[8], r[8];
+                    for (int k = 0; k < 4; ++k) {
+                        l[k * 2] = step(0, b[p + k] & 0xf);
+                        l[k * 2 + 1] = step(0, (b[p + k] >> 4) & 0xf);
+                        r[k * 2] = step(1, b[p + 4 + k] & 0xf);
+                        r[k * 2 + 1] = step(1, (b[p + 4 + k] >> 4) & 0xf);
+                    }
+                    p += 8;
+                    for (int k = 0; k < 8 && emitted < max_spb; ++k, ++emitted) {
+                        decoded_.push_back(l[k]);
+                        decoded_.push_back(r[k]);
+                    }
+                }
+            }
+        }
+    }
+
     std::vector<uint8_t> data_;
-    size_t start_ = 0, end_ = 0, pos_ = 0;
-    int channels_ = 0, rate_ = 0;
+    std::vector<float> decoded_;
+    size_t start_ = 0, end_ = 0, pos_ = 0, decoded_pos_ = 0;
+    int channels_ = 0, rate_ = 0, bits_ = 16;
+    bool ok_ = false;
 };
 
 } // namespace
@@ -115,6 +274,8 @@ public:
         else volume_step_ = std::fabs(volume - volume_) / std::max(1.0f, fade_ms * SampleRate / 1000.0f);
     }
 
+    void set_paused(bool paused) { paused_ = paused; }
+
     int loops() const { return loops_; }
 
     void fade_out(int ms) {
@@ -124,6 +285,7 @@ public:
 
     // False once the track has finished and can be dropped.
     bool mix_into(float* buffer, int count, float master) {
+        if (paused_) return !ended_;
         for (int i = 0; i + 1 < count; i += 2) {
             if (ended_) return false;
             if (volume_ != volume_target_)
@@ -199,6 +361,7 @@ private:
     float cur_l_ = 0, cur_r_ = 0, next_l_ = 0, next_r_ = 0;
     double frac_ = 0;
     bool ended_ = false;
+    bool paused_ = false;
     int loops_ = 0; // times the end was reached and the track went round again
     float gain_ = 1, gain_target_ = 1, gain_step_ = 0;
 };
@@ -223,6 +386,12 @@ void AudioMixer::set_volume(const std::string& channel, float volume, int fade_m
     std::lock_guard<std::mutex> g(lock_);
     auto it = tracks_.find(channel);
     if (it != tracks_.end()) it->second->set_volume(volume, fade_ms);
+}
+
+void AudioMixer::set_paused(const std::string& channel, bool paused) {
+    std::lock_guard<std::mutex> g(lock_);
+    auto it = tracks_.find(channel);
+    if (it != tracks_.end()) it->second->set_paused(paused);
 }
 
 void AudioMixer::stop(const std::string& channel, int fade_out_ms) {

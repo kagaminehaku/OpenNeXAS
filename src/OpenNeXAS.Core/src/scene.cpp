@@ -32,14 +32,16 @@ static std::string ascii(const std::u32string& s, size_t from, size_t to) {
     return out;
 }
 
-MessageText MessageText::parse(const std::string& utf8) {
+MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>* vars) {
     MessageText m;
     m.source = utf8;
     const std::u32string s = utf8_to_utf32(utf8);
     m.text.reserve(s.size());
     m.pause.reserve(s.size());
     bool has_sizes = false;
+    bool has_speeds = false;
     CharSize size;
+    int speed_ov = -1;
     int pending_pause = 0;
 
     auto add = [&](char32_t c) {
@@ -47,6 +49,7 @@ MessageText MessageText::parse(const std::string& utf8) {
         m.pause.push_back(pending_pause);
         pending_pause = 0;
         if (has_sizes) m.sizes.push_back(size);
+        if (has_speeds) m.speed_overrides.push_back(speed_ov);
     };
 
     for (size_t i = 0; i < s.size(); ++i) {
@@ -59,7 +62,7 @@ MessageText MessageText::parse(const std::string& utf8) {
         case U'v': {
             size_t start = i + 2, stop = start;
             if (stop < s.size() && ascii_upper(s[stop])) ++stop;
-            while (stop < s.size() && ascii_digit(s[stop]) && stop - start < 9) ++stop;
+            while (stop < s.size() && (ascii_digit(s[stop]) || (s[stop] >= U'a' && s[stop] <= U'z')) && stop - start < 16) ++stop;
             m.voice = ascii(s, start, stop);
             i = stop - 1;
             break;
@@ -70,9 +73,16 @@ MessageText MessageText::parse(const std::string& utf8) {
             break;
         case U's':
             if (digits(s, i + 2, 4)) {
-                // WW == 0 selects a preset from the exe's table; マジこい！ never uses that.
                 int w = number(s, i + 2, 2), h = number(s, i + 4, 2);
-                if (w > 0 && h > 0) {
+                // WW == 0 selects a preset size group (0 = default, 1..4 = small/normal/large/huge).
+                static constexpr CharSize kPresets[5] = {{0, 0}, {16, 22}, {22, 30}, {32, 42}, {48, 56}};
+                if (w == 0 && h >= 0 && h < 5) {
+                    if (!has_sizes) {
+                        m.sizes.assign(m.text.size(), CharSize{});
+                        has_sizes = true;
+                    }
+                    size = kPresets[h];
+                } else if (w > 0 && h > 0) {
                     if (!has_sizes) {
                         m.sizes.assign(m.text.size(), CharSize{});
                         has_sizes = true;
@@ -85,9 +95,11 @@ MessageText MessageText::parse(const std::string& utf8) {
             }
             break;
         case U'w':
+        case U't':
             if (digits(s, i + 2, 4)) {
-                // The exe adds N × 24 / 5 to the next glyph's start (0x46a0a4); see schedule().
-                pending_pause += number(s, i + 2, 4) * 24 / 5;
+                // @w: 1/100 s pause (N * 24 / 5 glyph units); @t: Aozora timed pause in ms synced to voice.
+                int val = number(s, i + 2, 4);
+                pending_pause += (s[i + 1] == U't') ? (val * 24 / 50) : (val * 24 / 5);
                 i += 5;
             } else {
                 add(c);
@@ -97,7 +109,11 @@ MessageText MessageText::parse(const std::string& utf8) {
         case U'H': {
             size_t start = i + 2, stop = start;
             while (stop < s.size() && (ascii_alnum(s[stop]) || s[stop] == U'_')) ++stop;
-            if (stop > start) m.face = "F_" + ascii(s, start, stop) + ".png";
+            if (stop > start) {
+                std::string suf = ascii(s, start, stop);
+                m.face_suffix = suf;
+                m.face = "F_" + suf + ".png";
+            }
             i = stop - 1;
             break;
         }
@@ -105,6 +121,83 @@ MessageText MessageText::parse(const std::string& utf8) {
         case U'k': m.end = MessageEnd::Continue; ++i; break;
         case U'a': m.end = MessageEnd::Auto; ++i; break;
         case U'e': m.end = MessageEnd::AfterVoice; ++i; break;
+        case U'c': m.centered = true; ++i; break;
+        case U'l': m.centered = false; ++i; break;
+        case U'd': m.hidden = true; ++i; break;
+        case U'o':
+            if (digits(s, i + 2, 3)) {
+                m.outline_override = number(s, i + 2, 3);
+                i += 4;
+            } else {
+                add(c);
+            }
+            break;
+        case U'f':
+            if (digits(s, i + 2, 2)) {
+                // 0x469ee0: fade duration in 1/100s -> frames (min 1)
+                m.fade_override = std::max(1, number(s, i + 2, 2) * 3 / 5);
+                i += 3;
+            } else {
+                add(c);
+            }
+            break;
+        case U'm':
+            if (digits(s, i + 2, 2)) {
+                // 0x46a050: per-character text speed override (0..32)
+                if (!has_speeds) {
+                    m.speed_overrides.assign(m.text.size(), -1);
+                    has_speeds = true;
+                }
+                speed_ov = std::clamp(number(s, i + 2, 2), 0, 32);
+                i += 3;
+            } else {
+                add(c);
+            }
+            break;
+        case U'i':
+            if (digits(s, i + 2, 2)) {
+                // 0x469f00: integer variable interpolation (@iNN)
+                int idx = number(s, i + 2, 2);
+                int val = 0;
+                if (vars) {
+                    auto it = vars->find(idx);
+                    if (it != vars->end()) val = it->second;
+                }
+                for (char ch : std::to_string(val)) add(static_cast<char32_t>(ch));
+                i += 3;
+            } else {
+                add(c);
+            }
+            break;
+        case U'g':
+            if (digits(s, i + 2, 2)) {
+                // 0x469ee5: inline glyph code (consume cleanly)
+                i += 3;
+            } else {
+                add(c);
+            }
+            break;
+        case U'r': {
+            // Ruby / furigana: @r<base>@<reading>@ -> emit <base> and attach RubySpan for drawing above it.
+            size_t mid = s.find(U'@', i + 2);
+            size_t end = mid != std::u32string::npos ? s.find(U'@', mid + 1) : std::u32string::npos;
+            if (mid != std::u32string::npos && end != std::u32string::npos) {
+                int base_start = static_cast<int>(m.text.size());
+                for (size_t k = i + 2; k < mid; ++k) add(s[k]);
+                int base_len = static_cast<int>(m.text.size()) - base_start;
+                if (base_len > 0 && end > mid + 1)
+                    m.rubies.push_back({base_start, base_len, s.substr(mid + 1, end - (mid + 1))});
+                i = end;
+            } else {
+                add(c);
+            }
+            break;
+        }
+        case U'p':
+            // Mid-message pause tag (Parfait / Aozora / NeXAS mode 8).
+            pending_pause += 24 * 5;
+            ++i;
+            break;
         case U'@':
             add(U'@');
             ++i;
@@ -117,11 +210,12 @@ MessageText MessageText::parse(const std::string& utf8) {
     return m;
 }
 
-MessageText MessageText::append(const std::string& more) const {
-    MessageText part = parse(more);
-    MessageText all = parse(source + more);
+MessageText MessageText::append(const std::string& more, const std::map<int, int>* vars) const {
+    MessageText part = parse(more, vars);
+    MessageText all = parse(source + more, vars);
     all.voice = part.voice;
     all.face = part.face.empty() ? face : part.face;
+    all.face_suffix = part.face_suffix.empty() ? face_suffix : part.face_suffix;
     all.end = part.end;
     all.shown_before = static_cast<int>(text.size());
     return all;
@@ -135,13 +229,14 @@ MessageText MessageText::append(const std::string& more) const {
 std::vector<int> MessageText::schedule(int speed, bool punctuation_wait) const {
     std::vector<int> times(text.size(), 0);
     int units = 0;
-    int step = 32 - std::clamp(speed, 0, 32);
+    int default_step = 32 - std::clamp(speed, 0, 32);
     for (size_t i = shown_before; i < text.size(); ++i) {
         units += pause[i];
         int frames = units > 0 ? (units + 7) / 8 : 0;
         times[i] = frames * 1000 / 60;
         char32_t c = text[i];
         if (c == U'\n') continue;
+        int step = (i < speed_overrides.size() && speed_overrides[i] >= 0) ? (32 - speed_overrides[i]) : default_step;
         bool half = c < 0x80 || (c >= 0xFF61 && c <= 0xFF9F);
         bool pause_after = punctuation_wait && (c == U'、' || c == U'。' || c == U'…');
         units += half ? step / 2 : pause_after ? 4 * step : step;
@@ -162,11 +257,12 @@ bool ImageLayer::is_spm() const {
     if (file.size() < 4) return false;
     std::string ext = file.substr(file.size() - 4);
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-    return ext == ".spm";
+    return ext == ".spm" || ext == ".ani";
 }
 
 void SceneState::clear_message() {
     speaker.clear();
+    speaker_char = -1;
     message = MessageText{};
     ++message_serial;
     face_row = -1;
@@ -191,9 +287,14 @@ void SceneState::reset() {
     stand_shakes.clear();
     stand_turns.clear();
     layer_shakes.clear();
+    queued_actions.clear();
     screen = ScreenView{};
     menus_enabled = true;
     cursor_hidden = false;
+    save_char = -1; // 0x438430: [0x6323d8] = -1
+    looping_se.clear(); // 0x62f438, inside the cleared block
+    stand_swaps.clear();
+    shake_flags = shake_amp = shake_period = 0;
     all_text_read = false;
     stop_auto = stop_skip = false;
     images.clear();
@@ -210,8 +311,14 @@ void SceneState::reset() {
     curtain_closed = false;
     curtain_color = 0;
     no_fast_forward = skip_jump = false;
+    skip_jump_func = -1;
     save_caption.clear();
     date_month = date_day = date_weekday = 0;
+    day_window_visible = false;
+    info_message.clear();
+    info_message_color = 0;
+    object_groups.clear();
+    parfait_effects.clear();
 }
 
 } // namespace nexas

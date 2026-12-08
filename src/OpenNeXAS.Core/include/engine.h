@@ -13,6 +13,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace nexas {
@@ -65,8 +66,12 @@ public:
         int sx, sy, sw, sh;      // source rectangle in the file
         double dx, dy, dw, dh;   // destination, relative to the layer position
         ImageEffect effect;      // applied to the whole decoded file (flips included)
+        AssetRef mask;           // optional .fil / -msk.bmp alpha mask
+        bool keyed = false;      // 24-bit BMP with pure black transparent
+        AssetRef patch;          // optional keyed BMP face patch composited into this bitmap before mask/effect
+        int patch_x = 0, patch_y = 0;
     };
-    std::vector<Piece> pieces(const ImageLayer& layer);
+    std::vector<Piece> pieces(const ImageLayer& layer, bool raw_frame = false);
     struct BackgroundDraw {
         AssetRef image, patch;   // patch: keyed BMP (black = transparent)
         int patch_x = 0, patch_y = 0;
@@ -77,9 +82,12 @@ public:
     std::vector<std::pair<int, ImageLayer>> stands();
     bool size_of(const AssetRef& ref, int& width, int& height);
     Json process_audio(bool skipping, bool bgm_playing);
+    void reset_audio();
     // A sound's length in ms from its Ogg file (last page's granule position / rate), -1 if unknown.
     int sound_length(const AssetRef& ref) const;
     const DatTable* visual_table() const { return visual_.get(); }
+    const DatTable* stand_table() const { return stand_.get(); }
+    const DatTable* bgm_table() const { return bgm_.get(); }
     // The background is an event CG: a Visual.dat row CGMode.dat lists (for the simple window).
     bool background_is_cg() const { return cg_visuals_.count(scene_.background_row) != 0; }
 
@@ -97,11 +105,21 @@ public:
     Json visual_images(int row);
     Json visual_thumbnail(int row) const;
     // A Config.pac table's int cells, row by row (CGMode.dat, MusicMode.dat, ReplayMode.dat,
-    // EventMode.dat, Scene.dat: the extras); empty when the table is missing.
+    // EventMode.dat, Scene.dat, ConfigString.dat); empty when the table is missing.
     std::vector<std::vector<int>> int_table(const std::string& name) const;
+    // FontColor.dat rows (name and default R / G / B in 0..16, 0x408b80) and Char.dat column 1
+    // (a character's FontColor.dat index, -1 when missing).
+    struct FontColorEntry {
+        std::string name;
+        int r = 16, g = 16, b = 16;
+    };
+    std::vector<FontColorEntry> font_colors() const;
+    int char_color_group(int char_id) const;
     // The scripts' unlock lists (0x162 CG by Visual row, 0x164 BGM by Bgm.dat row, 0x166 回想 by
     // Scene.dat row, 0x168 events by Event.dat row): the value set, 0 when never set.
     int global_list(int list, int index);
+    void set_unlock_all(bool on);
+    bool unlock_all() const { return unlock_all_; }
     // Event.dat column 7: the character whose CharIcon.spm icon an event's extras item shows (-1: none).
     int event_character(int event_row) const;
     // What the extras' event panel (CEventInfo 0x45c130) shows of an Event.dat row: Name (column
@@ -117,6 +135,7 @@ public:
     // first, 20 * 20 * 3 bytes; empty when the game has none.
     const std::vector<uint8_t>& curtain_tile();
     void play_bgm(int row);
+    std::string bgm_title(int row) const;
 
     static Json layer_to_json(const ImageLayer& l);
     static ImageLayer layer_from_json(const Json& j);
@@ -152,6 +171,8 @@ public:
 
     // Animation `id` of an SPM's animation table, or null.
     const SpmAnimation* spm_animation(const std::string& file, int id);
+    // Load an .spm or .ani file by name (cached), or null.
+    const SpmFile* load_spm(const std::string& name);
 
 private:
     struct Archive {
@@ -160,7 +181,6 @@ private:
     };
 
     const ScriptProgram* load_program(const std::string& name);
-    const SpmFile* load_spm(const std::string& name);
     std::unique_ptr<DatTable> load_table(const std::string& name) const;
     Json background_json(int row, const ImageEffect& effect);
     void load_global();
@@ -175,18 +195,25 @@ private:
     std::map<std::string, std::pair<int, int>> sizes_;
     std::map<int, std::vector<uint8_t>> rules_;
     std::optional<std::vector<uint8_t>> curtain_tile_;
-    std::unique_ptr<DatTable> visual_, stand_, stand_pos_, bgm_, event_table_, buttons_;
+    std::unique_ptr<DatTable> visual_, stand_, stand_pos_, bgm_, event_table_, event_group_, buttons_;
 
     SceneState scene_;
     std::unique_ptr<ScriptVm> vm_;
 
     int bgm_row_ = -1;
+    int bgm2_row_ = -1;
     float bgm_request_volume_ = 1;
+    float bgm_track_factor_ = 1; // マジこい！: Bgm.dat column 3 / 100 of the playing track (0x41ce60)
+    float bgm_track_factor(int row) const;
+    bool speaker_ranges_built_ = false;
+    std::vector<std::tuple<int, int, int>> speaker_ranges_; // (Char.dat row, first, last Stand.dat row)
+    float bgm2_request_volume_ = 1;
     int auto_se_channel_ = 0;
     std::set<std::string> se_channels_;
     std::set<int> cg_visuals_; // Visual.dat rows in CGMode.dat
     const std::vector<uint8_t>* movie_sound_ = nullptr; // SE channels played, for a stop of all (-1)
     bool stop_all_audio_ = false;
+    bool unlock_all_ = false;
     float bgm_volume_ = 1, se_volume_ = 1, voice_volume_ = 1; // the exe starts all volumes at 32 / 32 (0x4080f8)
 };
 

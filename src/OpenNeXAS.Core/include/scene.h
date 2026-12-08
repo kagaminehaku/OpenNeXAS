@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <optional>
 #include <set>
@@ -25,19 +26,29 @@ struct CharSize {
     bool is_default() const { return width == 0 && height == 0; }
 };
 
-// A message string with its inline codes resolved (switch at 0x469d80 in まじこい.exe):
+// Furigana / ruby span from @r<base>@<reading>@ (CString 0x469d80 case 'r').
+struct RubySpan {
+    int start = 0;          // index into MessageText::text
+    int length = 0;         // character count of <base>
+    std::u32string reading; // furigana text drawn above <base>
+};
+
+// A message string with all 18 inline codes resolved (switch at 0x469d80 in まじこい.exe):
 //   @vB00010001 / @v00250001  voice file id (route letter included when present)
-//   @n  line break            @sWWHH  character size from here on
-//   @wNNNN  pause, 1/100 s    @HNAME / @hNAME  face graphic F_NAME.png
-//   @k  no click wait, the script continues    @a  auto-advance    @e  advance after the voice
-// Other codes the exe knows (@p @i @m @f @c @o @t @r @g @d @l) are not used by マジこい！.
+//   @n  line break            @sWWHH  character size (WW==0: preset group)
+//   @wNNNN  pause, 1/100 s    @tNNNN  timed pause (Aozora)
+//   @HNAME / @hNAME  face graphic F_NAME.png
+//   @k  no click wait    @a  auto-advance    @e  advance after voice    @p  mid-message pause
+//   @r<base>@<reading>@  ruby/furigana       @c / @l  center / left align
+//   @d  hidden text      @oNNN  outline      @fNN  fade override        @mNN  speed override
+//   @iNN  variable interpolation             @gNN  inline glyph         @@  literal '@'
 class MessageText {
 public:
-    static MessageText parse(const std::string& utf8);
+    static MessageText parse(const std::string& utf8, const std::map<int, int>* vars = nullptr);
 
     // 0x15a: more text in the same window. Sizes carry on; end mode, voice and face come from
     // the new part only; the characters already shown are not typed again.
-    MessageText append(const std::string& more) const;
+    MessageText append(const std::string& more, const std::map<int, int>* vars = nullptr) const;
 
     // Time in ms at which each character appears, for a per-character delay.
     // When each character shows, ms after typing starts, at text speed 0..32 (Settings::text_speed);
@@ -49,11 +60,18 @@ public:
 
     std::u32string text;       // one entry per character the UI draws
     std::string source;        // the raw script string, with codes (kept for saves)
-    std::vector<int> pause;    // per character: extra wait before it (from @w), in the exe's glyph units (see schedule)
+    std::vector<int> pause;    // per character: extra wait before it (from @w / @t / @p), in glyph units
+    std::vector<int> speed_overrides; // per character: -1 = default, 0..32 = @mNN override
     std::vector<CharSize> sizes; // per character, empty when the message has no @s
+    std::vector<RubySpan> rubies; // @r<base>@<reading>@ furigana spans
     std::string voice;         // empty = none
     std::string face;          // F_*.png, empty = none
+    std::string face_suffix;   // raw suffix from @h/@H (for Aozora/Parfait stand expression lookup)
     MessageEnd end = MessageEnd::Click;
+    bool centered = false;     // @c / @l
+    bool hidden = false;       // @d
+    int outline_override = -1; // @oNNN (-1 = default)
+    int fade_override = -1;    // @fNN (-1 = default)
     int shown_before = 0;
 };
 
@@ -130,12 +148,15 @@ struct StandState {
     // sprite's depth counter +0x240 (× 256 / 100), which sets its scale (0x473a8e) and its
     // place among the stands (0x4217b2).
     int depth = 100;
+    // Aozora 0x09b / Parfait 0x045 arg2: entrance slide direction (0=fade, 1=left -50, 2=right +50, 3=bottom +200).
+    int slide_mode = 0;
 };
 
 // Per-slot stand offset from builtin 0x127 (the exe's table at 0x6286ac).
 // easing: 0 linear, 1 accelerate, 2 decelerate.
 struct StandOffset {
     int x = 0, y = 0, move_ms = 0, easing = 0;
+    bool queued = false; // 0x127 arg 4: the move went on the stand's queue (0x478940)
 };
 
 // An image (0x044) or SPM sprite (0x045) layer. fade_ms / move_ms / scale_ms are the
@@ -174,6 +195,11 @@ struct ImageLayer {
     SpriteWave wave; // 0x05c (stands: 0x134)
     int value081_a = 0, value081_b = 0; // 0x081 (sprite +0x158 / +0x15c): added to the position (0x4737ca)
     int depth = 100; // stands: StandState::depth
+    std::string mask_file;  // Aozora / Parfait: .fil or -msk.bmp alpha mask
+    std::string patch_file; // Aozora: keyed BMP expression patch on a stand
+    int patch_x = 0, patch_y = 0;
+    int fill_w = 0, fill_h = 0; // Aozora 0x031: solid rectangle layer
+    uint32_t fill_color = 0;
 
     bool is_spm() const;
 };
@@ -190,9 +216,9 @@ struct HistoryEntry {
     std::vector<CharSize> sizes;
 };
 
-// SystemVoice: System.pac SystemVoice*.ogg (0x01e), name without extension. BgmVolume: the
-// playing BGM's volume fades to `volume` over fade_ms (0x184).
-enum class AudioKind { Bgm, Se, Voice, SystemVoice, BgmVolume };
+// SystemVoice: System.pac SystemVoice*.ogg (0x01e), name without extension. BgmVolume / Bgm2Volume /
+// SeVolume: fade playing channel volume over fade_ms. Bgm2: second BGM/ambient layer (Aozora/Parfait).
+enum class AudioKind { Bgm, Bgm2, Se, Voice, SystemVoice, BgmVolume, Bgm2Volume, SeVolume, BgmPause, BgmResume };
 
 // has_name false means stop. BGM uses channel for the Bgm.dat row. Volume is 0..100.
 struct AudioRequest {
@@ -207,10 +233,21 @@ struct AudioRequest {
 
 struct StandShake {
     int slot = 0, ms = 0, amp_x = 0, amp_y = 0, period_ms = 16; // ms 0 = until stopped
+    // マジこい！ 0x131 / 0x05b (0x44cc30 / 0x447de0 -> 0x477b90): (slot, time, flags, amplitude,
+    // period, queued, wait), times in frames (time 0 = endless). Game::step_sprite_shake.
+    bool exe_model = false;
+    int frames = 0, flags = 0, amp = 0, period_frames = 1;
 };
 
 struct ScreenShake {
     int ms = 0, amp_x = 0, amp_y = 0, period_ms = 16;
+    int flags = 0x3000;
+    // マジこい！ 0x0f5 (0x443f70 -> 0x433810): (time, flags, amplitude, period, wait). frames =
+    // time in frames (0 = endless), period in frames (at least 1); flags as passed, with 0x3000
+    // added when neither bit is set (0x43381f): 0x1000 shakes the world picture (0x57eed8 /
+    // 0x57eed4), 0x2000 the message window's group 0x10 (0x57eed0 / 0x57eecc). Game::step_shake.
+    bool exe_model = false;
+    int frames = 0, amp = 0, period_frames = 1;
 };
 
 // A 3D turn of a stand (0x12e): degrees around the vertical (yaw) and horizontal (pitch) axes.
@@ -227,17 +264,28 @@ struct Turn3d {
 // and offset (0x105); the background alone: zoom (0x0b0). Each with the time of its last change.
 struct ScreenView {
     double zoom_x = 1, zoom_y = 1, cx = 400, cy = 300;
-    int zoom_ms = 0;
+    int zoom_ms = 0, zoom_easing = 0;
     double yaw = 0, pitch = 0;
     int turn_ms = 0;
     double dx = 0, dy = 0;
-    int scroll_ms = 0;
+    int scroll_ms = 0, scroll_easing = 0;
     double bg_zoom_x = 1, bg_zoom_y = 1, bg_cx = 400, bg_cy = 300; // the background alone (0x0b0)
     int bg_zoom_ms = 0;
-    // 0x0f2: the picture whitened by this much (0-1, screen effect type 2: blit flag 0x20 at the
-    // counter +0x150 when it is above 0, 0x47c0f0), over its time and easing.
+    // 0x0f1 (darken), 0x0f2 (white), 0x0f3 (multiply RGB), 0x0f4 (add RGB) — screen effects.
     double white = 0;
     int white_ms = 0, white_easing = 0;
+    double darken = 1; // 1 = normal, 0 = black (0x0f1, blit 0x10)
+    int darken_ms = 0, darken_easing = 0;
+    int mul_r = 255, mul_g = 255, mul_b = 255, mul_ms = 0, mul_easing = 0; // 0x0f3
+    int add_r = 0, add_g = 0, add_b = 0, add_ms = 0, add_easing = 0;       // 0x0f4
+    double roll = 0;                                                       // 0x109
+    int roll_ms = 0;
+    // 0x107 CSpeedLineManager / 0x108 CRadialLineManager: the arguments the dispatcher passes on
+    // (0x107: script args 0, 1, 3, 4, 5, 7, 8, 9 and wait 10, 0x444350 -> 0x4357c0, kept at
+    // 0x632414-0x63242c; 0x108: args 0-6 and 8-11 and wait 12, 0x4443f0 -> 0x435900, kept at
+    // 0x632430-0x632450). The lines themselves (SpeedLine.spm / RadialLine.spm objects spawned with
+    // the LCG, 0x4847d0 / 0x485bc0) are not drawn yet: マジこい！ never calls either builtin.
+    std::vector<int> speed_line_args, radial_line_args;
     // 0x0b2: the background sprite's blit flag (0 until 0x0b2 makes it 0x10, colour × value;
     // a new background resets it, 0x4500e1) and its value 0-1 over its time and easing.
     int bg_blit = 0;
@@ -247,10 +295,32 @@ struct ScreenView {
     // +0x38c speed, +0x3a8 frequency at once), over its time and easing.
     int wave_amp = 0, wave_freq = 0, wave_speed = 0;
     int wave_ms = 0, wave_easing = 0;
+    // 0x0f8: the rows taken from source rows moved up / down (0x433cd0: counters +0x3f0 amplitude
+    // px and +0x40c speed, +0x428 frequency at once; drawn by surface 0x510700 as its second wave).
+    int vwave_amp = 0, vwave_freq = 0, vwave_speed = 0;
+    int vwave_ms = 0, vwave_easing = 0;
     // 0x0fc: copies of the picture shifted along a pattern's directions (0x4344d0: +0x4e0 pattern
     // at once, counters +0x4e4 strength %, +0x500 distance px, +0x51c copies), over time / easing.
     int blur_pattern = 0, blur_strength = 0, blur_distance = 0, blur_copies = 0;
     int blur_ms = 0, blur_easing = 0;
+    // 0x102 (0x4351b0 / 0x47d728): persistent feedback trail buffer when trail_alpha < 256
+    // (alpha = a <= 0 ? 256 : 256 / (a + 1); zoom >= -24, speed <= 0x1800, angle in 1/65536 turns).
+    int trail_alpha = 256, trail_zoom = 0, trail_speed = 0, trail_angle = 0;
+    int trail_ms = 0, trail_easing = 0;
+};
+
+// A queued sprite action (exe sprite FIFO queue +0x110, 0x4792a0 / 0x479320 → 0x47a180), used when
+// the `queued` argument of 0x064 / 0x065 / 0x130 / 0x13a / 0x13b is non-zero.
+struct QueuedSpriteAction {
+    enum class Kind { Clear, Fade, Pulse, Swing, Move };
+    bool is_stand = false;
+    int target = 0; // stand slot or image layer id
+    Kind kind = Kind::Clear;
+    double opacity = 1;
+    int ms = 0, easing = 0, blit = 0x80;
+    Pulse pulse;
+    Turn3d turn;
+    int move_x = 0, move_y = 0; // Move: the stand's offset from its StandPos.dat place (0x127)
 };
 
 // What the script has put on screen, independent of any UI toolkit.
@@ -263,8 +333,11 @@ public:
     int stand_hide_ms = 0;                     // fade-out for stands removed since the last render
     std::map<int, std::pair<double, int>> stand_rotations; // slot → (angle°, ms)
     std::vector<StandShake> stand_shakes;      // started since the last render
+    std::vector<std::pair<int, int>> stand_swaps; // 0x123: slots whose sprites swapped since the last render
+    std::map<int, std::pair<std::string, int>> looping_se; // channel → (name, volume): kept for saves
     std::map<int, Turn3d> stand_turns;         // slot → 3D turn (0x12e)
     std::vector<StandShake> layer_shakes;      // 0x05b, slot = image layer; started since the last render
+    std::vector<QueuedSpriteAction> queued_actions; // queued=1 actions of 0x064/0x065/0x130/0x13a/0x13b
     std::map<int, ImageLayer> images;          // layer → image
 
     // The message window (CMessageWindow [0x64a424]): opened by 0x157, closed by 0x158.
@@ -277,6 +350,8 @@ public:
     // 0x2c asked for an autosave at this point (0x4540f0); the player writes it and clears this.
     bool autosave = false;
     std::string speaker;
+    int speaker_char = -1;    // 0x159 arg 0: Char.dat row whose FontColor the message is drawn in
+    int save_char = -1;       // 0x016 ([0x6323d8]): the character whose FontColor colours the save comment
     MessageText message;
     int face_row = -1;          // Stand.dat row whose face goes in the window (-1 = none)
     std::string face_file;      // Face.pac file from an inline @H code; overrides face_row
@@ -321,6 +396,9 @@ public:
     int transition_zoom_x = 256, transition_zoom_y = 256, transition_cx = 0, transition_cy = 0;
     bool transition_closes = false;
     std::optional<ScreenShake> screen_shake;
+    // 0x433810 keeps the last 0x0f5's flags, endless amplitude (0 unless its time was 0) and period
+    // frames at 0x6322e8 / 0x6322ec / 0x6322f0; a load starts that shake again (0x452068).
+    int shake_flags = 0, shake_amp = 0, shake_period = 0;
     ScreenView screen;
     bool menus_enabled = true;   // 0x013 / 0x014: right-click menu, bars and shortcut keys
     bool cursor_hidden = false;  // 0x012 / 0x011
@@ -333,9 +411,24 @@ public:
     // Skip and Ctrl do not fast-forward while either is set (exe 0x4272ef): 0x029 / 0x028
     // (0x6311ba), and a skip jump 0x027 / 0x026 (0x6311b9).
     bool no_fast_forward = false, skip_jump = false;
+    int skip_jump_func = -1;     // 0x027: target function in current script when skip is pressed (-1 = none)
     std::string system_table;    // 0x000: another System.dat to load (the engine takes and clears it)
     std::string save_caption;    // 0x021: a slot's text without message window or choices (0x630cb8)
     int date_month = 0, date_day = 0, date_weekday = 0; // 0x01a: the story's date (0x6323cc …), weekday 0-6
+    bool day_window_visible = false; // 0x01b / 0x01c (Majikoi/Aozora) & 0x017 / 0x018 (Parfait): CDayWindow HUD
+    std::string info_message;        // Aozora 0x01f: CInfoMessage banner text
+    int info_message_color = 0;      // 0 = green/cyan, non-zero = amber/red
+    int info_message_serial = 0;     // bumped whenever a new CInfoMessage is triggered
+    std::map<int, std::vector<int>> object_groups; // 0x090 / 0x091: CScriptObjectGroup -> layer ids
+
+    // Parfait (2005) 0x01c / 0x01d effect objects (Staff.ani, Cast.ani, StaffTitle.ani, StaffGiga.ani,
+    // Ending10.ani, Visual/Stand overlays).
+    struct ParfaitEffect {
+        int slot = 0;
+        int type = 0;
+        int args[8] = {};
+    };
+    std::map<int, ParfaitEffect> parfait_effects;
 
     void clear_message();
     void reset();

@@ -54,6 +54,9 @@ public sealed class NativeGame : IDisposable
     public bool Open(string gameDir, string saveDir, string settingsPath) =>
         NativeApi.nexas_game_open(_handle, gameDir, saveDir, settingsPath) == 0;
 
+    public void SetUnlockAll(bool on) =>
+        NativeApi.nexas_game_set_unlock_all(_handle, on ? 1 : 0);
+
     public void Step(int dtMs) => NativeApi.nexas_game_step(_handle, dtMs);
 
     /// <summary>The game's mixed sound (interleaved 44.1 kHz stereo); called from the audio thread.</summary>

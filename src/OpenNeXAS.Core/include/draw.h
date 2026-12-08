@@ -24,10 +24,11 @@ enum class DrawKind : int32_t {
 
 // A sprite's aux: how the exe's Direct3D draw (0x5177c0) puts it on the screen, with v = opacity:
 //   0x80 (and 0): alpha v (the frontend keeps the picture's own alpha too)
+//   1: exe blit 0 (0x51782e): opaque copy (blending off)
 //   0x10: opaque, colour × v (texture × diffuse v, blending off)
 //   0x20: opaque, then a white quad at alpha v over it
 //   0x100: added: dst + src × v (SRCALPHA, ONE)
-//   0x200: subtracted (not drawn differently yet)
+//   0x200: subtracted: max(0, dst - src × v) (0x517b2f: invert, add, invert)
 //   0x100000: 0x80, then 0x100, both at v
 //   0x2000: added: dst + src × color (ONE, ONE; texture × diffuse = color, 0xRRGGBB): the save
 //           list's glow
@@ -65,11 +66,20 @@ struct TextureKey {
     std::string archive, file; // archive empty: file is a path on disk (save thumbnails)
     bool keyed = false;        // 24-bit BMP with black transparent
     ImageEffect effect;
+    std::string mask_archive, mask_file; // optional .fil / -msk.bmp alpha mask
+    std::string patch_archive, patch_file; // optional keyed BMP face patch composited before mask/effect
+    int patch_x = 0, patch_y = 0;
 
     bool operator<(const TextureKey& o) const {
         if (archive != o.archive) return archive < o.archive;
         if (file != o.file) return file < o.file;
         if (keyed != o.keyed) return keyed < o.keyed;
+        if (mask_archive != o.mask_archive) return mask_archive < o.mask_archive;
+        if (mask_file != o.mask_file) return mask_file < o.mask_file;
+        if (patch_archive != o.patch_archive) return patch_archive < o.patch_archive;
+        if (patch_file != o.patch_file) return patch_file < o.patch_file;
+        if (patch_x != o.patch_x) return patch_x < o.patch_x;
+        if (patch_y != o.patch_y) return patch_y < o.patch_y;
         if (effect.flags != o.effect.flags) return effect.flags < o.effect.flags;
         if (effect.v1 != o.effect.v1) return effect.v1 < o.effect.v1;
         if (effect.v2 != o.effect.v2) return effect.v2 < o.effect.v2;

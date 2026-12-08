@@ -61,12 +61,69 @@ static std::vector<std::string> game_exes(const std::string& game_dir) {
     return out;
 }
 
-// Aozora's System.dat: NUL-padded Shift-JIS strings in 0x80-byte cells.
+// Aozora's System.dat: 0x900-byte fixed struct (loaded to 0xa86b80 in Aozora.exe).
+static std::string cell_sjis(const std::vector<uint8_t>& data, size_t offset, size_t max_len) {
+    if (offset >= data.size()) return {};
+    size_t avail = std::min(max_len, data.size() - offset);
+    const char* p = reinterpret_cast<const char*>(data.data() + offset);
+    return sjis_to_utf8(std::string_view(p, strnlen(p, avail)));
+}
+
 static std::string cell_0x80(const std::vector<uint8_t>& data, size_t index) {
-    size_t at = index * 0x80;
-    if (at + 0x80 > data.size()) return {};
-    const char* p = reinterpret_cast<const char*>(data.data() + at);
-    return sjis_to_utf8(std::string_view(p, strnlen(p, 0x80)));
+    return cell_sjis(data, index * 0x80, 0x80);
+}
+
+static int32_t le32_at(const std::vector<uint8_t>& data, size_t offset, int32_t fallback = 0) {
+    if (offset + 4 > data.size()) return fallback;
+    return static_cast<int32_t>(data[offset] | (data[offset + 1] << 8) | (data[offset + 2] << 16) |
+                                (static_cast<uint32_t>(data[offset + 3]) << 24));
+}
+
+static void read_aozora_system_dat(GameProfile& p, const std::vector<uint8_t>& d) {
+    p.exe = cell_0x80(d, 0);
+    p.id = cell_0x80(d, 1);
+    p.title = cell_0x80(d, 2);
+    p.version = cell_0x80(d, 3);
+    p.font = cell_0x80(d, 6);
+    p.width = le32_at(d, 0x388, 800);
+    p.height = le32_at(d, 0x38c, 600);
+    if (p.width <= 0 || p.height <= 0) { p.width = 800; p.height = 600; }
+    p.boot_script = cell_sjis(d, 0x3a4, 0x40);
+    if (p.boot_script.empty()) p.boot_script = "System.bin";
+    p.boot_function = 0;
+
+    GameProfile::Layout& l = p.layout;
+    l.scroll_bar_width = le32_at(d, 0x398, l.scroll_bar_width);
+    l.window_x = le32_at(d, 0x4ac, 19);
+    l.window_y = le32_at(d, 0x4b0, 410);
+    l.text_x = le32_at(d, 0x4b4, 116);
+    l.text_y = le32_at(d, 0x4b8, 16);
+    l.text_width = le32_at(d, 0x4bc, 616);
+    l.row_inset = le32_at(d, 0x4c0, 12);
+    l.wait_anim_x = le32_at(d, 0x4c4, 734);
+    l.wait_anim_y = le32_at(d, 0x4c8, 140);
+    l.wait_icon_x = le32_at(d, 0x4cc, 732);
+    l.wait_icon_y = le32_at(d, 0x4d0, -12);
+    l.face_x = le32_at(d, 0x4d4, 12);
+    l.face_y = le32_at(d, 0x4d8, 34);
+    l.name_x = le32_at(d, 0x4dc, 19);
+    l.name_y = le32_at(d, 0x4e0, 358);
+    l.name_text_x = le32_at(d, 0x4e4, 108);
+    l.name_text_y = le32_at(d, 0x4e8, 24);
+    l.backlog_text_x = le32_at(d, 0x52c, 144);
+    l.control_bar_x = le32_at(d, 0x530, 195);
+    l.system_bar_x = le32_at(d, 0x534, 505);
+    l.mode_bar_x = le32_at(d, 0x538, 430);
+    l.skip_bar_x = le32_at(d, 0x53c, 448);
+    // Font size group 2 (message text, +0x578 + 2*16 = +0x598) and group 8 (choices, +0x5f8).
+    l.font_width = le32_at(d, 0x598, 22);
+    l.font_height = le32_at(d, 0x59c, 30);
+    l.font_spacing = le32_at(d, 0x5a0, 0);
+    l.line_gap = le32_at(d, 0x5a4, 14);
+    l.choice_char_width = le32_at(d, 0x5f8, 22);
+
+    p.result_sys_var = le32_at(d, 0x8cc, 34);
+    for (int i = 0; i < 8; ++i) p.call_arg_sys_vars[i] = le32_at(d, 0x8d0 + i * 4, 35 + i);
 }
 
 static void read_system_dat(GameProfile& p, const DatTable& t) {
@@ -104,6 +161,8 @@ static void read_system_dat(GameProfile& p, const DatTable& t) {
     l.text_x = num(119, l.text_x);
     l.text_y = num(120, l.text_y);
     l.text_width = num(121, l.text_width);
+    l.kinsoku = num(32, 0) != 0;
+    l.hang_indent = num(33, 0) != 0;
     l.row_inset = num(122, l.row_inset);
     l.font_width = num(432, l.font_width);
     l.font_height = num(433, l.font_height);
@@ -174,16 +233,44 @@ GameProfile GameProfile::detect(const std::string& game_dir,
             read_system_dat(p, *table);
         } else if (ends_with(cell_0x80(*system, 0), ".exe")) {
             p.generation = Generation::Aozora;
-            p.exe = cell_0x80(*system, 0);
-            p.id = cell_0x80(*system, 1);
-            p.title = cell_0x80(*system, 2);
-            p.notes.push_back("Aozora generation: System.dat fields past the title, the tables, .ani sprites and builtins are not read yet");
+            read_aozora_system_dat(p, *system);
         } else {
             p.notes.push_back("System.dat is neither a column table nor 0x80-byte cells");
         }
     } else if (has_archive("table") && read("VisualInfo.dat")) {
         p.generation = Generation::Parfait;
-        p.notes.push_back("Parfait generation: *Info.dat records, the boot script and builtins are not read yet");
+        p.width = 800;
+        p.height = 600;
+        p.boot_script = "System.bin";
+        p.boot_function = 0; // Parfait.exe 0x418099 (logo + OP -> System.bin #1 title)
+        p.title = !exes.empty() && lower(exes.front()) == "parfait.exe"
+                      ? "パルフェ ～ショコラ second brew～"
+                      : (!exes.empty() ? exes.front().substr(0, exes.front().size() - 4) : "Parfait");
+        // Verified against Parfait.exe CMessageWindow (0x41a44f, 0x419f58), CFace (0x410711), CNameWindow (0x41a514).
+        GameProfile::Layout& l = p.layout;
+        l.window_x = 26;
+        l.window_y = 410;
+        l.text_x = 128;
+        l.text_y = 22;
+        l.text_width = 640;
+        l.row_inset = 0;
+        l.face_x = 22;
+        l.face_y = 25;
+        l.name_x = 26;
+        l.name_y = 350;
+        l.name_text_x = 88;
+        l.name_text_y = 24;
+        l.font_width = 22;
+        l.font_height = 24;
+        l.font_spacing = 0;
+        l.line_gap = 12;
+        l.choice_char_width = 22;
+        l.wait_anim_x = 708;
+        l.wait_anim_y = 140;
+        l.control_bar_x = 216; // Parfait ControlBar.bmp is 584x32 (216 + 584 = 800)
+        l.system_bar_x = 505;  // SystemBar.bmp is 280x32 drawn at x+15 = 520 (520 + 280 = 800)
+        l.scroll_bar_width = 32; // Parfait ScrollBar.bmp is 32px wide
+        p.result_sys_var = 22; // CSelectMenuManager vt[2] @ 0x424468 -> [0xe7bd50] = sys_vars[22]
     } else {
         p.notes.push_back("no System.dat and no Table.pac: unknown NeXAS generation");
     }
@@ -191,7 +278,7 @@ GameProfile GameProfile::detect(const std::string& game_dir,
     if (p.exe.empty() && !exes.empty()) p.exe = exes.front();
     if (!p.exe.empty() && std::none_of(exes.begin(), exes.end(), [&](const std::string& e) { return lower(e) == lower(p.exe); }))
         p.notes.push_back("the .exe System.dat names (" + p.exe + ") is not in the folder");
-    if (p.generation == Generation::Majikoi && !p.boot_script.empty() && !read(p.boot_script))
+    if (p.playable() && !p.boot_script.empty() && !read(p.boot_script))
         p.notes.push_back("the boot script " + p.boot_script + " is not in the archives");
     return p;
 }

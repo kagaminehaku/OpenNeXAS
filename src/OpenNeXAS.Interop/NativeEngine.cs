@@ -65,6 +65,12 @@ public static class NativeImage
         return (NativeApi.TakeBuffer(bgra, (uint)(w * h * 4)), w, h);
     }
 
+    public static unsafe void ApplyMask(nint bgra, int width, int height, int stride, byte[] mask)
+    {
+        fixed (byte* m = mask)
+            NativeApi.nexas_image_apply_mask((byte*)bgra, width, height, stride, m, (uint)mask.Length);
+    }
+
     public static unsafe void ApplyEffect(nint bgra, int width, int height, int stride, int flags, int v1, int v2, int v3) =>
         NativeApi.nexas_image_apply_effect((byte*)bgra, width, height, stride, flags, v1, v2, v3);
 }

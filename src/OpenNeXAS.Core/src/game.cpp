@@ -42,7 +42,6 @@ static const char* const InterfaceSpm = "Interface.spm";
 static int g_menu_speed = 16;
 int menu_speed() { return g_menu_speed; }
 void set_menu_speed(int speed) { g_menu_speed = std::clamp(speed, 0, 32); }
-static constexpr double SpeakerDX = 168, SpeakerDY = 12;  // name, from the window
 
 // A backlog entry's text is a text object of type 0x10: bit 4 → window-type entry 4 → size group 2,
 // the message's own font (0x468f2f), column 121 wide (0x465706).
@@ -51,6 +50,7 @@ static TextStyle backlog_style(const GameProfile::Layout& l) {
     s.char_width = l.font_width + l.font_spacing;
     s.row_pitch = l.font_height + l.line_gap;
     s.max_row_width = l.text_width;
+    s.kinsoku = l.kinsoku, s.hang_indent = l.hang_indent; // type 0x10 (0x46aa30: types & 0x13)
     return s;
 }
 
@@ -63,6 +63,20 @@ const std::vector<Game::BarButton>& Game::control_buttons() {
         {BarAction::Load, 415, 80, 128, 12}, {BarAction::Config, 495, 80, 129, 13},
     };
     return b;
+}
+
+const std::vector<Game::BarButton>& Game::active_control_buttons() const {
+    if (profile().generation == Generation::Parfait) {
+        // Parfait ControlBar.bmp (584x32): 10 ornate baked-in buttons; frame = ControlBarButton.ani glow mask (0/1/2).
+        static const std::vector<BarButton> pb = {
+            {BarAction::Pin, 0, 32, 0, 3}, {BarAction::HideWindow, 32, 40, 1, 4}, {BarAction::Voice, 72, 40, 1, 5},
+            {BarAction::Backlog, 112, 40, 1, 7}, {BarAction::Auto, 152, 40, 1, 8}, {BarAction::Skip, 192, 40, 1, 9},
+            {BarAction::Save, 232, 80, 2, 11}, {BarAction::Load, 312, 80, 2, 12}, {BarAction::Event, 392, 80, 2, 10},
+            {BarAction::Config, 472, 80, 2, 13},
+        };
+        return pb;
+    }
+    return control_buttons();
 }
 
 const std::vector<Game::BarButton>& Game::system_buttons() {
@@ -91,6 +105,11 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     texture_ids_.clear();
     frame_pieces_.clear();
     spm_pieces_.clear();
+    virtual_frame_ids_.clear();
+    next_virtual_frame_ = 100000;
+    font_colors_.clear();
+    font_colors_loaded_ = false;
+    char_color_groups_.clear();
     open_error_.clear();
     if (!engine_.open(game_dir, save_dir)) {
         open_error_ = "No .pac archives found in " + game_dir;
@@ -104,6 +123,7 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
         engine_.close();
         return false;
     }
+    settings_.set_profile_defaults(profile);
     apply_settings();
     engine_.vm().clock = [this] { return now_; }; // effects the script waits for end on the frame clock
 
@@ -159,12 +179,314 @@ void Game::save_settings() { settings_.save(settings_path_); }
 void Game::update_cursor() {
     int type = std::clamp(settings_.option(Settings::CursorRow), 0, 2);
     if (engine_.is_open() && engine_.scene().cursor_hidden) type = 3; // 0x012 (endings)
-    if (type == cursor_type_) return;
-    cursor_type_ = type;
+    // CMouseCursor (Majikoi 0x41f2f0 Interface.spm; Aozora/Parfait Mouse.ani): hide OS cursor
+    // and draw the animated cursor in-canvas with smooth fade and idle auto-hide.
+    bool anim_avail = false;
+    bool use_ani = false;
+    if ((type == 0 || type == 1) && engine_.is_open()) {
+        if (profile().generation == Generation::Majikoi) {
+            int anim_id = profile().number(260 + type, -1);
+            anim_avail = anim_id >= 0 && engine_.spm_animation(InterfaceSpm, anim_id) != nullptr;
+        } else {
+            const SpmFile* ani = engine_.load_spm("Mouse.ani");
+            if (ani && !ani->frames.empty()) {
+                anim_avail = true;
+                use_ani = true;
+            }
+        }
+    }
+    cursor_canvas_ = anim_avail;
+    cursor_ani_ = use_ani;
+    int os_type = anim_avail ? 3 : type;
+    if (os_type == cursor_type_) return;
+    cursor_type_ = os_type;
     Json j = Json::object();
     j["Op"] = "cursor";
-    j["Type"] = type; // 0 TYPE1 (katana, Mouse.png right cell), 1 TYPE2 (rapier, left cell), 2 the OS cursor, 3 none
+    j["Type"] = os_type; // 0 TYPE1 (katana), 1 TYPE2 (rapier), 2 OS cursor, 3 hidden (or in-canvas)
     request(j);
+}
+
+void Game::step_cursor() {
+    if (!engine_.is_open()) return;
+    ++cursor_ticks_;
+    bool hidden = engine_.scene().cursor_hidden || panic_mode_;
+    bool in_bounds = pointer_seen_ && pointer_x_ >= 0 && pointer_y_ >= 0 && pointer_x_ < ScreenWidth && pointer_y_ < ScreenHeight;
+    bool auto_hide = settings_.option(Settings::CursorAutoHideRow) == 0 && in_story() && !screen_ && !backlog_open_ &&
+                     !confirm_ && (now_ - last_pointer_move_ > 3000);
+    bool show = !hidden && in_bounds && !auto_hide;
+    cursor_alpha_ = std::clamp(cursor_alpha_ + (show ? 32 : -32), 0, 256);
+    if (!cursor_canvas_ && !hidden && settings_.option(Settings::CursorAutoHideRow) == 0) {
+        int want = show ? std::clamp(settings_.option(Settings::CursorRow), 0, 2) : 3;
+        if (want != cursor_type_) {
+            cursor_type_ = want;
+            Json j = Json::object();
+            j["Op"] = "cursor";
+            j["Type"] = want;
+            request(j);
+        }
+    }
+}
+
+void Game::draw_cursor(DrawList& list) {
+    if (!cursor_canvas_ || cursor_alpha_ <= 0 || !pointer_seen_ || panic_mode_) return;
+    int type = std::clamp(settings_.option(Settings::CursorRow), 0, 1);
+    if (cursor_ani_) {
+        int fi = -1;
+        if (const SpmFile* m = engine_.load_spm("Mouse.ani"); m && !m->animations.empty()) {
+            // Aozora stores each cursor style in its own anim (0: pencil, 1: arrow);
+            // Parfait packs both static styles into anim 0 as 1(+0) 0(+0) (feather / fork).
+            if (type < static_cast<int>(m->animations.size()))
+                fi = m->animations[type].frame_at(0, true);
+            else if (type < static_cast<int>(m->animations[0].steps.size()))
+                fi = m->animations[0].steps[type].frame;
+        }
+        if (fi < 0) fi = type;
+        draw_spm(list, "Mouse.ani", fi, pointer_x_, pointer_y_, cursor_alpha_ / 256.0);
+        return;
+    }
+    int anim_id = profile().number(260 + type, -1);
+    if (anim_id < 0) return;
+    draw_interface_anim(list, anim_id, cursor_ticks_, pointer_x_, pointer_y_, cursor_alpha_ / 256.0);
+}
+
+void Game::toggle_panic_mode() {
+    panic_mode_ = !panic_mode_;
+    audio_.set_master(panic_mode_ ? 0.0f : settings_.master_volume);
+    Json t = Json::object();
+    t["Op"] = "title";
+    t["Title"] = panic_mode_ ? profile().text(8, "無題 - メモ帳") : "";
+    request(t);
+    update_cursor();
+}
+
+// CBGMName (0x458450 / 0x458750): top-right BGM track title toast with bouncing '♪' for 160 frames.
+void Game::show_bgm_toast(const std::string& title) {
+    if (title.empty() || fast() || settings_.option(Settings::BgmTitleRow) != 0) return;
+    BgmToast t;
+    t.title = title;
+    t.frame = 0;
+    t.fade = 0;
+    t.closing = false;
+    t.note_y = 4;
+    bgm_toast_ = std::move(t);
+}
+
+void Game::step_bgm_toast() {
+    if (!bgm_toast_) return;
+    BgmToast& t = *bgm_toast_;
+    if (t.closing) {
+        if (--t.fade <= 0) bgm_toast_.reset();
+        return;
+    }
+    if (t.fade < 6) ++t.fade;
+    switch (t.frame / 2) {
+    case 0x10: case 0x11: case 0x17: case 0x1a: case 0x1b: case 0x21: ++t.note_y; break;
+    case 0x13: case 0x14: case 0x15: case 0x1d: case 0x1e: case 0x1f: --t.note_y; break;
+    default: break;
+    }
+    if (++t.frame >= 0xa0) t.closing = true;
+}
+
+void Game::draw_bgm_toast(DrawList& list) {
+    if (!bgm_toast_ || bgm_toast_->fade <= 0) return;
+    const BgmToast& t = *bgm_toast_;
+    const GameProfile& p = profile();
+    int char_w = p.number(464, 16);
+    int char_h = p.number(465, 18);
+    int bytes = 0;
+    for (char32_t ch : utf8_to_utf32(t.title)) bytes += (ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F)) ? 1 : 2;
+    double base_x = ScreenWidth - (char_w * bytes) / 2.0 - p.number(42, 30) - 0x38;
+    base_x = std::clamp(base_x, 8.0, ScreenWidth - 48.0);
+    // Mode-2 decelerate slide over 36 frames (0x24) from +32 (0x20) -> 0 (0x4584c0).
+    double u = std::clamp(t.frame / 36.0, 0.0, 1.0);
+    double slide = 32.0 * (1.0 - u) * (1.0 - u);
+    double alpha = std::clamp(t.fade / 6.0, 0.0, 1.0);
+    TextStyle s;
+    s.char_width = char_w;
+    s.font_size = char_h;
+    s.row_pitch = char_h + 2;
+    s.max_row_width = ScreenWidth;
+    s.outline = 1.5;
+    s.gradient = false;
+    s.top = s.bottom = 0xFFFFFFFF;
+    draw_text(list, "♪", s, base_x + slide, t.note_y, alpha);
+    draw_text(list, t.title, s, base_x + 18.0 + slide, 5.0, alpha);
+}
+
+// CDayWindow (0x45c000 / 0x45c060): date HUD at System.dat cols 150/151, fading alpha ±32/frame.
+// In Parfait (2005) & Aozora (2006), draws DayWindow.ani (frame 0 = 217x56 ornate plaque,
+// frames 1..10 = digits 0..9, frame 11 = '/', Parfait 12/13 = 月/日 + 14..20 = 月曜..日曜,
+// Aozora 12..18 = 月曜..日曜).
+void Game::draw_day_window(DrawList& list) {
+    if (day_window_alpha_ <= 0) return;
+    const SceneState& sc = engine_.scene();
+    if (sc.date_month <= 0 && sc.date_day <= 0) return;
+    double alpha = day_window_alpha_ / 256.0;
+    double x = profile().number(150, 16), y = profile().number(151, 16);
+
+    if (const SpmFile* dw = engine_.load_spm("DayWindow.ani"); dw && dw->frames.size() >= 19) {
+        draw_spm(list, "DayWindow.ani", 0, x, y, alpha);
+        bool has_kanji_md = dw->frames.size() >= 21; // Parfait has 月 (12), 日 (13), weekdays 14..20
+        int wd_base = has_kanji_md ? 14 : 12;
+        int wd = wd_base + ((std::clamp(sc.date_weekday, 0, 6) + 6) % 7); // 0=Sun..6=Sat -> Mon..Sun
+
+        std::vector<int> glyphs;
+        auto push_num = [&](int v) {
+            if (v >= 10) glyphs.push_back(1 + ((v / 10) % 10));
+            glyphs.push_back(1 + (v % 10));
+        };
+        push_num(sc.date_month);
+        glyphs.push_back(has_kanji_md ? 12 : 11); // 月 or /
+        push_num(sc.date_day);
+        if (has_kanji_md) glyphs.push_back(13);   // 日
+
+        double total_w = 0;
+        std::vector<double> gw;
+        gw.reserve(glyphs.size());
+        for (int g : glyphs) {
+            double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+            double w = spm_rect("DayWindow.ani", g, x0, y0, x1, y1) ? (x1 - x0) : 14.0;
+            gw.push_back(w);
+            total_w += w + 1.0;
+        }
+        double wx0 = 0, wy0 = 0, wx1 = 0, wy1 = 0;
+        double wd_w = spm_rect("DayWindow.ani", wd, wx0, wy0, wx1, wy1) ? (wx1 - wx0) : 40.0;
+        total_w += 6.0 + wd_w;
+
+        double plate_w = 217.0, plate_h = 56.0;
+        {
+            double px0 = 0, py0 = 0, px1 = 0, py1 = 0;
+            if (spm_rect("DayWindow.ani", 0, px0, py0, px1, py1)) {
+                plate_w = px1 - px0;
+                plate_h = py1 - py0;
+            }
+        }
+        double cx = x + (plate_w - total_w) * 0.5;
+        double cy = y + plate_h * 0.5;
+        for (size_t i = 0; i < glyphs.size(); ++i) {
+            double gx0 = 0, gy0 = 0, gx1 = 0, gy1 = 0;
+            spm_rect("DayWindow.ani", glyphs[i], gx0, gy0, gx1, gy1);
+            draw_spm(list, "DayWindow.ani", glyphs[i], cx - gx0, cy, alpha);
+            cx += gw[i] + 1.0;
+        }
+        cx += 6.0;
+        draw_spm(list, "DayWindow.ani", wd, cx - wx0, cy, alpha);
+        return;
+    }
+
+    static const char* const kWeekdays[7] = {"日", "月", "火", "水", "木", "金", "土"};
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%d/%d (%s)", sc.date_month, sc.date_day, kWeekdays[std::clamp(sc.date_weekday, 0, 6)]);
+    TextStyle s;
+    s.font_size = 20;
+    s.char_width = 18;
+    s.row_pitch = 22;
+    s.max_row_width = 200;
+    s.outline = 1.5;
+    s.gradient = false;
+    s.top = s.bottom = 0xFFFFFFFF;
+    double w = text_width(utf8_to_utf32(buf), s) + 20;
+    fill(list, x, y, w, 30, (static_cast<uint32_t>(alpha * 160) << 24) | 0x101828u);
+    draw_text(list, buf, s, x + 10, y + 5, alpha);
+}
+
+// Parfait (2005) 0x01c effect objects (Staff.ani, Cast.ani, StaffTitle.ani, StaffGiga.ani,
+// Ending10.ani, Visual/Stand overlays).
+void Game::draw_parfait_effects(DrawList& list) {
+    const auto& effects = engine_.scene().parfait_effects;
+    if (effects.empty()) return;
+    for (const auto& [slot, fx] : effects) {
+        int a0 = fx.args[0], a1 = fx.args[1], a2 = fx.args[2], a3 = fx.args[3], a4 = fx.args[4];
+        switch (fx.type) {
+        case 0: { // Ending10.ani / ending overlay
+            const SpmFile* ani = engine_.load_spm("Ending10.ani");
+            if (ani && !ani->animations.empty()) {
+                int anim = std::clamp(a0, 0, static_cast<int>(ani->animations.size()) - 1);
+                int fi = spm_frame("Ending10.ani", anim, line_fx_ticks_);
+                if (fi >= 0) draw_spm(list, "Ending10.ani", fi, 400.0, 300.0, 1.0);
+            }
+            break;
+        }
+        case 1: { // Visual.dat row overlay
+            Json bg = engine_.visual_images(a0);
+            if (!bg.is_null() && bg.has("Image")) {
+                std::string arc = bg["Image"]["Archive"].as_string();
+                std::string file = bg["Image"]["File"].as_string();
+                AssetRef ref{arc, file};
+                int w = ScreenWidth, h = ScreenHeight;
+                if (ref.valid()) {
+                    engine_.size_of(ref, w, h);
+                    draw_texture(list, {arc, file, false, {}}, 0, 0, w, h, 1.0, DrawWorld);
+                }
+            }
+            break;
+        }
+        case 2: { // Stand.dat row overlay (e.g. ending character portraits)
+            if (const DatTable* st = engine_.stand_table(); st && a0 >= 0 && a0 < st->count()) {
+                ImageLayer layer;
+                layer.file = st->get_str(a0, 3);
+                layer.mask_file = st->get_str(a0, 1);
+                if (st->columns() >= 8) {
+                    const std::string& patch = st->get_str(a0, 5);
+                    if (!patch.empty()) {
+                        layer.patch_file = patch;
+                        layer.patch_x = st->get_int(a0, 6) - ScreenWidth / 2;
+                        layer.patch_y = st->get_int(a0, 7) - ScreenHeight;
+                    }
+                }
+                double sx = (a1 >= 0) ? a1 : (ScreenWidth * 0.5);
+                double sy = (a2 >= 0) ? a2 : ScreenHeight;
+                for (const auto& p : engine_.pieces(layer)) {
+                    DrawItem& item = list.add(DrawKind::Sprite);
+                    item.texture = texture({p.ref.archive, p.ref.file, p.keyed, p.effect, p.mask.archive, p.mask.file,
+                                            p.patch.archive, p.patch.file, p.patch_x, p.patch_y});
+                    item.flags = DrawWorld;
+                    item.sx = static_cast<float>(p.sx); item.sy = static_cast<float>(p.sy);
+                    item.sw = static_cast<float>(p.sw); item.sh = static_cast<float>(p.sh);
+                    item.x = static_cast<float>(sx + p.dx); item.y = static_cast<float>(sy + p.dy);
+                    item.w = static_cast<float>(p.dw); item.h = static_cast<float>(p.dh);
+                }
+            }
+            break;
+        }
+        case 3: { // Cast.ani multi-glyph VA line (01_extra_cast_eventsheet_fades.c:179-225)
+            const SpmFile* cast = engine_.load_spm("Cast.ani");
+            if (!cast || a0 < 0 || a0 >= static_cast<int>(cast->animations.size())) break;
+            const auto& anim = cast->animations[a0];
+            int count = static_cast<int>(anim.steps.size());
+            if (count <= 0) break;
+            int align = a1; // 0=right, 1=left, 2=center
+            double cx = a2 >= 0 ? a2 : 400.0;
+            double cy = a3 >= 0 ? a3 : 450.0;
+            double step = (a4 == 1) ? 20.0 : 30.0;
+            for (int i = 0; i < count; ++i) {
+                double gx = cx;
+                if (align == 0) gx = cx - (count - 1 - i) * step;
+                else if (align == 1) gx = cx + i * step;
+                else gx = cx - (count * step) * 0.5 + i * step;
+                draw_spm(list, "Cast.ani", anim.steps[i].frame, gx, cy, 1.0);
+            }
+            break;
+        }
+        case 5: { // Staff.ani credit line at (a1, a2)
+            double cx = a1 >= 0 ? a1 : 400.0;
+            double cy = a2 >= 0 ? a2 : 300.0;
+            if (a0 >= 0) draw_spm(list, "Staff.ani", a0, cx, cy, 1.0);
+            break;
+        }
+        case 8: { // StaffTitle.ani centered
+            if (a0 >= 0) draw_spm(list, "StaffTitle.ani", a0, 400.0, 300.0, 1.0);
+            break;
+        }
+        case 9: { // StaffGiga.ani at (a1, a2)
+            double cx = a1 >= 0 ? a1 : 400.0;
+            double cy = a2 >= 0 ? a2 : 475.0;
+            if (a0 >= 0) draw_spm(list, "StaffGiga.ani", a0, cx, cy, 1.0);
+            break;
+        }
+        default: break;
+        }
+    }
 }
 
 // --- Textures and drawing helpers ---
@@ -193,6 +515,16 @@ Json Game::texture_info(int id) const {
         j["File"] = k.file;
     }
     j["Keyed"] = k.keyed;
+    if (!k.mask_file.empty()) {
+        j["MaskArchive"] = k.mask_archive;
+        j["MaskFile"] = k.mask_file;
+    }
+    if (!k.patch_file.empty()) {
+        j["PatchArchive"] = k.patch_archive;
+        j["PatchFile"] = k.patch_file;
+        j["PatchX"] = k.patch_x;
+        j["PatchY"] = k.patch_y;
+    }
     j["Effect"] = Engine::effect_to_json(k.effect);
     return j;
 }
@@ -200,6 +532,10 @@ Json Game::texture_info(int id) const {
 const std::vector<Engine::Piece>& Game::frame_pieces(int frame) {
     auto it = frame_pieces_.find(frame);
     if (it != frame_pieces_.end()) return it->second;
+    if (frame < 0 || frame >= 100000) {
+        static const std::vector<Engine::Piece> empty;
+        return empty;
+    }
     ImageLayer layer;
     layer.file = InterfaceSpm;
     layer.frame = frame;
@@ -210,7 +546,7 @@ void Game::draw_frame(DrawList& list, int frame, double x, double y, double opac
     for (const auto& p : frame_pieces(frame)) {
         ImageEffect e = effect.kind() || effect.flip_x() || effect.flip_y() ? effect : p.effect;
         DrawItem& item = list.add(DrawKind::Sprite);
-        item.texture = texture({p.ref.archive, p.ref.file, false, e});
+        item.texture = texture({p.ref.archive, p.ref.file, p.keyed, e, p.mask.archive, p.mask.file});
         item.flags = flags;
         item.sx = static_cast<float>(p.sx); item.sy = static_cast<float>(p.sy);
         item.sw = static_cast<float>(p.sw); item.sh = static_cast<float>(p.sh);
@@ -227,7 +563,7 @@ const std::vector<Engine::Piece>& Game::spm_pieces(const std::string& file, int 
     ImageLayer layer;
     layer.file = file;
     layer.frame = frame;
-    return spm_pieces_[key] = frame >= 0 ? engine_.pieces(layer) : std::vector<Engine::Piece>{};
+    return spm_pieces_[key] = frame >= 0 ? engine_.pieces(layer, true) : std::vector<Engine::Piece>{};
 }
 
 int Game::spm_frame(const std::string& file, int anim, int64_t ticks) {
@@ -239,7 +575,7 @@ void Game::draw_spm(DrawList& list, const std::string& file, int frame, double x
                     uint32_t color) {
     for (const auto& p : spm_pieces(file, frame)) {
         DrawItem& item = list.add(DrawKind::Sprite);
-        item.texture = texture({p.ref.archive, p.ref.file, false, p.effect});
+        item.texture = texture({p.ref.archive, p.ref.file, p.keyed, p.effect, p.mask.archive, p.mask.file});
         item.aux = blit;
         item.color = color;
         item.sx = static_cast<float>(p.sx); item.sy = static_cast<float>(p.sy);
@@ -265,7 +601,7 @@ bool Game::spm_rect(const std::string& file, int frame, double& x0, double& y0, 
 void Game::draw_frame_blit(DrawList& list, int frame, double x, double y, int32_t blit, uint32_t color, double opacity) {
     for (const auto& p : frame_pieces(frame)) {
         DrawItem& item = list.add(DrawKind::Sprite);
-        item.texture = texture({p.ref.archive, p.ref.file, false, p.effect});
+        item.texture = texture({p.ref.archive, p.ref.file, p.keyed, p.effect, p.mask.archive, p.mask.file});
         item.aux = blit;
         item.color = color;
         item.sx = static_cast<float>(p.sx); item.sy = static_cast<float>(p.sy);
@@ -279,13 +615,45 @@ void Game::draw_frame_blit(DrawList& list, int frame, double x, double y, int32_
 void Game::draw_frame_stretched(DrawList& list, int frame, double x, double y, double w, double h, double opacity) {
     for (const auto& p : frame_pieces(frame)) {
         DrawItem& item = list.add(DrawKind::Sprite);
-        item.texture = texture({p.ref.archive, p.ref.file, false, p.effect});
+        item.texture = texture({p.ref.archive, p.ref.file, p.keyed, p.effect, p.mask.archive, p.mask.file});
         item.sx = static_cast<float>(p.sx); item.sy = static_cast<float>(p.sy);
         item.sw = static_cast<float>(p.sw); item.sh = static_cast<float>(p.sh);
         item.x = static_cast<float>(x); item.y = static_cast<float>(y);
         item.w = static_cast<float>(w); item.h = static_cast<float>(std::max(0.0, h));
         item.opacity = static_cast<float>(opacity);
     }
+}
+
+void Game::draw_asset(DrawList& list, const std::string& file, const std::string& mask_file, double x, double y,
+                      double opacity, int32_t blit, uint32_t color, bool keyed) {
+    AssetRef ref = engine_.find(file, {"System", "Visual", "Bg"});
+    if (!ref.valid()) return;
+    int w = 0, h = 0;
+    if (!engine_.size_of(ref, w, h) || w <= 0 || h <= 0) return;
+    AssetRef mref;
+    if (!mask_file.empty()) mref = engine_.find(mask_file, {"System", "Visual", "Bg"});
+    DrawItem& item = list.add(DrawKind::Sprite);
+    item.texture = texture({ref.archive, ref.file, keyed && !mref.valid(), {}, mref.archive, mref.file});
+    item.aux = blit;
+    item.color = color;
+    item.sx = 0; item.sy = 0;
+    item.sw = static_cast<float>(w); item.sh = static_cast<float>(h);
+    item.x = static_cast<float>(x); item.y = static_cast<float>(y);
+    item.w = static_cast<float>(w); item.h = static_cast<float>(h);
+    item.opacity = static_cast<float>(opacity);
+}
+
+void Game::draw_asset_cropped(DrawList& list, const std::string& file, double sx, double sy, double sw, double sh,
+                              double x, double y, double opacity) {
+    AssetRef ref = engine_.find(file, {"System", "Visual", "Bg"});
+    if (!ref.valid()) return;
+    DrawItem& item = list.add(DrawKind::Sprite);
+    item.texture = texture({ref.archive, ref.file, false, {}});
+    item.sx = static_cast<float>(sx); item.sy = static_cast<float>(sy);
+    item.sw = static_cast<float>(sw); item.sh = static_cast<float>(sh);
+    item.x = static_cast<float>(x); item.y = static_cast<float>(y);
+    item.w = static_cast<float>(sw); item.h = static_cast<float>(sh);
+    item.opacity = static_cast<float>(opacity);
 }
 
 void Game::draw_texture(DrawList& list, const TextureKey& key, double x, double y, double w, double h, double opacity,
@@ -349,7 +717,11 @@ void Game::draw_info(DrawList& list) {
         Info& in = *it;
         if (in.closing < 0 && !in.sticky && frame - in.start >= n + 0x80) in.closing = frame;
         double f = in.closing >= 0 ? 1 - counter(frame - in.closing) : counter(frame - in.start);
-        if (in.closing >= 0 && frame - in.closing >= n) {
+        // The info line's CString (type 0x40, window-type entry 6) has its own 6-frame fade in and
+        // out (CInfoMessage::close 0x45eaa0 calls CString::close 0x469b40).
+        double tf = std::clamp(static_cast<double>(frame - in.start) / 6.0, 0.0, 1.0);
+        if (in.closing >= 0) tf = std::min(tf, std::clamp((6.0 - static_cast<double>(frame - in.closing)) / 6.0, 0.0, 1.0));
+        if (in.closing >= 0 && frame - in.closing >= std::max(n, 6)) {
             it = infos_.erase(it);
             continue;
         }
@@ -357,23 +729,27 @@ void Game::draw_info(DrawList& list) {
         for (char32_t ch : utf8_to_utf32(in.text)) bytes += ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F) ? 1 : 2;
         double cw = p.number(464, 14), ch = p.number(465, 21);
         double w = cw * bytes / 2 + 12, h = ch + 8;
-        double x0 = 32 * f - 32, x1 = w + 32 - 32 * f;
-        double y0 = ScreenHeight - h / 2 - h / 2 * f, y1 = ScreenHeight - h / 2 + h / 2 * f;
-        uint32_t box = ui_colour(p, 19);
-        fill(list, x0, y0, x1 - x0, y1 - y0, static_cast<uint32_t>(0x80 * f) << 24 | box);
-        uint32_t edge = static_cast<uint32_t>(std::min(255.0, 256 * f)) << 24 | box;
-        fill(list, x0, y0, x1 - x0, 1, edge);
-        fill(list, x0, y1 - 1, x1 - x0, 1, edge);
-        fill(list, x0, y0, 1, y1 - y0, edge);
-        fill(list, x1 - 1, y0, 1, y1 - y0, edge);
-        TextStyle s;
-        s.font_size = ch;
-        s.char_width = cw;
-        s.max_row_width = ScreenWidth;
-        s.outline = 0;
-        s.gradient = false;
-        s.top = s.bottom = 0xFF000000u | in.colour;
-        draw_text(list, in.text, s, 6, ScreenHeight - h + 4 + GlyphTop, f);
+        if (f > 0) {
+            double x0 = 32 * f - 32, x1 = w + 32 - 32 * f;
+            double y0 = ScreenHeight - h / 2 - h / 2 * f, y1 = ScreenHeight - h / 2 + h / 2 * f;
+            uint32_t box = ui_colour(p, 19);
+            fill(list, x0, y0, x1 - x0, y1 - y0, static_cast<uint32_t>(0x80 * f) << 24 | box);
+            uint32_t edge = static_cast<uint32_t>(std::min(255.0, 256 * f)) << 24 | box;
+            fill(list, x0, y0, x1 - x0, 1, edge);
+            fill(list, x0, y1 - 1, x1 - x0, 1, edge);
+            fill(list, x0, y0, 1, y1 - y0, edge);
+            fill(list, x1 - 1, y0, 1, y1 - y0, edge);
+        }
+        if (tf > 0) {
+            TextStyle s;
+            s.font_size = ch;
+            s.char_width = cw;
+            s.max_row_width = ScreenWidth;
+            s.outline = 0;
+            s.gradient = false;
+            s.top = s.bottom = 0xFF000000u | in.colour;
+            draw_text(list, in.text, s, 6, ScreenHeight - h + 4 + GlyphTop, tf);
+        }
         ++it;
     }
 }
@@ -422,7 +798,86 @@ void Game::start_script(const std::string& file, int function) {
 void Game::return_to_title() {
     choice_points_.clear();
     auto_ = skip_ = false;
-    start_script("System.bin", 30); // resets the play-through and shows the title menu
+    audio_.stop_all();
+    engine_.reset_audio();
+    if (profile().generation == Generation::Parfait) {
+        open_parfait_title(true);
+        return;
+    }
+    if (profile().generation == Generation::Aozora) {
+        start_script("System.bin", 0);
+        return;
+    }
+    start_script("System.bin", 30); // Majikoi resets the play-through and shows the title menu
+}
+
+void Game::open_parfait_title(bool stop_all_audio) {
+    choice_points_.clear();
+    auto_ = skip_ = false;
+    playing_extra_ = false;
+    window_hidden_ = false;
+    backlog_open_ = false;
+    backlog_shown_ = false;
+    if (stop_all_audio) {
+        audio_.stop_all();
+        engine_.reset_audio();
+    } else {
+        audio_.stop("voice", 0);
+        audio_.stop("sysvoice", 0);
+        audio_.stop("bgm2", 0);
+    }
+    engine_.scene().reset();
+    stand_views_.clear();
+    layer_views_.clear();
+    ghosts_.clear();
+    choices_.clear();
+    closing_choices_.clear();
+    screen_ = make_parfait_title_screen(*this);
+}
+
+void Game::start_parfait_scenario(const std::string& bin_file) {
+    choice_points_.clear();
+    auto_ = skip_ = false;
+    playing_extra_ = false;
+    screen_.reset();
+    closing_screens_.clear();
+    engine_.scene().reset();
+    engine_.vm().reset_state();
+    start_script(bin_file, 0);
+}
+
+void Game::open_sub_screen(int menu_id, std::function<void()> on_done) {
+    switch (static_cast<uint32_t>(menu_id)) {
+    case builtin::OpenLoadMenu:
+        screen_ = make_save_screen(*this, false);
+        if (screen_) screen_->on_close = std::move(on_done);
+        break;
+    case builtin::OpenConfig:
+        screen_ = make_config_screen(*this);
+        if (screen_) screen_->on_close = std::move(on_done);
+        break;
+    case builtin::OpenCgMode:
+    case builtin::OpenMusicMode:
+    case builtin::OpenReplayMode:
+    case builtin::OpenEventMode: {
+        int mode = static_cast<int>(static_cast<uint32_t>(menu_id) - builtin::OpenCgMode);
+        int allowed = 0xf;
+        screen_ = make_extras_screen(*this, mode, allowed, [this](int m, int entry) { extra_pick_ = {m, entry}; });
+        screen_->on_close = [this, done = std::move(on_done)] {
+            if (extra_pick_.first >= 0) {
+                auto [m, entry] = extra_pick_;
+                extra_pick_ = {-1, -1};
+                start_extra(m, entry);
+            } else if (done) {
+                done();
+            }
+        };
+        break;
+    }
+    default:
+        if (on_done) on_done();
+        break;
+    }
 }
 
 void Game::continue_vm(std::optional<int> result) {
@@ -447,7 +902,7 @@ void Game::continue_vm(std::optional<int> result) {
     std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (playing_extra_ && (wait.kind == WaitKind::Ended || lower == "system.bin" || lower == "charselect.bin")) {
         playing_extra_ = false;
-        start_script("System.bin", 30);
+        return_to_title();
         return;
     }
 
@@ -506,6 +961,7 @@ void Game::stop_bgm(int fade_ms) {
 
 // A 回想 / event picked in the extras (0x43d305): ReplayMode.bin (System.dat 71) or EventMode.bin
 // (72) runs the function ReplayMode.dat / EventMode.dat gives for the entry.
+// Parfait & Aozora ReplayMode: each row i IS scene i (its visuals list), running Replay.bin / ReplayMode.bin fn i.
 void Game::start_extra(int mode, int entry) {
     const GameProfile& p = engine_.profile();
     auto table = engine_.int_table(mode == 2 ? "ReplayMode.dat" : "EventMode.dat");
@@ -514,12 +970,30 @@ void Game::start_extra(int mode, int entry) {
         return;
     }
     playing_extra_ = true;
+    if (mode == 2 && p.generation != Generation::Majikoi) {
+        start_script(p.generation == Generation::Parfait ? "Replay.bin" : "ReplayMode.bin", entry);
+        return;
+    }
     start_script(p.text(mode == 2 ? 71 : 72, mode == 2 ? "ReplayMode.bin" : "EventMode.bin"), table[entry][0]);
 }
 
 void Game::open_system_menu(int id) {
     auto resume = [this] { continue_vm(); };
     switch (static_cast<uint32_t>(id)) {
+    case builtin::ParfaitTitle:
+        open_parfait_title(true);
+        return;
+    case builtin::ParfaitSelectMap: {
+        auto choices = engine_.scene().choices;
+        bool is_map = engine_.scene().menu_arg != 0;
+        engine_.scene().choices.clear();
+        screen_ = make_parfait_select_map_screen(*this, choices, is_map, [this](int val) { continue_vm(val); });
+        return;
+    }
+    case builtin::ParfaitDayEffect:
+        screen_ = make_parfait_day_effect_screen(*this);
+        if (screen_) screen_->on_close = resume;
+        return;
     case builtin::OpenLoadMenu: screen_ = make_save_screen(*this, false); break;
     case builtin::OpenConfig: screen_ = make_config_screen(*this); break;
     case builtin::OpenCgMode:
@@ -577,7 +1051,11 @@ void GameScreen::close() { game_.close_screen(); }
 // After the VM stops: update the views from the scene, start transitions and typing.
 void Game::present() {
     const Json audio = engine_.process_audio(fast(), audio_.is_playing("bgm"));
-    for (const auto& c : audio.items()) request(c);
+    for (const auto& c : audio.items()) {
+        if (c["Op"].as_string() == "play" && c["Channel"].as_string() == "bgm" && !c["BgmRow"].is_null())
+            show_bgm_toast(engine_.bgm_title(c["BgmRow"].as_int(-1)));
+        request(c);
+    }
     SceneState& scene = engine_.scene();
 
     // A transition draws pictures of the screen taken when it starts (exe: texture +0x3c, and +0x100
@@ -611,9 +1089,44 @@ void Game::present() {
     }
 
     background_ = engine_.background(scene.background_row, scene.background_effect);
-    update_stands();
+    // 0x475c50 (a 0x064 / 0x065 / 0x130 / 0x13a / 0x13b without `queued`): before that action
+    // starts, every queued action is applied at once at its end (its counters finished,
+    // 0x41de40), in order.
+    for (const auto& q : scene.queued_actions) {
+        if (q.kind != QueuedSpriteAction::Kind::Clear) continue;
+        auto& map = q.is_stand ? stand_views_ : layer_views_;
+        if (auto it = map.find(q.target); it != map.end()) step_queue(it->second, true);
+    }
+    // 0x123: the two slots' sprites change places (0x44e5d0), so they keep their looks and are not
+    // faded in again; update_stands then puts each at its new place.
+    for (const auto& [a, b] : scene.stand_swaps) {
+        auto ia = stand_views_.find(a), ib = stand_views_.find(b);
+        bool ha = ia != stand_views_.end(), hb = ib != stand_views_.end();
+        LayerView va = ha ? ia->second : LayerView{}, vb = hb ? ib->second : LayerView{};
+        if (ha) stand_views_.erase(a);
+        if (hb) stand_views_.erase(b);
+        if (ha) stand_views_[b] = va;
+        if (hb) stand_views_[a] = vb;
+    }
+    scene.stand_swaps.clear();
+    update_stands(starting.has_value());
     update_images();
+    for (const auto& q : scene.queued_actions) {
+        if (q.kind == QueuedSpriteAction::Kind::Clear) continue;
+        auto& map = q.is_stand ? stand_views_ : layer_views_;
+        auto it = map.find(q.target);
+        if (it == map.end()) continue;
+        it->second.queue.push_back(q);
+        step_queue(it->second);
+    }
+    scene.queued_actions.clear();
 
+    if (scene.screen_shake && scene.screen_shake->exe_model) {
+        // 0x433810 starts nothing while fast-forwarding (0x57eedc).
+        const ScreenShake& sh = *scene.screen_shake;
+        if (!fast()) start_exe_shake(sh.flags, sh.frames, sh.amp, sh.period_frames);
+        scene.screen_shake.reset();
+    }
     if (scene.screen_shake) {
         if (!fast()) {
             shake_start_ = now_;
@@ -621,6 +1134,7 @@ void Game::present() {
             shake_ax_ = scene.screen_shake->amp_x;
             shake_ay_ = scene.screen_shake->amp_y;
             shake_period_ = std::max(1, scene.screen_shake->period_ms);
+            shake_flags_ = scene.screen_shake->flags;
         }
         scene.screen_shake.reset();
     }
@@ -630,15 +1144,20 @@ void Game::present() {
         if (fast() || ms <= 0) t.set(target);
         else t.go(target, now_, ms);
     };
+    auto follow_eased = [&](Tween& t, double target, int ms, int easing) {
+        if (t.to == target) return;
+        if (fast() || ms <= 0) t.set(target);
+        else t.go(target, now_, ms, easing);
+    };
     const ScreenView& sv = scene.screen;
-    follow(view_.zoom_x, sv.zoom_x, sv.zoom_ms);
-    follow(view_.zoom_y, sv.zoom_y, sv.zoom_ms);
-    view_.cx = sv.cx;
-    view_.cy = sv.cy;
+    follow_eased(view_.zoom_x, sv.zoom_x, sv.zoom_ms, sv.zoom_easing);
+    follow_eased(view_.zoom_y, sv.zoom_y, sv.zoom_ms, sv.zoom_easing);
+    follow_eased(view_.cx, sv.cx, sv.zoom_ms, sv.zoom_easing);
+    follow_eased(view_.cy, sv.cy, sv.zoom_ms, sv.zoom_easing);
     follow(view_.yaw, sv.yaw, sv.turn_ms);
     follow(view_.pitch, sv.pitch, sv.turn_ms);
-    follow(view_.dx, sv.dx, sv.scroll_ms);
-    follow(view_.dy, sv.dy, sv.scroll_ms);
+    follow_eased(view_.dx, sv.dx, sv.scroll_ms, sv.scroll_easing);
+    follow_eased(view_.dy, sv.dy, sv.scroll_ms, sv.scroll_easing);
     follow(view_.bg_zoom_x, sv.bg_zoom_x, sv.bg_zoom_ms);
     follow(view_.bg_zoom_y, sv.bg_zoom_y, sv.bg_zoom_ms);
     view_.bg_cx = sv.bg_cx;
@@ -651,22 +1170,32 @@ void Game::present() {
         if (fast() || sv.bg_value_ms <= 0) view_.bg_value.set(sv.bg_value);
         else view_.bg_value.go(sv.bg_value, now_, sv.bg_value_ms, sv.bg_value_easing);
     }
-    auto follow_eased = [&](Tween& t, double target, int ms, int easing) {
-        if (t.to == target) return;
-        if (fast() || ms <= 0) t.set(target);
-        else t.go(target, now_, ms, easing);
-    };
     follow_eased(view_.wave_amp, sv.wave_amp, sv.wave_ms, sv.wave_easing);
     follow_eased(view_.wave_speed, sv.wave_speed, sv.wave_ms, sv.wave_easing);
     view_.wave_freq = sv.wave_freq;
+    follow_eased(view_.vwave_amp, sv.vwave_amp, sv.vwave_ms, sv.vwave_easing); // 0x0f8
+    follow_eased(view_.vwave_speed, sv.vwave_speed, sv.vwave_ms, sv.vwave_easing);
+    view_.vwave_freq = sv.vwave_freq;
     follow_eased(view_.blur_strength, sv.blur_strength * 256 / 100, sv.blur_ms, sv.blur_easing); // × 256 / 100 (0x444100)
     follow_eased(view_.blur_distance, sv.blur_distance, sv.blur_ms, sv.blur_easing);
     follow_eased(view_.blur_copies, sv.blur_copies, sv.blur_ms, sv.blur_easing);
     view_.blur_pattern = sv.blur_pattern;
+    follow_eased(view_.trail_alpha, sv.trail_alpha, sv.trail_ms, sv.trail_easing);
+    follow_eased(view_.trail_zoom, sv.trail_zoom, sv.trail_ms, sv.trail_easing);
+    follow_eased(view_.trail_speed, sv.trail_speed, sv.trail_ms, sv.trail_easing);
+    view_.trail_angle = sv.trail_angle;
     if (view_.white.to != sv.white) {
         if (fast() || sv.white_ms <= 0) view_.white.set(sv.white);
         else view_.white.go(sv.white, now_, sv.white_ms, sv.white_easing);
     }
+    follow_eased(view_.darken, sv.darken, sv.darken_ms, sv.darken_easing);
+    follow_eased(view_.mul_r, sv.mul_r, sv.mul_ms, sv.mul_easing);
+    follow_eased(view_.mul_g, sv.mul_g, sv.mul_ms, sv.mul_easing);
+    follow_eased(view_.mul_b, sv.mul_b, sv.mul_ms, sv.mul_easing);
+    follow_eased(view_.add_r, sv.add_r, sv.add_ms, sv.add_easing);
+    follow_eased(view_.add_g, sv.add_g, sv.add_ms, sv.add_easing);
+    follow_eased(view_.add_b, sv.add_b, sv.add_ms, sv.add_easing);
+    follow(view_.roll, sv.roll, sv.roll_ms);
     curtain_ = scene.curtain_closed;
     curtain_color_ = scene.curtain_color;
     if (starting) begin_transition(*starting, std::move(before));
@@ -682,12 +1211,15 @@ void Game::present() {
 
 // Stand sprites keep a view per slot so offsets (0x127) can animate; a changed sprite crossfades
 // with a ghost of the old one, and a removed one fades out.
-void Game::update_stands() {
+void Game::update_stands(bool instant) {
     SceneState& scene = engine_.scene();
     std::map<int, ImageLayer> stands;
     for (auto& [slot, layer] : engine_.stands()) stands[slot] = layer;
+    // When a screen transition is capturing the new scene (instant), snap stands with no fading
+    // ghosts so old stands never linger into the new scene (matching Aozora 0x41fa30 / 0x41e1c0).
+    if (instant) ghosts_.clear();
     // The times come scaled by 立ちキャラの演出速度 from the VM (ScriptVm::stand_ms).
-    int hide_ms = fast() ? 0 : scene.stand_hide_ms;
+    int hide_ms = (fast() || instant) ? 0 : scene.stand_hide_ms;
     scene.stand_hide_ms = 0;
 
     for (auto it = stand_views_.begin(); it != stand_views_.end();) {
@@ -703,7 +1235,7 @@ void Game::update_stands() {
     }
 
     for (auto& [slot, layer] : stands) {
-        int fade = fast() ? 0 : layer.fade_ms;
+        int fade = (fast() || instant) ? 0 : layer.fade_ms;
         bool created = !stand_views_.count(slot);
         LayerView& view = stand_views_[slot];
         if (created) {
@@ -714,7 +1246,8 @@ void Game::update_stands() {
             view.angle.set(0);
         }
         const ImageLayer old = view.layer;
-        bool changed = !created && (old.file != layer.file || old.frame != layer.frame || !(old.effect == layer.effect));
+        bool changed = !created && (old.file != layer.file || old.frame != layer.frame ||
+                                    old.patch_file != layer.patch_file || !(old.effect == layer.effect));
         if (changed && fade > 0) {
             // Crossfade: the old sprite fades out on top of the new one.
             Ghost g{old, view.x.at(now_), view.y.at(now_), view.angle.at(now_), {}};
@@ -734,10 +1267,35 @@ void Game::update_stands() {
         }
 
         bool moved = old.x != layer.x || old.y != layer.y;
+        auto off = scene.stand_offsets.find(slot);
+        view.offset_x = off != scene.stand_offsets.end() ? off->second.x : 0;
+        view.offset_y = off != scene.stand_offsets.end() ? off->second.y : 0;
+        // A queued 0x127 move is left to the stand's queue (Game::step_queue).
+        if (!created && off != scene.stand_offsets.end() && off->second.queued) moved = false;
         int ms = fast() || created || !moved ? 0 : layer.move_ms;
         if (ms > 0) {
             view.x.go(layer.x, now_, ms, layer.easing);
             view.y.go(layer.y, now_, ms, layer.easing);
+        } else if (created && fade > 0) {
+            auto st = scene.stands.find(slot);
+            int slide = st == scene.stands.end() ? 0 : st->second.slide_mode;
+            double sx = layer.x + (slide == 1 ? -50 : slide == 2 ? 50 : 0);
+            double sy = layer.y + (slide == 3 ? 200 : 0);
+            if (profile().generation == Generation::Majikoi) {
+                // 0x4216a0: 1 / 2 x ∓ W/16, 3 / 4 y ∓ H/4, 5-8 x ∓ W/8 with y ∓ H/4 (5 left up,
+                // 6 right up, 7 left down, 8 right down); then a glide to its place, decelerating
+                // (0x20000), over the fade's frames (0x4218b7).
+                const int W = ScreenWidth, H = ScreenHeight;
+                static const int dx16[9] = {0, -1, 1, 0, 0, -2, 2, -2, 2}; // in W/16 steps
+                static const int dy4[9] = {0, 0, 0, -1, 1, -1, -1, 1, 1};  // in H/4 steps
+                int m = slide >= 1 && slide <= 8 ? slide : 0;
+                sx = layer.x + dx16[m] * (W / 16);
+                sy = layer.y + dy4[m] * (H / 4);
+            }
+            view.x.set(sx);
+            view.y.set(sy);
+            if (sx != layer.x) view.x.go(layer.x, now_, fade, 2);
+            if (sy != layer.y) view.y.go(layer.y, now_, fade, 2);
         } else if (moved || created) {
             view.x.set(layer.x);
             view.y.set(layer.y);
@@ -810,6 +1368,10 @@ void Game::update_stands() {
     for (const auto& s : scene.stand_shakes) {
         auto it = stand_views_.find(s.slot);
         if (it == stand_views_.end()) continue;
+        if (s.exe_model) { // not while fast-forwarding (0x57eedc)
+            if (!fast()) start_sprite_shake(it->second.sshake, s.frames, s.flags, s.amp, s.period_frames);
+            continue;
+        }
         it->second.shake_start = fast() ? -1 : now_;
         it->second.shake_ms = s.ms;
         it->second.shake_ax = s.amp_x;
@@ -884,6 +1446,10 @@ void Game::update_images() {
     for (const auto& s : scene.layer_shakes) { // 0x05b
         auto it = layer_views_.find(s.slot);
         if (it == layer_views_.end()) continue;
+        if (s.exe_model) {
+            if (!fast()) start_sprite_shake(it->second.sshake, s.frames, s.flags, s.amp, s.period_frames);
+            continue;
+        }
         it->second.shake_start = fast() ? -1 : now_;
         it->second.shake_ms = s.ms;
         it->second.shake_ax = s.amp_x;
@@ -1070,14 +1636,15 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
         break;
     }
     case SceneState::TransitionCross: {
-        // CCrossFade (draw 0x4949b0, 0x0c0's zoom arguments 100% / centre): the screen cleared to
-        // black, the old picture drawn with flag 0x10 at 256 - counter, the new one over it with
-        // flag 0x80 at the counter.
+        // CCrossFade (draw 0x4949b0): with no turn and a zoom of at least 100% (0x0c0 passes 100%
+        // / centre) the old picture is copied as it is (0x494b24: blit, alpha 256, no flag), and
+        // the new one drawn over it with flag 0x80 at the counter. (Only a smaller zoom clears
+        // the screen and draws the old one with 0x10 at 256 - counter, 0x494b6b; not used.)
         for (int i = 0; i < n; ++i) {
             const uint8_t* s = pic + i * 4;
             const uint8_t* o = old ? old + i * 4 : s;
             int d[3];
-            for (int c = 0; c < 3; ++c) d[c] = blit_blend(blit_black(o[c], 256 - cut), s[c], cut);
+            for (int c = 0; c < 3; ++c) d[c] = blit_blend(o[c], s[c], cut);
             put(i, d[0], d[1], d[2]);
         }
         break;
@@ -1277,6 +1844,188 @@ int counter_cos(int pos, int frames, int from, int to) {
     return to - (to - from) * (((c * frames + 0x200) >> 10) + frames) / (2 * frames);
 }
 
+// A sprite's shake, 0x477b90: the same flags and amplitude as before with a non-zero amplitude keep
+// the current points and countdown; otherwise they restart. Amplitude counter +0x57c from the
+// amplitude to 0 over the time's frames, or held at it when the time is 0.
+void Game::start_sprite_shake(SpriteShake& s, int frames, int flags, int amp, int period) {
+    if (!(s.flags == flags && s.amp() != 0)) {
+        s.flags = flags;
+        s.countdown = 0;
+        s.bx = s.by = 0;
+    }
+    s.period = std::max(1, period);
+    s.fixed = 0;
+    if (frames < 1) s.from = 0, s.to = amp, s.total = 1, s.pos = 1;
+    else s.from = amp, s.to = 0, s.total = frames, s.pos = 0;
+}
+
+// 0x472470 (its shake part): as the screen shake (0x427310) with the sprite's own rounding,
+// (table × 256 + 0x200) >> 10, and choices: 4 / 0x10 / 2 / 8 the axes 0 / 0x4000 / 0x8000 /
+// 0xc000, 0x80 the angle at +0x5a4 (0 here), else always a random angle. The offset
+// (point × amplitude / 256) moves the sprite (0x4737be / 0x473826). Fast-forwarding (0x57eee0
+// = 9) ends it.
+void Game::step_sprite_shake(SpriteShake& s) {
+    if (s.pos < s.total) s.pos = fast() ? s.total : s.pos + 1;
+    if (fast()) s.from = s.to = 0, s.total = s.pos = 1;
+    int amp = s.amp();
+    if (amp == 0 || s.period == 0) {
+        s.ox = s.oy = 0;
+        return;
+    }
+    const ExeTrig& T = exe_trig();
+    auto px = [&](int i) { return (T.cos[i & 0xffff] * 0x100 + 0x200) >> 10; };
+    auto py = [&](int i) { return (T.sin[i & 0xffff] * 0x100 + 0x200) >> 10; };
+    const int f = s.flags;
+    if (--s.countdown < 1) {
+        int per = s.period;
+        if ((f & 0x60) == 0) {
+            int u, b = f & 0xff;
+            if ((b & 0x14) == 0x14) u = 0x2000;
+            else if ((b & 0x12) == 0x12) u = 0x6000;
+            else if ((b & 0x0a) == 0x0a) u = 0xa000;
+            else if ((b & 0x0c) == 0x0c) u = 0xe000;
+            else if (f & 4) u = 0;
+            else if (f & 0x10) u = 0x4000;
+            else if (f & 2) u = 0x8000;
+            else if (f & 8) u = 0xc000;
+            else if (b & 0x80) u = s.fixed;
+            else {
+                shake_rng_ = shake_rng_ * 0x343fd + 0x269ec3;
+                u = (shake_rng_ >> 16) & 0x7fff;
+            }
+            int opp = (u + 0x8000) & 0xffff;
+            if (s.bx == 0 && s.by == 0) {
+                s.ax = px(u), s.ay = py(u);
+                s.bx = px(opp), s.by = py(opp);
+                per = s.period / 2;
+                s.toggle = 0;
+            } else {
+                s.ax = s.bx, s.ay = s.by;
+                if (s.toggle == 0) s.bx = px(u), s.by = py(u), s.toggle = 1;
+                else s.bx = px(opp), s.by = py(opp), s.toggle = 0;
+            }
+        }
+        s.countdown = per;
+    }
+    int x, y, c = s.countdown;
+    auto mag = [&](int t) { int v = T.cos[t & 0xffff] * 0x100 + 0x200; return v < 0 ? -(v >> 10) : (v >> 10); };
+    if (f & 0x20) {
+        int t = (c << 16) / s.period;
+        x = -px(t), y = py(t);
+    } else if (f & 0x40) {
+        int t = (c << 16) / s.period;
+        x = px(t), y = py(t);
+    } else {
+        int t = (c << 15) / s.period;
+        if (f & 0x100) x = -mag(t), y = 0;
+        else if (f & 0x200) x = mag(t), y = 0;
+        else if (f & 0x400) x = 0, y = -mag(t);
+        else if (f & 0x800) x = 0, y = mag(t);
+        else {
+            int e = ((T.cos[t & 0xffff] * 0x80 + 0x200) >> 10) + 0x80;
+            x = -((s.bx - s.ax) * e / 256) - s.ax;
+            y = -((s.by - s.ay) * e / 256) - s.ay;
+        }
+    }
+    s.ox = amp * x / 256, s.oy = amp * y / 256;
+}
+
+// マジこい！'s screen shake. 0x433810 (from 0x0f5, and from a load with the endless amplitude,
+// 0x452068): flags at +0x128, period frames at +0x12c, countdown +0x130 = 0, second point
+// (+0x144, +0x148) = 0, the amplitude counter +0x10c from the amplitude to 0 over the time's
+// frames, or held at the amplitude when the time is 0.
+void Game::start_exe_shake(int flags, int frames, int amp, int period) {
+    ExeShake& s = exe_shake_;
+    s.flags = flags;
+    s.period = std::max(1, period);
+    s.countdown = 0;
+    s.bx = s.by = 0;
+    if (frames < 1) s.from = 0, s.to = amp, s.total = 1, s.pos = 1;
+    else s.from = amp, s.to = 0, s.total = frames, s.pos = 0;
+}
+
+// 0x427310, each frame: the amplitude counter steps (a skip finishes it). With an amplitude and a
+// period, the countdown runs; at its end a direction is picked from the flags (0x14 / 0x12 / 0x0a
+// / 0x0c the diagonals 0x2000 / 0x6000 / 0xa000 / 0xe000; 0x204 / 0x810 / 0x102 / 0x408 the axes
+// 0 / 0x4000 / 0x8000 / 0xc000; 0x80 the angle at +0x134, taken as 0; 1 a random angle from the
+// LCG; else the amplitude itself) and the shake goes from point A to point B (the direction and
+// its opposite in turn, on the unit circle × 256) over the period with a cosine ease, the first
+// time over half a period. Flags 0x20 / 0x40 go round a circle each period instead, 0x100 / 0x200
+// / 0x400 / 0x800 swing on one axis (-x, +x, -y, +y). The offset is that point × amplitude / 256,
+// for the world picture (flag 0x1000) and the message window's group (0x2000).
+void Game::step_shake() {
+    ExeShake& s = exe_shake_;
+    if (s.pos < s.total) s.pos = fast() ? s.total : s.pos + 1;
+    int amp = s.from + static_cast<int>(static_cast<int64_t>(s.to - s.from) * s.pos / s.total);
+    if (amp == 0 || s.period == 0) {
+        s.world_x = s.world_y = s.win_x = s.win_y = 0;
+        return;
+    }
+    const ExeTrig& T = exe_trig();
+    auto px = [&](int i) { return ((T.cos[i & 0xffff] + 2) * 0x100) >> 10; };
+    auto py = [&](int i) { return ((T.sin[i & 0xffff] + 2) * 0x100) >> 10; };
+    auto tdiv = [](int v, int d) { return v / d; }; // C division, toward zero (the exe's +0xff >> 8)
+    const int f = s.flags;
+    if (--s.countdown < 1) {
+        int per = s.period;
+        if ((f & 0x60) == 0) {
+            int u;
+            int b = f & 0xff;
+            if ((b & 0x14) == 0x14) u = 0x2000;
+            else if ((b & 0x12) == 0x12) u = 0x6000;
+            else if ((b & 0x0a) == 0x0a) u = 0xa000;
+            else if ((b & 0x0c) == 0x0c) u = 0xe000;
+            else if (f & 0x204) u = 0;
+            else if (f & 0x810) u = 0x4000;
+            else if (f & 0x102) u = 0x8000;
+            else if (f & 0x408) u = 0xc000;
+            else if (f & 0x80) u = 0;
+            else {
+                u = amp;
+                if (f & 1) {
+                    shake_rng_ = shake_rng_ * 0x343fd + 0x269ec3;
+                    u = (shake_rng_ >> 16) & 0x7fff;
+                }
+            }
+            int opp = (u + 0x8000) & 0xffff;
+            if (s.bx == 0 && s.by == 0) {
+                s.ax = px(u), s.ay = py(u);
+                s.bx = px(opp), s.by = py(opp);
+                per = s.period / 2;
+                s.toggle = 0;
+            } else {
+                s.ax = s.bx, s.ay = s.by;
+                if (s.toggle) s.bx = px(opp), s.by = py(opp), s.toggle = 0;
+                else s.bx = px(u), s.by = py(u), s.toggle = 1;
+            }
+        }
+        s.countdown = per;
+    }
+    int x, y, c = s.countdown;
+    if (f & 0x20) {
+        int t = (c << 16) / s.period;
+        x = -px(t), y = py(t);
+    } else if (f & 0x40) {
+        int t = (c << 16) / s.period;
+        x = px(t), y = py(t);
+    } else {
+        int t = (c << 15) / s.period;
+        int v = (T.cos[t & 0xffff] + 2) * 0x100, mag = v < 0 ? -(v >> 10) : (v >> 10);
+        if (f & 0x100) x = -mag, y = 0;
+        else if (f & 0x200) x = mag, y = 0;
+        else if (f & 0x400) x = 0, y = -mag;
+        else if (f & 0x800) x = 0, y = mag;
+        else {
+            int e = (((T.cos[t & 0xffff] + 4) * 0x80) >> 10) + 0x80;
+            x = -tdiv((s.bx - s.ax) * e, 256) - s.ax;
+            y = -tdiv((s.by - s.ay) * e, 256) - s.ay;
+        }
+    }
+    int ox = tdiv(x * amp, 256), oy = tdiv(y * amp, 256);
+    s.world_x = (f & 0x1000) ? ox : 0, s.world_y = (f & 0x1000) ? oy : 0;
+    s.win_x = (f & 0x2000) ? ox : 0, s.win_y = (f & 0x2000) ? oy : 0;
+}
+
 // CWaveFade (ctor 0x498830, draw 0x498ad0): counter p 0 → 256 (modes 0, 3) or 256 → 0 (1, 2).
 // Every pixel (x, y) of the screen, from the centre (X, Y) = (x - w/2, y - h/2), takes the
 // picture's pixel moved back along its radius by sin(((r - p·1024) << frequency) & ~7) × 8 / 360)
@@ -1291,8 +2040,10 @@ int counter_cos(int pos, int frames, int from, int to) {
 // +0xa0, 0x510260, rows, same-size pictures): row y is the picture's row y stretched over
 // x0 = -dx - a … W - dx + a (a = amplitude, the strip's margin), dx = (cos[(phase + 8 · frequency
 // · y) & 0xffff] · a + 0x200) >> 10; the stretch blit (0x51e320) takes pixel i of the strip from
-// source i × W / (W + 2a). The other row and column waves the exe has there (counters +0x3b0 …
-// +0x4c4) are not used by マジこい！.
+// source i × W / (W + 2a). 0x0f8 is that function's second wave (amplitude b = +0x3f0, frequency
+// +0x428, phase +0x42c; 0x510700): row y shows the picture's row y - ((cos[(phase + 8 · frequency
+// · y) & 0xffff] · b + 0x200) >> 10), nothing when that is outside it. The column waves (+0x3b0,
+// +0x430) and the rows' random jitter (+0x470 / +0x48c) are not driven by any builtin マジこい！ calls.
 void Game::screen_blend(int phase, const uint8_t* pic, uint8_t* dst, int n) {
     static const int patterns[5][10][2] = {
         {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}, {-999, -999}},
@@ -1325,17 +2076,58 @@ void Game::screen_blend(int phase, const uint8_t* pic, uint8_t* dst, int n) {
     const ExeTrig& T = exe_trig();
     int a = static_cast<int>(view_.wave_amp.at(now_)), freq = view_.wave_freq;
     int strip = w + 2 * std::max(0, a);
+    int va = static_cast<int>(view_.vwave_amp.at(now_)), vfreq = view_.vwave_freq, vphase = view_.vwave_phase;
     for (int y = 0; y < h; ++y) {
         int dx = a > 0 ? (T.cos[(phase + 8 * freq * y) & 0xffff] * a + 0x200) >> 10 : 0;
         int x0 = a > 0 ? -dx - a : 0;
-        const uint8_t* row = src + static_cast<size_t>(y) * w * 4;
+        int sy = va > 0 ? y - ((T.cos[(vphase + 8 * vfreq * y) & 0xffff] * va + 0x200) >> 10) : y;
         uint8_t* out = dst + static_cast<size_t>(y) * w * 4;
+        if (sy < 0 || sy >= h) {
+            for (int x = 0; x < w; ++x) out[x * 4] = out[x * 4 + 1] = out[x * 4 + 2] = 0, out[x * 4 + 3] = 255;
+            continue;
+        }
+        const uint8_t* row = src + static_cast<size_t>(sy) * w * 4;
         for (int x = 0; x < w; ++x) {
             int i = x - x0;
             uint8_t* o = out + x * 4;
             if (i < 0 || i >= strip) { o[0] = o[1] = o[2] = 0; o[3] = 255; continue; }
             const uint8_t* s = row + static_cast<size_t>(static_cast<int64_t>(i) * w / strip) * 4;
             o[0] = s[0]; o[1] = s[1]; o[2] = s[2]; o[3] = 255;
+        }
+    }
+    // 0x102 (0x47d728-0x47d945): persistent feedback buffer when trail_alpha (+0x2d8) < 256.
+    int ta = std::clamp(static_cast<int>(view_.trail_alpha.at(now_)), 0, 256);
+    if (ta < 256) {
+        const size_t bytes = static_cast<size_t>(w) * h * 4;
+        if (trail_frame_.size() != bytes) {
+            trail_frame_.assign(dst, dst + bytes);
+        } else {
+            int zoom = std::max(-24, static_cast<int>(view_.trail_zoom.at(now_)));
+            int speed = std::min(0x1800, static_cast<int>(view_.trail_speed.at(now_)));
+            int ang = view_.trail_angle & 0xffff;
+            int dx = (T.cos[ang] * speed + 0x200) >> 10;
+            int dy = (T.sin[ang] * speed + 0x200) >> 10;
+            double scale = zoom != 0 ? (256.0 + zoom) / 256.0 : 1.0;
+            std::vector<uint8_t> next(bytes);
+            for (int y = 0; y < h; ++y) {
+                int sy = static_cast<int>(std::floor((y - h / 2.0) / scale + h / 2.0)) - dy;
+                for (int x = 0; x < w; ++x) {
+                    int sx = static_cast<int>(std::floor((x - w / 2.0) / scale + w / 2.0)) - dx;
+                    const uint8_t* cur = dst + (static_cast<size_t>(y) * w + x) * 4;
+                    uint8_t* outp = next.data() + (static_cast<size_t>(y) * w + x) * 4;
+                    if (sx >= 0 && sy >= 0 && sx < w && sy < h) {
+                        const uint8_t* prev = trail_frame_.data() + (static_cast<size_t>(sy) * w + sx) * 4;
+                        for (int ch = 0; ch < 3; ++ch)
+                            outp[ch] = static_cast<uint8_t>(blit_blend(prev[ch], cur[ch], ta));
+                    } else {
+                        for (int ch = 0; ch < 3; ++ch)
+                            outp[ch] = static_cast<uint8_t>(blit_blend(0, cur[ch], ta));
+                    }
+                    outp[3] = 255;
+                }
+            }
+            trail_frame_.swap(next);
+            std::copy(trail_frame_.begin(), trail_frame_.end(), dst);
         }
     }
 }
@@ -1503,17 +2295,47 @@ void Game::advance() {
     if (waiting_ == WaitKind::Click || waiting_ == WaitKind::Time) continue_vm();
 }
 
+// 0x43a090 (+0x104 / +0x108): every frame the left button is down (0x57ef03 & 5) over the screen
+// while a message window is up (not the plain CG window with row 151 on) and the pointer is not
+// on a bar button, or pad A is held (0x57ef0c & 0x100), a counter goes up; anything else resets
+// it. From 61 frames on, the click wait goes on by itself every frame (the text is completed on
+// one frame, the next line comes on the next, 0x469c00).
+void Game::step_hold() {
+    const SceneState& scene = engine_.scene();
+    bool plain = settings_.option(Settings::SimpleCgWindowRow) == 1 && scene.window_plain;
+    bool inside = pointer_x_ >= 0 && pointer_y_ >= 0 && pointer_x_ < ScreenWidth && pointer_y_ < ScreenHeight;
+    bool mouse = left_held_ && scene.window_visible && !plain && inside && bar_hover_ < 0 && system_hover_ < 0;
+    hold_frames_ = (mouse || key_a_held_) ? hold_frames_ + 1 : 0;
+    if (hold_frames_ < 61 || !in_story() || screen_ || backlog_open_ || confirm_ || editing()) return;
+    if (typing_ || waiting_ == WaitKind::Click) advance();
+}
+
 void Game::step(int dt_ms) {
     now_ += std::max(0, dt_ms);
     for (auto& [id, v] : stand_views_) {
         advance_wave(v);
         step_afterimages(id, v);
+        step_queue(v);
     }
-    for (auto& [id, v] : layer_views_) advance_wave(v);
-    // 0x0f6's phase moves by speed << 6 every frame (0x4277d1), wrapping at a full turn.
+    for (auto& [id, v] : layer_views_) {
+        advance_wave(v);
+        step_queue(v);
+    }
+    // 0x0f6's and 0x0f8's phases move by speed << 6 every frame (0x4277d1, 0x42785b), wrapping
+    // at a full turn.
     for (int64_t frame = now_ * 60 / 1000; view_.wave_frame < frame; ++view_.wave_frame) {
         view_.wave_phase += static_cast<int>(view_.wave_speed.at(view_.wave_frame * 1000 / 60)) << 6;
         while (view_.wave_phase >= 0x10000) view_.wave_phase -= 0x10000;
+        view_.vwave_phase += static_cast<int>(view_.vwave_speed.at(view_.wave_frame * 1000 / 60)) << 6;
+        while (view_.vwave_phase >= 0x10000) view_.vwave_phase -= 0x10000;
+    }
+    // The screen shake moves on a frame at a time (0x427310).
+    if (shake_frame_ < 0) shake_frame_ = now_ * 60 / 1000;
+    for (int64_t frame = now_ * 60 / 1000; shake_frame_ < frame; ++shake_frame_) {
+        step_shake();
+        step_hold();
+        for (auto& [id, v] : stand_views_) step_sprite_shake(v.sshake);
+        for (auto& [id, v] : layer_views_) step_sprite_shake(v.sshake);
     }
     if (!engine_.is_open()) return;
     if (bool open = engine_.scene().window_visible; open != window_open_) {
@@ -1543,6 +2365,21 @@ void Game::step(int dt_ms) {
     for (int64_t frame = now_ * 60 / 1000; choice_frame_ < frame; ++choice_frame_) step_choices();
     if (confirm_frame_ < 0) confirm_frame_ = now_ * 60 / 1000;
     for (int64_t frame = now_ * 60 / 1000; confirm_frame_ < frame; ++confirm_frame_) step_confirm();
+    if (bgm_toast_frame_ < 0) bgm_toast_frame_ = now_ * 60 / 1000;
+    for (int64_t frame = now_ * 60 / 1000; bgm_toast_frame_ < frame; ++bgm_toast_frame_) {
+        step_bgm_toast();
+        bool show_day = engine_.scene().day_window_visible && in_story() && !window_hidden_;
+        day_window_alpha_ = std::clamp(day_window_alpha_ + (show_day ? 32 : -32), 0, 256);
+    }
+    if (engine_.scene().info_message_serial != info_message_serial_) {
+        info_message_serial_ = engine_.scene().info_message_serial;
+        if (!engine_.scene().info_message.empty())
+            info(engine_.scene().info_message, false, engine_.scene().info_message_color != 0);
+    }
+    if (cursor_frame_ < 0) cursor_frame_ = now_ * 60 / 1000;
+    for (int64_t frame = now_ * 60 / 1000; cursor_frame_ < frame; ++cursor_frame_) step_cursor();
+    if (line_fx_frame_ < 0) line_fx_frame_ = now_ * 60 / 1000;
+    for (int64_t frame = now_ * 60 / 1000; line_fx_frame_ < frame; ++line_fx_frame_) ++line_fx_ticks_;
     closing_screens_.erase(std::remove_if(closing_screens_.begin(), closing_screens_.end(),
                                           [](const std::unique_ptr<GameScreen>& s) { return s->closed(); }),
                            closing_screens_.end());
@@ -1558,7 +2395,10 @@ void Game::step(int dt_ms) {
     if (timer_at_ >= 0 && now_ >= timer_at_ && !screen_) {
         timer_at_ = -1;
         if (waiting_ == WaitKind::Click && waits_for_voice() && !fast() && audio_.is_playing("voice")) schedule(250);
-        else if (waiting_ == WaitKind::Time || waiting_ == WaitKind::Click) continue_vm();
+        else if (waiting_ == WaitKind::Time || waiting_ == WaitKind::Click) {
+            if (waiting_ == WaitKind::Click) audio_.stop("voice", 0);
+            continue_vm();
+        }
         else if (waiting_ == WaitKind::Movie && !movie_ && !movie_loading_.valid()) continue_vm(); // no movie to show
         else if (waiting_ == WaitKind::Choice) { // a timed choice ran out: -2 (0x4640a4), the items fade out
             close_choices();
@@ -1581,9 +2421,21 @@ void Game::toggle_auto() {
 }
 
 void Game::toggle_skip() {
+    // 0x027 SetSkipJump (exe 0x425d14): if a skip jump function >= 0 is armed, pressing skip jumps there.
+    if (!skip_ && engine_.scene().skip_jump && engine_.scene().skip_jump_func >= 0 && engine_.vm().program()) {
+        int target = engine_.scene().skip_jump_func;
+        engine_.scene().skip_jump = false;
+        engine_.scene().skip_jump_func = -1;
+        start_script(engine_.vm().program()->name, target);
+        return;
+    }
     skip_ = !skip_;
     if (!skip_) skip_all_ = false;
     auto_ = false;
+    if (fast()) {
+        audio_.stop("voice", 0);
+        audio_.stop("sysvoice", 0);
+    }
     if (fast() && typing_) finish_typing();
     else if (fast() && (waiting_ == WaitKind::Click || waiting_ == WaitKind::Time)) schedule(skip_interval_ms());
 }
@@ -1676,6 +2528,43 @@ void Game::edit_text(double x, double y, double w, double h, const std::string& 
     request(j);
 }
 
+uint32_t Game::char_font_colour(int char_id, uint32_t fallback) const {
+    if (char_id < 0) return fallback;
+    if (!font_colors_loaded_) {
+        font_colors_ = engine_.font_colors();
+        font_colors_loaded_ = true;
+    }
+    auto it = char_color_groups_.find(char_id);
+    int group = it != char_color_groups_.end() ? it->second : (char_color_groups_[char_id] = engine_.char_color_group(char_id));
+    if (group < 0 || group >= static_cast<int>(font_colors_.size())) return fallback;
+    int base = 200 + 4 * group;
+    auto ch = [&](int k, int def) {
+        auto s = settings_.sliders.find(base + k);
+        int v = s != settings_.sliders.end() ? static_cast<int>(std::lround(s->second * 16)) : def;
+        return static_cast<uint32_t>(std::clamp(v * 16, 0, 255));
+    };
+    const auto& fc = font_colors_[group];
+    return ch(0, fc.r) << 16 | ch(1, fc.g) << 8 | ch(2, fc.b);
+}
+
+// 0x467dbd: [0x632990] (row 137: 文字のグラデーション, 0 none, 1 weak, 2 medium default, 3 strong)
+// shifts each channel of the character's FontColor by (top_delta, bottom_delta): table
+// {0,0, 0,-0x80, 0x40,-0x40, 0x80,0}; the top is capped at 255, the bottom floored at 0.
+void Game::apply_text_gradient(TextStyle& s, uint32_t rgb) const {
+    int mode = std::clamp(settings_.option(137), 0, 3);
+    static const int top_d[4] = {0, 0, 0x40, 0x80};
+    static const int bot_d[4] = {0, -0x80, -0x40, 0};
+    auto shift = [&](int d) {
+        int r = std::clamp(static_cast<int>((rgb >> 16) & 0xff) + d, 0, 255);
+        int g = std::clamp(static_cast<int>((rgb >> 8) & 0xff) + d, 0, 255);
+        int b = std::clamp(static_cast<int>(rgb & 0xff) + d, 0, 255);
+        return 0xFF000000u | (static_cast<uint32_t>(r) << 16) | (static_cast<uint32_t>(g) << 8) | static_cast<uint32_t>(b);
+    };
+    s.top = shift(top_d[mode]);
+    s.bottom = shift(bot_d[mode]);
+    s.gradient = mode != 0;
+}
+
 void Game::cycle_font(int d) {
     if (fonts_.empty()) return;
     std::string now = settings_.font.empty() ? profile().text(13, "ＭＳ ゴシック") : settings_.font;
@@ -1750,11 +2639,19 @@ void Game::show_restored(bool at_choice) {
     stand_views_.clear();
     layer_views_.clear();
     ghosts_.clear();
+    trail_frame_.clear();
     transition_.reset();
     hovered_button_ = -1;
     screen_.reset();
     closing_screens_.clear();
     typed_serial_ = -1;
+    // 0x452068: a load starts the saved shake again, endless at its saved amplitude (0 for a shake
+    // that was dying away, which then shows nothing).
+    exe_shake_ = ExeShake{};
+    {
+        const SceneState& sc = engine_.scene();
+        if (sc.shake_flags != 0) start_exe_shake(sc.shake_flags, 0, sc.shake_amp, sc.shake_period);
+    }
     waiting_ = at_choice ? WaitKind::Choice : WaitKind::Click;
     present();
     if (at_choice) show_choices();
@@ -1838,6 +2735,7 @@ int Game::choice_at(double x, double y) {
     frame_size(f[2], w82, h82);
     frame_size(f[3], w83, h83);
     frame_size(f[5], w85, h85);
+    if (h83 <= 0) { w82 = w85 = 0; h83 = 40; }
     for (size_t i = 0; i < choices_.size(); ++i) {
         const auto& c = choices_[i];
         double w = c.w + w85 - w82;
@@ -1859,12 +2757,20 @@ void Game::hover_choice(double x, double y) {
     play_system_se(0);
 }
 
-// A click on the hovered item (0x4640d5): the choice is recorded as picked here (0x4547d0), its
-// slot goes to R0 (0x4641e7), SystemSE_Select plays and the items fade out (0x464370).
+// A click on the hovered item (0x4640d5): the choices go to the backlog (0x46410f: "【選択肢】@n"
+// with "＞" on the picked one and "　" on the rest, 0x43b530), the choice is recorded (0x4547d0),
+// its slot goes to R0 (0x4641e7), SystemSE_Select plays, the items fade out (0x464370), and the VM
+// resumes at once (0x43cff4 checks CSelectMenu state 4 / 6).
 void Game::pick_choice(double x, double y) {
     hover_choice(x, y);
     if (hovered_choice_ < 0) return;
     int slot = choices_[hovered_choice_].slot;
+    std::string log = "【選択肢】";
+    for (const auto& c : choices_) {
+        log += "\n";
+        log += (c.slot == slot ? "＞" : "　") + c.text;
+    }
+    engine_.scene().add_history({"", log, "", {}});
     engine_.record_choice(slot);
     play_system_se(1);
     close_choices();
@@ -1941,6 +2847,17 @@ void Game::draw_choice(DrawList& list, const ChoiceView& c) {
     auto f = choice_frames(*this);
     double w[6], h[6];
     for (int k = 0; k < 6; ++k) frame_size(f[k], w[k], h[k]);
+    bool has_interface = h[0] > 0 && h[3] > 0;
+    if (!has_interface) {
+        double alpha = c.state == 2 ? 1.0 : (c.state == 3 || c.state == 6 ? c.value() / 256.0 : 0.0);
+        if (alpha > 0) {
+            uint32_t bg = c.hovered ? 0xD8285090u : 0xC8102038u;
+            fill(list, c.x, c.y, c.w, 40, bg);
+            fill(list, c.x, c.y, c.w, 2, 0xCCFFFFFFu);
+            fill(list, c.x, c.y + 38, c.w, 2, 0xCCFFFFFFu);
+        }
+        h[3] = 40;
+    } else {
     double bw = c.w + w[5] - w[2];
     auto texture = [&](int left, int middle, int right, double tw, double th, int32_t blit, uint32_t colour,
                        double opacity) {
@@ -1960,6 +2877,7 @@ void Game::draw_choice(DrawList& list, const ChoiceView& c) {
         if (glow != 0) texture(f[3], f[4], f[5], bw, h[3], 0x2000, glow, 1);
     } else if (c.state == 3 || c.state == 6) {
         texture(f[0], f[1], f[2], c.w, h[0], 0x80, 0, c.value() / 256.0);
+    }
     }
     if (c.text_made && c.text_fade > 0) {
         const GameProfile& p = profile();
@@ -2004,37 +2922,134 @@ void Game::play_system_se(int k) {
 
 // --- Bars ---
 
-int Game::bar_button_at(double px, double py, double bar_x, const std::vector<BarButton>& buttons) {
-    if (py < BarY || py >= BarY + BarHeight) return -1;
+int Game::bar_button_at(double px, double py, double bar_x, const std::vector<BarButton>& buttons) const {
+    if (py < bar_y() || py >= ScreenHeight) return -1;
     double x = px - bar_x;
     for (size_t i = 0; i < buttons.size(); ++i)
         if (x >= buttons[i].x && x < buttons[i].x + buttons[i].width) return static_cast<int>(i);
     return -1;
 }
 
+static const char* bar_short_label(Game::BarAction action) {
+    switch (action) {
+    case Game::BarAction::Pin: return "固";
+    case Game::BarAction::HideWindow: return "消";
+    case Game::BarAction::Voice: return "声";
+    case Game::BarAction::PrevChoice: return "前";
+    case Game::BarAction::Backlog: return "履歴";
+    case Game::BarAction::Auto: return "自動";
+    case Game::BarAction::Skip: return "早送";
+    case Game::BarAction::NextChoice: return "次";
+    case Game::BarAction::Save: return "保存";
+    case Game::BarAction::Load: return "読込";
+    case Game::BarAction::Event: return "EVENT";
+    case Game::BarAction::Config: return "設定";
+    case Game::BarAction::Title: return "題";
+    case Game::BarAction::Exit: return "終了";
+    case Game::BarAction::CloseMenu: return "閉";
+    }
+    return "";
+}
+
 void Game::draw_bar(DrawList& list, double x, int background, const std::vector<BarButton>& buttons, int hover,
                     double c) {
-    double y = BarY + BarHeight * (1 - c);
-    draw_frame(list, background, x, y, c);
+    double bh = bar_height();
+    double y = ScreenHeight - bh * c;
+    bool legacy = profile().generation != Generation::Majikoi;
+    bool is_parfait = profile().generation == Generation::Parfait;
+    bool legacy_sysbar = legacy && background == 54;
+    bool legacy_ctrlbar = legacy && background == 52;
+    bool has_sysbar_btn = legacy_sysbar && engine_.load_spm("SystemBarButton.ani") != nullptr;
+    const SpmFile* ctrl_spm = legacy_ctrlbar ? engine_.load_spm("ControlBarButton.ani") : nullptr;
+    bool has_aoz_ctrl_btn = ctrl_spm && ctrl_spm->frames.size() >= 12;
+    bool has_parfait_ctrl_mask = is_parfait && legacy_ctrlbar && ctrl_spm && ctrl_spm->frames.size() >= 3;
+    int bg_frame = background;
+    if (legacy) {
+        if (background == 54) {
+            bg_frame = virtual_frame_for("SystemBar.png", -1);
+            if (bg_frame < 0) bg_frame = virtual_frame_for("SystemBar.bmp", -1, "SystemBar-msk.fil");
+        } else if (background == 52) {
+            bg_frame = virtual_frame_for("ControlBar.png", -1);
+            if (bg_frame < 0) bg_frame = virtual_frame_for("ControlBar.bmp", -1, "ControlBar-msk.fil");
+        } else {
+            bg_frame = interface_frame(background);
+        }
+    }
+    if (bg_frame >= 0 && !frame_pieces(bg_frame).empty()) {
+        double bx = (legacy_sysbar && is_parfait) ? x + 15.0 : x;
+        draw_frame(list, bg_frame, bx, y, c);
+    } else if (legacy) {
+        double total_w = 0;
+        for (const auto& b : buttons) total_w = std::max(total_w, b.x + b.width);
+        uint32_t bg_col = is_parfait ? 0x0A3214u : 0x0E2240u;
+        fill(list, x, y, total_w + 4, bh, (static_cast<uint32_t>(c * 215) << 24) | bg_col);
+    }
     for (size_t i = 0; i < buttons.size(); ++i) {
         int frame = buttons[i].frame;
-        if (buttons[i].action == BarAction::Pin && bar_pinned_) ++frame;
+        if (!is_parfait && buttons[i].action == BarAction::Pin && bar_pinned_) ++frame;
         bool hot = static_cast<int>(i) == hover && c >= 1;
-        draw_frame(list, frame, x + buttons[i].x, y, (hot ? 1 : 0.8) * c);
-        if (hot) fill(list, x + buttons[i].x, y, buttons[i].width, BarHeight, 0x40FFFFFF);
+        if (!legacy) {
+            draw_frame(list, frame, x + buttons[i].x, y, (hot ? 1 : 0.8) * c);
+            if (hot) fill(list, x + buttons[i].x, y, buttons[i].width, bh, 0x40FFFFFF);
+        } else if (has_sysbar_btn) {
+            // Aozora SystemBarButton.ani: frames 0=TITLE, 1=EXIT, 2=BACK (80x30 each)
+            draw_spm(list, "SystemBarButton.ani", static_cast<int>(i), x + buttons[i].x, y, c);
+            if (hot) draw_spm(list, "SystemBarButton.ani", static_cast<int>(i), x + buttons[i].x, y, c, 0x2000, 0xC08000u);
+        } else if (has_aoz_ctrl_btn) {
+            // Aozora ControlBarButton.ani: 0=PinOff, 1=PinOn, 2..11=Hide..Config
+            int fi = (i == 0) ? (bar_pinned_ ? 1 : 0) : static_cast<int>(i + 1);
+            draw_spm(list, "ControlBarButton.ani", fi, x + buttons[i].x, y, c);
+            if (hot) draw_spm(list, "ControlBarButton.ani", fi, x + buttons[i].x, y, c, 0x2000, 0xC08000u);
+        } else if (is_parfait && bg_frame >= 0 && !frame_pieces(bg_frame).empty()) {
+            // Parfait ControlBar.bmp & SystemBar.bmp already have ornate buttons baked in; only draw shaped hover/pin glow.
+            bool pinned_glow = buttons[i].action == BarAction::Pin && bar_pinned_;
+            if (hot || pinned_glow) {
+                uint32_t col = pinned_glow ? 0x604800u : 0x504000u;
+                if (has_parfait_ctrl_mask) {
+                    draw_spm(list, "ControlBarButton.ani", frame, x + buttons[i].x, y, c, 0x2000, col);
+                } else if (engine_.load_spm("ControlBarButton.ani")) {
+                    draw_spm(list, "ControlBarButton.ani", 2, x + buttons[i].x, y, c, 0x2000, col);
+                } else {
+                    fill(list, x + buttons[i].x + 2, y + 3, buttons[i].width - 4, bh - 6, 0x40FFE880u);
+                }
+            }
+        } else {
+            uint32_t pill = is_parfait
+                ? (hot ? 0xD0206E30u : 0x980A2E14u)
+                : (hot ? 0xD0205898u : 0x980E2240u);
+            if (buttons[i].action == BarAction::Pin && bar_pinned_) pill = 0xD0B8860Bu;
+            fill(list, x + buttons[i].x + 1, y + 2, buttons[i].width - 2, bh - 4,
+                 (static_cast<uint32_t>(((pill >> 24) & 0xff) * c) << 24) | (pill & 0xFFFFFFu));
+            TextStyle ts;
+            ts.font_size = 13;
+            ts.char_width = 12;
+            ts.row_pitch = 16;
+            ts.max_row_width = buttons[i].width;
+            ts.outline = 1.0;
+            ts.gradient = false;
+            ts.top = ts.bottom = hot ? 0xFFFFFFB0u : 0xFFF0F8F0u;
+            const char* lbl = bar_short_label(buttons[i].action);
+            double tw = text_width(utf8_to_utf32(lbl), ts);
+            draw_text(list, lbl, ts, x + buttons[i].x + (buttons[i].width - tw) * 0.5, y + 7, c);
+        }
     }
 }
 
 // Shows the control bar while the pointer is over the message window (or when pinned).
 void Game::update_control_bar(double x, double y) {
-    bool over = x >= 19 && y >= 426;
+    // マジこい！ (CControlBar 0x481f40): the pointer in the strip x >= the bar's x (column 187),
+    // 600 - the bar's height <= y < 600. (The older generations keep the message box's corner.)
+    bool over = profile().generation == Generation::Majikoi
+                    ? x >= control_bar_x() && y >= ScreenHeight - bar_height() && y < ScreenHeight
+                    : x >= 19 && y >= 426;
     bool show = engine_.scene().window_visible && !window_hidden_ && !auto_ && !skip_ && !system_bar_ &&
                 (over || bar_pinned_) && in_story();
-    bar_hover_ = show ? bar_button_at(x, y, control_bar_x(), control_buttons()) : -1;
+    const auto& btns = active_control_buttons();
+    bar_hover_ = show ? bar_button_at(x, y, control_bar_x(), btns) : -1;
     control_bar_ = show;
     if (!system_bar_) {
         std::string help;
-        if (bar_hover_ >= 0) help = engine_.button(control_buttons()[bar_hover_].help_row)["Help"].as_string();
+        if (bar_hover_ >= 0) help = engine_.button(btns[bar_hover_].help_row)["Help"].as_string();
         show_help(help, x, y);
     }
 }
@@ -2063,9 +3078,13 @@ void Game::draw_save_bar(DrawList& list) {
     save_dock_->draw_docked(list, x, c);
     for (int k = 0; k < 3; ++k) {
         Json d = button_def(rows[k]);
-        if (d.is_null()) continue;
-        save_bar_buttons_[k].draw(*this, list, x + d["X"].as_double(), d["Y"].as_double(), k < 2 || save_bar_pinned_,
-                                  static_cast<int>(256 * c));
+        if (!d.is_null()) {
+            save_bar_buttons_[k].draw(*this, list, x + d["X"].as_double(), d["Y"].as_double(), k < 2 || save_bar_pinned_,
+                                      static_cast<int>(256 * c));
+        } else if (profile().generation != Generation::Majikoi) {
+            static const double kY[3] = {2.0, 568.0, 536.0};
+            draw_spm(list, "SaveBarButton.ani", k, x, kY[k], c * (save_bar_buttons_[k].hovered || (k == 2 && save_bar_pinned_) ? 1.0 : 0.78));
+        }
     }
 }
 
@@ -2079,7 +3098,13 @@ bool Game::save_bar_pointer(int type, double x, double y, int button) {
     int hit = -1;
     for (int k = 0; k < 3; ++k) {
         Json d = button_def(rows[k]);
-        bool on = !d.is_null() && save_bar_buttons_[k].hit(*this, bx + d["X"].as_double(), d["Y"].as_double(), x, y);
+        bool on = false;
+        if (!d.is_null()) {
+            on = save_bar_buttons_[k].hit(*this, bx + d["X"].as_double(), d["Y"].as_double(), x, y);
+        } else if (profile().generation != Generation::Majikoi) {
+            static const double kY[3] = {2.0, 568.0, 536.0};
+            on = (x >= bx && x < bx + 32.0 && y >= kY[k] && y < kY[k] + 30.0);
+        }
         if (on && !save_bar_buttons_[k].hovered) play_system_se(0);
         save_bar_buttons_[k].hovered = on;
         if (on) hit = k;
@@ -2100,9 +3125,10 @@ bool Game::handle_bar_click(double x, double y) {
         return true; // any click while the menu is open only closes it
     }
     if (control_bar_) {
-        int i = bar_button_at(x, y, control_bar_x(), control_buttons());
+        const auto& btns = active_control_buttons();
+        int i = bar_button_at(x, y, control_bar_x(), btns);
         if (i >= 0) {
-            run_bar_action(control_buttons()[i].action);
+            run_bar_action(btns[i].action);
             return true;
         }
     }
@@ -2130,6 +3156,7 @@ void Game::run_bar_action(BarAction action) {
         break;
     case BarAction::Save: if (can_save()) screen_ = make_save_screen(*this, true); break;
     case BarAction::Load: screen_ = make_save_screen(*this, false); break;
+    case BarAction::Event: info("Event Sheet"); break;
     case BarAction::Config: screen_ = make_config_screen(*this); break;
     case BarAction::Title: confirm(7, [this] { return_to_title(); }); break; // 0x42a40c
     case BarAction::Exit:                                                       // 0x42a6f0
@@ -2343,9 +3370,12 @@ void Game::backlog_pointer(int type, double x, double y, int button) {
 // --- Input ---
 
 void Game::pointer(int type, double x, double y, int button) {
+    if (button == 0 && (type == 1 || type == 2)) left_held_ = type == 1; // for the hold (0x43a090)
     pointer_x_ = x;
     pointer_y_ = y;
-    if (!engine_.is_open()) return;
+    pointer_seen_ = true;
+    last_pointer_move_ = now_;
+    if (!engine_.is_open() || panic_mode_) return;
     if (confirm_) { // the confirmation window takes all input while it is up
         confirm_pointer(type, x, y, button);
         return;
@@ -2416,7 +3446,7 @@ void Game::pointer(int type, double x, double y, int button) {
 
 // Wheel up opens the backlog; inside it the wheel scrolls, and past the newest entry closes it.
 void Game::wheel(double dy) {
-    if (!engine_.is_open() || confirm_) return;
+    if (!engine_.is_open() || confirm_ || panic_mode_) return;
     if (screen_) {
         screen_->wheel(dy);
         return;
@@ -2432,11 +3462,11 @@ void Game::wheel(double dy) {
     }
     if (!backlog_open_) {
         if (dy > 0 && in_story()) open_backlog();
+        else if (dy < 0 && in_story() && waiting_ == WaitKind::Click) advance(); // 0x43a3b4
         return;
     }
-    // Not from the exe: the wheel closing the backlog at its bottom (0x42edd0 only scrolls).
-    if (dy < 0 && backlog_bar_ && backlog_scroll_ >= backlog_bar_->max()) close_backlog();
-    else if (backlog_bar_) backlog_bar_->wheel(dy);
+    // 0x4287ca → 0x42ec60 / 0x42edd0: the wheel only scrolls the backlog (does not close it).
+    if (backlog_bar_) backlog_bar_->wheel(dy);
 }
 
 bool Game::handle_bound_key(const std::string& name) {
@@ -2451,7 +3481,7 @@ bool Game::handle_bound_key(const std::string& name) {
     case Settings::KeyA: advance(); break;
     case Settings::KeyB: run_input_function(Settings::BButtonRow); break;
     case Settings::KeyC: run_input_function(Settings::CButtonRow); break;
-    case Settings::KeyPanic: hide_message_window(); break;
+    case Settings::KeyPanic: toggle_panic_mode(); break;
     case Settings::KeyFast: toggle_skip(); break;
     case Settings::KeyScreenshot: {
         // 画面保存: the exe writes ScreenShot\%04d.bmp; the frontend writes the next free PNG.
@@ -2474,7 +3504,12 @@ bool Game::handle_bound_key(const std::string& name) {
 }
 
 void Game::key(const std::string& name, bool down) {
+    if (name == settings_.key(Settings::KeyA)) key_a_held_ = down; // pad A (0x57ef0c & 0x100), for the hold
     if (!engine_.is_open() || confirm_ || edit_done_) return;
+    if (panic_mode_) {
+        if (down && (name == settings_.key(Settings::KeyPanic) || name == "Escape")) toggle_panic_mode();
+        return;
+    }
     if (waiting_ == WaitKind::Movie) {
         if (down && (name == "Escape" || name == "Return" || name == "Enter" || name == "Space")) end_movie();
         return;
@@ -2538,55 +3573,25 @@ void Game::key(const std::string& name, bool down) {
 void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double y, double opacity, double angle,
                       double scale_x, double scale_y, bool hovered, bool around_center, const LayerView* view,
                       double yaw, double pitch) {
-    if (opacity <= 0) return;
+    bool opaque_blit = layer.blit == 0 || layer.blit == 0x10 || layer.blit == 0x20;
+    if (!opaque_blit && opacity <= 0) return;
     (void)hovered; // the 0x0ab buttons' hover look is the script's (button_callback)
     double sx = scale_x, sy = scale_y;
     x += layer.value081_a; // 0x081 (0x4737ca)
     y += layer.value081_b;
+    if (layer.fill_w > 0 && layer.fill_h > 0) {
+        DrawItem& item = list.add(DrawKind::Fill);
+        item.flags = DrawWorld;
+        item.x = static_cast<float>(x);
+        item.y = static_cast<float>(y);
+        item.w = static_cast<float>(layer.fill_w * sx);
+        item.h = static_cast<float>(layer.fill_h * sy);
+        item.color = layer.fill_color;
+        item.opacity = static_cast<float>(opacity);
+        return;
+    }
     auto pieces = engine_.pieces(layer);
     size_t first = list.items.size();
-    // 0x05c / 0x134: the sprite cut into rows one pixel high, each moved by its waves. A sprite
-    // with any angle (2D, yaw or pitch, a full turn counting as 0) takes the 3D draw (0x473e21 →
-    // 0x474649), which has no wave.
-    auto turned = [](double degrees) { return std::fmod(std::round(degrees * 65536 / 360), 65536) != 0; };
-    bool flat = !turned(angle) && !turned(yaw) && !turned(pitch);
-    int amp_a = view && flat ? static_cast<int>(view->a_amp.at(now_)) : 0;
-    int amp_b = view && flat ? static_cast<int>(view->b_amp.at(now_)) : 0;
-    if ((amp_a > 0 || amp_b > 0) && !pieces.empty()) {
-        const auto& T = exe_trig();
-        double l = 1e9, t = 1e9, r = -1e9, b = -1e9;
-        for (const auto& p : pieces) {
-            l = std::min(l, p.dx); t = std::min(t, p.dy);
-            r = std::max(r, p.dx + p.dw); b = std::max(b, p.dy + p.dh);
-        }
-        int top = static_cast<int>(std::floor(t)), bottom = static_cast<int>(std::ceil(b));
-        // the strip is widened by A's amplitude on each side only for a sprite as wide as the
-        // screen (0x473c35); its rows reach B's amplitude above and below the picture
-        double margin = static_cast<int>(r - l) == ScreenWidth ? amp_a : 0, width = r - l;
-        double k = width > 0 ? (width + 2 * margin) / width : 1;
-        std::vector<Engine::Piece> rows;
-        for (int row = top - amp_b; row < bottom + amp_b; ++row) {
-            int screen_y = static_cast<int>(std::floor(y)) + row;
-            int src = row;
-            if (amp_b > 0)
-                src -= (T.cos[(view->b_phase + 8 * view->layer.wave.b_freq * screen_y) & 0xffff] * amp_b + 0x200) >> 10;
-            if (src < top || src >= bottom) continue;
-            int dx = amp_a > 0 ? (T.cos[(view->a_phase + 8 * view->layer.wave.a_freq * screen_y) & 0xffff] * amp_a + 0x200) >> 10 : 0;
-            for (const auto& p : pieces) {
-                if (src < p.dy || src >= p.dy + p.dh || p.dh <= 0) continue;
-                Engine::Piece q = p;
-                double scale = p.sh / p.dh;
-                q.sy = p.sy + static_cast<int>((src - p.dy) * scale);
-                q.sh = std::max(1, static_cast<int>(scale));
-                q.dy = row;
-                q.dh = 1;
-                q.dx = l + (p.dx - l) * k - dx - margin;
-                q.dw = p.dw * k;
-                rows.push_back(q);
-            }
-        }
-        pieces = std::move(rows);
-    }
     // Scale and rotation pivot: the layer's position, or for image layers its centre (0x082;
     // by default the middle of the picture, as the exe's sprites).
     double cx = 0, cy = 0;
@@ -2599,9 +3604,75 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
         cx = layer.center_x == -999999 ? (l + r) / 2 : l + layer.center_x;
         cy = layer.center_y == -999999 ? (t + b) / 2 : t + layer.center_y;
     }
+    // 0x05c / 0x134: the sprite cut into destination rows one pixel high (surface +0xa0, 0x510260),
+    // each moved by its waves. A sprite with any angle (2D, yaw or pitch, a full turn counting as
+    // 0) takes the 3D draw (0x473e21 → 0x474649), which has no wave.
+    auto turned = [](double degrees) { return std::fmod(std::round(degrees * 65536 / 360), 65536) != 0; };
+    bool flat = !turned(angle) && !turned(yaw) && !turned(pitch);
+    int amp_a = view && flat ? static_cast<int>(view->a_amp.at(now_)) : 0;
+    int amp_b = view && flat ? static_cast<int>(view->b_amp.at(now_)) : 0;
+    if ((amp_a > 0 || amp_b > 0) && !pieces.empty()) {
+        const auto& T = exe_trig();
+        double sl = 1e9, st = 1e9, sr = -1e9, sb = -1e9;
+        for (const auto& p : pieces) {
+            sl = std::min(sl, p.dx); st = std::min(st, p.dy);
+            sr = std::max(sr, p.dx + p.dw); sb = std::max(sb, p.dy + p.dh);
+        }
+        // The exe computes the scaled + camera-depth destination rectangle before calling +0xa0
+        // (0x4741f2-0x4742d9), then walks destination screen rows with a DDA back into source rows.
+        double cam_k = 1;
+        const GameProfile::Camera& cam = engine_.profile().camera;
+        if (!(layer.flags & 0xc0)) {
+            int depth = layer.depth * 256 / 100, zoom = cam.zoom * 256 / 100;
+            if (depth > 0 && zoom != depth) cam_k = ((zoom << 8) / depth) / 256.0;
+        }
+        auto to_dst_x = [&](double lx) {
+            double wx = x + cx + (lx - cx) * sx;
+            return cam_k == 1 ? wx : cam.eye_x + (wx - cam.eye_x) * cam_k;
+        };
+        auto to_dst_y = [&](double ly) {
+            double wy = y + cy + (ly - cy) * sy;
+            return cam_k == 1 ? wy : cam.eye_y + (wy - cam.eye_y) * cam_k;
+        };
+        double dl = to_dst_x(sl), dr = to_dst_x(sr), dt = to_dst_y(st), db = to_dst_y(sb);
+        int dst_top = static_cast<int>(std::floor(dt)), dst_bottom = static_cast<int>(std::ceil(db));
+        int dst_h = std::max(1, dst_bottom - dst_top);
+        double src_h = sb - st, dst_w = dr - dl;
+        // Widened by A's amplitude on each side only when the sprite is as wide as the screen (0x473c35).
+        double margin = static_cast<int>(std::lround(dst_w)) == ScreenWidth ? amp_a : 0;
+        double kw = dst_w > 0 ? (dst_w + 2 * margin) / dst_w : 1;
+        for (int row = dst_top - amp_b; row < dst_bottom + amp_b; ++row) {
+            int src = static_cast<int>(std::floor(st + (row - dst_top) * src_h / dst_h));
+            if (amp_b > 0)
+                src -= (T.cos[(view->b_phase + 8 * view->layer.wave.b_freq * row) & 0xffff] * amp_b + 0x200) >> 10;
+            if (src < st || src >= sb) continue;
+            int dx = amp_a > 0 ? (T.cos[(view->a_phase + 8 * view->layer.wave.a_freq * row) & 0xffff] * amp_a + 0x200) >> 10 : 0;
+            for (const auto& p : pieces) {
+                if (src < p.dy || src >= p.dy + p.dh || p.dh <= 0) continue;
+                double ps = p.sh / p.dh;
+                double pl = to_dst_x(p.dx), pr = to_dst_x(p.dx + p.dw);
+                DrawItem& item = list.add(DrawKind::Sprite);
+                item.texture = texture({p.ref.archive, p.ref.file, p.keyed, p.effect, p.mask.archive, p.mask.file,
+                                        p.patch.archive, p.patch.file, p.patch_x, p.patch_y});
+                item.flags = DrawWorld;
+                item.sx = static_cast<float>(p.sx);
+                item.sy = static_cast<float>(p.sy + static_cast<int>((src - p.dy) * ps));
+                item.sw = static_cast<float>(p.sw);
+                item.sh = static_cast<float>(std::max(1, static_cast<int>(ps)));
+                item.x = static_cast<float>(dl + (pl - dl) * kw - dx - margin);
+                item.y = static_cast<float>(row);
+                item.w = static_cast<float>((pr - pl) * kw);
+                item.h = 1;
+                item.opacity = static_cast<float>(opacity);
+                item.aux = layer.blit == 0 ? 1 : layer.blit;
+            }
+        }
+        return;
+    }
     for (const auto& p : pieces) {
         DrawItem& item = list.add(DrawKind::Sprite);
-        item.texture = texture({p.ref.archive, p.ref.file, false, p.effect});
+        item.texture = texture({p.ref.archive, p.ref.file, p.keyed, p.effect, p.mask.archive, p.mask.file,
+                                p.patch.archive, p.patch.file, p.patch_x, p.patch_y});
         item.flags = DrawWorld;
         item.sx = static_cast<float>(p.sx); item.sy = static_cast<float>(p.sy);
         item.sw = static_cast<float>(p.sw); item.sh = static_cast<float>(p.sh);
@@ -2613,7 +3684,7 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
         item.angle = static_cast<float>(angle);
         item.ox = static_cast<float>(x + cx);
         item.oy = static_cast<float>(y + cy);
-        item.aux = layer.blit;
+        item.aux = layer.blit == 0 ? 1 : layer.blit;
     }
 
     // A 3D turn (yaw / pitch; the exe's 3D draw, surface +0x44, Direct3D 0x5185e0): each corner
@@ -2717,6 +3788,66 @@ void Game::advance_wave(LayerView& v) {
     }
 }
 
+// Exe sprite FIFO action queue (+0x110, 0x4792a0 / 0x479320 → 0x47a180): starts the next queued
+// action once the previous action on the target counter has finished.
+void Game::step_queue(LayerView& v, bool flush) {
+    while (!v.queue.empty()) {
+        const QueuedSpriteAction& q = v.queue.front();
+        if (q.kind == QueuedSpriteAction::Kind::Fade) {
+            if (!flush && !fast() && !v.opacity.done(now_)) break;
+            v.layer.blit = q.blit;
+            v.layer.opacity = q.opacity;
+            if (flush || fast() || q.ms <= 0) v.opacity.set(q.opacity);
+            else v.opacity.go(q.opacity, now_, q.ms, q.easing);
+            v.queue.pop_front();
+        } else if (q.kind == QueuedSpriteAction::Kind::Pulse) {
+            if (!flush && !fast() && !v.opacity.done(now_)) break;
+            v.layer.pulse = q.pulse;
+            v.pulse_serial = q.pulse.serial;
+            v.pulse_start = now_;
+            v.queue.pop_front();
+        } else if (q.kind == QueuedSpriteAction::Kind::Swing) {
+            if (!flush && !fast() && (!v.yaw.done(now_) || !v.pitch.done(now_))) break;
+            const Turn3d& turn = q.turn;
+            if (turn.swing) {
+                v.yaw_swing = Pulse{turn.yaw, turn.yaw_b, turn.ms, turn.serial};
+                v.pitch_swing = Pulse{turn.pitch, turn.pitch_b, turn.ms, turn.serial};
+                double yaw = v.yaw_at(now_), pitch = v.pitch_at(now_);
+                int frames = std::max(1, (turn.ms * 60 + 500) / 1000);
+                int best = 0;
+                double best_diff = 1e18;
+                for (int c = 0; c < frames; ++c) {
+                    int64_t t = static_cast<int64_t>(c) * 1000 / 60;
+                    double d = std::abs(v.yaw_swing.at(t) - yaw) + std::abs(v.pitch_swing.at(t) - pitch);
+                    if (d < best_diff) { best_diff = d; best = c; }
+                }
+                v.swing = true;
+                v.swing_serial = turn.serial;
+                v.swing_start = now_ - static_cast<int64_t>(best) * 1000 / 60;
+            } else {
+                v.swing = false;
+                v.yaw.set(turn.yaw);
+                v.pitch.set(turn.pitch);
+            }
+            v.queue.pop_front();
+        } else if (q.kind == QueuedSpriteAction::Kind::Move) {
+            // 0x476340 when it comes up: the stand to its StandPos.dat place + the queued offset.
+            if (!flush && !fast() && (!v.x.done(now_) || !v.y.done(now_))) break;
+            double tx = v.layer.x - v.offset_x + q.move_x, ty = v.layer.y - v.offset_y + q.move_y;
+            if (flush || fast() || q.ms <= 0) {
+                v.x.set(tx);
+                v.y.set(ty);
+            } else {
+                v.x.go(tx, now_, q.ms, q.easing);
+                v.y.go(ty, now_, q.ms, q.easing);
+            }
+            v.queue.pop_front();
+        } else {
+            v.queue.pop_front();
+        }
+    }
+}
+
 // The draw group from the flags (0x47208b, first found): 0x80 → 0x20, 0x02 → 0x10, 0x40 → 0x08.
 // The main draw (0x47bf20) makes the world picture of the other groups, then walks the sprites
 // again in their order and draws these three over it (0x47d95e): 0x10 moved by the screen shake,
@@ -2727,19 +3858,24 @@ static double shake_offset(int64_t now, int64_t start, int ms, int amp, int peri
 bool Game::second_pass(int flags) { return (flags & (0x80 | 0x02 | 0x40)) != 0; }
 
 void Game::draw_second_pass(DrawList& list) {
-    double wx = shake_offset(now_, shake_start_, shake_ms_, shake_ax_, shake_period_, false);
-    double wy = shake_offset(now_, shake_start_, shake_ms_, shake_ay_, shake_period_, false);
     std::vector<std::pair<int64_t, int>> order;
     for (const auto& [id, v] : layer_views_)
         if (second_pass(v.layer.flags)) order.push_back({layer_z(id, v.layer.flags), id});
     std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (const auto& [z, id] : order) {
         const LayerView& v = layer_views_.at(id);
-        // Group 0x10 (flag 0x02, the first found after 0x80) moves with the screen shake; 0x08's
-        // camera offsets (+0xe4 / +0xe8, off with flag 8; 0x427310) are taken as 0.
-        bool shaken = !(v.layer.flags & 0x80) && (v.layer.flags & 0x02);
-        double sx = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ax, v.shake_period, true) + (shaken ? wx : 0);
-        double sy = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ay, v.shake_period, true) + (shaken ? wy : 0);
+        // Group 0x20 (0x80) is never shaken; group 0x10 (0x02) takes 0x57eecc/0x57eed0 (flag
+        // 0x2000); group 0x08 (0x40) takes 0x57eed4/0x57eed8 (flag 0x1000) unless layer flag 0x08
+        // is set (0x427739-0x4277cb, 0x47d95e).
+        bool g10 = !(v.layer.flags & 0x80) && (v.layer.flags & 0x02);
+        bool g08 = !(v.layer.flags & (0x80 | 0x02)) && (v.layer.flags & 0x40);
+        bool old_shaken = (g10 && (shake_flags_ & 0x2000)) || (g08 && (shake_flags_ & 0x1000) && !(v.layer.flags & 0x08));
+        double old_x = shake_offset(now_, shake_start_, shake_ms_, shake_ax_, shake_period_, false);
+        double old_y = shake_offset(now_, shake_start_, shake_ms_, shake_ay_, shake_period_, false);
+        double ex = g10 ? exe_shake_.win_x : (g08 && !(v.layer.flags & 0x08)) ? exe_shake_.world_x : 0;
+        double ey = g10 ? exe_shake_.win_y : (g08 && !(v.layer.flags & 0x08)) ? exe_shake_.world_y : 0;
+        double sx = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ax, v.shake_period, true) + (old_shaken ? old_x : 0) + ex + v.sshake.ox;
+        double sy = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ay, v.shake_period, true) + (old_shaken ? old_y : 0) + ey + v.sshake.oy;
         double opacity = v.opacity.at(now_) * v.layer.pulse.at(now_ - v.pulse_start);
         draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle.at(now_), v.scale_x.at(now_),
                    v.scale_y.at(now_), false, true, &v, v.yaw.at(now_), v.pitch.at(now_));
@@ -2773,13 +3909,16 @@ static double shake_offset(int64_t now, int64_t start, int ms, int amp, int peri
 }
 
 void Game::draw_world(DrawList& list) {
-    double wx = shake_offset(now_, shake_start_, shake_ms_, shake_ax_, shake_period_, false);
-    double wy = shake_offset(now_, shake_start_, shake_ms_, shake_ay_, shake_period_, false);
+    double wx = shake_offset(now_, shake_start_, shake_ms_, shake_ax_, shake_period_, false) + exe_shake_.world_x;
+    double wy = shake_offset(now_, shake_start_, shake_ms_, shake_ay_, shake_period_, false) + exe_shake_.world_y;
     size_t first = list.items.size();
 
-    if (background_ && background_->image.valid())
+    if (background_ && background_->image.valid()) {
+        int bw = ScreenWidth, bh = ScreenHeight;
+        engine_.size_of(background_->image, bw, bh);
         draw_texture(list, {background_->image.archive, background_->image.file, false, background_->effect}, 0, 0,
-                     ScreenWidth, ScreenHeight, 1, DrawWorld);
+                     bw > 0 ? bw : ScreenWidth, bh > 0 ? bh : ScreenHeight, 1, DrawWorld);
+    }
     if (background_ && background_->patch.valid()) {
         int w, h;
         if (engine_.size_of(background_->patch, w, h))
@@ -2823,8 +3962,8 @@ void Game::draw_world(DrawList& list) {
             continue;
         }
         const LayerView& v = (e.kind == 0 ? stand_views_ : layer_views_).at(e.key);
-        double sx = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ax, v.shake_period, true);
-        double sy = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ay, v.shake_period, true);
+        double sx = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ax, v.shake_period, true) + v.sshake.ox;
+        double sy = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ay, v.shake_period, true) + v.sshake.oy;
         double opacity = v.opacity.at(now_) * v.layer.pulse.at(now_ - v.pulse_start);
         if (e.kind == 0)
             draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle.at(now_), 1, 1, false,
@@ -2835,23 +3974,23 @@ void Game::draw_world(DrawList& list) {
                        v.pitch.at(now_));
     }
 
-    // Zoom / 3D turn / offset of the whole picture (0x0b0, 0x0ff, 0x101, 0x105), before the curtain
-    // and the transition's frozen picture, which already carries the transform it was taken with.
+    // Scroll first (world surface drawn at +dx/+dy in both Aozora 0x4261b0 and Majikoi 0x47bf20),
+    // then zoom about (cx, cy), before the curtain and transition's frozen picture.
     double kx = view_.zoom_x.at(now_), ky = view_.zoom_y.at(now_);
     double dx = view_.dx.at(now_), dy = view_.dy.at(now_);
+    double cx = view_.cx.at(now_), cy = view_.cy.at(now_);
     if (kx != 1 || ky != 1 || dx != 0 || dy != 0) {
-        double cx = view_.cx, cy = view_.cy;
         for (size_t i = first; i < list.items.size(); ++i) {
             DrawItem& it = list.items[i];
-            it.x = static_cast<float>(cx + (it.x - cx) * kx + dx);
-            it.y = static_cast<float>(cy + (it.y - cy) * ky + dy);
+            it.x = static_cast<float>(cx + ((it.x + dx) - cx) * kx);
+            it.y = static_cast<float>(cy + ((it.y + dy) - cy) * ky);
             it.w = static_cast<float>(it.w * kx);
             it.h = static_cast<float>(it.h * ky);
-            it.ox = static_cast<float>(cx + (it.ox - cx) * kx + dx);
-            it.oy = static_cast<float>(cy + (it.oy - cy) * ky + dy);
+            it.ox = static_cast<float>(cx + ((it.ox + dx) - cx) * kx);
+            it.oy = static_cast<float>(cy + ((it.oy + dy) - cy) * ky);
             for (int c = 0; c < 4; ++c) {
-                it.quad[c * 2] = static_cast<float>(cx + (it.quad[c * 2] - cx) * kx + dx);
-                it.quad[c * 2 + 1] = static_cast<float>(cy + (it.quad[c * 2 + 1] - cy) * ky + dy);
+                it.quad[c * 2] = static_cast<float>(cx + ((it.quad[c * 2] + dx) - cx) * kx);
+                it.quad[c * 2 + 1] = static_cast<float>(cy + ((it.quad[c * 2 + 1] + dy) - cy) * ky);
             }
         }
     }
@@ -2860,8 +3999,8 @@ void Game::draw_world(DrawList& list) {
     // centre of the (zoomed) screen rectangle, yaw +0x2a0 and pitch +0x2bc; every sprite becomes
     // a quad (a quad's corners map exactly, both being projective).
     if (double yaw = view_.yaw.at(now_), pitch = view_.pitch.at(now_); yaw != 0 || pitch != 0) {
-        double sl = view_.cx + (0 - view_.cx) * kx + view_.dx.at(now_), sr = view_.cx + (ScreenWidth - view_.cx) * kx + view_.dx.at(now_);
-        double st = view_.cy + (0 - view_.cy) * ky + view_.dy.at(now_), sb = view_.cy + (ScreenHeight - view_.cy) * ky + view_.dy.at(now_);
+        double sl = cx + (0 - cx) * kx, sr = cx + (ScreenWidth - cx) * kx;
+        double st = cy + (0 - cy) * ky, sb = cy + (ScreenHeight - cy) * ky;
         double pcx = (sl + sr) / 2, pcy = (st + sb) / 2, d = 3 * std::max(sr - sl, sb - st) / 2;
         for (size_t i = first; i < list.items.size() && d > 0; ++i) {
             DrawItem& it = list.items[i];
@@ -2885,11 +4024,14 @@ void Game::draw_world(DrawList& list) {
         }
     }
 
-    // 0x0fc / 0x0f6: the picture so far drawn again with shifted copies (0x47cf3f) and swaying
-    // rows (0x47d3ff → surface +0xa0, 0x510260), computed by screen_blend.
+    // 0x0fc / 0x0f6 / 0x102: the picture so far drawn again with shifted copies (0x47cf3f), swaying
+    // rows (0x47d3ff → surface +0xa0, 0x510260) and trail feedback (0x47d728), via screen_blend.
     bool blurred = view_.blur_pattern <= 4 && static_cast<int>(view_.blur_strength.at(now_)) != 0 &&
                    static_cast<int>(view_.blur_distance.at(now_)) != 0 && static_cast<int>(view_.blur_copies.at(now_)) > 0;
-    if ((static_cast<int>(view_.wave_amp.at(now_)) > 0 || blurred) && list.items.size() > first) {
+    bool trailed = static_cast<int>(view_.trail_alpha.at(now_)) < 256;
+    if (!trailed) trail_frame_.clear();
+    if ((static_cast<int>(view_.wave_amp.at(now_)) > 0 || static_cast<int>(view_.vwave_amp.at(now_)) > 0 || blurred || trailed) &&
+        list.items.size() > first) {
         DrawItem begin{};
         begin.kind = static_cast<int32_t>(DrawKind::GroupBegin);
         begin.texture = 0x3E000000 | static_cast<int32_t>(view_.wave_frame & 0xFFFFFF); // a new picture each frame
@@ -2899,7 +4041,27 @@ void Game::draw_world(DrawList& list) {
         list.items.insert(list.items.begin() + static_cast<std::ptrdiff_t>(first), begin);
         list.add(DrawKind::GroupEnd).flags = DrawWorld;
     }
-    // 0x0f2 whitens the composed picture (0x20: white at the value over it), before the curtain.
+    // 0x0f1 (darken), 0x0f2 (white), 0x0f3 (multiply tint), 0x0f4 (add tint), Parfait 0x01c effects.
+    draw_parfait_effects(list);
+    if (double d = std::clamp(view_.darken.at(now_), 0.0, 1.0); d < 1.0)
+        fill(list, 0, 0, ScreenWidth, ScreenHeight, static_cast<uint32_t>((1.0 - d) * 255 + 0.5) << 24, DrawWorld);
+    if (double mr = view_.mul_r.at(now_), mg = view_.mul_g.at(now_), mb = view_.mul_b.at(now_);
+        mr < 254.5 || mg < 254.5 || mb < 254.5) {
+        int r = std::clamp(static_cast<int>(mr + 0.5), 0, 255);
+        int g = std::clamp(static_cast<int>(mg + 0.5), 0, 255);
+        int b = std::clamp(static_cast<int>(mb + 0.5), 0, 255);
+        int avg = (r + g + b) / 3;
+        uint32_t a = static_cast<uint32_t>(std::clamp(255 - avg, 0, 255));
+        fill(list, 0, 0, ScreenWidth, ScreenHeight, (a << 24) | (r << 16) | (g << 8) | b, DrawWorld);
+    }
+    if (double ar = view_.add_r.at(now_), ag = view_.add_g.at(now_), ab = view_.add_b.at(now_);
+        ar > 0.5 || ag > 0.5 || ab > 0.5) {
+        int r = std::clamp(static_cast<int>(ar + 0.5), 0, 255);
+        int g = std::clamp(static_cast<int>(ag + 0.5), 0, 255);
+        int b = std::clamp(static_cast<int>(ab + 0.5), 0, 255);
+        uint32_t a = static_cast<uint32_t>(std::max({r, g, b}));
+        fill(list, 0, 0, ScreenWidth, ScreenHeight, (a << 24) | (r << 16) | (g << 8) | b, DrawWorld);
+    }
     if (double w = std::clamp(view_.white.at(now_), 0.0, 1.0); w > 0)
         fill(list, 0, 0, ScreenWidth, ScreenHeight, (static_cast<uint32_t>(w * 255 + 0.5) << 24) | 0xFFFFFFu, DrawWorld);
     if (curtain_) fill(list, 0, 0, ScreenWidth, ScreenHeight, 0xFF000000u | curtain_color_, DrawWorld);
@@ -2938,7 +4100,21 @@ void Game::draw_world(DrawList& list) {
         }
 }
 
+// The message window and its name are group 0x10 objects (CNameWindow +0x94 = 0x10, 0x45f140),
+// moved by the screen shake's second offset (0x57eed0 / 0x57eecc, flag 0x2000; 0x47dd7b).
 void Game::draw_message(DrawList& list) {
+    size_t first = list.items.size();
+    draw_message_items(list);
+    float dx = static_cast<float>(exe_shake_.win_x), dy = static_cast<float>(exe_shake_.win_y);
+    if (dx == 0 && dy == 0) return;
+    for (size_t i = first; i < list.items.size(); ++i) {
+        list.items[i].x += dx, list.items[i].y += dy;
+        list.items[i].ox += dx, list.items[i].oy += dy;
+        for (int c = 0; c < 4; ++c) list.items[i].quad[c * 2] += dx, list.items[i].quad[c * 2 + 1] += dy;
+    }
+}
+
+void Game::draw_message_items(DrawList& list) {
     const SceneState& scene = engine_.scene();
     if (window_hidden_ || backlog_open_) return;
 
@@ -2952,14 +4128,27 @@ void Game::draw_message(DrawList& list) {
     // only fades its frame.
     double frame_alpha = window_fade_.at(now_) * settings_.window_opacity;
     bool window = scene.window_visible;
-    if (!window && !window_fade_.done(now_)) draw_frame(list, simple ? 1 : 0, wx, wy, frame_alpha);
+    bool is_aozora = profile().generation == Generation::Aozora || profile().generation == Generation::Parfait;
+    auto draw_msg_frame = [&](double alpha) {
+        if (!is_aozora) {
+            draw_frame(list, simple ? 1 : 0, wx, wy, alpha);
+        } else {
+            int f = spm_frame("MessageWindow.ani", simple ? 1 : 0);
+            if (f < 0 && simple) f = 1; // Parfait MessageWindow.ani keeps frame 0/1 under a single animation
+            if (f >= 0) draw_spm(list, "MessageWindow.ani", f, wx, wy, alpha);
+            else if (AssetRef mb = engine_.find("MessageBox.png", {"System"}); mb.valid()) {
+                int mw = 0, mh = 0;
+                if (engine_.size_of(mb, mw, mh)) draw_texture(list, {mb.archive, mb.file, false, {}}, wx, wy, mw, mh, alpha);
+            }
+        }
+    };
+    if (!window && !window_fade_.done(now_)) draw_msg_frame(frame_alpha);
     const MessageText& m = scene.message;
     if (!window && m.text.empty()) return;
     // The text box: the window + columns 119 / 120, 121 wide (0x43a5d8); a message shown with no
     // window open has its text alone, made at (20, 200), 760 wide, then moved to y 280 less half
-    // its surface's height, so centred on 280 (0x43ab88, 0x43ac39; once in マジこい！, ACT_A_OP
-    // line 23548, without its name, face or icons). The surface's height is taken as the text's
-    // extent.
+    // its surface's height (0x43ab88, 0x43ac39; surface height at 0x46b16f: extent + row_inset +
+    // shadow + 2 × outline + 16; once in マジこい！, ACT_A_OP line 23548).
     double box_x = window ? wx + l.text_x : 20, box_y = window ? wy + l.text_y : 200;
     if (!window) {
         TextStyle s;
@@ -2967,43 +4156,104 @@ void Game::draw_message(DrawList& list) {
         s.char_width = l.font_width + l.font_spacing;
         s.font_size = l.font_height;
         s.row_pitch = l.font_height + l.line_gap;
+        s.kinsoku = l.kinsoku, s.hang_indent = l.hang_indent;
         double bottom = 0;
         for (const auto& run : layout_text(m.text, m.sizes, s)) bottom = std::max(bottom, run.y + run.h);
-        box_y = 280 - std::trunc(bottom / 2);
+        int outline_px = std::clamp(settings_.option(144), 0, 2);
+        int shadow_px = std::clamp(settings_.option(147), 0, 2);
+        int surface_h = static_cast<int>(bottom) + l.row_inset + shadow_px + 2 * outline_px + 16;
+        box_y = 280 - surface_h / 2;
     }
     // The first row's top (box + column 122), and the glyphs inside their cell.
     double row_top = box_y + l.row_inset;
     double text_x = box_x, text_y = row_top + GlyphTop;
+    bool has_face = false;
     if (window) {
-        draw_frame(list, simple ? 1 : 0, wx, wy, frame_alpha);
+        draw_msg_frame(frame_alpha);
         AssetRef face = engine_.face();
         int fw, fh;
-        if (face.valid() && engine_.size_of(face, fw, fh))
+        if (face.valid() && engine_.size_of(face, fw, fh)) {
+            has_face = true;
             draw_texture(list, {face.archive, face.file, false, {}}, wx + l.face_x, wy + l.face_y, fw, fh);
+        }
     }
 
     TextStyle style;
     style.max_row_width = window ? l.text_width : 760;
     style.char_width = l.font_width + l.font_spacing;
+    style.font_size = l.font_height;
     style.row_pitch = l.font_height + l.line_gap;
+    style.kinsoku = l.kinsoku, style.hang_indent = l.hang_indent; // message types 1 / 2
+    apply_text_gradient(style, char_font_colour(scene.speaker_char));
     if (!m.text.empty() && settings_.option(Settings::UnderlineRow) == 0) {
         // MessageLine (Interface frame 2, column 116) 2 below the row's glyphs, i.e. the cell's
         // bottom + 2 (0x43a242 → 0x46c660, 0x46c81f).
         int rows = text_rows(m.text, m.sizes, style);
         for (int r = 0; r < rows; ++r) draw_frame(list, 2, text_x, row_top + l.font_height + 2 + r * style.row_pitch);
     }
-    if (window && !scene.speaker.empty() && !simple) draw_text(list, scene.speaker, style, wx + SpeakerDX, wy + SpeakerDY);
+    // Speaker name (CNameWindow 0x45f140 / 0x45f270 / 0x43a864-0x43aa6f): shown when the message
+    // window is open, the speaker is non-empty, and not hidden by the simple CG window (0x45f28e).
+    // Window at System.dat 140/141 (with face) or 142/143 (no face), frame column 138 (-1: none);
+    // text (type 4 → size group 7: columns 452-455, wrapped in columns 34/35) at window + 146/147
+    // or 148/149 (centred when column 144/145 is set), in the character's FontColor (0x43aa17).
+    if (window && !scene.speaker.empty() && !simple) {
+        const GameProfile& p = profile();
+        if (is_aozora) {
+            int nf = spm_frame("NameWindow.ani", 0);
+            if (nf >= 0) draw_spm(list, "NameWindow.ani", nf, l.name_x, l.name_y, frame_alpha);
+            TextStyle ns;
+            ns.char_width = l.font_width + l.font_spacing;
+            ns.font_size = l.font_height;
+            ns.row_pitch = l.font_height;
+            ns.max_row_width = l.text_width;
+            apply_text_gradient(ns, char_font_colour(scene.speaker_char));
+            int bytes = 0;
+            for (char32_t ch : utf8_to_utf32(scene.speaker)) bytes += ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F) ? 1 : 2;
+            double nx = l.name_x + l.name_text_x - (bytes * l.font_width) / 4.0;
+            double ny = l.name_y + l.name_text_y - ns.font_size / 2.0;
+            draw_text(list, scene.speaker, ns, nx, ny + GlyphTop);
+        } else {
+        double nw_x = p.number(has_face ? 140 : 142, 140), nw_y = p.number(has_face ? 141 : 143, 410);
+        if (int nf = p.number(138, -1); nf >= 0) draw_frame(list, interface_frame(nf), nw_x, nw_y, frame_alpha);
+        std::string name_text = p.text(34, "") + scene.speaker + p.text(35, "");
+        TextStyle ns;
+        ns.char_width = p.number(452, 22) + p.number(454, 0);
+        ns.font_size = p.number(453, 30);
+        ns.row_pitch = ns.font_size + p.number(455, 0);
+        ns.max_row_width = l.text_width;
+        apply_text_gradient(ns, char_font_colour(scene.speaker_char));
+        double nx = nw_x + p.number(has_face ? 146 : 148, 46);
+        double ny = nw_y + p.number(has_face ? 147 : 149, 26);
+        if (p.number(has_face ? 144 : 145, 0) != 0) {
+            int bytes = 0;
+            for (char32_t ch : utf8_to_utf32(name_text)) bytes += ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F) ? 1 : 2;
+            nx -= (bytes * p.number(452, 22)) / 4;
+            ny -= ns.font_size / 2;
+        }
+        draw_text(list, name_text, ns, nx, ny + GlyphTop);
+        }
+    }
     int visible = typing_ ? shown_chars_ : static_cast<int>(m.text.size());
-    draw_text(list, m.text, m.sizes, style, text_x, text_y, visible);
+    if (!m.hidden) {
+        style.centered = m.centered;
+        if (m.outline_override >= 0) style.outline = m.outline_override;
+        draw_text(list, m.text, m.sizes, style, text_x, text_y, visible, 1, 0, m.rubies.empty() ? nullptr : &m.rubies);
+    }
     if (!window) return;
 
     // The click-wait icon (0x45efe0) at the window + columns 126 / 127 with its own alpha; the read
     // mark on a line read before at the window + 129 / 130 with the window's opacity (+0x90).
     // The @p ENTER mark (column 125) is not drawn: マジこい！ has no @p.
     bool read = scene.message_was_read;
-    if (wait_icon_.alpha > 0)
-        draw_interface_anim(list, read ? l.wait_anim_read : l.wait_anim, wait_icon_.ticks[read ? 1 : 0],
-                            wx + l.wait_anim_x, wy + l.wait_anim_y, wait_icon_.alpha / 256.0);
+    if (wait_icon_.alpha > 0) {
+        if (is_aozora) {
+            int wf = spm_frame("MessageIcon.ani", read ? 1 : 0, wait_icon_.ticks[read ? 1 : 0]);
+            if (wf >= 0) draw_spm(list, "MessageIcon.ani", wf, wx + l.wait_anim_x, wy + l.wait_anim_y, wait_icon_.alpha / 256.0);
+        } else {
+            draw_interface_anim(list, read ? l.wait_anim_read : l.wait_anim, wait_icon_.ticks[read ? 1 : 0],
+                                wx + l.wait_anim_x, wy + l.wait_anim_y, wait_icon_.alpha / 256.0);
+        }
+    }
     if (read) draw_interface_anim(list, l.read_mark_anim, 0, wx + l.wait_icon_x, wy + l.wait_icon_y, settings_.window_opacity);
 
     // Auto / skip mode bar (see mode_bar): the bar, its pin and close buttons, and the speed
@@ -3026,12 +4276,171 @@ void Game::draw_message(DrawList& list) {
         draw_frame(list, slider["On"].as_int(-1), b.x + slider["X"].as_double() + std::clamp(speed, 0.0, 1.0) * slider["Width"].as_double(),
                    b.y + slider["Y"].as_double(), c);
     }
-    if (control_slide_ > 0) draw_bar(list, control_bar_x(), 52, control_buttons(), bar_hover_, static_cast<double>(control_slide_) / BarFrames());
+    if (control_slide_ > 0) draw_bar(list, control_bar_x(), 52, active_control_buttons(), bar_hover_, static_cast<double>(control_slide_) / BarFrames());
+}
+
+int Game::virtual_frame_for(const std::string& file, int frame, const std::string& mask_file, bool keyed) {
+    VirtualFrameKey key{file, frame, mask_file, keyed};
+    if (auto it = virtual_frame_ids_.find(key); it != virtual_frame_ids_.end()) return it->second;
+
+    std::vector<Engine::Piece> pieces;
+    if (frame >= 0) {
+        pieces = spm_pieces(file, frame);
+    } else {
+        AssetRef ref = engine_.find(file, {"System", "Visual", "Bg"});
+        int w = 0, h = 0;
+        if (ref.valid() && engine_.size_of(ref, w, h) && w > 0 && h > 0) {
+            Engine::Piece p;
+            p.ref = ref;
+            p.sx = 0; p.sy = 0; p.sw = w; p.sh = h;
+            p.dx = 0; p.dy = 0; p.dw = w; p.dh = h;
+            if (!mask_file.empty()) p.mask = engine_.find(mask_file, {"System", "Visual", "Bg"});
+            p.keyed = keyed && !p.mask.valid();
+            pieces.push_back(std::move(p));
+        }
+    }
+    if (pieces.empty()) return -1;
+    int id = next_virtual_frame_++;
+    virtual_frame_ids_[key] = id;
+    frame_pieces_[id] = std::move(pieces);
+    return id;
+}
+
+int Game::resolve_legacy_interface(int anim, int64_t ticks) {
+    if (profile().generation == Generation::Majikoi) return -1;
+    const auto& p = profile();
+    const auto& l = p.layout;
+
+    // Choices (SelectMenu.ani: 0..2 normal box L/M/R, 3..5 hover glow L/M/R)
+    for (int k = 0; k < 6; ++k) {
+        if (anim == p.number(245 + k, 80 + k))
+            return virtual_frame_for("SelectMenu.ani", k);
+    }
+
+    // TitleBar banners (Save, Load, Config, CG, Music, Replay, Event)
+    for (int k = 0; k < 7; ++k) {
+        if (anim == p.number(237 + k, 72 + k))
+            return virtual_frame_for("TitleBar.ani", k);
+    }
+
+    // ScrollBar (Aozora: 0..2 track, 3..5 thumb T/M/B, 6..7 arrows; Parfait: 0 track, 1..3 thumb T/M/B, 4..5 arrows)
+    if (const SpmFile* sb = engine_.load_spm("ScrollBar.ani"); sb && !sb->frames.empty()) {
+        bool aoz = sb->frames.size() >= 8;
+        if (anim == p.number(180, 26)) return virtual_frame_for("ScrollBar.ani", aoz ? 1 : 0);
+        if (anim == p.number(181, 27)) return virtual_frame_for("ScrollBar.ani", aoz ? 3 : 1);
+        if (anim == p.number(182, 28)) return virtual_frame_for("ScrollBar.ani", aoz ? 4 : 2);
+        if (anim == p.number(183, 29)) return virtual_frame_for("ScrollBar.ani", aoz ? 5 : 3);
+        if (anim == p.number(184, 30)) return virtual_frame_for("ScrollBar.ani", aoz ? 6 : 4);
+        if (anim == p.number(185, 31)) return virtual_frame_for("ScrollBar.ani", aoz ? 7 : 5);
+    }
+
+    // Backlog box & voice button (BackLog.ani)
+    if (const SpmFile* bl = engine_.load_spm("BackLog.ani"); bl && bl->frames.size() >= 11) {
+        bool is_parfait = profile().generation == Generation::Parfait;
+        if (anim == l.backlog_top_anim || anim == l.backlog_cursor_top_anim)
+            return virtual_frame_for("BackLog.ani", 0);
+        if (anim == l.backlog_middle_anim || anim == l.backlog_cursor_middle_anim)
+            return virtual_frame_for("BackLog.ani", is_parfait ? 6 : 1);
+        if (anim == l.backlog_bottom_anim || anim == l.backlog_cursor_bottom_anim)
+            return virtual_frame_for("BackLog.ani", is_parfait ? 1 : 2);
+        if (anim == l.backlog_voice_anim) {
+            int f = spm_frame("BackLog.ani", is_parfait ? 1 : 3, ticks);
+            return virtual_frame_for("BackLog.ani", f >= 0 ? f : (is_parfait ? 7 : 3));
+        }
+    }
+
+    // Save/Load slot panels (Aozora SaveMenu.ani 0/1; Parfait SaveMenu.bmp + -msk.fil)
+    if (anim == p.number(203, 42) || anim == p.number(204, 43)) {
+        bool prot = anim == p.number(204, 43);
+        int f = virtual_frame_for("SaveMenu.ani", prot ? 1 : 0);
+        if (f >= 0) return f;
+        return virtual_frame_for("SaveMenu.bmp", -1, "SaveMenu-msk.fil");
+    }
+
+    // Save/Load slot numbers (SaveMenuNo.ani 0..9 / 10..19)
+    for (int d = 0; d < 10; ++d) {
+        if (anim == p.number(205 + d, 44 + d)) return virtual_frame_for("SaveMenuNo.ani", d);
+        if (anim == p.number(215 + d, 54 + d)) return virtual_frame_for("SaveMenuNo.ani", 10 + d);
+    }
+
+    // AUTO label (SaveMenuNo.ani frame 20), NEW icon (NewIcon.ani frame 0) & NoData
+    if (anim == p.number(225, 64)) return virtual_frame_for("SaveMenuNo.ani", 20);
+    if (anim == p.number(227, 66)) return virtual_frame_for("NewIcon.ani", 0);
+    if (anim == p.number(228, 67)) return virtual_frame_for("NoData.bmp", -1);
+
+    // HelpChip 9-slice popup box (HelpChip.ani 0..8)
+    for (int k = 0; k < 9; ++k) {
+        if (anim == p.number(251 + k, 86 + k))
+            return virtual_frame_for("HelpChip.ani", k);
+    }
+
+    // TabBar (Save/Load = frame 1, Config = frame 0)
+    if (anim == p.number(201, 37)) return virtual_frame_for("TabBar.ani", 1);
+    if (anim == p.number(202, 38)) return virtual_frame_for("TabBar.ani", 0);
+
+    // SaveBar, ControlBar & SystemBar backgrounds
+    if (anim == p.number(188, 33)) {
+        int f = virtual_frame_for("SaveBar.png", -1);
+        return f >= 0 ? f : virtual_frame_for("SaveBar.bmp", -1, "SaveBar-msk.fil");
+    }
+    if (anim == 52) {
+        int f = virtual_frame_for("ControlBar.png", -1);
+        return f >= 0 ? f : virtual_frame_for("ControlBar.bmp", -1, "ControlBar-msk.fil");
+    }
+    if (anim == 54) {
+        int f = virtual_frame_for("SystemBar.png", -1);
+        return f >= 0 ? f : virtual_frame_for("SystemBar.bmp", -1, "SystemBar-msk.fil");
+    }
+
+    // ConfirmWindow (Parfait CheckWindow1..4.bmp + -msk.fil; Aozora CheckWindow01..06.png)
+    for (int t = 0; t < 9; ++t) {
+        if (anim == p.number(154 + t, 9 + t)) {
+            if (profile().generation == Generation::Parfait) {
+                int idx = (t == 0) ? 1 : (t == 1) ? 2 : (t <= 3) ? 3 : 4;
+                char bmp[32], msk[32];
+                snprintf(bmp, sizeof(bmp), "CheckWindow%d.bmp", idx);
+                snprintf(msk, sizeof(msk), "CheckWindow%d-msk.fil", idx);
+                return virtual_frame_for(bmp, -1, msk);
+            } else {
+                int idx = std::clamp(t + 1, 1, 6);
+                char png[32];
+                snprintf(png, sizeof(png), "CheckWindow%02d.png", idx);
+                return virtual_frame_for(png, -1);
+            }
+        }
+    }
+
+    // ConfigMenu page backgrounds (Aozora ConfigMenu01..04.png; Parfait single tall ConfigMenu.bmp on page 0)
+    for (int page = 0; page < 4; ++page) {
+        if (anim == p.number(233 + page, 68 + page)) {
+            char png[32];
+            snprintf(png, sizeof(png), "ConfigMenu%02d.png", page + 1);
+            int f = virtual_frame_for(png, -1);
+            if (f >= 0) return f;
+            return page == 0 ? virtual_frame_for("ConfigMenu.bmp", -1) : -1;
+        }
+    }
+
+    // Extras mode item boxes: CG (231), Replay (233), Music (235), Event (236)
+    if (anim == p.number(268, 231) || anim == p.number(270, 233)) {
+        int f = virtual_frame_for("ExtraModeCGThumbnail.png", -1);
+        return f >= 0 ? f : virtual_frame_for("ExtraModeCGThumbnail.bmp", -1);
+    }
+    if (anim == p.number(272, 235)) {
+        int f = virtual_frame_for("ExtraModeBGMThumbnail.png", -1);
+        return f >= 0 ? f : virtual_frame_for("ExtraModeBGMThumbnail.bmp", -1, "ExtraModeBGMThumbnail-msk.fil");
+    }
+    if (anim == p.number(273, 236)) {
+        return virtual_frame_for("ExtraModeEventThumbnail.png", -1);
+    }
+
+    return -1;
 }
 
 int Game::interface_frame(int anim, int64_t ticks) {
     const SpmAnimation* a = engine_.spm_animation(InterfaceSpm, anim);
-    return a ? a->frame_at(ticks, true) : -1;
+    if (a) return a->frame_at(ticks, true);
+    return resolve_legacy_interface(anim, ticks);
 }
 
 void Game::draw_frame_clipped(DrawList& list, int frame, double x, double y, double clip_top, double clip_bottom,
@@ -3041,7 +4450,7 @@ void Game::draw_frame_clipped(DrawList& list, int frame, double x, double y, dou
         if (y1 <= y0 || p.dh <= 0) continue;
         double scale = p.sh / p.dh;
         DrawItem& item = list.add(DrawKind::Sprite);
-        item.texture = texture({p.ref.archive, p.ref.file, false, p.effect});
+        item.texture = texture({p.ref.archive, p.ref.file, p.keyed, p.effect, p.mask.archive, p.mask.file});
         item.sx = static_cast<float>(p.sx); item.sy = static_cast<float>(p.sy + (y0 - top) * scale);
         item.sw = static_cast<float>(p.sw); item.sh = static_cast<float>((y1 - y0) * scale);
         item.x = static_cast<float>(x + p.dx); item.y = static_cast<float>(y0);
@@ -3065,19 +4474,23 @@ void Game::draw_backlog_box(DrawList& list, int top, int middle, int bottom, dou
     draw_frame(list, bottom, 0, to, opacity);
 }
 
-// The system-screen backdrop (0x45ed10): the colour of columns 19-21, then Interlace.png, each at
-// its column's alpha × the counter (0x41e050: alpha × pos / frames).
+// The system-screen backdrop (0x45ed10): colour from sliders 86-88 ([0x632acc-0x632ad4], default
+// System.dat columns 19-21), then Interlace.png, each at sliders 90-91 ([0x632ad8-0x632adc],
+// default columns 22-23) × 8 × the counter (0x41e050: alpha × pos / frames).
 void Game::draw_backdrop(DrawList& list) {
     if (backdrop_ <= 0) return;
-    const GameProfile::Layout& l = layout();
     int back = backdrop_frames();
-    auto channel = [](int v) { return static_cast<uint32_t>(std::clamp(v * 16, 0, 255)); };
-    int fill_alpha = l.back_alpha * 8 * backdrop_ / back;
+    auto rgb = [&](int row) {
+        int v = static_cast<int>(std::lround(settings_.slider(row) * 16));
+        return static_cast<uint32_t>(std::clamp(v * 16, 0, 255));
+    };
+    int back_alpha = static_cast<int>(std::lround(settings_.slider(90) * 32));
+    int interlace_alpha_cfg = static_cast<int>(std::lround(settings_.slider(91) * 32));
+    int fill_alpha = back_alpha * 8 * backdrop_ / back;
     if (fill_alpha > 0)
         fill(list, 0, 0, ScreenWidth, ScreenHeight,
-             static_cast<uint32_t>(std::min(fill_alpha, 255)) << 24 | channel(l.back_red) << 16 |
-                 channel(l.back_green) << 8 | channel(l.back_blue));
-    int interlace_alpha = l.interlace_alpha * 8 * backdrop_ / back;
+             static_cast<uint32_t>(std::min(fill_alpha, 255)) << 24 | rgb(86) << 16 | rgb(87) << 8 | rgb(88));
+    int interlace_alpha = interlace_alpha_cfg * 8 * backdrop_ / back;
     if (AssetRef il = engine_.find("Interlace.png", {"System"}); il.valid() && interlace_alpha > 0)
         draw_texture(list, {il.archive, il.file, false, {}}, 0, 0, ScreenWidth, ScreenHeight, interlace_alpha / 256.0);
 }
@@ -3141,6 +4554,8 @@ void Game::draw_overlay(DrawList& list) {
         draw_text(list, help_text_, s, x + 7, y + 4);
     }
     draw_info(list);
+    draw_bgm_toast(list);
+    draw_day_window(list);
     if (!status_text_.empty() && now_ < status_until_) {
         TextStyle s;
         s.font_size = 12;
@@ -3253,9 +4668,21 @@ const DrawList& Game::draw() {
         draw_overlay(list_);
         return list_;
     }
+    if (panic_mode_) {
+        std::string bmp = profile().text(7, "PanicMode.bmp");
+        AssetRef ref = engine_.find(bmp, {"System"});
+        if (!ref.valid()) ref = engine_.find("Fake.bmp", {"System"}); // Parfait Re-order (0x411810)
+        if (ref.valid()) {
+            draw_texture(list_, {ref.archive, ref.file, false, {}}, 0, 0, ScreenWidth, ScreenHeight, 1.0);
+        } else {
+            fill(list_, 0, 0, ScreenWidth, ScreenHeight, 0xFFFFFFFF);
+        }
+        return list_;
+    }
     if (waiting_ == WaitKind::Movie) {
         draw_movie(list_);
         draw_overlay(list_);
+        draw_cursor(list_);
         return list_;
     }
     draw_world(list_);
@@ -3270,6 +4697,7 @@ const DrawList& Game::draw() {
     if (screen_) screen_->draw(list_);
     draw_confirm(list_);
     draw_overlay(list_);
+    draw_cursor(list_);
     return list_;
 }
 
@@ -3290,6 +4718,10 @@ void Game::request(Json event) {
         audio_.stop_all();
     } else if (op == "setvolume") {
         audio_.set_volume(channel, static_cast<float>(e["Volume"].as_double(1)), fade);
+    } else if (op == "pause") {
+        audio_.set_paused(channel, true);
+    } else if (op == "resume") {
+        audio_.set_paused(channel, false);
     } else if (op == "master") {
         audio_.set_master(static_cast<float>(e["Volume"].as_double(1)));
     } else {

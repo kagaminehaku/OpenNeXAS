@@ -27,20 +27,20 @@ before the sweep. Nothing is written into the game folder. The tools are describ
 7. **The sweep** (`tests/sweep.ps1`): every scene run to its end.
 8. **The docs**, once it plays through: compatibility.md, builtins.tsv, engine-notes.md.
 
-Steps 6 and 7 run only for a generation that plays (today: Majikoi).
+Steps 6 and 7 run for all playable generations (Parfait, Aozora, Majikoi). See
+[nexas-generations.md](nexas-generations.md) for the full cross-generation decompile reference.
 
 ## Generations
 
 NeXAS changed its data formats and its builtin numbering over the years. The player reads the
 generation from the folder before anything runs (`GameProfile::detect`, `src/profile.cpp`) and
-opens only a generation it plays; for the others the welcome screen says which generation it is
-and what is not read yet.
+supports all three generations below:
 
 | Generation | First met in | How it is told apart | Tables | Sprites | Script | Plays |
 |---|---|---|---|---|---|---|
-| Parfait | Parfait (2005, exe built 2005-03-14) | Table.pac with `VisualInfo.dat`, no System.dat | `*Info.dat`, fixed-size records | none (.bmp, .wav) | VM as Majikoi; ~115 builtins, message = 0x04d | no |
-| Aozora | この青空に約束を― (2006, exe 2006-03-13) | System.dat of 0x80-byte string cells (exe, id, title…) | fixed-size records, no header | .ani | VM as Majikoi; ~240 builtins, message = 0x0a4 | no |
-| Majikoi | マジこい！ (2009, exe 2009-08-12) | System.dat is a one-row column table | column header (`DatTable`) | .spm | 60 opcodes, 405 builtins, message = 0x159 | yes |
+| Parfait | Parfait Re-order (2005, exe built 2005-03-14 / 2005-12) | Table.pac with `VisualInfo.dat`, no System.dat | `*Info.dat`, fixed-size records | `.ani` + `.bmp`/`.fil` (edge-only AA & color-key) | 25 opcodes, 115 builtins (`0x000..0x072`), message = `0x04d` | yes |
+| Aozora | この青空に約束を― (2006, exe 2006-03-13) | System.dat of 0x80-byte string cells (exe, id, title…) | fixed-size records, no header | `.ani` + `.bmp`/`.png`/`.fil` (full-alpha) | 41 opcodes, 199 builtins (`0x000..0x0cd`), message = `0x0a4` | yes |
+| Majikoi | マジこい！ (2009, exe 2009-08-12) | System.dat is a one-row 498-column table | column header (`DatTable`) | `.spm` + `.png`/`.bmp` | 60 opcodes, 405 builtins (`0x000..0x194`), message = `0x159` | yes |
 
 What the three share: the .pac archives (all entries of all three read), and the script
 container and its 60 opcodes (`opcheck` finds no unknown opcode in any of them). What differs: the

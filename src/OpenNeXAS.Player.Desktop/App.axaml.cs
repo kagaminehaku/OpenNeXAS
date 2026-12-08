@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using OpenNeXAS.Player.Desktop.Views;
+using OpenNeXAS.Player.UI;
 
 namespace OpenNeXAS.Player.Desktop;
 
@@ -10,6 +11,10 @@ public partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
+        var settings = PlayerUiSettings.Load();
+        UiStrings.Apply(settings.Language);
+        Styles.Add(PlayerTheme.Fluent());
+        PlayerTheme.Apply(this, settings.Theme);
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -19,7 +24,7 @@ public partial class App : Application
             var window = new MainWindow();
             desktop.MainWindow = window;
 
-            // Optional: OpenNeXAS.Player.Desktop.exe "<game folder>" [--load <slot> | --start <file> <function>]
+            // Optional: OpenNeXAS.exe "<game folder>" [--load <slot> | --start <file> <function>]
             // opens it on start (and loads a save, or starts a script function: for tests)
             if (desktop.Args is [var gamePath, ..] && Directory.Exists(gamePath))
             {

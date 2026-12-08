@@ -1,21 +1,22 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using OpenNeXAS.Interop;
 using OpenNeXAS.Player.Audio;
+using OpenNeXAS.Player.UI;
 
 namespace OpenNeXAS.Player.Views;
 
 /// <summary>
-/// The frontend shell around the C++ player (nexas_game_*): each frame it steps the game, redraws
-/// the canvas from the game's draw list, carries out the game's requests (cursor, window,
-/// thumbnails), sends the game's sound to the platform's audio output and forwards pointer, wheel
-/// and key input. All game logic, layout, animation and sound decoding and mixing live in nexas_core.
+/// Frontend shell around the C++ player (nexas_game_*): hosts the OpenNeXAS Library/Settings home
+/// screen and switches cleanly to the full-window 800x600 game canvas when a game is launched.
+/// All game logic, layout, animation and sound decoding/mixing live in nexas_core.
 /// </summary>
 public partial class MainView : UserControl
 {
@@ -27,19 +28,35 @@ public partial class MainView : UserControl
     /// <summary>Asks the platform head to switch between full screen and a window.</summary>
     public event Action<bool>? FullScreenRequested;
 
-    public double MenuHeight => MainMenu.Bounds.Height;
+    /// <summary>Notifies the platform head when the window title should change.</summary>
+    public event Action<string>? TitleChanged;
+
+    /// <summary>Notifies the platform head when entering (true) or leaving (false) gameplay.</summary>
+    public event Action<bool>? GameActiveChanged;
+
+    public bool IsPlaying => _game != null;
 
     private readonly GameAudio _audio = new();
     private IDisposable? _audioOutput;
     private NativeGame? _game;
     private string _gamePath = "";
+    private string _defaultTitle = "OpenNeXAS";
+    private DateTime _sessionStart;
     private TimeSpan? _lastFrame;
     private bool _attached;
+    private bool _isFullscreen;
+    private bool _showFps;
+    private int _fpsFrames;
+    private double _fpsElapsedMs;
     private readonly Dictionary<int, Cursor?> _cursors = new();
+    private LibraryView _library = null!;
 
     public MainView()
     {
         InitializeComponent();
+        BuildLibrary();
+        ApplyUiSettings();
+
         Canvas.PointerPressed += (_, e) => Pointer(e, 1, Button(e.GetCurrentPoint(Canvas).Properties.PointerUpdateKind));
         Canvas.PointerReleased += (_, e) => Pointer(e, 2, Button(e.InitialPressMouseButton));
         Canvas.PointerMoved += (_, e) => Pointer(e, 0, 0);
@@ -48,6 +65,46 @@ public partial class MainView : UserControl
             _game?.Wheel(e.Delta.Y);
             e.Handled = true;
         };
+    }
+
+    private void BuildLibrary(SettingsPage? openSettings = null)
+    {
+        _library = new LibraryView();
+        _library.Play += OpenGame;
+        _library.AddRequested += () => _ = AddGameFolderAsync();
+        _library.SettingsChanged += ApplyUiSettings;
+        _library.LanguageChanged += () => BuildLibrary(SettingsPage.Appearance);
+        LibraryHost.Children.Clear();
+        LibraryHost.Children.Add(_library);
+        _library.Refresh(_gamePath.Length > 0 ? _gamePath : null);
+        if (openSettings is { } page)
+            _library.OpenSettings(page);
+    }
+
+    public void RefreshLibrary(string? selectFolder = null) => _library.Refresh(selectFolder);
+
+    public void SetFullscreenState(bool fullscreen) => _isFullscreen = fullscreen;
+
+    public void ApplyUiSettings()
+    {
+        var s = PlayerUiSettings.Load();
+        GameBox.Stretch = s.StretchFill ? Stretch.Fill : Stretch.Uniform;
+        RenderOptions.SetBitmapInterpolationMode(
+            Canvas,
+            s.CrispPixels ? BitmapInterpolationMode.None : BitmapInterpolationMode.HighQuality);
+        _showFps = s.ShowFps;
+        FpsBadge.IsVisible = _showFps && _game != null;
+    }
+
+    /// <summary>
+    /// Called by the window's Closing handler: if a game is currently running, returns cleanly
+    /// to the Library (cancelling window close); if already on the Library, allows the app to exit.
+    /// </summary>
+    public bool AllowClose()
+    {
+        if (_game == null) return true;
+        CloseGame();
+        return false;
     }
 
     private static int Button(PointerUpdateKind kind) => kind switch
@@ -82,7 +139,6 @@ public partial class MainView : UserControl
             top.KeyUp += OnKeyUp;
             top.RequestAnimationFrame(Frame);
         }
-        Focus();
         try
         {
             _audioOutput ??= AudioOutputFactory?.Invoke(_audio);
@@ -101,13 +157,9 @@ public partial class MainView : UserControl
             top.KeyDown -= OnKeyDown;
             top.KeyUp -= OnKeyUp;
         }
-        _game?.Call("{\"Op\":\"SaveSettings\"}");
+        DisposeCurrentGame(saveTime: true);
         _audioOutput?.Dispose();
         _audioOutput = null;
-        _audio.Attach(null);
-        Canvas.Game = null;
-        _game?.Dispose(); // saves the global data
-        _game = null;
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -123,6 +175,19 @@ public partial class MainView : UserControl
             _game.Step(dt);
             HandleEvents();
             Canvas.InvalidateVisual();
+
+            if (_showFps)
+            {
+                _fpsFrames++;
+                _fpsElapsedMs += dt;
+                if (_fpsElapsedMs >= 400)
+                {
+                    int fps = (int)Math.Round(_fpsFrames * 1000.0 / _fpsElapsedMs);
+                    TxtFps.Text = $"{fps} FPS";
+                    _fpsFrames = 0;
+                    _fpsElapsedMs = 0;
+                }
+            }
         }
         TopLevel.GetTopLevel(this)?.RequestAnimationFrame(Frame);
     }
@@ -139,15 +204,23 @@ public partial class MainView : UserControl
             {
                 switch (op)
                 {
-                    case "fullscreen": FullScreenRequested?.Invoke(ev.GetProperty("On").GetBoolean()); break;
+                    case "fullscreen":
+                        bool on = ev.GetProperty("On").GetBoolean();
+                        _isFullscreen = on;
+                        FullScreenRequested?.Invoke(on);
+                        break;
                     case "cursor": SetCursor((int)Num(ev, "Type")); break;
                     case "quit":
-                        if (TopLevel.GetTopLevel(this) is Window window) window.Close();
-                        break;
+                        CloseGame();
+                        return;
                     case "thumbnail": SaveThumbnail(Str(ev, "Path")); break;
                     case "edit": OpenEditBox(ev); break;
                     case "font": Canvas.SetFont(Str(ev, "Name")); break;
                     case "screenshot": SaveScreenshot(Str(ev, "Dir")); break;
+                    case "title":
+                        string t = Str(ev, "Title");
+                        TitleChanged?.Invoke(t.Length > 0 ? t : _defaultTitle);
+                        break;
                 }
             }
             catch (Exception ex)
@@ -236,58 +309,129 @@ public partial class MainView : UserControl
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (_game == null || EditBox.IsVisible) return;
+
+        if (e.Key == Key.F11 || (e.Key is Key.Enter or Key.Return && e.KeyModifiers.HasFlag(KeyModifiers.Alt)))
+        {
+            _isFullscreen = !_isFullscreen;
+            FullScreenRequested?.Invoke(_isFullscreen);
+            e.Handled = true;
+            return;
+        }
+
         _game.Key(e.Key.ToString(), true);
         e.Handled = e.Key is not (Key.LeftAlt or Key.RightAlt or Key.F10);
     }
 
     private void OnKeyUp(object? sender, KeyEventArgs e) => _game?.Key(e.Key.ToString(), false);
 
-    // --- Opening a game ---
-
-    private static string AppData => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenNeXAS");
+    // --- Opening / closing games ---
 
     public void OpenGame(string path)
     {
         try
         {
-            _audio.Attach(null);
-            Canvas.Game = null;
-            _game?.Dispose();
-            _game = new NativeGame();
-            _audio.Attach(_game);
-            _cursors.Clear();
+            DisposeCurrentGame(saveTime: true);
+
+            var game = new NativeGame();
             string title = Path.GetFileName(path.TrimEnd('/', '\\'));
-            string saveDir = Path.Combine(AppData, string.Concat(title.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)));
-            if (!_game.Open(path, saveDir, Path.Combine(AppData, "settings.json")))
+            string saveDir = GameLibrary.SaveFolderFor(path);
+            string settingsPath = Path.Combine(PlayerUiSettings.AppDataDir, "settings.json");
+
+            if (GameLibrary.IsUnlockAll(path))
+                game.SetUnlockAll(true);
+
+            if (!game.Open(path, saveDir, settingsPath))
             {
                 string error = NativeApi.GetLastError();
-                TxtWelcome.Text = string.IsNullOrEmpty(error) ? "No .pac archives found in " + path : error;
-                _audio.Attach(null);
-                _game.Dispose();
-                _game = null;
+                game.Dispose();
+                _library.ShowToast(string.IsNullOrEmpty(error) ? UiStrings.NoNexasFound : error);
                 return;
             }
+
+            _game = game;
             _gamePath = path;
+            _sessionStart = DateTime.UtcNow;
+            _fpsFrames = 0;
+            _fpsElapsedMs = 0;
+            _cursors.Clear();
+            _audio.Attach(_game);
             Canvas.Game = _game;
-            // The system's fonts, for the config's font type buttons (the exe enumerates them too).
+
+            GameLibrary.RecordLaunch(path);
+
+            // System fonts for the in-game config font list (matches まじこい.exe 0x454ad0 / 0x454b00).
             var fonts = new JsonArray();
-            foreach (var f in Avalonia.Media.FontManager.Current.SystemFonts) fonts.Add(f.Name);
+            foreach (var name in EnumerateConfigFonts()) fonts.Add(name);
             _game.Call(new JsonObject { ["Op"] = "Fonts", ["List"] = fonts }.ToJsonString());
-            PanelWelcome.IsVisible = false;
-            if (TopLevel.GetTopLevel(this) is Window w) w.Title = $"OpenNeXAS - {title}";
-            BuildMenus();
+
+            LibraryHost.IsVisible = false;
+            GameLayer.IsVisible = true;
+            ApplyUiSettings();
+
+            _defaultTitle = $"OpenNeXAS — {title}";
+            TitleChanged?.Invoke(_defaultTitle);
+            GameActiveChanged?.Invoke(true);
+
             HandleEvents();
+
+            if (PlayerUiSettings.Load().StartFullscreen && !_isFullscreen)
+            {
+                _isFullscreen = true;
+                FullScreenRequested?.Invoke(true);
+            }
+
+            Focus();
         }
         catch (Exception ex)
         {
-            TxtWelcome.Text = "Error: " + ex.Message;
+            _library.ShowToast("Error: " + ex.Message);
             Console.Error.WriteLine(ex);
         }
     }
 
+    public void CloseGame()
+    {
+        if (_game == null) return;
+        string lastFolder = _gamePath;
+        DisposeCurrentGame(saveTime: true);
+
+        if (_isFullscreen)
+        {
+            _isFullscreen = false;
+            FullScreenRequested?.Invoke(false);
+        }
+
+        EditBox.IsVisible = false;
+        FpsBadge.IsVisible = false;
+        GameLayer.IsVisible = false;
+        LibraryHost.IsVisible = true;
+
+        GameActiveChanged?.Invoke(false);
+        TitleChanged?.Invoke("OpenNeXAS");
+
+        _library.Refresh(lastFolder);
+        _library.Focus();
+    }
+
+    private void DisposeCurrentGame(bool saveTime)
+    {
+        if (_game == null) return;
+        if (saveTime && _gamePath.Length > 0)
+        {
+            long seconds = (long)Math.Max(0, (DateTime.UtcNow - _sessionStart).TotalSeconds);
+            GameLibrary.AddPlayTime(_gamePath, seconds);
+        }
+        try { _game.Call("{\"Op\":\"SaveSettings\"}"); } catch { }
+        _audio.Attach(null);
+        Canvas.Game = null;
+        Canvas.Cursor = Cursor.Default;
+        _game.Dispose(); // saves global data
+        _game = null;
+    }
+
     public void LoadSlot(int slot) => Command(new JsonObject { ["Op"] = "LoadSlot", ["Slot"] = slot });
 
-    /// <summary>Starts a script function directly (as the Script menu does).</summary>
+    /// <summary>Starts a script function directly (used by CLI --start).</summary>
     public void StartScript(string file, int function) =>
         Command(new JsonObject { ["Op"] = "StartScript", ["File"] = file, ["Function"] = function });
 
@@ -307,20 +451,37 @@ public partial class MainView : UserControl
         return result;
     }
 
-    // --- Developer menu ---
+    // --- Adding games to the library ---
 
-    private async void MenuOpenGame_Click(object? sender, RoutedEventArgs e)
+    private async Task AddGameFolderAsync()
     {
         var topLevel = TopLevel.GetTopLevel(this);
         if (topLevel == null) return;
         var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
-            Title = "Select NeXAS Game Folder",
-            AllowMultiple = false
+            Title = UiStrings.SelectGameFolder,
+            AllowMultiple = false,
         });
-        var path = folders.Count > 0 ? folders[0].TryGetLocalPath() ?? PathFromDocumentTree(folders[0].Path) : null;
-        if (!string.IsNullOrEmpty(path)) OpenGame(path);
-        else if (folders.Count > 0) TxtWelcome.Text = "This folder has no file path (choose one on internal storage)";
+        if (folders.Count == 0) return;
+
+        var path = folders[0].TryGetLocalPath() ?? PathFromDocumentTree(folders[0].Path);
+        if (string.IsNullOrEmpty(path))
+        {
+            _library.ShowToast(UiStrings.FolderNoLocalPath);
+            return;
+        }
+
+        var added = GameLibrary.AddPath(path);
+        if (added.Count == 0)
+        {
+            _library.ShowToast(UiStrings.NoNexasFound);
+            return;
+        }
+
+        _library.Message = "";
+        _library.ShowHome();
+        _library.Refresh(added[0].Folder);
+        _library.ShowToast(string.Format(UiStrings.AddedGames, added.Count));
     }
 
     /// <summary>
@@ -342,80 +503,57 @@ public partial class MainView : UserControl
         return Directory.Exists(path) ? path : null;
     }
 
-    private const int SaveSlots = 50;
+    // Matches まじこい.exe 0x436b6f → 0x454ad0 / 0x454b00: FIXED_PITCH (lfPitchAndFamily & 1),
+    // SHIFTJIS_CHARSET (0x80), TRUETYPE_FONTTYPE (4), < 30 cp932 bytes, not '@'-prefixed.
+    private delegate int EnumFontFamProc(IntPtr lpelf, IntPtr lpntm, uint fontType, IntPtr lParam);
 
-    private void MenuSave_SubmenuOpened(object? sender, RoutedEventArgs e) => FillSlotMenu(MenuSave, save: true);
-    private void MenuLoad_SubmenuOpened(object? sender, RoutedEventArgs e) => FillSlotMenu(MenuLoad, save: false);
-    private void MenuQuickSave_Click(object? sender, RoutedEventArgs e) => Command(new JsonObject { ["Op"] = "SaveSlot", ["Slot"] = 0 });
-    private void MenuQuickLoad_Click(object? sender, RoutedEventArgs e) => LoadSlot(0);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDC(IntPtr hWnd);
 
-    private void FillSlotMenu(MenuItem menu, bool save)
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+    private static extern int EnumFontFamiliesW(IntPtr hdc, string? lpLogfont, EnumFontFamProc lpProc, IntPtr lParam);
+
+    private static List<string> EnumerateConfigFonts()
     {
-        menu.Items.Clear();
-        if (_game == null)
+        var result = new List<string>();
+        if (OperatingSystem.IsWindows())
         {
-            menu.Items.Add(new MenuItem { Header = "(no game open)", IsEnabled = false });
-            return;
-        }
-        for (int slot = 1; slot <= SaveSlots; slot++)
-        {
-            var info = Command(new JsonObject { ["Op"] = "SaveInfo", ["Slot"] = slot }) as JsonObject;
-            string time = info?["Time"]?.GetValue<string>() ?? "";
-            if (time.Length >= 16) time = time[..16].Replace('T', ' ');
-            string label = info == null ? $"{slot,2}.  (empty)" : $"{slot,2}.  {time}   {info["Summary"]?.GetValue<string>()}";
-            var item = new MenuItem { Header = label, IsEnabled = save || info != null };
-            int target = slot;
-            item.Click += (_, _) =>
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            IntPtr hdc = GetDC(IntPtr.Zero);
+            if (hdc != IntPtr.Zero)
             {
-                if (save) Command(new JsonObject { ["Op"] = "SaveSlot", ["Slot"] = target });
-                else LoadSlot(target);
-            };
-            menu.Items.Add(item);
-        }
-    }
-
-    private void BuildMenus()
-    {
-        MenuScriptList.Items.Clear();
-        if (Command(new JsonObject { ["Op"] = "ScriptNames" }) is JsonArray names)
-            foreach (var n in names)
-            {
-                string name = n?.GetValue<string>() ?? "";
-                var item = new MenuItem { Header = name };
-                item.Click += (_, _) => Command(new JsonObject { ["Op"] = "StartScript", ["File"] = name, ["Function"] = 0 });
-                MenuScriptList.Items.Add(item);
-            }
-
-        MenuEvents.Items.Clear();
-        if (Command(new JsonObject { ["Op"] = "Events" }) is JsonArray events)
-            foreach (var group in events.OfType<JsonObject>().GroupBy(ev => ev["File"]?.GetValue<string>() ?? ""))
-            {
-                var sub = new MenuItem { Header = Path.GetFileNameWithoutExtension(group.Key) };
-                foreach (var ev in group)
+                try
                 {
-                    string file = group.Key;
-                    int function = ev["Function"]?.GetValue<int>() ?? 0;
-                    var item = new MenuItem { Header = ev["Title"]?.GetValue<string>() };
-                    item.Click += (_, _) => Command(new JsonObject { ["Op"] = "StartScript", ["File"] = file, ["Function"] = function });
-                    sub.Items.Add(item);
+                    EnumFontFamProc cb = (lpelf, _, fontType, _) =>
+                    {
+                        if ((fontType & 4u) == 0) return 1; // TRUETYPE_FONTTYPE
+                        byte charSet = Marshal.ReadByte(lpelf, 23);         // LOGFONTW.lfCharSet
+                        byte pitchAndFamily = Marshal.ReadByte(lpelf, 27);  // LOGFONTW.lfPitchAndFamily
+                        if (charSet != 0x80 || (pitchAndFamily & 1) == 0) return 1; // SHIFTJIS_CHARSET + FIXED_PITCH
+                        string? name = Marshal.PtrToStringUni(lpelf + 28, 32);
+                        if (string.IsNullOrEmpty(name)) return 1;
+                        int nul = name.IndexOf('\0');
+                        if (nul >= 0) name = name[..nul];
+                        if (name.Length == 0 || name[0] == '@') return 1;
+                        int bytes = 0;
+                        foreach (char ch in name) bytes += ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F) ? 1 : 2;
+                        if (bytes >= 30) return 1;
+                        if (seen.Add(name)) result.Add(name);
+                        return 1;
+                    };
+                    EnumFontFamiliesW(hdc, null, cb, IntPtr.Zero);
                 }
-                MenuEvents.Items.Add(sub);
+                finally
+                {
+                    ReleaseDC(IntPtr.Zero, hdc);
+                }
             }
-    }
-
-    private void MenuPlay_SubmenuOpened(object? sender, RoutedEventArgs e)
-    {
-        bool unread = Command(new JsonObject { ["Op"] = "State" })?["SkipUnread"]?.GetValue<bool>() ?? false;
-        MenuSkipUnread.Header = unread ? "Skip unread text: on" : "Skip unread text: off";
-    }
-
-    private void MenuAutoPlay_Click(object? sender, RoutedEventArgs e) => Command(new JsonObject { ["Op"] = "ToggleAuto" });
-    private void MenuSkip_Click(object? sender, RoutedEventArgs e) => Command(new JsonObject { ["Op"] = "ToggleSkip" });
-    private void MenuHistory_Click(object? sender, RoutedEventArgs e) => Command(new JsonObject { ["Op"] = "Backlog" });
-
-    private void MenuSkipUnread_Click(object? sender, RoutedEventArgs e)
-    {
-        bool unread = Command(new JsonObject { ["Op"] = "State" })?["SkipUnread"]?.GetValue<bool>() ?? false;
-        Command(new JsonObject { ["Op"] = "SkipUnread", ["On"] = !unread });
+        }
+        if (result.Count == 0)
+            foreach (var f in FontManager.Current.SystemFonts) result.Add(f.Name);
+        return result;
     }
 }

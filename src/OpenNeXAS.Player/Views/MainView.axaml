@@ -5,51 +5,30 @@
              Focusable="True"
              Background="#000000">
 
-    <Grid RowDefinitions="Auto,*">
+    <Grid>
+        <!-- Full-window gameplay layer (no developer menu bar; the game's own UI is drawn by nexas_core) -->
+        <Grid x:Name="GameLayer" IsVisible="False" Background="#000000">
+            <Viewbox x:Name="GameBox" Stretch="Uniform">
+                <Panel Width="800" Height="600">
+                    <views:GameCanvas x:Name="Canvas" RenderOptions.BitmapInterpolationMode="HighQuality"/>
 
-        <!-- Developer menu; the game's own UI is drawn by nexas_core -->
-        <Menu x:Name="MainMenu" Grid.Row="0" Background="#1a1a2e">
-            <MenuItem Header="_Game">
-                <MenuItem x:Name="MenuOpenGame" Header="_Open Game Folder..." Click="MenuOpenGame_Click"/>
-                <Separator/>
-                <MenuItem x:Name="MenuSave" Header="_Save" SubmenuOpened="MenuSave_SubmenuOpened">
-                    <MenuItem Header="(loading)"/>
-                </MenuItem>
-                <MenuItem x:Name="MenuLoad" Header="_Load" SubmenuOpened="MenuLoad_SubmenuOpened">
-                    <MenuItem Header="(loading)"/>
-                </MenuItem>
-                <MenuItem Header="_Quick Save (F5)" Click="MenuQuickSave_Click"/>
-                <MenuItem Header="Quick Loa_d (F9)" Click="MenuQuickLoad_Click"/>
-            </MenuItem>
-            <MenuItem x:Name="MenuScriptList" Header="_Script"/>
-            <MenuItem x:Name="MenuEvents" Header="_Events"/>
-            <MenuItem x:Name="MenuPlay" Header="_Play" SubmenuOpened="MenuPlay_SubmenuOpened">
-                <MenuItem x:Name="MenuAutoPlay" Header="_Auto (A)" Click="MenuAutoPlay_Click"/>
-                <MenuItem x:Name="MenuSkip" Header="_Skip (S)" Click="MenuSkip_Click"/>
-                <MenuItem x:Name="MenuSkipUnread" Header="Skip unread text: off" Click="MenuSkipUnread_Click"/>
-                <Separator/>
-                <MenuItem x:Name="MenuHistory" Header="Text _History (H)" Click="MenuHistory_Click"/>
-            </MenuItem>
-        </Menu>
+                    <!-- The game's text box (a save's comment): placed and sized by the core's "edit" request -->
+                    <TextBox x:Name="EditBox" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
+                             Padding="2,0" MinHeight="0" FontSize="14" AcceptsReturn="False"/>
+                </Panel>
+            </Viewbox>
 
-        <Viewbox Grid.Row="1" Stretch="Uniform">
-            <Panel Width="800" Height="600">
-                <views:GameCanvas x:Name="Canvas" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+            <!-- Optional FPS overlay (controlled from Settings > Graphics) -->
+            <Border x:Name="FpsBadge" IsVisible="False" IsHitTestVisible="False"
+                    HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10"
+                    Padding="8,3" CornerRadius="6"
+                    Background="#B80B1220" BorderBrush="#5038BDF8" BorderThickness="1">
+                <TextBlock x:Name="TxtFps" FontSize="12" FontWeight="SemiBold"
+                           Foreground="#38BDF8" Text="60 FPS"/>
+            </Border>
+        </Grid>
 
-                <!-- The game's text box (a save's comment): placed and sized by the core's "edit" request -->
-                <TextBox x:Name="EditBox" IsVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
-                         Padding="2,0" MinHeight="0" FontSize="14" AcceptsReturn="False"/>
-
-                <!-- Shown before a game is opened -->
-                <StackPanel x:Name="PanelWelcome" VerticalAlignment="Center" Spacing="12" IsHitTestVisible="False">
-                    <TextBlock Text="OpenNeXAS" FontSize="44" FontWeight="Bold"
-                               Foreground="#e94560" HorizontalAlignment="Center"/>
-                    <TextBlock Text="NeXAS Engine Reimplementation" FontSize="16"
-                               Foreground="#8899aa" HorizontalAlignment="Center"/>
-                    <TextBlock x:Name="TxtWelcome" Text="Game › Open Game Folder to begin" FontSize="13"
-                               Foreground="#556677" HorizontalAlignment="Center" Margin="0,20,0,0"/>
-                </StackPanel>
-            </Panel>
-        </Viewbox>
+        <!-- Home library & settings screen -->
+        <Panel x:Name="LibraryHost"/>
     </Grid>
 </UserControl>

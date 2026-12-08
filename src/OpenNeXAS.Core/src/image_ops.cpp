@@ -110,6 +110,95 @@ static void recolour_row(uint8_t* row, int width, const ImageEffect& effect) {
     }
 }
 
+void apply_mask(uint8_t* bgra, int width, int height, int stride, const uint8_t* mask, size_t mask_size) {
+    if (!bgra || !mask || width <= 0 || height <= 0) return;
+    const size_t pixels = static_cast<size_t>(width) * height;
+    if (mask_size == pixels) {
+        // Parfait stand .fil masks are edge-only anti-aliasing masks (no 255 bytes, sparse <25%
+        // non-zero): source RGB is already premultiplied against black on edge pixels, non-black
+        // pixels with fil == 0 are opaque body, and black (0,0,0) pixels with fil == 0 are clear.
+        // Full-alpha .fil masks (Aozora stands, Parfait UI *-msk.fil) cover every opaque pixel.
+        bool has_255 = std::memchr(mask, 255, pixels) != nullptr;
+        size_t non_zero = 0;
+        if (!has_255) {
+            for (size_t i = 0; i < pixels; ++i)
+                if (mask[i] != 0) ++non_zero;
+        }
+        if (!has_255 && non_zero * 4 < pixels) {
+            for (int y = 0; y < height; ++y) {
+                uint8_t* row = bgra + static_cast<size_t>(y) * stride;
+                const uint8_t* mrow = mask + static_cast<size_t>(y) * width;
+                for (int x = 0; x < width; ++x, row += 4) {
+                    uint8_t f = mrow[x];
+                    if (f > 0) {
+                        row[0] = std::min(row[0], f);
+                        row[1] = std::min(row[1], f);
+                        row[2] = std::min(row[2], f);
+                        row[3] = f;
+                    } else if ((row[0] | row[1] | row[2]) == 0) {
+                        row[3] = 0;
+                    }
+                }
+            }
+            return;
+        }
+        for (int y = 0; y < height; ++y) {
+            uint8_t* row = bgra + static_cast<size_t>(y) * stride;
+            const uint8_t* mrow = mask + static_cast<size_t>(y) * width;
+            for (int x = 0; x < width; ++x, row += 4) {
+                int a = mrow[x];
+                row[0] = static_cast<uint8_t>(row[0] * a / 255);
+                row[1] = static_cast<uint8_t>(row[1] * a / 255);
+                row[2] = static_cast<uint8_t>(row[2] * a / 255);
+                row[3] = static_cast<uint8_t>(row[3] * a / 255);
+            }
+        }
+        return;
+    }
+    // 8-bit or 24-bit grayscale BMP mask (*-msk.bmp)
+    if (mask_size >= 54 && mask[0] == 'B' && mask[1] == 'M') {
+        int off = le32(mask + 10);
+        int dib = le32(mask + 14);
+        int mw = le32(mask + 18);
+        int mh = le32(mask + 22);
+        int bpp = le16(mask + 28);
+        if (mw != width || std::abs(mh) != height || le32(mask + 30) != 0 || off < 0) return;
+        bool bottom_up = mh > 0;
+        if (bpp == 8) {
+            size_t mstride = (static_cast<size_t>(width) + 3) & ~static_cast<size_t>(3);
+            if (static_cast<size_t>(off) + mstride * height > mask_size) return;
+            size_t pal_off = 14 + static_cast<size_t>(dib);
+            bool has_pal = pal_off + 256 * 4 <= static_cast<size_t>(off);
+            for (int y = 0; y < height; ++y) {
+                uint8_t* row = bgra + static_cast<size_t>(y) * stride;
+                const uint8_t* mrow = mask + off + (bottom_up ? height - 1 - y : y) * mstride;
+                for (int x = 0; x < width; ++x, row += 4) {
+                    int idx = mrow[x];
+                    int a = has_pal ? mask[pal_off + idx * 4] : idx;
+                    row[0] = static_cast<uint8_t>(row[0] * a / 255);
+                    row[1] = static_cast<uint8_t>(row[1] * a / 255);
+                    row[2] = static_cast<uint8_t>(row[2] * a / 255);
+                    row[3] = static_cast<uint8_t>(row[3] * a / 255);
+                }
+            }
+        } else if (bpp == 24) {
+            size_t mstride = (static_cast<size_t>(width) * 3 + 3) & ~static_cast<size_t>(3);
+            if (static_cast<size_t>(off) + mstride * height > mask_size) return;
+            for (int y = 0; y < height; ++y) {
+                uint8_t* row = bgra + static_cast<size_t>(y) * stride;
+                const uint8_t* mrow = mask + off + (bottom_up ? height - 1 - y : y) * mstride;
+                for (int x = 0; x < width; ++x, row += 4) {
+                    int a = mrow[x * 3];
+                    row[0] = static_cast<uint8_t>(row[0] * a / 255);
+                    row[1] = static_cast<uint8_t>(row[1] * a / 255);
+                    row[2] = static_cast<uint8_t>(row[2] * a / 255);
+                    row[3] = static_cast<uint8_t>(row[3] * a / 255);
+                }
+            }
+        }
+    }
+}
+
 void apply_effect(uint8_t* bgra, int width, int height, int stride, const ImageEffect& effect) {
     if (!bgra || width <= 0 || height <= 0) return;
     for (int y = 0; y < height; ++y) {

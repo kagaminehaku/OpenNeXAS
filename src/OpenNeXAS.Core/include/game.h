@@ -95,16 +95,17 @@ struct ExeButton {
 class Game {
 public:
     static constexpr int ScreenWidth = Engine::ScreenWidth;
-    // Added to every text cell's top. The exe puts each GetGlyphOutline bitmap at the cell's top +
-    // tmAscent - gmptGlyphOrigin.y (0x467917), which the frontend does from the font's metrics;
-    // these 2 px are measured on screenshots of the original (not from the exe).
-    static constexpr double GlyphTop = 2;
+    // The exe places each GetGlyphOutlineA bitmap at row_top + tmAscent - gmptGlyphOrigin.y
+    // (0x467983), with outline padding cancelled by CString's draw offset (-outline, 0x46994f);
+    // the frontend's CellMetrics matches tmAscent directly, so there is no extra top offset.
+    static constexpr double GlyphTop = 0;
     static constexpr int ScreenHeight = Engine::ScreenHeight;
 
     Game();
     ~Game();
 
     bool open(const std::string& game_dir, const std::string& save_dir, const std::string& settings_path);
+    void set_unlock_all(bool on) { engine_.set_unlock_all(on); }
     // Why the last open() returned false.
     const std::string& open_error() const { return open_error_; }
     Engine& engine() { return engine_; }
@@ -174,12 +175,23 @@ public:
     void draw_spm(DrawList& list, const std::string& file, int frame, double x, double y, double opacity = 1,
                   int32_t blit = 0, uint32_t color = 0);
     bool spm_rect(const std::string& file, int frame, double& x0, double& y0, double& x1, double& y1);
+    void draw_asset(DrawList& list, const std::string& file, const std::string& mask_file, double x, double y,
+                    double opacity = 1, int32_t blit = 0, uint32_t color = 0, bool keyed = false);
+    void draw_asset_cropped(DrawList& list, const std::string& file, double sx, double sy, double sw, double sh,
+                            double x, double y, double opacity = 1);
+    void open_parfait_title(bool stop_all_audio = true);
+    void start_parfait_scenario(const std::string& bin_file);
+    void open_sub_screen(int menu_id, std::function<void()> on_done);
+    int virtual_frame_for(const std::string& file, int frame = -1, const std::string& mask_file = "", bool keyed = false);
     Json button_def(int row) { return engine_.button(row); }
     // The extras' music: a Bgm.dat row played as the exe's 0x408e50 does, its stop, and whether
     // the BGM channel is sounding.
     void play_bgm_row(int row);
     void start_extra(int mode, int entry);
     void autosave();
+    // Character text colour from FontColor.dat + Config RGB sliders 200-243 ([0x64b4ec], 0x408cd0).
+    uint32_t char_font_colour(int char_id, uint32_t fallback = 0xFFFFFFu) const;
+    void apply_text_gradient(TextStyle& s, uint32_t rgb) const;
     // Rows 135 / 136: the font before / after the one in use among the system's (the frontend's
     // list, "Fonts" call), handed to the frontend with a "font" request.
     void cycle_font(int d);
@@ -219,7 +231,7 @@ public:
     void set_playing_extra(bool on) { playing_extra_ = on; }
 
     // Bar layout (System.dat / Button.dat): control bar at (195,570), system bar at (505,570).
-    enum class BarAction { Pin, HideWindow, Voice, PrevChoice, Backlog, Auto, Skip, NextChoice, Save, Load, Config,
+    enum class BarAction { Pin, HideWindow, Voice, PrevChoice, Backlog, Auto, Skip, NextChoice, Save, Load, Event, Config,
                            Title, Exit, CloseMenu };
     struct BarButton {
         BarAction action;
@@ -228,7 +240,10 @@ public:
         int help_row;
     };
     static const std::vector<BarButton>& control_buttons();
+    const std::vector<BarButton>& active_control_buttons() const;
     static const std::vector<BarButton>& system_buttons();
+    double bar_height() const { return profile().generation == Generation::Parfait ? 32.0 : BarHeight; }
+    double bar_y() const { return ScreenHeight - bar_height(); }
     static constexpr double BarY = 570, BarHeight = 30;
     const GameProfile::Layout& layout() const { return engine_.profile().layout; }
     const GameProfile& profile() const { return engine_.profile(); }
@@ -247,12 +262,21 @@ public:
     int control_slide_ = 0, system_slide_ = 0, mode_slide_ = 0;
     int64_t bar_frame_ = -1;
     bool mode_bar_skip_ = false; // the mode bar sliding out is the skip one
-    static int bar_button_at(double px, double py, double bar_x, const std::vector<BarButton>& buttons);
+    int bar_button_at(double px, double py, double bar_x, const std::vector<BarButton>& buttons) const;
     void run_bar_action(BarAction action);
 
 private:
+    // A sprite's shake (CActionObject +0x57c-+0x5c0, 0x477b90 / 0x472470).
+    struct SpriteShake {
+        int flags = 0, period = 1, countdown = 0, fixed = 0;
+        int ax = 0, ay = 0, bx = 0, by = 0, toggle = 0;
+        int from = 0, to = 0, total = 1, pos = 1;
+        int ox = 0, oy = 0;
+        int amp() const { return from + static_cast<int>(static_cast<int64_t>(to - from) * pos / total); }
+    };
     struct LayerView {
         ImageLayer layer;
+        SpriteShake sshake;
         Tween opacity, x, y, scale_x, scale_y, angle, yaw, pitch;
         int64_t shake_start = -1;
         int shake_ms = 0, shake_ax = 0, shake_ay = 0, shake_period = 16;
@@ -262,6 +286,7 @@ private:
         int after_count = 0;
         int64_t after_frame = -1;
         int64_t pulse_start = 0; // when layer.pulse started (its serial last seen below)
+        int offset_x = 0, offset_y = 0; // a stand's 0x127 offset included in layer.x / layer.y
         int pulse_serial = 0;
         // 0x130: the 3D turn swings instead of following yaw / pitch
         bool swing = false;
@@ -272,6 +297,8 @@ private:
         Tween a_amp, a_speed, b_amp, b_speed;
         int a_phase = 0, b_phase = 0, a_serial = 0, b_serial = 0;
         int64_t wave_frame = -1;
+        // FIFO queue of queued=1 actions (exe sprite +0x110, 0x4792a0 / 0x479320 → 0x47a180)
+        std::deque<QueuedSpriteAction> queue;
         double yaw_at(int64_t now) const { return swing ? yaw_swing.at(now - swing_start) : yaw.at(now); }
         double pitch_at(int64_t now) const { return swing ? pitch_swing.at(now - swing_start) : pitch.at(now); }
     };
@@ -330,7 +357,7 @@ private:
     };
 
     void present();                 // after the VM stops: update views from the scene
-    void update_stands();
+    void update_stands(bool instant = false);
     void update_images();
     struct TransitionStart {
         int ms = 0, rule = 0, kind = 0, mode = 0, dir = 0, arg2 = 0, easing = 0;
@@ -363,6 +390,14 @@ private:
     void button_callback(int code, int layer);
     void hover_button(int id);
     void hide_message_window();
+    void toggle_panic_mode();
+    void show_bgm_toast(const std::string& title);
+    void step_bgm_toast();
+    void draw_bgm_toast(DrawList& list);
+    void draw_day_window(DrawList& list);
+    void draw_parfait_effects(DrawList& list);
+    void step_cursor();
+    void draw_cursor(DrawList& list);
     bool handle_bound_key(const std::string& name);
     void show_choices();
     void pick_choice(double x, double y);
@@ -390,6 +425,7 @@ private:
     void follow_wave(LayerView& view, const SpriteWave& wave);
     void advance_wave(LayerView& view);
     void step_afterimages(int slot, LayerView& view);
+    void step_queue(LayerView& view, bool flush = false);
     static bool second_pass(int flags);
     bool save_bar_allowed() const;
     void draw_save_bar(DrawList& list);
@@ -404,6 +440,7 @@ private:
                     double scale_x, double scale_y, bool hovered, bool around_center = false,
                     const LayerView* view = nullptr, double yaw = 0, double pitch = 0);
     void draw_message(DrawList& list);
+    void draw_message_items(DrawList& list);
     void draw_bars(DrawList& list);
     void draw_choices(DrawList& list);
     void draw_backlog(DrawList& list);
@@ -435,7 +472,10 @@ private:
     bool playing_extra_ = false;
     std::pair<int, int> extra_pick_{-1, -1};
     std::function<void(bool, const std::string&)> edit_done_;
-    std::vector<std::string> fonts_; // the extras' 回想 / event picked (mode, entry)
+    std::vector<std::string> fonts_;
+    mutable std::vector<Engine::FontColorEntry> font_colors_;
+    mutable bool font_colors_loaded_ = false;
+    mutable std::map<int, int> char_color_groups_; // the extras' 回想 / event picked (mode, entry)
     std::vector<Json> choice_points_;
     std::string last_voice_;
     std::map<std::string, bool> held_;
@@ -468,21 +508,47 @@ private:
     int transition_serial_ = 0;
     std::map<int, std::vector<uint8_t>> rule_masks_; // RuleNN.fil with its flip / invert flags
     std::vector<uint8_t> wave_frame_; // CWaveFade keeps the pixels it does not write between frames
+    std::vector<uint8_t> trail_frame_; // 0x102 persistent feedback buffer ([esi + 0x14], 0x47d728)
     int wave_for_ = 0;
     void wave_blend(int mode, int cut, int amp_arg, int freq, const uint8_t* pic, uint8_t* dst, int n);
     void screen_blend(int phase, const uint8_t* pic, uint8_t* dst, int n);
-    int64_t shake_start_ = -1;
-    int shake_ms_ = 0, shake_ax_ = 0, shake_ay_ = 0, shake_period_ = 16;
+    int64_t shake_start_ = -1; // Aozora / Parfait shakes (their own model, not read here)
+    int shake_ms_ = 0, shake_ax_ = 0, shake_ay_ = 0, shake_period_ = 16, shake_flags_ = 0x3000;
+    // マジこい！'s screen shake (CMain +0x10c-+0x148, started by 0x433810, stepped by 0x427310).
+    struct ExeShake {
+        int flags = 0x3000, period = 1, countdown = 0;
+        int ax = 0, ay = 0, bx = 0, by = 0, toggle = 0; // +0x13c / +0x140, +0x144 / +0x148, +0x138
+        int from = 0, to = 0, total = 1, pos = 1;        // the amplitude counter +0x10c
+        int world_x = 0, world_y = 0, win_x = 0, win_y = 0; // 0x57eed8 / d4, 0x57eed0 / cc
+    } exe_shake_;
+    uint32_t shake_rng_ = 1; // the LCG at 0x57a7e0 (shared by other objects in the exe)
+    int64_t shake_frame_ = -1;
+    void start_exe_shake(int flags, int frames, int amp, int period);
+    bool left_held_ = false, key_a_held_ = false; // the hold to go on (0x43a090)
+    int hold_frames_ = 0;
+    void step_hold();
+    void start_sprite_shake(SpriteShake& s, int frames, int flags, int amp, int period);
+    void step_sprite_shake(SpriteShake& s);
+    void step_shake();
     // The whole picture (SceneState::screen): zoom around (cx, cy), 3D turn, offset.
     struct ScreenTweens {
-        Tween zoom_x, zoom_y, yaw, pitch, dx, dy, bg_zoom_x, bg_zoom_y, white, bg_value, wave_amp, wave_speed;
+        Tween zoom_x, zoom_y, cx, cy, yaw, pitch, dx, dy, bg_zoom_x, bg_zoom_y, white, darken, bg_value, wave_amp, wave_speed;
+        Tween vwave_amp, vwave_speed;       // 0x0f8: +0x3f0, +0x40c
+        int vwave_freq = 0, vwave_phase = 0; // 0x0f8: +0x428, +0x42c
+        Tween mul_r, mul_g, mul_b, add_r, add_g, add_b, roll; // 0x0f3 / 0x0f4 / 0x109
         Tween blur_strength, blur_distance, blur_copies; // 0x0fc
+        Tween trail_alpha, trail_zoom, trail_speed;      // 0x102
         int blur_pattern = 0;
+        int trail_angle = 0;
         int bg_blit = 0;
         int wave_freq = 0, wave_phase = 0; // 0x0f6: +0x3a8, +0x3ac
         int64_t wave_frame = 0;            // the 1/60 s frames the phase has advanced through
-        double cx = 400, cy = 300, bg_cx = 400, bg_cy = 300;
-        ScreenTweens() { zoom_x.set(1); zoom_y.set(1); bg_zoom_x.set(1); bg_zoom_y.set(1); bg_value.set(1); }
+        double bg_cx = 400, bg_cy = 300;
+        ScreenTweens() {
+            zoom_x.set(1); zoom_y.set(1); cx.set(400); cy.set(300);
+            bg_zoom_x.set(1); bg_zoom_y.set(1); bg_value.set(1);
+            darken.set(1); mul_r.set(255); mul_g.set(255); mul_b.set(255); trail_alpha.set(256);
+        }
     } view_;
     bool curtain_ = false;
     uint32_t curtain_color_ = 0; // 0xRRGGBB
@@ -561,12 +627,54 @@ private:
     std::string open_error_;
     int64_t status_until_ = 0;
     int cursor_type_ = -1;
+    bool cursor_canvas_ = false; // true when drawing animated Interface.spm / Mouse.ani cursor in-canvas
+    bool cursor_ani_ = false;    // true when cursor comes from Aozora/Parfait Mouse.ani
+    bool pointer_seen_ = false;
+    int info_message_serial_ = 0;
+    int cursor_alpha_ = 256;
+    int64_t cursor_ticks_ = 0;
+    int64_t cursor_frame_ = -1;
+    int64_t last_pointer_move_ = 0;
     double pointer_x_ = 0, pointer_y_ = 0;
 
+    // Panic mode (boss key F1: PanicMode.bmp fullscreen + window title col 8 + mute).
+    bool panic_mode_ = false;
+
+    // CBGMName (0x458450 / 0x458750): top-right BGM track title toast with bouncing '♪' for 160 frames.
+    struct BgmToast {
+        std::string title;
+        int frame = 0;      // 0..160 visible, then closing
+        int fade = 0;       // 0..6
+        bool closing = false;
+        int note_y = 4;     // bounces on exact exe frames
+    };
+    std::optional<BgmToast> bgm_toast_;
+    int64_t bgm_toast_frame_ = -1;
+
+    // CDayWindow (0x45c000 / 0x45c060): date HUD alpha 0..256 stepped ±32/frame.
+    int day_window_alpha_ = 0;
+    int64_t line_fx_frame_ = -1;
+    int64_t line_fx_ticks_ = 0;
+
+    struct VirtualFrameKey {
+        std::string file;
+        int frame = -1;
+        std::string mask_file;
+        bool keyed = false;
+        bool operator<(const VirtualFrameKey& o) const {
+            if (file != o.file) return file < o.file;
+            if (frame != o.frame) return frame < o.frame;
+            if (mask_file != o.mask_file) return mask_file < o.mask_file;
+            return keyed < o.keyed;
+        }
+    };
     std::map<TextureKey, int> texture_ids_;
     std::vector<TextureKey> textures_;
     std::map<int, std::vector<Engine::Piece>> frame_pieces_;
     std::map<std::pair<std::string, int>, std::vector<Engine::Piece>> spm_pieces_;
+    std::map<VirtualFrameKey, int> virtual_frame_ids_;
+    int next_virtual_frame_ = 100000;
+    int resolve_legacy_interface(int anim, int64_t ticks);
     std::vector<Json> events_;
     DrawList list_;
 
@@ -660,6 +768,10 @@ std::unique_ptr<GameScreen> make_config_screen(Game& game);
 // The extras (CExtraMode): mode 0 CG, 1 music, 2 回想, 3 event; allowed: bit k for mode k; play(mode,
 // entry): a 回想 or event picked, to run once the screen has closed.
 std::unique_ptr<GameScreen> make_extras_screen(Game& game, int mode, int allowed, std::function<void(int, int)> play);
+std::unique_ptr<GameScreen> make_parfait_title_screen(Game& game);
+std::unique_ptr<GameScreen> make_parfait_select_map_screen(Game& game, const std::vector<Choice>& choices, bool is_map,
+                                                           std::function<void(int)> pick);
+std::unique_ptr<GameScreen> make_parfait_day_effect_screen(Game& game);
 // The play list's next entry after the one played last in that mode (-1: none; 0x48e980).
 int extras_next_listed(int mode);
 

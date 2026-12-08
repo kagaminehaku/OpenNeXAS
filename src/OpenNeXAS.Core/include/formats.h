@@ -13,7 +13,18 @@ namespace nexas {
 // Strings are converted to UTF-8.
 class DatTable {
 public:
+    enum class FixedKind { Int32, SjisFixed, ConstInt };
+    struct FixedField {
+        FixedKind kind = FixedKind::Int32;
+        size_t offset = 0;
+        size_t size = 4; // bytes for SjisFixed; unused for Int32
+        int32_t const_value = 0;
+    };
+
     static std::unique_ptr<DatTable> parse(const uint8_t* data, size_t size);
+    // Fixed-size binary record table (Aozora / Parfait *.dat) mapped into DatTable columns.
+    static std::unique_ptr<DatTable> parse_fixed(const uint8_t* data, size_t size, size_t record_size,
+                                                 const std::vector<FixedField>& fields);
 
     int count() const { return static_cast<int>(rows_.size()); }
     int columns() const { return columns_; }
@@ -64,8 +75,10 @@ struct SpmAnimation {
 // Coordinates are relative to the sprite's origin (e.g. a stand's feet).
 class SpmFile {
 public:
+    // Parses both "SPM VER-2.00" (Majikoi) and "ANI\0" (Aozora / Parfait) sprite files.
     static std::unique_ptr<SpmFile> parse(const uint8_t* data, size_t size);
 
+    bool is_ani = false; // true when parsed from "ANI\0" (layer.frame indexes animations, not frames)
     std::vector<SpmFrame> frames;
     std::vector<std::string> images; // UTF-8 file names
     std::vector<SpmAnimation> animations;

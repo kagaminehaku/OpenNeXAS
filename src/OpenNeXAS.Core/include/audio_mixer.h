@@ -28,6 +28,7 @@ public:
     bool play(const std::string& channel, std::vector<uint8_t> data, float volume, bool loop, int fade_in_ms);
     // Changes the volume of what plays on a channel over fade_ms (nothing when nothing plays).
     void set_volume(const std::string& channel, float volume, int fade_ms);
+    void set_paused(const std::string& channel, bool paused);
     void stop(const std::string& channel, int fade_out_ms);
     void stop_all();
     bool is_playing(const std::string& channel) const;

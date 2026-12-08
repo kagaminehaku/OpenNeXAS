@@ -1,6 +1,7 @@
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using OpenNeXAS.Player.UI;
 using OpenNeXAS.Player.Views;
 
 namespace OpenNeXAS.Player.Android;
@@ -14,6 +15,10 @@ public partial class App : Avalonia.Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
+        var settings = PlayerUiSettings.Load();
+        UiStrings.Apply(settings.Language);
+        Styles.Add(PlayerTheme.Fluent());
+        PlayerTheme.Apply(this, settings.Theme);
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -22,23 +27,24 @@ public partial class App : Avalonia.Application
         {
             var view = new MainView();
             singleView.MainView = view;
-            view.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => OpenFirstGame(view));
+            view.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => ScanSharedGames(view));
         }
         base.OnFrameworkInitializationCompleted();
     }
 
-    private static void OpenFirstGame(MainView view)
+    private static void ScanSharedGames(MainView view)
     {
         try
         {
-            var game = Directory.Exists(GamesRoot)
-                ? Directory.GetDirectories(GamesRoot).FirstOrDefault(d => File.Exists(Path.Combine(d, "Script.pac")))
-                : null;
-            if (game != null) view.OpenGame(game);
+            if (Directory.Exists(GamesRoot))
+            {
+                GameLibrary.AddPath(GamesRoot);
+                view.RefreshLibrary();
+            }
         }
         catch (UnauthorizedAccessException)
         {
-            // Storage access not granted yet; the user can open the folder from the Game menu.
+            // Storage access not granted yet; the user can add a folder from the Library rail.
         }
     }
 }
