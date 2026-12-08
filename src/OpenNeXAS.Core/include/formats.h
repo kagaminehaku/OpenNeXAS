@@ -44,6 +44,10 @@ struct SpmPart {
     int image;
     int dest_left, dest_top, dest_right, dest_bottom;
     int src_left, src_top, src_right, src_bottom;
+    // The part's blit flag (+0x2c; bits 0x30000000 flip it) and alpha (+0x30, 256 = as drawn):
+    // CAnime's draw (0x52a330 / 0x52d510) uses them when the owner gives no blit of its own,
+    // the alpha as part alpha × owner alpha >> 8.
+    int flag = 0, alpha = 256;
 };
 
 struct SpmFrame {

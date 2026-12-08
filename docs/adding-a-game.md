@@ -22,6 +22,8 @@ before the sweep. Nothing is written into the game folder. The tools are describ
    `nexas_tools oggcheck`: every .ogg decodes to exactly the samples its stream says.
 3. **Tables and sprites** (`nexas_tools datcheck`): every .dat and .spm parses.
 4. **Scripts** (`nexas_tools opcheck`): every script loads; opcodes and builtins the VM does not know.
+   `nexas_tools support` gives what the player will report for the game: builtins without a VM
+   case, @ codes it does not know or only approximates, and tables of another shape.
 5. **The executable** (`nexas_tools exeinfo`): build date and the builtin dispatcher's size.
 6. **From the start** (`nexas_run` from the boot script): logos, title, the first scenes.
 7. **The sweep** (`tests/sweep.ps1`): every scene run to its end.

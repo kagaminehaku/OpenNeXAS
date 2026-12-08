@@ -253,7 +253,7 @@ private:
 // glide to a new value and a gain for fading in and out.
 class AudioMixer::Track {
 public:
-    static std::unique_ptr<Track> open(std::vector<uint8_t> data, float volume, bool loop, int fade_in_ms) {
+    static std::unique_ptr<Track> open(std::vector<uint8_t> data, float volume, bool loop, int fade_in_ms, float pitch) {
         std::unique_ptr<Source> source;
         bool wave = data.size() > 12 && memcmp(data.data(), "RIFF", 4) == 0;
         if (wave) {
@@ -265,7 +265,9 @@ public:
             if (!s->ok()) return nullptr;
             source = std::move(s);
         }
-        return std::unique_ptr<Track>(new Track(std::move(source), volume, loop, fade_in_ms));
+        auto t = std::unique_ptr<Track>(new Track(std::move(source), volume, loop, fade_in_ms));
+        if (pitch > 0) t->step_ *= pitch; // played faster / slower (SetFrequency(rate × pitch))
+        return t;
     }
 
     void set_volume(float volume, int fade_ms) {
@@ -277,6 +279,8 @@ public:
     void set_paused(bool paused) { paused_ = paused; }
 
     int loops() const { return loops_; }
+    // Source frames played, as ms of the source (the voice position 0x43bef0 compares).
+    int position_ms() const { return static_cast<int>(played_ * 1000.0 / std::max(1, source_->sample_rate())); }
 
     void fade_out(int ms) {
         gain_target_ = 0;
@@ -302,6 +306,7 @@ public:
             buffer[i] += (cur_l_ + (next_l_ - cur_l_) * f) * g;
             buffer[i + 1] += (cur_r_ + (next_r_ - cur_r_) * f) * g;
             frac_ += step_;
+            played_ += step_;
             while (frac_ >= 1.0) {
                 frac_ -= 1.0;
                 cur_l_ = next_l_;
@@ -363,14 +368,16 @@ private:
     bool ended_ = false;
     bool paused_ = false;
     int loops_ = 0; // times the end was reached and the track went round again
+    double played_ = 0;
     float gain_ = 1, gain_target_ = 1, gain_step_ = 0;
 };
 
 AudioMixer::AudioMixer() = default;
 AudioMixer::~AudioMixer() = default;
 
-bool AudioMixer::play(const std::string& channel, std::vector<uint8_t> data, float volume, bool loop, int fade_in_ms) {
-    auto track = Track::open(std::move(data), volume, loop, fade_in_ms); // decoded outside the lock
+bool AudioMixer::play(const std::string& channel, std::vector<uint8_t> data, float volume, bool loop, int fade_in_ms,
+                      float pitch) {
+    auto track = Track::open(std::move(data), volume, loop, fade_in_ms, pitch); // decoded outside the lock
     if (!track) return false;
     std::unique_ptr<Track> old;
     {
@@ -413,6 +420,12 @@ void AudioMixer::stop_all() {
     old.swap(tracks_);
 }
 
+int AudioMixer::position_ms(const std::string& channel) const {
+    std::lock_guard<std::mutex> g(lock_);
+    auto it = tracks_.find(channel);
+    return it == tracks_.end() ? -1 : it->second->position_ms();
+}
+
 int AudioMixer::loops(const std::string& channel) const {
     std::lock_guard<std::mutex> g(lock_);
     auto it = tracks_.find(channel);
@@ -429,13 +442,21 @@ void AudioMixer::set_master(float volume) {
     master_ = volume;
 }
 
+void AudioMixer::set_duck(float bgm, float se) {
+    std::lock_guard<std::mutex> g(lock_);
+    bgm_duck_ = bgm;
+    se_duck_ = se;
+}
+
 int AudioMixer::read(float* out, int count) {
     if (!out || count <= 0) return 0;
     std::fill(out, out + count, 0.0f);
     {
         std::lock_guard<std::mutex> g(lock_);
         for (auto it = tracks_.begin(); it != tracks_.end();) {
-            if (it->second->mix_into(out, count, master_)) ++it;
+            const std::string& name = it->first;
+            float duck = name.rfind("bgm", 0) == 0 ? bgm_duck_ : name.rfind("se", 0) == 0 ? se_duck_ : 1.0f;
+            if (it->second->mix_into(out, count, master_ * duck)) ++it;
             else it = tracks_.erase(it);
         }
     }

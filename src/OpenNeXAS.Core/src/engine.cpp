@@ -126,6 +126,10 @@ Engine::Engine() {
     // 0x423030 over the ranges the init builds (0x4290-0x4338): for each Char.dat row (the
     // speaker), each of columns 3-10 that holds a Stand.dat row gives the run of rows around it
     // with the same Stand.dat column 0; the first range holding the row names its speaker.
+    vm_->stand_exit_slot = [this](int slot) {
+        return profile_.generation == Generation::Majikoi && stand_pos_ && slot >= 0 && slot < stand_pos_->count() &&
+               stand_pos_->columns() >= 3 && stand_pos_->get_int(slot, 2) != 0;
+    };
     vm_->stand_row_speaker = [this](int row) -> int {
         if (!stand_ || row < 0 || row >= stand_->count()) return -1;
         if (!speaker_ranges_built_) {
@@ -238,6 +242,14 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
     std::vector<std::string> archive_names;
     for (const auto& [name, arc] : archives_) archive_names.push_back(name);
     profile_ = GameProfile::detect(game_dir, [this](const std::string& n) { return read_any(n); }, archive_names);
+    {
+        std::vector<CharSize> groups;
+        if (profile_.generation == Generation::Majikoi)
+            for (int h = 0; h < 15; ++h)
+                groups.push_back(CharSize{profile_.number(420 + 4 * h, 0), profile_.number(421 + 4 * h, 0)});
+        MessageText::set_size_groups(std::move(groups));
+        MessageText::set_exe_codes(profile_.generation == Generation::Majikoi);
+    }
     vm_->generation = profile_.generation;
     vm_->result_sys_var = profile_.result_sys_var;
     std::copy(std::begin(profile_.call_arg_sys_vars), std::end(profile_.call_arg_sys_vars), vm_->call_arg_sys_vars);
@@ -620,6 +632,21 @@ Json Engine::layer_to_json(const ImageLayer& l) {
     j["Wave"] = wave_to_json(l.wave);
     j["Value081A"] = l.value081_a;
     j["Value081B"] = l.value081_b;
+    // The rest of the exe's layer record (0x57f148 + 0x1c4 n) that 0x4551e0 rebuilds the sprite from.
+    j["Yaw"] = l.yaw;
+    j["Pitch"] = l.pitch;
+    j["TurnMs"] = l.turn_ms;
+    j["RotateFrom"] = l.rotate_from;
+    j["Spin"] = l.spin;
+    j["RotateSerial"] = l.rotate_serial;
+    j["Depth"] = l.depth;
+    j["ScalePulseX"] = pulse_to_json(l.scale_pulse_x);
+    j["ScalePulseY"] = pulse_to_json(l.scale_pulse_y);
+    if (l.shake_endless) {
+        j["ShakeFlags"] = l.shake_flags;
+        j["ShakeAmp"] = l.shake_amp;
+        j["ShakePeriod"] = l.shake_period;
+    }
     return j;
 }
 
@@ -651,6 +678,19 @@ ImageLayer Engine::layer_from_json(const Json& j) {
     if (j.has("Pulse")) l.pulse = pulse_from_json(j["Pulse"]);
     else l.effect = ImageEffect{0, 0, 0, 0};
     if (j.has("Wave")) l.wave = wave_from_json(j["Wave"]);
+    l.yaw = j["Yaw"].as_double();
+    l.pitch = j["Pitch"].as_double();
+    l.turn_ms = j["TurnMs"].as_int();
+    l.rotate_from = j["RotateFrom"].as_double();
+    l.spin = j["Spin"].as_double();
+    l.rotate_serial = j["RotateSerial"].as_int();
+    l.depth = j["Depth"].as_int(100);
+    if (j.has("ScalePulseX")) l.scale_pulse_x = pulse_from_json(j["ScalePulseX"]);
+    if (j.has("ScalePulseY")) l.scale_pulse_y = pulse_from_json(j["ScalePulseY"]);
+    if (j.has("ShakeAmp")) {
+        l.shake_endless = true;
+        l.shake_flags = j["ShakeFlags"].as_int(), l.shake_amp = j["ShakeAmp"].as_int(), l.shake_period = j["ShakePeriod"].as_int();
+    }
     return l;
 }
 
@@ -766,6 +806,7 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
         }
         layer.pulse = s.pulse;
         layer.depth = s.depth;
+        layer.depth_ms = s.depth_ms, layer.depth_easing = s.depth_easing;
         layer.blit = s.blit;
         layer.wave = s.wave;
         result.emplace_back(s.slot, layer);
@@ -810,6 +851,8 @@ std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_fram
             }
             pieces.push_back({ref, part.src_left, part.src_top, sw, sh, double(part.dest_left), double(part.dest_top),
                               double(part.dest_right - part.dest_left), double(part.dest_bottom - part.dest_top), effect, pmask, keyed});
+            pieces.back().blit = part.flag & ~0x30000000;
+            pieces.back().alpha = part.alpha;
         }
     }
     if (!layer.patch_file.empty()) {
@@ -878,10 +921,13 @@ Engine::BackgroundDraw Engine::background(int row, const ImageEffect& in_effect)
     if (bg.patch.valid()) {
         bg.patch_x = visual_->get_int(row, 10);
         bg.patch_y = visual_->get_int(row, 11);
-        int w, h;
+        // Mirrored inside the base picture (+0xb8 / +0xbc: its size, 0x4247b8), not the screen
+        // (0x4248ef-0x424911).
+        int w, h, bw = ScreenWidth, bh = ScreenHeight;
         if ((bg.effect.flip_x() || bg.effect.flip_y()) && size_of(bg.patch, w, h)) {
-            if (bg.effect.flip_x()) bg.patch_x = ScreenWidth - bg.patch_x - w;
-            if (bg.effect.flip_y()) bg.patch_y = ScreenHeight - bg.patch_y - h;
+            if (bg.image.valid()) size_of(bg.image, bw, bh);
+            if (bg.effect.flip_x()) bg.patch_x = bw - bg.patch_x - w;
+            if (bg.effect.flip_y()) bg.patch_y = bh - bg.patch_y - h;
         }
     }
     return bg;
@@ -1438,8 +1484,11 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
         j["FadeMs"] = fade;
         out.push_back(j);
     };
-    auto play = [&](const std::string& channel, const AssetRef& ref, double volume, bool loop, int fade, int bgm_row = -1) {
+    auto play = [&](const std::string& channel, const AssetRef& ref, double volume, bool loop, int fade, int bgm_row = -1,
+                    int pitch = 100, int voice_switch = -1) {
         Json j = asset_json(ref);
+        if (pitch != 100) j["Pitch"] = pitch;
+        if (voice_switch >= 0) j["VoiceSwitch"] = voice_switch;
         j["Op"] = "play";
         j["Channel"] = channel;
         j["Volume"] = volume;
@@ -1490,7 +1539,7 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
                                                        : "se-auto" + std::to_string(auto_se_channel_++ % 8);
             AssetRef ref = audio_file(request);
             if (ref.valid()) {
-                play(channel, ref, volume * se_volume_, request.loop, request.fade_ms);
+                play(channel, ref, volume * se_volume_, request.loop, request.fade_ms, -1, request.pitch);
                 se_channels_.insert(channel);
             }
             break;
@@ -1555,7 +1604,16 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
         case AudioKind::Voice: {
             if (skipping) { stop("voice", 0); break; }
             AssetRef ref = audio_file(request);
-            if (ref.valid()) play("voice", ref, voice_volume_, false, 0);
+            // 0x46c3b0: a speaker whose Char.dat column 2 names a voice switch (config rows
+            // 244 + n, 0x64b4d4[n]) is silent while that switch is off; Game::request checks it.
+            if (!voice_switches_built_ && profile_.generation == Generation::Majikoi) {
+                voice_switches_built_ = true;
+                if (auto chars = load_table("Char.dat"); chars && chars->columns() >= 11)
+                    for (int c = 0; c < chars->count(); ++c) char_voice_switch_.push_back(chars->get_int(c, 2));
+            }
+            int sw = request.voice_char >= 0 && request.voice_char < static_cast<int>(char_voice_switch_.size())
+                         ? char_voice_switch_[request.voice_char] : -1;
+            if (ref.valid()) play("voice", ref, voice_volume_, false, 0, -1, 100, sw);
             else fprintf(stderr, "[audio] voice %s.ogg not found\n", request.name.c_str());
             break;
         }
@@ -1888,6 +1946,16 @@ bool Engine::restore(const Json& save) {
         ImageLayer layer = layer_from_json(l);
         layer.fade_ms = 0;
         layer.move_ms = 0;
+        layer.turn_ms = 0;
+        layer.rotate_ms = 0;
+        layer.scale_ms = 0;
+        if (layer.shake_endless) { // as 0x05b (layer, 0, flags, amplitude, period) again
+            StandShake sh{key_int(id), 0, layer.shake_flags, layer.shake_amp, std::max(16, time_ms(layer.shake_period))};
+            sh.exe_model = true;
+            sh.frames = 0, sh.flags = layer.shake_flags, sh.amp = layer.shake_amp;
+            sh.period_frames = std::max(1, layer.shake_period == 1 ? 1 : (layer.shake_period & 0xffff) * 3 / 5);
+            scene_.layer_shakes.push_back(sh);
+        }
         scene_.images[key_int(id)] = layer;
     }
     scene_.window_visible = sc["WindowVisible"].as_bool();
@@ -1956,6 +2024,8 @@ bool Engine::restore(const Json& save) {
         scene_.add_history({h["Speaker"].as_string(), h["Text"].as_string(), h["Voice"].as_string(), sizes});
     }
     scene_.curtain_closed = sc["CurtainClosed"].as_bool();
+    // 0x451f40: with a background and the flag set the screen comes back closed, else open.
+    scene_.screen_covered = scene_.curtain_closed && sc["BackgroundRow"].as_int(-1) >= 0;
     scene_.curtain_color = static_cast<uint32_t>(sc["CurtainColor"].as_int());
     scene_.no_fast_forward = sc["NoFastForward"].as_bool();
     scene_.skip_jump = sc["SkipJump"].as_bool();

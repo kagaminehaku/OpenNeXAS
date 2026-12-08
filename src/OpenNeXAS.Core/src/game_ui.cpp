@@ -334,50 +334,43 @@ namespace {
 // The scroll position, kept between openings like the exe's [0x632828].
 int g_save_scroll = 0;
 
-// A help-chip box (0x45dc40): System.dat columns 251-259 (top left, top, top right, left,
-// middle, right, bottom left, bottom, bottom right) at w × h, the right and bottom pieces
-// starting one middle piece in from the edge (they carry the shadow); the edges and middle
-// repeat, each copy cut at the next piece.
+// A help-chip box (CHelpChip 0x45dc40, drawn into a w × h texture): System.dat columns 251-259
+// (top left, top, top right, left, middle, right, bottom left, bottom, bottom right). Top row:
+// the top left at 0, the top from x = the top left's width every that width while x < w, the
+// top right at w - its width. Rows from y = the top's height every the middle's height while
+// y < h: the left at 0, the middle from x = the left's width every its width, the right at w - its
+// width. Bottom row at h - each piece's height: the bottom left at 0, the bottom from its width
+// every the bottom's width, the bottom right at w - its width. Later pieces go over earlier ones
+// (the right and bottom pieces, wider / taller for the shadow, over the middles); all cut at the
+// texture's edges.
 void draw_help_chip(Game& game_, DrawList& list, const GameProfile& p, double x, double y, double w, double h, double opacity) {
     int f[9];
-    for (int i = 0; i < 9; ++i) f[i] = game_.interface_frame(p.number(251 + i, 86 + i));
-    auto size = [&](int frame, double& fw, double& fh) {
-        fw = fh = 0;
-        for (const auto& piece : game_.frame_pieces(frame)) {
-            fw = std::max(fw, piece.dx + piece.dw);
-            fh = std::max(fh, piece.dy + piece.dh);
-        }
-    };
-    double lw, th, mw, mh;
-    size(f[0], lw, th);
-    size(f[4], mw, mh);
-    if (mw <= 0 || mh <= 0) return;
-    double right = x + w - mw, bottom = y + h - mh;
-    auto tile = [&](int frame, double fx, double fy, double cx0, double cy0, double cx1, double cy1) {
-        size_t first = list.items.size();
-        game_.draw_frame(list, frame, fx, fy, opacity);
-        for (size_t i = first; i < list.items.size(); ++i) {
-            DrawItem& it = list.items[i];
-            it.clip_x = static_cast<float>(cx0);
-            it.clip_y = static_cast<float>(cy0);
-            it.clip_w = static_cast<float>(cx1 - cx0);
-            it.clip_h = static_cast<float>(cy1 - cy0);
-        }
-    };
-    for (double ty = y + th; ty < bottom; ty += mh)
-        for (double tx = x + lw; tx < right; tx += mw) tile(f[4], tx, ty, x + lw, y + th, right, bottom);
-    for (double tx = x + lw; tx < right; tx += mw) {
-        tile(f[1], tx, y, x + lw, y, right, y + th);
-        tile(f[7], tx, bottom, x + lw, bottom, right, H);
+    double fw[9], fh[9];
+    for (int i = 0; i < 9; ++i) {
+        f[i] = game_.interface_frame(p.number(251 + i, 86 + i));
+        double x0, y0, x1, y1;
+        if (game_.frame_rect(f[i], x0, y0, x1, y1)) fw[i] = x1 - x0, fh[i] = y1 - y0;
+        else fw[i] = fh[i] = 0;
     }
-    for (double ty = y + th; ty < bottom; ty += mh) {
-        tile(f[3], x, ty, x, y + th, x + lw, bottom);
-        tile(f[5], right, ty, right, y + th, W, bottom);
+    if (fw[0] <= 0 || fw[4] <= 0 || fh[4] <= 0 || fw[7] <= 0) return;
+    size_t first = list.items.size();
+    auto put = [&](int i, double px, double py) { game_.draw_frame(list, f[i], x + px, y + py, opacity); };
+    put(0, 0, 0);
+    for (double tx = fw[0]; tx < w; tx += fw[0]) put(1, tx, 0);
+    put(2, w - fw[2], 0);
+    for (double ty = fh[1]; ty < h; ty += fh[4]) {
+        put(3, 0, ty);
+        for (double tx = fw[3]; tx < w; tx += fw[4]) put(4, tx, ty);
+        put(5, w - fw[5], ty);
     }
-    game_.draw_frame(list, f[0], x, y, opacity);
-    game_.draw_frame(list, f[2], right, y, opacity);
-    game_.draw_frame(list, f[6], x, bottom, opacity);
-    game_.draw_frame(list, f[8], right, bottom, opacity);
+    put(6, 0, h - fh[6]);
+    for (double tx = fw[6]; tx < w; tx += fw[7]) put(7, tx, h - fh[7]);
+    put(8, w - fw[8], h - fh[8]);
+    for (size_t i = first; i < list.items.size(); ++i) {
+        DrawItem& it = list.items[i];
+        it.clip_x = static_cast<float>(x), it.clip_y = static_cast<float>(y);
+        it.clip_w = static_cast<float>(w), it.clip_h = static_cast<float>(h);
+    }
 }
 
 // The box of the info panels (CSaveInfo, CEventInfo) as their draw's first step (0x45da60) puts
@@ -433,7 +426,7 @@ void draw_centred_rows(DrawList& list, const std::string& utf8, const TextStyle&
             auto it = rows.find(r.row);
             if (it == rows.end()) rows[r.row] = {gx, gx};
             else it->second.second = gx;
-            gx += c < 0x100 || (c >= 0xFF61 && c <= 0xFF9F) ? r.w / 2 : r.w;
+            gx += c < 0x80 || (c >= 0xFF61 && c <= 0xFF9F) || c == 0xA5 || c == 0x203E ? r.w / 2 : r.w;
         }
     }
     TextStyle one = style;
@@ -448,12 +441,14 @@ void draw_centred_rows(DrawList& list, const std::string& utf8, const TextStyle&
 class SaveScreen : public HitScreen {
 public:
     SaveScreen(Game& game, bool save)
-        : HitScreen(game), save_(save), opened_frame_(game.now() * 60 / 1000), bar_(game, &g_save_scroll, Rows, Shown, 1) {
+        : HitScreen(game), save_(save), opened_frame_(game.now() * 60 / 1000),
+          bar_(game, &(g_save_scroll = std::clamp(game.settings().save_scroll, 0, Rows - Shown)), Rows, Shown, 1) {
         newest_ = newest_slot();
         for (int k = 0; k < 8; ++k) tabs_[k] = ExeButton::of(game_.button_def(36 + k));
         new_fade_.start();
     }
 
+    ~SaveScreen() override { game_.settings().save_scroll = g_save_scroll; }
     bool backdrop() const override { return true; }
     void begin_close() override {
         if (closing_ < 0) closing_ = game_.now() * 60 / 1000;
@@ -754,7 +749,7 @@ private:
             Json info = engine.save_info(pn.slot);
             std::string caption = !info.is_null() ? info["Caption"].as_string() : "";
             bool has_cap = (p.number(40, 0) != 0) || (p.generation == Generation::Aozora && !caption.empty());
-            double h = has_cap ? 136.0 : 110.0;
+            double h = has_cap ? 140.0 : 110.0; // 0x45f610: 0x6e / 0x8c
             double item_y = 35 + 50.0 * pn.item;
             double left = ItemWidth - w;
             double top = pn.item < 5 ? item_y + 50 + 2 : item_y - 2 - h;
@@ -766,7 +761,7 @@ private:
             draw_info_chip(game_, list, p, static_cast<int>(left + w / 2), static_cast<int>(top + h / 2),
                            static_cast<int>(w), static_cast<int>(h), scale, alpha);
 
-            double thumb_y = top + (has_cap ? 28.0 : 5.0);
+            double thumb_y = top + (has_cap ? 35.0 : 5.0); // 0x45f840: centre - 0x23 / - 0x32
             if (has_cap && !caption.empty()) {
                 TextStyle cap_s = group_style(p, 14, ui_colour(p, 8));
                 cap_s.max_row_width = w - 16;
@@ -1090,7 +1085,7 @@ private:
             return;
         }
         game.play_system_se(1);
-        game.confirm(1, [&game, slot] { game.load_slot(slot); });
+        game.confirm(1, [&game, slot] { game.load_slot(slot); }, nullptr, !docked_);
     }
 
     void choose(int slot) {
@@ -1107,7 +1102,7 @@ private:
                 ++thumb_version_;
                 game_.play_system_se(5);
                 game_.info(std::to_string(slot) + "番にセーブしました");
-            });
+            }, nullptr, !docked_);
             return;
         }
         if (game.engine().save_info(slot).is_null()) {
@@ -1119,7 +1114,7 @@ private:
             on_close = nullptr;  // the caller is not resumed after a load
             game.close_screen(); // destroys this screen; loading replaces the script position
             game.load_slot(slot);
-        });
+        }, nullptr, !docked_);
     }
 
     static constexpr double ItemWidth = 770;
@@ -2623,7 +2618,7 @@ void ExtrasScreen::draw_viewer(DrawList& list, int64_t frame) {
 class ConfigScreen : public GameScreen {
 public:
     explicit ConfigScreen(Game& game)
-        : GameScreen(game), opened_frame_(game.now() * 60 / 1000), scroll_(last_scroll_),
+        : GameScreen(game), opened_frame_(game.now() * 60 / 1000), scroll_(game.settings().config_scroll),
           bar_(game, &scroll_, static_cast<int>(page_top(4)), static_cast<int>(H) - game.profile().number(42, 30) - 70, 40) {
         config_strings_ = game_.engine().int_table("ConfigString.dat");
         font_colors_ = game_.engine().font_colors();
@@ -2673,7 +2668,7 @@ private:
     void press_button(int row);
     void close_config() {
         capturing_ = -1;
-        last_scroll_ = scroll_;
+        game_.settings().config_scroll = scroll_;
         game_.save_settings();
         close();
     }
@@ -2706,7 +2701,6 @@ private:
     int64_t frame_ = -1;            // the 1/60 s frames the controls have been stepped to
     ExeButton* hovered_ = nullptr;
     std::array<ExeButton, 5> tabs_;  // the tab bar's CButtons, Button.dat rows 44-48
-    static int last_scroll_;
 
     // サンプルメッセージ (CConfigString type 0, update 0x45b7e0): while row 129's switch is on, the
     // strings of System.dat columns 27-31 (the empty ones skipped, in turn) are typed one at a time
@@ -2730,7 +2724,6 @@ private:
     void draw_sample(DrawList& list, double x, double y, int64_t frame);
 };
 
-int ConfigScreen::last_scroll_ = 0;
 
 uint32_t ConfigScreen::font_color_rgb(int group) const {
     if (group < 0 || group >= static_cast<int>(font_colors_.size())) return 0xFFFFFFu;
@@ -2739,7 +2732,8 @@ uint32_t ConfigScreen::font_color_rgb(int group) const {
         int v = static_cast<int>(std::lround(slider_value(base + k) * 16));
         return static_cast<uint32_t>(std::clamp(v * 16, 0, 255));
     };
-    return ch(0) << 16 | ch(1) << 8 | ch(2);
+    uint32_t rgb = ch(0) << 16 | ch(1) << 8 | ch(2);
+    return rgb == 0 ? 1 : rgb; // 0x408cd0: an all-zero colour gets blue 1
 }
 
 void ConfigScreen::step_sample(int64_t frame) {
@@ -3365,8 +3359,8 @@ bool ConfigScreen::key(const std::string& name) {
 
 class ConfirmWindow {
 public:
-    ConfirmWindow(Game& game, int type, std::function<void()> yes, std::function<void()> no)
-        : game_(game), type_(type), yes_(std::move(yes)), no_(std::move(no)) {
+    ConfirmWindow(Game& game, int type, std::function<void()> yes, std::function<void()> no, bool in_list = true)
+        : game_(game), type_(type), in_list_(in_list), yes_(std::move(yes)), no_(std::move(no)) {
         for (int k = 0; k < 3; ++k) buttons_[k] = ExeButton::of(game_.button_def(65 + k));
         fade_.start();
     }
@@ -3454,16 +3448,19 @@ public:
 
     // Whether the setting of this type asks (the variable the ctor gives row 67: Button.dat rows
     // 96-117 in ON / OFF pairs, ON first; 0x459cce).
-    static int setting_row(int type) {
+    // Types 0 / 1 (save / load) take rows 96 / 98 only inside the save list (game mode 0x40) and
+    // 100 / 102 elsewhere, e.g. the save bar in play (0x459c60).
+    static int setting_row(int type, bool in_list = true) {
         static const int rows[] = {96, 98, 104, 106, 108, 110, 112, 114, 116};
+        if (!in_list && (type == 0 || type == 1)) return type == 0 ? 100 : 102;
         return type >= 0 && type < 9 ? rows[type] : 96;
     }
-    static bool asks(Game& game, int type) { return game.settings().option(setting_row(type)) == 0; }
+    static bool asks(Game& game, int type, bool in_list = true) { return game.settings().option(setting_row(type, in_list)) == 0; }
 
 private:
-    bool asks() const { return asks(game_, type_); }
+    bool asks() const { return asks(game_, type_, in_list_); }
     void set_asks(bool on) {
-        game_.settings().options[setting_row(type_)] = on ? 0 : 1;
+        game_.settings().options[setting_row(type_, in_list_)] = on ? 0 : 1;
         game_.save_settings();
     }
     int button_at(double px, double py) {
@@ -3501,6 +3498,7 @@ private:
 
     Game& game_;
     int type_;
+    bool in_list_ = true;
     std::function<void()> yes_, no_;
     ExeButton buttons_[3];
     Mode2Counter fade_;
@@ -3513,13 +3511,13 @@ void ConfirmWindowDeleter::operator()(ConfirmWindow* w) const { delete w; }
 // A confirmation (types: 0 save, 1 load, 2 move a save, 3 delete one, 4 the defaults, 5 / 6 the
 // previous / next choice, 7 to the title, 8 quit). With its setting off the action runs at once
 // (0x459df4: the window goes before showing, answering yes).
-void Game::confirm(int type, std::function<void()> yes, std::function<void()> no) {
-    if (!ConfirmWindow::asks(*this, type)) {
+void Game::confirm(int type, std::function<void()> yes, std::function<void()> no, bool in_list) {
+    if (!ConfirmWindow::asks(*this, type, in_list)) {
         if (yes) yes();
         return;
     }
     hide_help();
-    confirm_.reset(new ConfirmWindow(*this, type, std::move(yes), std::move(no)));
+    confirm_.reset(new ConfirmWindow(*this, type, std::move(yes), std::move(no), in_list));
 }
 
 void Game::step_confirm() {

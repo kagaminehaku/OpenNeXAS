@@ -275,8 +275,10 @@ CButton, CCheckWindow, CSaveEditBox, CConfigMenu.
 - The last saved slot ([0x632844]) gets a NEW icon (CNewIcon 0x45f3c0): animation column 226
   (65) or 227 (66) at (15, 25) of the item, fading in over 36 frames, bobbing ±4 px over 48.
 - CSaveInfo (0x45f640, made when the pointer enters an item: 0x42db10 → 0x43b270): the hovered
-  slot's panel, a help-chip box (columns 251-259, animations 86-94, drawn by 0x45dc40 with the
-  right and bottom pieces one middle piece in from the edge) column 41 (340) wide and 110 high (140
+  slot's panel, a help-chip box (columns 251-259, animations 86-94: 10 × 10, the right ones 13
+  wide and the bottom ones 14 high for the shadow; 0x45dc40 lays the top row, then rows from the
+  top's height every middle height, then the bottom row at h - each piece's height, the right
+  pieces at w - their own width over the middles; `draw_help_chip`) column 41 (340) wide and 110 high (140
   with column 40 set). 0x45e3d0 places a box of w × h about the item by an anchor: 0 / 1 centred
   above / below, 2 / 3 left / right of it and centred, 4 / 5 left-aligned above / below, 6 / 7
   right-aligned above / below, 2 px off the item; 0 / 1 keep 8 px inside the screen's width, 2-7
@@ -334,7 +336,8 @@ variable form a radio group, each setting the variable to its value (0x42ba91); 
 colour (16), 90 / 91 its alphas, 92-95 effect speeds (0x632abc-0x632ac8), 120 text speed
 (0x63297c), 130 auto speed (0x632980), 150 the window's opacity (0x63298c), 152-157 volumes
 (0x632960-0x632974), all 32; 133 skip speed (0x632984), 8. Defaults (0x407fd0-0x4081cd): auto 16,
-skip 8, text 16, volumes and opacity 32, 句読点 wait on, right click / wheel / B / C / CTRL /
+skip 8, text 16, opacity 32, volumes 16 (32 at 0x4080f8, then 16 at the end, 0x4083bf), sample
+message on (0x632954), 句読点 wait on, right click / wheel / B / C / CTRL /
 SHIFT functions 1 / 4 / 1 / 4 / 4 / 2 (bit values: close window, auto, read skip, all skip);
 some from System.dat (columns 14-18 cursor, quick-save bar, help, info, BGM title; 19-23 the
 backdrop; 24-26 skip mode and rows 158 / 159).
@@ -636,8 +639,13 @@ modes the mode bar may switch to ([0x57ee4c] + 4k; マジこい！ passes -1). T
 ## Scripts
 
 See the comments in `src/script.cpp` (container and opcodes) and `src/script_vm.cpp` (each
-builtin's case names the exe handler it follows). Times are 1/100 s: the exe converts them ×3/5
-to frames at 60 fps, × (32 - speed) / 16.
+builtin's case names the exe handler it follows). Times are 1/100 s: the exe converts them to
+frames as (value & 0xffff) × 3 / 5, truncated, with the whole value 1 (no easing bits) giving one
+frame, then × (32 - speed) / 16, truncated (0x448940 and the others); `frames_of` in
+script_vm.cpp. Its counters (CCounter 0x41dea0 / 0x41e120) step once a frame: linear k / n,
+accelerating (0x10000) k (k + 1) / (n (n + 1)), decelerating (0x20000) (2kn - k² + k) / (n (n + 1));
+`Tween::at` does the same. FadeLayer / FadeStand / ScreenDarken / ScreenWhite take value × 256 /
+100 with no clamp to 0-100.
 
 ## Text timing
 
@@ -698,25 +706,94 @@ times (ACT_A_OP, ACT_J_翔一シナリオ).
   (0x478940), else the queue is applied at once (0x475c50) and the move starts (0x476340); the
   time is × (32 - stand speed) / 16. マジこい！'s usual pair "(…, 0, 8, 1, 0)" then "(…, 0, 0, 1, ?)"
   dips the stand and brings it back without stopping the script. `QueuedSpriteAction::Kind::Move`.
+- **Stands still or animated** (0x454c70): [0x64110c] is the CVisual (background) object (set by
+  0x436110 when a background is made) and +0x660 is set by its update (0x423bb0). 0x454c70 is 1 —
+  stands change at once — when there is no background object, it has not run yet, [0x57ee49] is
+  set (a closing transition's destructor; cleared when an opening one starts with a background),
+  or the screen darken (0x0f1, CMain +0x14c = 1) is at 0 / the white (0x0f2, = 2) at 100. In
+  normal play (a background up) it is 0 and the stands animate. `ScriptVm::stands_still` (it reads
+  the darken / white targets, not their counters). While a screen transition object [0x641118]
+  exists, 0x120 finishes it first and 0x122 hides at once (the player's capture snaps stands).
 - **0x123 MoveStand** = (from, to, time, noWait) (0x44b920): the two slot records and the two
-  sprites swap (0x44e5d0), each going to its new slot's StandPos.dat place plus its own offset. With
-  no transition object ([0x64110c], set by 0x436110) 0x454c70 is 1 and both are put there at once
-  (0x422310 with 0 frames); during a transition they glide (0x20000) and the script waits — not
-  modelled. `SceneState::stand_swaps`.
+  sprites swap (0x44e5d0), each going to its new slot's StandPos.dat place plus its own offset. The
+  moving sprite's queue is applied first (0x475c50); both glide there decelerating (0x422310,
+  0x20000) over time × 3/5 × (32 - stand speed) / 16 frames and the script waits on the target
+  slot's position (wait code 1) unless noWait; when still, at once and no wait. A slot whose
+  StandPos.dat column 2 is set (0, 1, 29, 30, 58, 59: x -400 / 1200) takes no record: the sprite
+  glides there and is deleted (0x422310 → 0x479420). `SceneState::stand_swaps`,
+  `StandState::leaving`.
 - **0x120 / 0x121** slide mode = arg 2 / arg 5: a sprite made in an empty slot (CStand 0x4216a0)
   starts moved by it (1 / 2: x ∓ W/16; 3 / 4: y ∓ H/4; 5-8: x ∓ W/8 and y ∓ H/4) and glides in
-  decelerating over its fade frames (0x4218b7).
+  decelerating over its fade frames (0x4218b7); when still it appears at once with no slide. On a
+  filled slot (0x44b1e0) only the row is written, and the effect when its argument is non-zero;
+  opacity, blit, wave, afterimage and pulse stay, and the sprite crossfades to the new row over the
+  show time (0x422440, 0 frames when still).
+- **0x122 HideStand** = (slot | -1, slide, time, noWait) (0x44b610 → 0x4220b0): the sprite fades
+  out (blit 0x80) while gliding decelerating to its place moved by the same table as the entry;
+  when still it goes at once. `SceneState::stand_hide_slides`, `Game::Ghost::slide_x / _y`.
 - **0x159 face row** (0x43a500): -2 = the row of the first stand on screen whose speaker is the
   message's character (0x423030 over ranges built at init from Char.dat columns 3-10: each Stand.dat
   row there extended to the run with its column 0); a face row that differs from the shown one
-  switches every stand on screen with the same Stand.dat column 0 to it, at once.
+  switches every stand on screen with the same Stand.dat column 0 to it: a crossfade over
+  12 × (32 - stand speed) / 16 frames (0x43a7cc → 0x422440), or a new sprite at once when still
+  (0x43a7a2).
 - **0x131 / 0x05b** = (slot, time, flags, amplitude, period, queued, wait) (0x44cc30 / 0x447de0 →
   0x477b90, stepped in 0x472470): the screen shake's model with the sprite's rounding; with no
   direction bit the angle is always random; fast-forward ends it. `Game::step_sprite_shake`.
 - **0x06f** is WaitLayerMove (0x448f00: waits for the layer's move, or queues a wait marker); it
   removes nothing.
 
+- **0x054 ScaleLayer2** = (layer, time, sx0, sy0, sx, sy, queued) (0x447580 → 0x4770b0): both scale
+  counters in mode 4, from (sx0, sy0) to (sx, sy) and back every `time`, for ever; a plain 0x053
+  ends it. `ImageLayer::scale_pulse_x / _y`.
+- **Queued layer actions**: 0x04f (queued = arg 4), 0x053 (arg 4), 0x055 (arg 3), 0x058 (arg 4) go
+  on the sprite's queue like 0x064 (0x478940); without it the queue is applied first (0x475c50).
+  `QueuedSpriteAction::Kind::Move / Scale / Rotate / Turn`.
+- **0x04e RemoveImage** arg 1 (0x446d80 → 0x479420): the record is cleared at once but the sprite is
+  deleted only after its running and queued actions (queue action 0x37); 10 calls, after a queued
+  fade-out. `QueuedSpriteAction::Kind::Remove`, `Game::dying_layers_`.
+- **0x054** multiplies the plain scale (+0x25c / +0x278, which it never writes) by its pulse while
+  that runs (draw 0x473790).
+- **0x056 SpinLayer**: the angle is in 1/100 degree ((a << 16) / 36000 of a turn, 0x4477f0), a spin
+  counter added to the rotation; 0x055 resets it (0x4772b0). `ImageLayer::spin`.
+- **0x086 / 0x087** read the record's x / y, which MoveLayer also writes (0x44701a).
+- **SPM layers** (0x045 / 0x084): the argument is an animation index; the sprite's timer steps once a
+  frame (0x472470 → CAnime_StepFrame 0x529c80), each step lasting duration + 1 frames, looping
+  unless layer flag 0x400 holds the last; 0x084 restarts the timer only when the new animation's
+  length differs (0x47b530). `Game::animated`.
+- **Saves** keep a layer's turn (0x058), spin, rotation start (0x057), breathing zoom (0x054) and its
+  endless shake (0x05b with time 0, restarted on load), from the record 0x57f148 + 0x1c4 n that
+  0x4551e0 rebuilds the sprite from.
+
 ## Sound and text (module audit, 2026-12-08)
+
+- **SE pitch**: 0x174 arg 3 / 0x175 arg 4 (%): the buffer plays at its rate × pitch / 100 (CSE
+  0x420770 SetFrequency). `AudioRequest::pitch`, `AudioMixer::play(…, pitch)`.
+- **Voice on going on** (0x43a43c): stopped only with row 160 on, fading over 12 frames (0x4250f0).
+- **Voice ducking** (rows 158 / 159, [0x6328e0] / [0x6328e4]): CBGM / CSE each own a counter of 32
+  frames from 0x100 to 0x80 (0x41c2e7, 0x41ff37) that moves up while a voice object exists
+  ([0x640944]) and the row is on, else down; the volume is × it >> 8 (0x41ce60, 0x420690).
+  `Game::step_duck`, `AudioMixer::set_duck`.
+- **Voice switches** (rows 244-272, [0x64b4d4 + 4n]): the message voice (0x46c3b0) is not played,
+  and the old one not stopped, when the speaker's Char.dat column 2 (in-memory +0x20, after the
+  28-byte name string and column 1) names a switch that is off. `Engine::char_voice_switch_`.
+- **@s00HH** (0x469ca0 case 's'): size group HH of the table at 0x64b318 (System.dat 420 + 4·HH
+  width, 421 + 4·HH height, 422 / 423 spacing and row gap); HH 3 = the message's 22 × 30.
+- **Keys** (0x524e30, tables 0x57cf00-0x57cf40): a held button fires once (the arrows repeat);
+  Enter / NumpadEnter / Space are A, Esc / Backspace are B (row 184's function), Tab is D (not
+  traced in play). The shortcuts are the 8 keys of 0x6328b0 (F1-F7, F9; rows 169-175); the
+  player's own F5 / F9 / A / S / H were removed (the exe's F9 plays the "Ganbare" scene). The
+  backlog takes Home / PgUp / PgDn / End (0x42f3b0 / 0x42ef20 / 0x42f150 / 0x42f4a0): top, a
+  screen up, a screen down, the bottom.
+- **Bar buttons** (control bar ctor 0x481d50, system bar, auto / skip bar): CButtons from Button.dat
+  rows 3-13, 27-29, 30-35 — their picture at the row's place, the hover picture or glow, the pin's
+  `on` picture while pinned, SystemSE_Cursor when the pointer enters one and SystemSE_Select on a
+  click (0x42bd3c). `Game::bar_exe_button`.
+- **Confirmations 0 / 1** (save / load, 0x459c60) take rows 96 / 98 only inside the save list (game
+  mode 0x40) and 100 / 102 elsewhere (the save bar in play).
+- **BGM title** (CBGMName 0x458450 / 0x458750): slides from x to x + 32 decelerating over 36 frames,
+  title at y 4. **Info line** (0x45ea26): while shown, white added over its box (blit 0x100) at a
+  triangle 0 → 64 → 0 every 64 frames (Avalonia's fill may draw it blended instead of added).
 
 - **BGM volume** (0x41ce60): × Bgm.dat column 3 / 100 (30 for every マジこい！ track).
 - **0x175 / 0x176** loop only when the channel is >= 0 and the last ("once") argument is 0 (CSE
@@ -729,6 +806,10 @@ times (ACT_A_OP, ACT_J_翔一シナリオ).
   there and its glyphs are stretched to the full width (0x46b940).
 - **Saves** also keep the screen effects' end values (0x632158-0x632604, rebuilt by 0x451f40), the
   looping sounds and the BGM's script volume.
+- **Curtain flags**: [0x6311b8] (saved) is set by closing transitions, cleared by opening ones when a
+  background exists and by every 0x0ae / 0x0af (0x4500d0, 0x450310); [0x57ee49] is the screen
+  covered, which only transitions touch. A load comes back closed when the background row is set
+  and 0x6311b8 is (0x451f40). `SceneState::curtain_closed` / `screen_covered`.
 
 ## Transitions
 
@@ -850,7 +931,10 @@ its lines 0x46857a) moved by the screen shake, 0x20 not moved, 0x08 moved by the
 So a layer without flag 1 is under the stands and one with it over them, both under the window.
 The flags pick the group at 0x47208b: 0x80 → 0x20, 0x02 → 0x10, 0x40 → 0x08, 0x20 → 0x04, else
 0x02. マジこい！ uses 0, 0x01, 0x400 and 0x401 on its layers, and 0x49 once (System.bin function
-8, through 0x06d). 0x081's pair is added to the sprite's position (0x4737ca).
+8, through 0x06d). The order (+0x98, 0x47fbc0) and group (+0x94, 0x471f70) are set only when the
+sprite is made; 0x06d writes the record's flags and the sprite's flag bits (+0x150) only, so a
+later 0x06d does not move it (`ImageLayer::order_flags`); a load makes the sprites again from the
+record's flags. 0x081's pair is added to the sprite's position (0x4737ca).
 
 **Depth.** 0x121's fifth argument (0x120: 100) is the stand's depth in % (not an opacity): kept in
 the slot's record (0x6286f4, set only when the slot was empty, 0x44b25c) and given to the sprite
@@ -961,6 +1045,62 @@ picture turned past 90° shows its back, mirrored, as the player draws it.
 which turns it into frames like the other times: 1 stays 1, else (v & 0xffff) × 3 / 5, at least
 1 (0x41c575).
 
+## In the exe, never used by マジこい！
+
+Checked against the scripts (every `@` code in the parsed strings: マジこい！ uses only @v @n @s @k
+@h @H @a @e @w) and the builtin counts in docs/builtins.tsv. Done means built from the exe and
+untested by any script.
+
+- Text codes (CString 0x469ca0; parsed this way only when `MessageText::exe_codes()`, i.e. for the
+  マジこい！ generation — Aozora / Parfait keep the earlier guesses, their exes are not read):
+  - `@c` (done): sets +0x1c4 from where it stands; each row from the one holding it is centred at
+    its end by (width - glyph width - last glyph x + first glyph x) / 2 (0x46c200).
+  - `@l` (done): +0x202, the voice starts with character -1 (no per-character switch / volume).
+  - `@p` (done): type & 1 text stops (wait flag 8) until a click; `@tNNNN` (done): with a voice
+    playing, until its position reaches NNNN × 10 ms (flag 0x40, position 0x43bef0), else as @p.
+    A click while typing shows up to the next hold.
+  - `@fNN` (done): each glyph fades in over NN × 3 / 5 frames from when it shows (CChar 0x467380).
+  - `@r` (done): reading glyphs column 448 wide (half for one cp932 byte) and 449 high, column 450
+    apart, 449 above the row, centred over the base. Not done: the base spread out when the reading
+    is wider (the do-while after 0x46b... in case 'r').
+- Builtins 0x066-0x06b (dispatcher 0x43e3f0-0x43e4ee):
+  - 0x068 (done, 0x448d20): (layer, dx, dy, from, to): moved by (dx, dy) × (BGM ms - from) /
+    (to - from) once the BGM's position (0x43c040: samples × 1000 / rate) is past `from`.
+  - 0x069 (kept, 0x43e4..): +0x65a, the sprite's update leaves its counters +0x2cc / +0x2e8 alone;
+    which player motion those are is not mapped, so the flag has no effect yet.
+  - 0x06a (done, 0x448d80): flip bits +0x154: arg 1 → 0x10000000 (across), arg 2 → 0x20000000.
+  - 0x06b (done, 0x448dd0): +0x654 / +0x655, tiled across / down from ((x + 10000000) % w) - w
+    over the screen + 2 widths (draw 0x473790).
+  - 0x066 (0x448bb0 → 0x478660: two counters +0x5c4 / +0x5e0 and flag +0x65b) and 0x067
+    (0x448cd0 → 0x479470: +0xec-+0xf8, 100 when 0): arguments kept; their use in the draw not read.
+- 0x052 / 0x128 (done, 0x447360 / 0x44c0a0): (sprite, time, depth %, queued, wait), the depth
+  counter (0x4771e0) moves to depth × 256 / 100; layer wait type 4 (0x200000), stand type 2
+  (0x200, stand speed). The queued form (0x478c10) moves at once here.
+- The screen roll counter +0x284: only read (0x47bf20), never written, so always 0. The screen
+  shake's angle +0x134: written only as 0 (init 0x433xxx) and from saves, so 0 — as the player.
+- 0x108 radial lines (done, `Game::start_radial / step_radial / draw_radial`): arguments (time,
+  rate, cx, cy, radius, width, height, alpha %, life, R, G, B, wait), arg 7 passed in eax
+  (0x43f989); 0x4443f0 and 0x435900 both scale it × 256 / 100, so the alpha is arg 7 × 256 / 100
+  × 256 / 100. CRadialLineManager (ctor 0x484ad0, update 0x484dc0, set 0x4853a0) keeps 11 counters
+  (rate, cx, cy, radius, width, height, alpha, life frames, R, G, B; cx / cy start at 400 / 300)
+  moved to their targets over time × 3 / 5 frames with the time's easing bits. Each frame the
+  rate's value is added to an accumulator and every 16 makes a CRadialLine (ctor 0x4847d0):
+  angle = 2 × (LCG >> 16 & 0x7fff) (seed [0x57a7e0] × 0x343fd + 0x269ec3, shared with the shakes),
+  placed at centre - cos / sin × radius (+0x200 >> 10); RadialLine.spm stretched to (width << 8)
+  / frame width, (height << 8) / frame height, turned by the angle, drawn added (0x2000) in R / G
+  / B × its alpha counter >> 8, each channel's low byte (the alpha from the alpha target to 0 over
+  life frames, then gone); live lines take the current width, height and colour each frame. The
+  manager goes when the rate is 0 with no lines, or the alpha / width / height counters reach 0.
+  Drawn at the end of the world (order 0x1925b). Not done: the queued / skip details.
+- 0x107 speed lines (read, not drawn): CSpeedLine (ctor 0x485bc0, update 0x485f60) moves each frame
+  by (cos, sin)[angle] × speed × 256 (+0x200 >> 10, in 1/256 px) and goes when it leaves the screen
+  by more than its length + margin; its start is picked on a screen edge by the angle's quadrant
+  with the LCG (the branches at 0x485d00-0x485f3b, garbled in the decompile, need the disasm);
+  order 0x1925a. CSpeedLineManager 0x4860b0 / 0x486390 / 0x486a60 not read.
+- Not done: the second BGM object of this exe (0x640938, builtins 0x442410 / 0x442600; the player
+  has a second BGM only for Aozora / Parfait); CAnime's checker surface (+0x78, 0x529da0: who sets
+  it is not traced).
+
 ## Not from the exe yet
 
 All Majikoi-generation gameplay, UI, text, config, save-list, extras, graphics, and VM items have
@@ -980,11 +1120,39 @@ Majikoi builtin calls them):
   +0xbc, the furthest glyph bitmap edges with the outline, set at `0x46963c` / `0x469684`) and adds
   +0x1e8 / +0x1ec (minus the outline); the player centres on cell width × bytes / 2 and the cell
   height. How far apart these are is not measured.
-- Stands during a transition (0x454c70 = 0): 0x123's glide and wait, 0x122's slide-out (0x4220b0)
-  and 0x159's crossfading row change (0x422440) are not modelled; the player takes the no-transition
-  path (at once). The queued flag of 0x131 / 0x05b (4 calls) starts the shake at once.
+- `@p` / `@t` (read, not implemented; マジこい！'s scripts never use them): in the exe (0x469ca0)
+  `@p` is a click wait inside the message (wait flag 8, the text goes on after the click) and
+  `@tNNNN` waits until the voice reaches NNNN (flag 0x40, message +0x1cc), or acts as `@p` with no
+  voice. The player still uses the old guesses (`@p` 1 s, `@t` NNNN × 24 / 50 units). To do for a
+  later game of this generation: the sweep does not flag text codes, so a wrong one is silent.
+- The second BGM object (0x640938, 0x6322cc-0x6322d8, builtins 0x442410 / 0x442600) and its save
+  fields: no マジこい！ script calls it. Left until a game does; the sweep reports it as an
+  unhandled builtin.
+- 0x454c70's darken / white test reads the targets, not the counters. The bars' keyboard keep flag
+  +0x100 (slot 6: 0x4821c0 control bar in normal play, 0x481d10 auto / skip bars) is not used:
+  the player has no keyboard focus on the bars. (Done: queued 0x131 / 0x05b go behind the sprite's
+  queue, type 0x15 waiting for the shake counter; the auto / skip bar shows only while the mouse
+  in use is in its strip or it is pinned, 0x481a70 / 0x4837e0, [0x57eecb] cleared after 0x80
+  idle frames or by a key.)
+- 0x479a40 is not a hit test: it is a sprite's screen bounding box (scale about its centre, the
+  camera's (zoom << 8) / depth about the eye, + the shake amplitudes, × 3 half-extents when
+  turned), used by CStand when a stand changes picture to cut the crossfade's region. The player
+  crossfades the two sprites themselves, so it has no counterpart.
+- 0x47bf20 (the world draw) was only spot-checked: the screen-zoom rectangle (cx - cx × z >> 8 + offset
+  … cx + (W - cx) × z >> 8 + offset) and the screen clear (black, the curtain colour [0x57ee6c]
+  while the screen is covered, skipped when the background covers the screen) match; the rest of
+  the function and the second pass's body are not audited.
 - The screen shake's angle +0x134 for flag `0x80` (taken as 0; never passed by マジこい！), and the
   LCG at `0x57a7e0` being shared with other objects (the random directions differ from the exe's).
+- Texture alpha (read 2026-12-08, not changed): in CD3DSurface's blit 0x5177c0 the blend state
+  0x5169e0 sets SetTexture, ALPHABLENDENABLE = esi, SRCBLEND = edi, DESTBLEND = ebx, and 0x516940
+  stage 0 ALPHAARG1 = esi, ALPHAARG2 = DIFFUSE, ALPHAOP = edi. Flag 0: blend off, alpha = texture;
+  flag 0x80 (0x5179e6 → 0x517a2a): blend on, SRCALPHA / INVSRCALPHA, ALPHAARG1 = DIFFUSE,
+  SELECTARG1 — the alpha is the opacity alone. No ALPHATESTENABLE is set anywhere. 0x5177c0 is
+  reached from the surface's draw methods (vt+0x20 0x518b30, +0x24 0x51a950, +0x28 0x51ace0);
+  CAnime's parts go through vt+0xc4 (0x50f680, a per-row path) and on to vt+0xc8, not traced to
+  its stage setup. Since stands and sprites show transparent in the game, their alpha must be
+  honoured on that path; the player keeps the texture's alpha for every blit.
 - `0x064` / `0x13a` texture alpha stage (`0x5177c0`): D3D uses diffuse alpha alone for `0x80` /
   `0x20` / `0x100` / `0x100000` (`0x100` clamps ≥ 256 to 255 at `0x517ab5`), whereas Avalonia keeps
   the texture's own alpha channel too; `0x200` (subtract, `0x517b2f` 3-pass invert-add-invert) and
@@ -1033,6 +1201,7 @@ Verified from the exe and matched in the player (closed from the list above):
 - `0x102` screen trail (`0x4442d0` → `0x4351b0`, draw `0x47d728-0x47d945`): persistent feedback buffer
   (`Game::trail_frame_`) active when `trail_alpha < 256` (`a <= 0 ? 256 : 256 / (a + 1)`), blending
   new frame over shifted/zoomed prior frame with blit `0x80` (no-op for Majikoi's `(50, 0, 0)` call).
+  Skipping at skip speed 8 ([0x57eee0] == 9) reads the alpha as 256: no trail (0x47c550).
 - Choices (`0x46410f`, `0x43cff4`): clicking logs `"【選択肢】@n"` with `"＞"` on the picked slot
   and `"　"` on the rest to the backlog (`0x43b530`), and the VM resumes at once while `CSelectMenu`
   state 4 / 6 fades the items out.

@@ -70,6 +70,7 @@ public:
         bool keyed = false;      // 24-bit BMP with pure black transparent
         AssetRef patch;          // optional keyed BMP face patch composited into this bitmap before mask/effect
         int patch_x = 0, patch_y = 0;
+        int blit = 0, alpha = 256; // the SPM part's flag (flip bits cleared) and alpha
     };
     std::vector<Piece> pieces(const ImageLayer& layer, bool raw_frame = false);
     struct BackgroundDraw {
@@ -214,7 +215,9 @@ private:
     const std::vector<uint8_t>* movie_sound_ = nullptr; // SE channels played, for a stop of all (-1)
     bool stop_all_audio_ = false;
     bool unlock_all_ = false;
-    float bgm_volume_ = 1, se_volume_ = 1, voice_volume_ = 1; // the exe starts all volumes at 32 / 32 (0x4080f8)
+    std::vector<int> char_voice_switch_; // Char.dat column 2 per row (Majikoi voice switches)
+    bool voice_switches_built_ = false;
+    float bgm_volume_ = 1, se_volume_ = 1, voice_volume_ = 1; // set from the settings (the exe starts them at 16 / 32, 0x4083bf)
 };
 
 } // namespace nexas

@@ -21,6 +21,7 @@
 #include "pac_archive.h"
 #include "profile.h"
 #include "script_program.h"
+#include "support_check.h"
 #include "text.h"
 
 #include <algorithm>
@@ -748,7 +749,7 @@ int main(int argc, char** argv) {
     std::vector<std::string> args(argv, argv + argc);
 #endif
     if (args.size() < 3) {
-        fprintf(stderr, "usage: nexas_tools probe|arccheck|oggcheck|datcheck|opcheck [-a]|exeinfo|scenes <game>\n"
+        fprintf(stderr, "usage: nexas_tools probe|arccheck|oggcheck|datcheck|support|opcheck [-a]|exeinfo|scenes <game>\n"
                         "       nexas_tools dat <game> <file.dat>  |  nexas_tools spm <game> <file.spm> [anim]\n"
                         "       nexas_tools extract <game> <file> <out folder>\n"
                         "       nexas_tools calls <game> <id hex> [n]  |  nexas_tools code <game> <file> <from> [count]\n");
@@ -773,6 +774,13 @@ int main(int argc, char** argv) {
     if (cmd == "oggcheck") return oggcheck(game);
     if (cmd == "list") return list(game, args.size() > 3 ? args[3] : "");
     if (cmd == "datcheck") return datcheck(game);
+    if (cmd == "support") { // what the player checks when the game opens (support_check.h)
+        auto t0 = std::chrono::steady_clock::now();
+        Json r = check_support(game.dir);
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        printf("%s\n%lld ms\n", r.dump().c_str(), static_cast<long long>(ms));
+        return r["Issues"].as_int() > 0 ? 2 : 0;
+    }
     if (cmd == "dat" && args.size() > 3) return dump_dat(game, args[3]);
     if (cmd == "spm" && args.size() > 3) return dump_spm(game, args[3], args.size() > 4 ? std::stoi(args[4]) : -1);
     if (cmd == "extract" && args.size() > 4) {

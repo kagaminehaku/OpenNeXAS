@@ -146,6 +146,7 @@ public:
     std::function<int(int)> stand_char_id;
     // マジこい！ 0x423030: the Char.dat row (speaker) a Stand.dat row belongs to, -1 if none.
     std::function<int(int)> stand_row_speaker;
+    std::function<bool(int)> stand_exit_slot; // StandPos.dat column 2 (マジこい！)
     // Aozora / Parfait @h<SUFFIX> live stand/face expression lookup: (char_id, suffix) -> Stand.dat row (-1 if none).
     std::function<int(int, const std::string&)> stand_by_suffix;
     // Aozora 0x028: Stand.dat char_id range lookup (char_id, find_last) -> first/last row matching char_id.
@@ -180,6 +181,7 @@ private:
     // A builtin's time scaled by an effect speed: frames × (32 - speed) / 16.
     int screen_ms(int value) const;
     int stand_ms(int value) const;
+    bool stands_still() const;
     void forget_stand_motion(int slot);
     // An effect of `ms` starts on target; the script waits for it when `wait` is set.
     bool start_effect(Busy kind, int target, int type, int ms, bool wait, VmWait& out);

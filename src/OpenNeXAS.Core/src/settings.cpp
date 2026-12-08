@@ -23,6 +23,7 @@ static const std::map<int, int>& default_options() {
         {147, 1},                         // 0x63299c = 1: weak shadow
         {Settings::SimpleCgWindowRow, 1}, // 0x63294c = 1
         {160, 1},                         // 0x632914 = 1
+        {129, 1},                         // 0x632954 = 1: the config's sample message on
         // Rows 176-199, one variable each, values 1 / 2 / 4 / 8: 0x6329a0 = 1, 0x6329a4 = 4,
         // 0x6329a8 = 1, 0x6329ac = 4, 0x6329b0 = 4, 0x6329b4 = 2.
         {Settings::RightClickRow, 0}, {Settings::WheelRow, 2}, {Settings::BButtonRow, 0},
@@ -124,6 +125,8 @@ bool Settings::load(const std::string& path) {
         text_speed = std::clamp(32 - static_cast<int>(std::lround(j["TextSpeedMs"].as_int() * 0.48)), 0, 32);
     auto_speed = std::clamp(j["AutoSpeed"].as_int(auto_speed), 0, 32);
     skip_speed = std::clamp(j["SkipSpeed"].as_int(skip_speed), 0, 8);
+    config_scroll = std::max(0, j["ConfigScroll"].as_int(0));
+    save_scroll = std::max(0, j["SaveScroll"].as_int(0));
     window_opacity = j["WindowOpacity"].as_double(window_opacity);
     font = j["Font"].as_string();
     master_volume = static_cast<float>(j["MasterVolume"].as_double(master_volume));
@@ -143,6 +146,8 @@ bool Settings::save(const std::string& path) const {
     j["TextSpeed"] = text_speed;
     j["AutoSpeed"] = auto_speed;
     j["SkipSpeed"] = skip_speed;
+    j["ConfigScroll"] = config_scroll;
+    j["SaveScroll"] = save_scroll;
     j["WindowOpacity"] = window_opacity;
     j["Font"] = font;
     j["MasterVolume"] = static_cast<double>(master_volume);

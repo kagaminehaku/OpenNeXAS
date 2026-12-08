@@ -10,17 +10,31 @@ namespace nexas {
 
 static constexpr int StepsPerSlice = 500000;
 
-int time_ms(int value) {
-    int units = value & 0xffff;
-    return units == 1 ? 16 : units * 10;
-}
+// The exe's frame count of a time argument: (value & 0xffff) × 3 / 5, truncated, except that the
+// whole value 1 gives one frame (0x448940 and the other handlers: with easing bits set, 1 unit
+// gives 0 frames).
+static int frames_of(int value) { return value == 1 ? 1 : (value & 0xffff) * 3 / 5; }
+
+int time_ms(int value) { return frames_of(value) * 1000 / 60; }
 
 // The exe turns the time into frames (units × 3 / 5, 1 for 1) and multiplies them by
 // (32 - speed) / 16: [0x632abc] in the transition classes (0x4539b0, 0x494730-0x498900), [0x632ac0]
 // in the stand builtins 0x120-0x13a (0x44b1e0-0x44d970) but not 0x130, 0x131 or 0x13b.
-static int scaled_ms(int value, int speed) { return time_ms(value) * (32 - std::clamp(speed, 0, 32)) / 16; }
+static int scaled_ms(int value, int speed) {
+    return frames_of(value) * (32 - std::clamp(speed, 0, 32)) / 16 * 1000 / 60; // frames, then × (32 - speed) / 16
+}
 int ScriptVm::screen_ms(int value) const { return scaled_ms(value, screen_effect_speed); }
 int ScriptVm::stand_ms(int value) const { return scaled_ms(value, stand_effect_speed); }
+
+// 0x454c70 = 1: マジこい！'s stands change at once (no fade, slide or glide) when there is no
+// background object ([0x64110c], set by 0x436110) or it has not run its update yet (+0x660,
+// 0x423bb0), after a closing transition has ended (0x57ee49, set by the fades' destructors), or
+// while the screen darken (0x0f1, CMain +0x14c = 1) is at 0 or the white (0x0f2, = 2) at 100.
+// The player looks at the darken / white targets, not their counters.
+bool ScriptVm::stands_still() const {
+    return scene_.background_row < 0 || !scene_.background_drawn || scene_.screen_covered ||
+           scene_.screen.darken <= 0 || scene_.screen.white >= 1;
+}
 
 // The easing of a sprite fade (0x478544): the time's high half exactly 0x10000 accelerates,
 // 0x20000 decelerates.
@@ -461,6 +475,19 @@ void ScriptVm::play_se(int channel, const std::string& name, bool loop) {
 // A sprite builtin's time in frames (0x44cc30 / 0x447de0): 1 stays 1, else (v & 0xffff) x 3 / 5.
 static int sprite_frames(int v) { return v == 1 ? 1 : (v & 0xffff) * 3 / 5; }
 
+// A layer action with the `queued` argument goes on the sprite's queue (0x478940: at once when the
+// queue is empty and its counters are done); without it the queue is applied at once first
+// (0x475c50). The layer record keeps the new value either way.
+static void queue_layer_action(SceneState& scene, int layer, bool queued, QueuedSpriteAction::Kind kind, int ms,
+                               int mx, int my, double a, double b) {
+    QueuedSpriteAction q;
+    q.is_stand = false;
+    q.target = layer;
+    q.kind = queued ? kind : QueuedSpriteAction::Kind::Clear;
+    q.ms = ms, q.move_x = mx, q.move_y = my, q.a = a, q.b = b;
+    scene.queued_actions.push_back(q);
+}
+
 bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait) {
     if (generation == Generation::Aozora) return call_builtin_aozora(prog, id, argc, wait);
     if (generation == Generation::Parfait) return call_builtin_parfait(prog, id, argc, wait);
@@ -541,10 +568,41 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         }
         break;
     }
-    case builtin::SetLayerFlags:
-        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) it->second.flags = I(1);
+    // 0x066-0x06b (never called by マジこい！; see ImageLayer). Arguments as the dispatcher passes
+    // them (0x43e3f0-0x43e4ee).
+    case 0x066:
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end())
+            for (int k = 0; k < 4; ++k) it->second.args066[k] = I(2 + k);
         break;
-    // Where the layer was put (record +0x98 / +0x9c, set by 0x044 / 0x045); 0 for no layer.
+    case 0x067:
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end())
+            for (int k = 0; k < 4; ++k) it->second.args067[k] = I(1 + k);
+        break;
+    case 0x068:
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            it->second.bgm_dx = I(1), it->second.bgm_dy = I(2), it->second.bgm_from = I(3), it->second.bgm_to = I(4);
+        }
+        break;
+    case 0x069:
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) it->second.hold_counters = I(1) != 0;
+        break;
+    case 0x06a:
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end())
+            it->second.flip_bits = (I(1) != 0 ? 0x10000000 : 0) | (I(2) != 0 ? 0x20000000 : 0);
+        break;
+    case 0x06b:
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            it->second.tile_x = I(1) != 0;
+            it->second.tile_y = I(2) != 0;
+        }
+        break;
+    case builtin::SetLayerFlags:
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            if (it->second.order_flags < 0) it->second.order_flags = it->second.flags;
+            it->second.flags = I(1);
+        }
+        break;
+    // The record's x / y (+0x98 / +0x9c: set by 0x044 / 0x045 and MoveLayer's target); 0 for no layer.
     case builtin::GetLayerX:
     case builtin::GetLayerY:
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end())
@@ -581,7 +639,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         auto it = scene_.images.find(I(0));
         int ms = time_ms(I(1));
         if (it != scene_.images.end()) {
-            double op = std::clamp(I(3), 0, 100) / 100.0;
+            double op = I(3) * 256 / 100 / 256.0; // 0x448940 / 0x44d970: (v × 256) / 100, not clamped
             int easing = fade_easing(I(1)), blit = fade_blit(I(2));
             if (I(4) != 0) {
                 QueuedSpriteAction q;
@@ -604,12 +662,15 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (start_effect(Busy::Layer, I(0), 0x10, ms, I(5) != 0, wait)) return true;
         break;
     }
-    case builtin::MoveLayer: {
+    case builtin::MoveLayer: { // (layer, time, x, y, queued, wait): 0x447000
         auto it = scene_.images.find(I(0));
         if (it != scene_.images.end()) {
             it->second.x = I(2);
             it->second.y = I(3);
+            it->second.put_x = I(2); // the record's x / y (0x44701a), read by 0x086 / 0x087
+            it->second.put_y = I(3);
             it->second.move_ms = time_ms(I(1));
+            queue_layer_action(scene_, I(0), I(4) != 0, QueuedSpriteAction::Kind::Move, time_ms(I(1)), I(2), I(3), 0, 0);
         }
         if (start_effect(Busy::Layer, I(0), 1, time_ms(I(1)), I(5) != 0, wait)) return true;
         break;
@@ -618,8 +679,21 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::SpinLayer: {
         auto it = scene_.images.find(I(0));
         if (it != scene_.images.end()) {
-            it->second.angle = (id == builtin::SpinLayer ? it->second.angle : 0) + I(2);
+            // 0x055 sets the rotation in degrees and resets the spin (0x4772b0); 0x056's angle is
+            // in 1/100 degree, (a << 16) / 36000 of a turn, the spin counter's new value added to
+            // the rotation (0x4477f0 -> 0x4773a0).
+            if (id == builtin::SpinLayer) {
+                double spin = I(2) / 100.0;
+                it->second.angle += spin - it->second.spin;
+                it->second.spin = spin;
+            } else {
+                it->second.angle = I(2);
+                it->second.spin = 0;
+            }
             it->second.rotate_ms = time_ms(I(1));
+            if (id == builtin::RotateLayer) // (layer, time, angle, queued, wait): 0x4476e0
+                queue_layer_action(scene_, I(0), I(3) != 0, QueuedSpriteAction::Kind::Rotate, time_ms(I(1)), 0, 0,
+                                   it->second.angle, 0);
         }
         if (start_effect(Busy::Layer, I(0), 6, time_ms(I(1)), I(4) != 0, wait)) return true;
         break;
@@ -630,6 +704,8 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
             it->second.yaw = I(2);
             it->second.pitch = I(3);
             it->second.turn_ms = time_ms(I(1));
+            // (layer, time, yaw, pitch, queued, wait): 0x447a20
+            queue_layer_action(scene_, I(0), I(4) != 0, QueuedSpriteAction::Kind::Turn, time_ms(I(1)), 0, 0, I(2), I(3));
         }
         if (start_effect(Busy::Layer, I(0), 8, time_ms(I(1)), I(5) != 0, wait)) return true;
         break;
@@ -640,7 +716,12 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         StandShake sh{I(0), ms, I(2), I(3), std::max(16, time_ms(I(4)))};
         sh.exe_model = true;
         sh.frames = sprite_frames(I(1)), sh.flags = I(2), sh.amp = I(3), sh.period_frames = std::max(1, sprite_frames(I(4)));
+        sh.queued = I(5) != 0;
         scene_.layer_shakes.push_back(sh);
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            it->second.shake_endless = I(1) == 0 && I(3) != 0;
+            it->second.shake_flags = I(2), it->second.shake_amp = I(3), it->second.shake_period = I(4);
+        }
         if (start_effect(Busy::Layer, I(0), 0xa, ms, I(6) != 0, wait)) return true;
         break;
     }
@@ -694,7 +775,8 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         bool closes = white || id == builtin::Transition0bb || id == builtin::WipeOut || id == builtin::Transition0d0 ||
                       id == builtin::TransitionE1 || id == builtin::TransitionE3 || id == builtin::Transition0e8 ||
                       id == builtin::Transition0ec;
-        scene_.curtain_closed = closes;
+        // Opening ones clear the flags only when there is a background (0x4444c0 ...).
+        if (closes || scene_.background_row >= 0) scene_.curtain_closed = scene_.screen_covered = closes;
         if (closes) scene_.curtain_color = white ? 0xffffff : 0;
         int ms = I(0) > 0 ? screen_ms(I(0)) : 0;
         scene_.transition_ms = std::max(ms, 1);
@@ -811,14 +893,16 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         ScreenView& v = scene_.screen;
         v.bg_zoom_x = I(1) / 100.0;
         v.bg_zoom_y = I(2) / 100.0;
-        v.bg_cx = I(3) == -999999 ? 400 : I(3);
-        v.bg_cy = I(4) == -999999 ? 300 : I(4);
+        v.bg_cx = I(3); // -999999: half the background sprite's size, taken by Game (0x450340)
+        v.bg_cy = I(4);
         v.bg_zoom_ms = time_ms(I(0));
         if (start_effect(Busy::Zoom, 0, 1, v.bg_zoom_ms, I(5) != 0, wait)) return true;
         break;
     }
     case builtin::ClearBackground:
         scene_.background_row = -1;
+        scene_.background_drawn = false;
+        scene_.curtain_closed = false; // 0x450310 (the screen itself stays covered)
         break;
     // The whole picture: zoom around (cx, cy), 3D turn, offset.
     case builtin::ScreenZoom0ff: {
@@ -853,8 +937,10 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     }
     case builtin::RadialLine: {
-        // 0x108: args 0-6 and 8-11 (arg 7 is not read), wait = arg 12 (0x4443f0 -> 0x435900).
-        scene_.screen.radial_line_args = {I(0), I(1), I(2), I(3), I(4), I(5), I(6), I(8), I(9), I(10), I(11)};
+        // 0x108 (time, rate, cx, cy, radius, width, height, alpha %, life, R, G, B, wait): arg 7 goes
+        // in eax (0x43f989); 0x4443f0 → 0x435900 → 0x4853a0. Game::start_radial.
+        scene_.screen.radial_line_args = {I(0), I(1), I(2), I(3), I(4), I(5), I(6), I(7), I(8), I(9), I(10), I(11)};
+        ++scene_.screen.radial_line_serial;
         if (start_effect(Busy::Screen, 0, 0x13, time_ms(I(0)), I(12) != 0, wait)) return true;
         break;
     }
@@ -868,8 +954,8 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     }
     case builtin::ScreenDarken: {
         // 0x0f1 (exe 0x443240): screen effect type 1 (blit 0x10 darken to value %)
-        if (scene_.background_row >= 0) scene_.curtain_closed = false;
-        scene_.screen.darken = std::clamp(I(1), 0, 100) / 100.0;
+        if (scene_.background_row >= 0) scene_.curtain_closed = scene_.screen_covered = false;
+        scene_.screen.darken = I(1) * 256 / 100 / 256.0; // × 256 / 100, not clamped
         scene_.screen.darken_ms = time_ms(I(0));
         scene_.screen.darken_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0;
         if (start_effect(Busy::Screen, 0, 1, scene_.screen.darken_ms, n > 0 && I(n - 1) != 0, wait)) return true;
@@ -878,8 +964,8 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::ScreenWhite: {
         // exe 0x443560: screen effect type 2 at value % (counter +0x150, × 256 / 100); a picture
         // under the curtain (background row 0x632280 ≥ 0) opens it (0x6311b8 = 0).
-        if (scene_.background_row >= 0) scene_.curtain_closed = false;
-        scene_.screen.white = std::max(0, I(1)) / 100.0;
+        if (scene_.background_row >= 0) scene_.curtain_closed = scene_.screen_covered = false;
+        scene_.screen.white = I(1) * 256 / 100 / 256.0; // × 256 / 100, not clamped
         scene_.screen.white_ms = time_ms(I(0));
         scene_.screen.white_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0; // bits (0x4435fe)
         if (start_effect(Busy::Screen, 0, 1, time_ms(I(0)), n > 0 && I(n - 1) != 0, wait)) return true;
@@ -887,7 +973,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     }
     case builtin::ScreenMultiply: {
         // 0x0f3 (exe 0x443890): screen effect type 9 (RGB multiply, 0..255)
-        if (scene_.background_row >= 0) scene_.curtain_closed = false;
+        if (scene_.background_row >= 0) scene_.curtain_closed = scene_.screen_covered = false;
         scene_.screen.mul_r = std::clamp(I(1), 0, 255);
         scene_.screen.mul_g = std::clamp(I(2), 0, 255);
         scene_.screen.mul_b = std::clamp(I(3), 0, 255);
@@ -898,7 +984,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     }
     case builtin::ScreenAdd: {
         // 0x0f4 (exe 0x443c00): screen effect type 10 (RGB additive tint, 0..255)
-        if (scene_.background_row >= 0) scene_.curtain_closed = false;
+        if (scene_.background_row >= 0) scene_.curtain_closed = scene_.screen_covered = false;
         scene_.screen.add_r = std::clamp(I(1), 0, 255);
         scene_.screen.add_g = std::clamp(I(2), 0, 255);
         scene_.screen.add_b = std::clamp(I(3), 0, 255);
@@ -972,12 +1058,19 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (wait_effects(Busy::Zoom, 0, id == builtin::WaitBackgroundZoom ? 1 : 3, false, wait)) return true;
         break;
 
-    case builtin::ScaleLayer2: { // (layer, time, sx0%, sy0%, sx%, sy%, ?): always from 100% in マジこい！
+    case builtin::ScaleLayer2: { // (layer, time, sx0%, sy0%, sx%, sy%, queued)
+        // 0x447580 -> 0x4770b0: both scale counters in mode 4, from sx0 / sy0 to sx / sy and
+        // back every `time` frames, for ever; time 0 finishes them. マジこい！ stops one with
+        // (…, 100, 100, 100, 100).
         auto it = scene_.images.find(I(0));
         if (it != scene_.images.end()) {
-            it->second.scale_x = I(4) / 100.0;
-            it->second.scale_y = I(5) / 100.0;
-            it->second.scale_ms = time_ms(I(1));
+            ImageLayer& l = it->second;
+            int ms = I(1) > 0 ? time_ms(I(1)) : 0;
+            int serial = l.scale_pulse_x.serial + 1;
+            l.scale_pulse_x = Pulse{I(2) / 100.0, I(4) / 100.0, ms, serial};
+            l.scale_pulse_y = Pulse{I(3) / 100.0, I(5) / 100.0, ms, serial};
+            // The plain scale (+0x25c / +0x278) is not touched: the draw multiplies it by the
+            // pulse while that runs (0x473790).
         }
         break;
     }
@@ -1002,9 +1095,18 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::ScaleLayer: {
         auto it = scene_.images.find(I(0));
         if (it != scene_.images.end()) {
+            // A plain scale ends a 0x054 breathing (its counters back in mode 0).
+            if (it->second.scale_pulse_x.period_ms > 0) {
+                int serial = it->second.scale_pulse_x.serial + 1;
+                it->second.scale_pulse_x = Pulse{1, 1, 0, serial};
+                it->second.scale_pulse_y = Pulse{1, 1, 0, serial};
+            }
             it->second.scale_x = I(2) / 100.0;
             it->second.scale_y = I(3) / 100.0;
             it->second.scale_ms = time_ms(I(1));
+            // (layer, time, sx, sy, queued, wait): 0x447460
+            queue_layer_action(scene_, I(0), I(4) != 0, QueuedSpriteAction::Kind::Scale, time_ms(I(1)), 0, 0, I(2) / 100.0,
+                               I(3) / 100.0);
         }
         if (start_effect(Busy::Layer, I(0), 5, time_ms(I(1)), I(5) != 0, wait)) return true;
         break;
@@ -1015,16 +1117,28 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         // Nothing is removed. マジこい！ calls it 127 times, always (layer, 0).
         if (I(1) == 0 && wait_effects(Busy::Layer, I(0), 1, false, wait)) return true;
         break;
-    case builtin::RemoveImage:
+    case builtin::RemoveImage: {
+        // 0x446d80: the record is cleared at once; with arg 1 the sprite goes through 0x479420,
+        // which deletes it only after its running and queued actions (queue action 0x37).
+        auto remove_after_queue = [&](int layer) {
+            if (I(1) == 0) return;
+            QueuedSpriteAction q;
+            q.target = layer;
+            q.kind = QueuedSpriteAction::Kind::Remove;
+            scene_.queued_actions.push_back(q);
+        };
         if (I(0) < 0) {
             log("remove all layers (0x" + hex(id) + ")");
+            for (const auto& [layer, _] : scene_.images) remove_after_queue(layer);
             scene_.images.clear();
             scene_.buttons.clear();
         } else {
+            if (scene_.images.count(I(0))) remove_after_queue(I(0));
             scene_.images.erase(I(0));
             scene_.buttons.erase(I(0));
         }
         break;
+    }
 
     case builtin::AddChoice: {
         // The text goes to slot I(0) of 16 (0x44ae00: 0x6308b8 + 64 × slot), replacing what the
@@ -1039,11 +1153,18 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::RunChoice:
         // (a, b, time, c): with a time the choice runs out and returns -2, the choices kept for
         // the script's next round (timed choices loop on it with a timer animation).
-        if (!scene_.choices.empty()) { wait = {WaitKind::Choice, I(2) > 0 ? time_ms(I(2)) : 0}; return true; }
+        if (!scene_.choices.empty()) {
+            scene_.choice_cancel = (I(0) & 0xff) != 0;
+            scene_.choice_default = I(1);
+            wait = {WaitKind::Choice, I(2) > 0 ? time_ms(I(2)) : 0};
+            return true;
+        }
         break;
 
     case builtin::Background:
         scene_.background_row = I(0);
+        scene_.background_drawn = false; // a new CVisual (0x436110)
+        scene_.curtain_closed = false;   // 0x4500d0 (the screen itself stays covered)
         // a new background resets bg zoom/tint AND screen scroll/zoom/turn/roll (0x4500d0 -> 0x431810)
         scene_.screen.bg_zoom_x = scene_.screen.bg_zoom_y = 1;
         scene_.screen.bg_zoom_ms = 0;
@@ -1068,7 +1189,8 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::ShowStandEx: {
         bool ex = id == builtin::ShowStandEx;
         int slot = I(0);
-        int ms = stand_ms(ex ? I(6) : I(3));
+        bool still = stands_still();
+        int ms = still ? 0 : stand_ms(ex ? I(6) : I(3));
         bool no_wait = (ex ? I(7) : I(4)) != 0;
         // A stand entering an empty slot starts at the given offset (0x120: none).
         // A stand entering an empty slot takes the offset and depth (0x121's fifth argument, 0x120
@@ -1082,24 +1204,39 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
             if (ex) depth = I(4);
         }
         ImageEffect effect = effect_args(ex ? 8 : 5);
+        bool has_effect = I(ex ? 8 : 5) != 0;
         // A stand without an effect takes the background's when it carries 0x40000 (0x422779).
         if (effect.flags == 0 && (scene_.background_effect.flags & ImageEffect::InheritFlag) != 0)
             effect = scene_.background_effect;
         bool entering = !scene_.stands.count(slot);
-        scene_.stands[slot] = StandState{I(1), slot, ms, 1.0, effect};
-        scene_.stands[slot].depth = depth;
-        // The slide mode (0x120 arg 2, 0x121 arg 5; dispatcher 0x43d620): a sprite made in an
-        // empty slot starts moved by it and glides in over the fade (CStand 0x4216a0).
-        if (entering) scene_.stands[slot].slide_mode = ex ? I(5) : I(2);
+        if (entering) {
+            scene_.stands[slot] = StandState{I(1), slot, ms, 1.0, effect};
+            scene_.stands[slot].depth = depth;
+            // The slide mode (0x120 arg 2, 0x121 arg 5; dispatcher 0x43d620): a sprite made in an
+            // empty slot starts moved by it and glides in over the fade (CStand 0x4216a0).
+            scene_.stands[slot].slide_mode = still ? 0 : ex ? I(5) : I(2);
+        } else {
+            // 0x44b1e0 on a filled slot writes only the row, and the effect when one is given;
+            // opacity, blit, wave, afterimage and pulse stay. The sprite crossfades to the new
+            // row over the show time (0x422440), at once when stands are still.
+            StandState& st = scene_.stands[slot];
+            st.row = I(1);
+            st.fade_ms = ms;
+            st.leaving = false;
+            if (has_effect) st.effect = effect;
+        }
         if (start_effect(Busy::Stand, slot, 0, ms, !no_wait, wait)) return true;
         break;
     }
     case builtin::HideStand: {
-        int ms = stand_ms(I(2));
+        // (slot | -1, slide, time, noWait) (0x44b610): the sprite fades out while sliding away
+        // by the entry table (0x4220b0); at once when stands are still.
+        int ms = stands_still() ? 0 : stand_ms(I(2));
         if (I(0) < 0) scene_.stands.clear();
         else scene_.stands.erase(I(0));
         forget_stand_motion(I(0));
         scene_.stand_hide_ms = ms;
+        if (ms > 0 && I(1) >= 1 && I(1) <= 8) scene_.stand_hide_slides[I(0)] = I(1);
         if (start_effect(Busy::Stand, I(0), 0, ms, I(3) == 0, wait)) return true;
         break;
     }
@@ -1176,20 +1313,40 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::ShakeStand:
     {
         // (slot, time, flags, amplitude, period, queued, wait): 0x44cc30 -> 0x477b90. Times in
-        // frames, not scaled by the effect speed. (queued, 4 calls in マジこい！, starts at once here.)
+        // frames, not scaled by the effect speed; queued: behind the sprite's queue (type 0x15).
         StandShake sh{I(0), I(1) == 0 ? 0 : time_ms(I(1)), I(2), I(3), std::max(16, time_ms(I(4)))};
         sh.exe_model = true;
         sh.frames = sprite_frames(I(1)), sh.flags = I(2), sh.amp = I(3), sh.period_frames = std::max(1, sprite_frames(I(4)));
+        sh.queued = I(5) != 0;
         scene_.stand_shakes.push_back(sh);
     }
         // time 0 shakes until stopped: nothing to wait for
         if (start_effect(Busy::Stand, I(0), 8, I(1) == 0 ? 0 : time_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
+    // 0x052 (0x447360) / 0x128 (0x44c0a0): (sprite, time, depth %, queued, wait), never called by
+    // マジこい！: the depth counter moves to depth × 256 / 100 (0x4771e0; the queued form is not
+    // modelled, it moves at once here too). Waits: layer type 4 (0x200000), stand type 2 (0x200).
+    case 0x052:
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            it->second.depth = I(2);
+            it->second.depth_ms = time_ms(I(1));
+            it->second.depth_easing = fade_easing(I(1));
+        }
+        if (start_effect(Busy::Layer, I(0), 4, time_ms(I(1)), I(4) != 0, wait)) return true;
+        break;
+    case 0x128:
+        if (auto it = scene_.stands.find(I(0)); it != scene_.stands.end()) {
+            it->second.depth = I(2);
+            it->second.depth_ms = stand_ms(I(1));
+            it->second.depth_easing = fade_easing(I(1));
+        }
+        if (start_effect(Busy::Stand, I(0), 2, stand_ms(I(1)), I(4) != 0, wait)) return true;
+        break;
     case builtin::FadeStand: { // the stand version of 0x064
         auto it = scene_.stands.find(I(0));
         int ms = stand_ms(I(1));
         if (it != scene_.stands.end()) {
-            double op = std::clamp(I(3), 0, 100) / 100.0;
+            double op = I(3) * 256 / 100 / 256.0; // 0x448940 / 0x44d970: (v × 256) / 100, not clamped
             int easing = fade_easing(I(1)), blit = fade_blit(I(2));
             if (I(4) != 0) {
                 QueuedSpriteAction q;
@@ -1244,11 +1401,15 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     case builtin::MoveStand: {
         // (from, to, time, noWait): 0x44b920 swaps the two slot records (0x6286a8 + slot × 0xe4)
         // and the two sprites (0x44e5d0), each going to its new slot's StandPos.dat place plus its
-        // own offset. With no transition running (0x454c70 = 1) both are put there at once and
-        // the script goes on; only while a transition runs do they glide (0x20000, the time × the
-        // stand speed) and the script waits - that case is not modelled.
+        // own offset. The moving sprite's queue is applied first (0x475c50); both glide there
+        // decelerating (0x422310, 0x20000) over the time × the stand speed and the script waits
+        // for the target slot's position (wait code 1) unless noWait; when stands are still
+        // (0x454c70 = 1) they are put there at once and nobody waits.
         int from = I(0), to = I(1);
+        bool still = stands_still();
+        int ms = still ? 0 : stand_ms(I(2));
         if (from != to) {
+            if (!still && scene_.stands.count(from)) scene_.queued_actions.push_back({true, from, QueuedSpriteAction::Kind::Clear});
             auto swap_maps = [&](auto& m) {
                 auto a = m.find(from), b = m.find(to);
                 bool ha = a != m.end(), hb = b != m.end();
@@ -1265,9 +1426,18 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
             swap_maps(scene_.stand_turns);
             if (auto it = scene_.stands.find(to); it != scene_.stands.end()) it->second.slot = to, it->second.fade_ms = 0;
             if (auto it = scene_.stands.find(from); it != scene_.stands.end()) it->second.slot = from, it->second.fade_ms = 0;
-            for (int s : {from, to})
-                if (auto o = scene_.stand_offsets.find(s); o != scene_.stand_offsets.end()) o->second.move_ms = 0, o->second.queued = false;
+            for (int s : {from, to}) {
+                if (!scene_.stands.count(s)) continue;
+                StandOffset& o = scene_.stand_offsets[s];
+                o.move_ms = ms;
+                o.easing = 2;
+                o.queued = false;
+                // A StandPos.dat slot with column 2 set (the off-screen ones) takes no record: the
+                // sprite glides there and is then deleted (0x44b920, 0x422310 -> 0x479420).
+                if (stand_exit_slot && stand_exit_slot(s)) scene_.stands[s].leaving = true;
+            }
             scene_.stand_swaps.push_back({from, to});
+            if (scene_.stands.count(to) && start_effect(Busy::Stand, to, 1, ms, I(3) == 0, wait)) return true;
         }
         break;
     }
@@ -1497,14 +1667,14 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     // has channel -1 and never loops (0x44a950). The looping ones are also kept for a load
     // (0x44aa00: 0x62f438 + channel × 0x50).
     case builtin::PlaySe:
-        scene_.pending_audio.push_back({AudioKind::Se, -1, true, S(0), I(1), false, 0});
+        scene_.pending_audio.push_back({AudioKind::Se, -1, true, S(0), I(1), false, 0, I(3) > 0 ? I(3) : 100});
         play_se(-1, S(0), false);
         break;
     case builtin::PlaySeChannel: { // (channel, name, volume, ?, pitch %, once)
         bool loop = I(0) >= 0 && I(5) == 0;
         if (loop) scene_.looping_se[I(0)] = {S(1), I(2)};
         else if (I(0) >= 0) scene_.looping_se.erase(I(0));
-        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(2), loop, 0});
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(2), loop, 0, I(4) > 0 ? I(4) : 100});
         play_se(I(0), S(1), loop);
         break;
     }
@@ -1603,8 +1773,10 @@ bool ScriptVm::show_message(int char_id, int face_row, const std::string& name, 
                               scene_.all_text_read;
 
     MessageText message = MessageText::parse(text, &sys_vars_);
-    if (!message.voice.empty())
+    if (!message.voice.empty()) {
         scene_.pending_audio.push_back({AudioKind::Voice, 0, true, message.voice, 100, false, 0});
+        scene_.pending_audio.back().voice_char = message.voice_no_char ? -1 : char_id; // @l
+    }
 
     // A message does not open the window: without one the exe draws the text alone (0x43ab88).
     int old_face = scene_.face_row;
@@ -1621,12 +1793,15 @@ bool ScriptVm::show_message(int char_id, int face_row, const std::string& name, 
         // A face that changes (the face object closes when its row differs, 0x43af80): every
         // stand on screen with the face row's Stand.dat column 0 and another row takes the face
         // row at once (a new CStand at full alpha, 0x4216a0, or 0x422440), its record too.
+        // Stands crossfade over 12 frames × (32 - stand speed) / 16 (0x43a7cc -> 0x422440), or
+        // are made anew at once when stands are still (0x43a7a2).
         if (face_row >= 0 && face_row != old_face && stand_char_id) {
             int key = stand_char_id(face_row);
+            int ms = stands_still() ? 0 : stand_ms(20);
             for (auto& [slot, st] : scene_.stands)
                 if (st.row != face_row && stand_char_id(st.row) == key) {
                     st.row = face_row;
-                    st.fade_ms = 0;
+                    st.fade_ms = ms;
                 }
         }
     }
@@ -2092,7 +2267,7 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         scene_.transition_arg2 = arg2;
         scene_.transition_easing = fade_easing(I(0));
         scene_.transition_closes = closes;
-        scene_.curtain_closed = closes;
+        scene_.curtain_closed = scene_.screen_covered = closes;
         scene_.curtain_color = white ? 0xFFFFFFu : 0x000000u;
         scene_.transition_zoom_x = scene_.transition_zoom_y = 256;
         scene_.transition_cx = 400;
@@ -2642,7 +2817,7 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         scene_.transition_dir = (id >= 0x036 && id <= 0x03a) ? I(1) : 0;
         scene_.transition_easing = fade_easing(I(0));
         scene_.transition_closes = closes;
-        scene_.curtain_closed = closes;
+        scene_.curtain_closed = scene_.screen_covered = closes;
         scene_.curtain_color = white ? 0xFFFFFFu : 0x000000u;
         scene_.transition_zoom_x = scene_.transition_zoom_y = 256;
         scene_.transition_cx = 400;

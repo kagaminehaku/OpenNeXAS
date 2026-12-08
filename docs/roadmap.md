@@ -45,7 +45,8 @@ Status (1 Dec 2026): 210 / 210 scenes played end to end, 112,661 message lines, 
 - ~~Module audit fixes: stand offsets (0x127 queued / wait), stand slot swap (0x123), entry slides (0x120 / 0x121), face row stand swap (0x159), sprite shakes (0x131 / 0x05b), 0x06f as a wait, crossfade blend, BGM track volume, SE loop flag, control bar zone~~
 - ~~Message wrapping: indent under an opening bracket, line-break rule with row stretch~~
 - ~~Saves keep screen effects, looping sounds and the BGM volume~~
-- Stands while a transition runs (0x123 glide, 0x122 slide-out, 0x159 crossfade); the audit's medium items (ref code/organized/_audit/_SUMMARY.md)
+- ~~Stands while a transition runs; the audit's high, medium and low items (ref code/organized/_audit/_SUMMARY.md, rounds 3-5)~~
+- Left as notes: @l / @c / @p / @t / @f / @r (unused by Majikoi), texture alpha stage, config ink-box centring, choice keyboard selection, 0x47bf20 / second pass not fully audited
 - Speed and radial lines (0x107 / 0x108, SpeedLine.spm / RadialLine.spm): not drawn yet; never called in Majikoi
 
 ## Text and message window

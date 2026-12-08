@@ -5,9 +5,11 @@
 #include "nexas_api.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -148,6 +150,15 @@ int main() {
         peak = std::max(peak, frame_peak);
     }
     printf("game audio: %d of %d frames with sound (first at %d ms), peak %.3f\n", sounding, frames, first, peak);
+
+    // The support check started by open: it ran on its own thread during the frames above (or
+    // came from support_check.json); wait for it if it still runs.
+    std::string support = nexas_game_call(g, R"({"Op":"SupportReport"})");
+    for (int k = 0; k < 500 && support.find("\"Pending\":true") != std::string::npos; ++k) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        support = nexas_game_call(g, R"({"Op":"SupportReport"})");
+    }
+    printf("support: %s\n", support.c_str());
 
     // The save list: save slot 3, open the load list, let it slide in, point at the third item,
     // turn the wheel on it (protects slot 3, kept in global.json), and count what it draws.

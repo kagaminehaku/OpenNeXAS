@@ -21,16 +21,20 @@ public:
     // スキップモードの速度 0..8 (0x632984, default 8 at 0x40811b; rows 35 and 133): skipping moves
     // on every max(1, 8 - speed) frames (0x427255, 0x43a373).
     int skip_speed = 8;
+    // The config column's scroll ([0x63282c]) and the save list's first row ([0x632828]): inside the
+    // block the exe keeps in its settings file (0x632608, 0x6d8 bytes, 0x408930 / 0x4083f0).
+    int config_scroll = 0, save_scroll = 0;
     // ウィンドウの不透明度 (row 150, [0x63298c], 0..32 kept as / 32, default 32): the message window
     // is drawn at its fade × opacity / 32 (CMessageWindow 0x468a40), nothing else.
     double window_opacity = 1;
     // 文字のフォントタイプ ([0x6328b8], System.dat 13 at start): the font's name, "" for that default.
     std::string font;
-    // Volumes (rows 152-156, [0x632960-0x632970], 0..32 kept as / 32, all 32 at 0x4080f8): a
+    // Volumes (rows 152-156, [0x632960-0x632970], 0..32 kept as / 32; 0x407fd0 sets 32 at 0x4080f8
+    // and then 16 in its last statements, 0x4083bf, so they start at 16 / 32): a
     // sound's amplitude is master / 32 × its kind's / 32 × its own fade (BGM 0x41ce60, SE 0x420690,
     // voice 0x425130; system sounds × 192 / 256, 0x409590), set as 2000 × log10(v / 256) hundredths
     // of a dB (0x41acb0); master scales every sound buffer there ([0x57a644] = master × 8).
-    float master_volume = 1, bgm_volume = 1, se_volume = 1, voice_volume = 1, system_volume = 1;
+    float master_volume = 0.5f, bgm_volume = 0.5f, se_volume = 0.5f, voice_volume = 0.5f, system_volume = 0.5f;
 
     std::map<int, int> options;      // radio group (first Button.dat row) → index; checkbox row → 0/1
     std::map<int, double> sliders;   // other slider rows (effect speeds, skip speed, text colours) → 0..1

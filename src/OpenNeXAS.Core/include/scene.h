@@ -45,6 +45,13 @@ struct RubySpan {
 class MessageText {
 public:
     static MessageText parse(const std::string& utf8, const std::map<int, int>* vars = nullptr);
+    // @s00HH: the size of System.dat's size-group table entry HH (マジこい！: width column 420 +
+    // 4·HH, height 421 + 4·HH; 0x469ca0 case 's'). Empty: the older generations' presets.
+    static void set_size_groups(std::vector<CharSize> groups);
+    // マジこい！'s meanings of @l / @c / @p / @t (CString 0x469ca0); off for the older generations,
+    // whose exes are not read (they keep the earlier guesses).
+    static void set_exe_codes(bool on);
+    static bool exe_codes();
 
     // 0x15a: more text in the same window. Sizes carry on; end mode, voice and face come from
     // the new part only; the characters already shown are not typed again.
@@ -68,7 +75,20 @@ public:
     std::string face;          // F_*.png, empty = none
     std::string face_suffix;   // raw suffix from @h/@H (for Aozora/Parfait stand expression lookup)
     MessageEnd end = MessageEnd::Click;
-    bool centered = false;     // @c / @l
+    bool centered = false;     // @c / @l (older generations: the whole message)
+    // マジこい！: @c sets the string's centring flag (+0x1c4) from where it stands: each row is
+    // centred at its end from then on (0x46c200 / 0x46b8d0), so from the row holding this index.
+    int center_from = -1;
+    // マジこい！ @l (+0x202): the voice starts with character -1, so no character's voice
+    // switch or volume applies (0x46c3b0).
+    bool voice_no_char = false;
+    // マジこい！ @p / @tNNNN (message text only, type & 1): the text stops before character `at`;
+    // @p waits for a click (wait flag 8), @t until the voice has played voice_ms (NNNN × 10, flag
+    // 0x40, 0x469a10), or for a click when no voice plays.
+    struct Hold {
+        int at = 0, voice_ms = -1;
+    };
+    std::vector<Hold> holds;
     bool hidden = false;       // @d
     int outline_override = -1; // @oNNN (-1 = default)
     int fade_override = -1;    // @fNN (-1 = default)
@@ -148,8 +168,14 @@ struct StandState {
     // sprite's depth counter +0x240 (× 256 / 100), which sets its scale (0x473a8e) and its
     // place among the stands (0x4217b2).
     int depth = 100;
+    // 0x052 / 0x128 (never called by マジこい！): the depth counter moves to `depth` over
+    // depth_ms (0x4771e0); 0 = at once.
+    int depth_ms = 0, depth_easing = 0;
     // Aozora 0x09b / Parfait 0x045 arg2: entrance slide direction (0=fade, 1=left -50, 2=right +50, 3=bottom +200).
     int slide_mode = 0;
+    // マジこい！ 0x123 into a StandPos.dat slot with column 2 set (0x44b920 / 0x422310): the
+    // record is gone in the exe; the sprite glides there and is then deleted (0x479420).
+    bool leaving = false;
 };
 
 // Per-slot stand offset from builtin 0x127 (the exe's table at 0x6286ac).
@@ -164,7 +190,7 @@ struct StandOffset {
 struct ImageLayer {
     std::string file;
     int x = 0, y = 0, frame = 0;
-    int put_x = 0, put_y = 0; // where 0x044 / 0x045 put it (record +0x98 / +0x9c; moves do not change it)
+    int put_x = 0, put_y = 0; // record +0x98 / +0x9c: where 0x044 / 0x045 put it, then MoveLayer's target (0x44701a)
     double opacity = 1;
     int fade_ms = 0, move_ms = 0, easing = 0;
     // 0x064's easing: its time with 0x10000 accelerates, 0x20000 decelerates (sprite 0x478544
@@ -177,6 +203,21 @@ struct ImageLayer {
     int scale_ms = 0;
     double angle = 0;   // degrees, around the layer's position (0x055 / 0x056)
     int rotate_ms = 0;
+    double spin = 0; // 0x056's part of `angle`, degrees (0x055 resets it)
+    // Sprite features マジこい！ never calls (record 0x57f1a8 + 0x1c4 × layer, sprite fields):
+    // 0x068 (0x448d20): moved by (dx, dy) × (BGM position - from) / (to - from) while the BGM's
+    //   position (ms, 0x43c040) is past `from` (sprite +0x644-+0x650, draw 0x473790).
+    int bgm_from = 0, bgm_to = 0, bgm_dx = 0, bgm_dy = 0;
+    // 0x069: +0x65a, the sprite's update leaves its counters +0x2cc / +0x2e8 alone (0x4730xx).
+    bool hold_counters = false;
+    // 0x06a (0x448d80): +0x154 flip bits, 0x10000000 across (arg 1), 0x20000000 up-down (arg 2).
+    int flip_bits = 0;
+    // 0x06b (0x448dd0): +0x654 / +0x655, the sprite tiled across / down the screen: drawn from
+    //   ((x + 10000000) % width) - width over the screen size + 2 widths.
+    bool tile_x = false, tile_y = false;
+    // 0x066 (0x448bb0) / 0x067 (0x448cd0): their arguments are kept as the exe's record does;
+    //   what the sprite draws with them (+0x5c4 / +0x5e0 counters, +0xec-+0xf8) is not read.
+    int args066[4] = {0, 0, 0, 0}, args067[4] = {100, 100, 100, 100};
     double rotate_from = 0; // 0x057: the angle the rotation starts at, when rotate_serial changes
     // Centre of scale and rotation, from the layer's top-left (0x082); the exe's -999999 (also
     // the default) is the middle of the picture.
@@ -191,10 +232,23 @@ struct ImageLayer {
     // keep it out of the camera's zoom (0x4739ea), 0x100 starts an animation at a random frame,
     // 0x400 plays it once.
     int flags = 0;
+    // The flags the sprite was made with, once 0x06d has changed `flags` (-1: the same): the draw
+    // order (+0x98, 0x47fbc0) and group (+0x94, 0x471f70) are set only by the sprite's ctor, 0x06d
+    // writes only the flag bits (+0x150). Not saved: loading makes the sprites again from the
+    // record's flags.
+    int order_flags = -1;
+    int sort_flags() const { return order_flags >= 0 ? order_flags : flags; }
     Pulse pulse; // 0x065 (stands: 0x13b)
+    // 0x054: the scale goes from (sx0, sy0) to (sx, sy) and back every `time`, for ever (both
+    // scale counters in mode 4, 0x4770b0); period 0 = the plain scale above.
+    Pulse scale_pulse_x, scale_pulse_y;
+    // 0x05b with time 0 (record 0x57f270-0x57f278): the endless shake, rebuilt on load (0x4551e0).
+    bool shake_endless = false;
+    int shake_flags = 0, shake_amp = 0, shake_period = 0;
     SpriteWave wave; // 0x05c (stands: 0x134)
     int value081_a = 0, value081_b = 0; // 0x081 (sprite +0x158 / +0x15c): added to the position (0x4737ca)
     int depth = 100; // stands: StandState::depth
+    int depth_ms = 0, depth_easing = 0; // 0x128
     std::string mask_file;  // Aozora / Parfait: .fil or -msk.bmp alpha mask
     std::string patch_file; // Aozora: keyed BMP expression patch on a stand
     int patch_x = 0, patch_y = 0;
@@ -229,6 +283,8 @@ struct AudioRequest {
     int volume = 100;
     bool loop = false;
     int fade_ms = 0;
+    int pitch = 100; // SE frequency %: the buffer's rate × pitch / 100 (CSE 0x420770)
+    int voice_char = -1; // Voice: the message's Char.dat row (0x46c3b0, message +0x1c8)
 };
 
 struct StandShake {
@@ -237,6 +293,7 @@ struct StandShake {
     // period, queued, wait), times in frames (time 0 = endless). Game::step_sprite_shake.
     bool exe_model = false;
     int frames = 0, flags = 0, amp = 0, period_frames = 1;
+    bool queued = false; // argument 6: behind the sprite's queued actions (type 0x15)
 };
 
 struct ScreenShake {
@@ -286,6 +343,7 @@ struct ScreenView {
     // 0x632430-0x632450). The lines themselves (SpeedLine.spm / RadialLine.spm objects spawned with
     // the LCG, 0x4847d0 / 0x485bc0) are not drawn yet: マジこい！ never calls either builtin.
     std::vector<int> speed_line_args, radial_line_args;
+    int radial_line_serial = 0; // each 0x108 call
     // 0x0b2: the background sprite's blit flag (0 until 0x0b2 makes it 0x10, colour × value;
     // a new background resets it, 0x4500e1) and its value 0-1 over its time and easing.
     int bg_blit = 0;
@@ -312,7 +370,7 @@ struct ScreenView {
 // A queued sprite action (exe sprite FIFO queue +0x110, 0x4792a0 / 0x479320 → 0x47a180), used when
 // the `queued` argument of 0x064 / 0x065 / 0x130 / 0x13a / 0x13b is non-zero.
 struct QueuedSpriteAction {
-    enum class Kind { Clear, Fade, Pulse, Swing, Move };
+    enum class Kind { Clear, Fade, Pulse, Swing, Move, Scale, Rotate, Turn, Remove, Shake };
     bool is_stand = false;
     int target = 0; // stand slot or image layer id
     Kind kind = Kind::Clear;
@@ -320,7 +378,9 @@ struct QueuedSpriteAction {
     int ms = 0, easing = 0, blit = 0x80;
     Pulse pulse;
     Turn3d turn;
-    int move_x = 0, move_y = 0; // Move: the stand's offset from its StandPos.dat place (0x127)
+    int move_x = 0, move_y = 0; // Move: the stand's offset from its StandPos.dat place (0x127), a layer's place (0x04f)
+    double a = 0, b = 0;        // Scale: x / y (0x053); Rotate: degrees (0x055); Turn: yaw / pitch (0x058)
+    int shake_frames = 0, shake_flags = 0, shake_amp = 0, shake_period = 1; // Shake (0x131 / 0x05b)
 };
 
 // What the script has put on screen, independent of any UI toolkit.
@@ -331,6 +391,10 @@ public:
     std::map<int, StandState> stands;          // slot → stand
     std::map<int, StandOffset> stand_offsets;  // slot → offset from StandPos.dat (0x127)
     int stand_hide_ms = 0;                     // fade-out for stands removed since the last render
+    std::map<int, int> stand_hide_slides;      // 0x122 arg 1 per slot (-1: all): the slide-out (0x4220b0)
+    // CVisual +0x660: the background object has run its update once (0x423bb0); until then
+    // stands change at once (0x454c70).
+    bool background_drawn = false;
     std::map<int, std::pair<double, int>> stand_rotations; // slot → (angle°, ms)
     std::vector<StandShake> stand_shakes;      // started since the last render
     std::vector<std::pair<int, int>> stand_swaps; // 0x123: slots whose sprites swapped since the last render
@@ -366,6 +430,10 @@ public:
     // set and the menus are off (+0x118, 0x462152).
     int button_function = -1;
     bool button_cancel = false;
+    // RunChoice's first argument (0x44ae40: [0x632460] = arg & 0xff): the cancel button takes the
+    // menu with R0 = -1 (0x463fb0 state 2).
+    bool choice_cancel = false;
+    int choice_default = 0; // RunChoice arg 1: the slot the keys start from ([0x632458] → +0x1cc)
     // The backlog's lines, newest last. The exe keeps [0x632878] of them (200, set at 0x4084ce) and
     // drops the oldest when a line is added past that (0x43b58a).
     static constexpr size_t HistoryLimit = 200;
@@ -406,7 +474,10 @@ public:
     bool stop_auto = false, stop_skip = false; // 0x023 / 0x025, for the UI to act on and reset
     std::string movie_file;      // 0x00e: Movie folder file, while WaitKind::Movie
     int movie_volume = 100;
-    bool curtain_closed = false; // closed (0x0bb, 0x0d7 …) until a transition opens it
+    bool curtain_closed = false; // 0x6311b8: closed (0x0bb, 0x0d7 …) until a transition opens it or a background is set; saved
+    // 0x57ee49: the screen is covered (a closing transition ended) until an opening one starts with
+    // a background; drawn as the curtain and keeps stands still (0x454c70).
+    bool screen_covered = false;
     uint32_t curtain_color = 0;  // its colour, 0xRRGGBB (exe 0x632160: black, or white for 0x0bd, 0x0c4 …)
     // Skip and Ctrl do not fast-forward while either is set (exe 0x4272ef): 0x029 / 0x028
     // (0x6311ba), and a skip jump 0x027 / 0x026 (0x6311b9).

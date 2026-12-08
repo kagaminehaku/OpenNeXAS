@@ -8,9 +8,11 @@
 #include "text_layout.h"
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <future>
 #include <map>
+#include <set>
 #include <memory>
 #include <optional>
 #include <string>
@@ -159,7 +161,7 @@ public:
     void draw_crossfade(DrawList& list, int old_id, const DrawList& old_pic, int new_id, const DrawList& new_pic, int cut);
     // Asks with the confirmation window of `type` (see game_ui.cpp) and runs `yes` once it is
     // answered yes and gone; at once when that confirmation is switched off in the config.
-    void confirm(int type, std::function<void()> yes, std::function<void()> no = nullptr);
+    void confirm(int type, std::function<void()> yes, std::function<void()> no = nullptr, bool in_list = true);
     bool confirming() const { return confirm_ != nullptr; }
     // A system sound (0x409590): 0 SystemSE_Cursor, 1 Select, 2 Cancel, 3 Fail, 4 Menu, 5 Save,
     // 6 Start, 7 Mascot.
@@ -250,6 +252,8 @@ public:
     // Skipping that fast-forwards: the skip mode, unless the script blocks it (0x029 / 0x027,
     // exe 0x4272ef clears the frame's fast-forward 0x57eee0).
     bool fast() const { return skip_ && !engine_.scene().no_fast_forward && !engine_.scene().skip_jump; }
+    // [0x57eee0] == 9: skipping at skip speed 8, when the 0x102 trail is not drawn (0x47c550).
+    bool trail_off_for_skip() const { return fast() && settings_.skip_speed + 1 == 9; }
     double control_bar_x() const { return layout().control_bar_x; }
     double system_bar_x() const { return layout().system_bar_x; }
     // c: the bar's slide counter, 0 → 1 (CControlBar / CSystemBar / CAutoModeBar: y = 600 - h × c,
@@ -262,7 +266,13 @@ public:
     int control_slide_ = 0, system_slide_ = 0, mode_slide_ = 0;
     int64_t bar_frame_ = -1;
     bool mode_bar_skip_ = false; // the mode bar sliding out is the skip one
-    int bar_button_at(double px, double py, double bar_x, const std::vector<BarButton>& buttons) const;
+    int bar_button_at(double px, double py, double bar_x, const std::vector<BarButton>& buttons);
+    // マジこい！'s bar buttons are CButtons (control bar ctor 0x481d50, system bar likewise): by
+    // Button.dat row; hovered by the bar's hover index, stepped once a frame.
+    std::map<int, ExeButton> bar_exe_buttons_;
+    bool mode_bar_pinned_[2] = {false, false}; // auto / skip bar pins (0x632800 / 0x632804)
+    ExeButton& bar_exe_button(int row);
+    void hover_bar_buttons(const std::vector<BarButton>& buttons, int hover);
     void run_bar_action(BarAction action);
 
 private:
@@ -278,6 +288,8 @@ private:
         ImageLayer layer;
         SpriteShake sshake;
         Tween opacity, x, y, scale_x, scale_y, angle, yaw, pitch;
+        Tween depth; // the depth counter (0x052 / 0x128); depth_set once it follows the layer
+        bool depth_set = false;
         int64_t shake_start = -1;
         int shake_ms = 0, shake_ax = 0, shake_ay = 0, shake_period = 16;
         // 0x139's counters and frame count (+0x4ec / +0x50c / +0x528, +0x4dc)
@@ -288,6 +300,8 @@ private:
         int64_t pulse_start = 0; // when layer.pulse started (its serial last seen below)
         int offset_x = 0, offset_y = 0; // a stand's 0x127 offset included in layer.x / layer.y
         int pulse_serial = 0;
+        int64_t scale_pulse_start = 0; // 0x054
+        int scale_pulse_serial = 0;
         // 0x130: the 3D turn swings instead of following yaw / pitch
         bool swing = false;
         int swing_serial = 0;
@@ -299,6 +313,11 @@ private:
         int64_t wave_frame = -1;
         // FIFO queue of queued=1 actions (exe sprite +0x110, 0x4792a0 / 0x479320 → 0x47a180)
         std::deque<QueuedSpriteAction> queue;
+        bool removed = false; // a queued 0x04e came up (0x479420 action 0x37)
+        // マジこい！ script SPM layers (0x045 / 0x084): layer.frame is an animation index; its
+        // timer +0xc8 steps once a frame (0x472470 -> CAnime_StepFrame 0x529c80).
+        int anim = -1;
+        int64_t anim_ticks = 0;
         double yaw_at(int64_t now) const { return swing ? yaw_swing.at(now - swing_start) : yaw.at(now); }
         double pitch_at(int64_t now) const { return swing ? pitch_swing.at(now - swing_start) : pitch.at(now); }
     };
@@ -309,6 +328,7 @@ private:
         int64_t z = 0; // the stand's draw order when it was replaced or removed
         Tween scale_x, scale_y; // 0x139's copies scale (about the middle); else 1
         bool around_center = false;
+        Tween slide_x, slide_y; // 0x122's slide-out, added to x / y
     };
     // A choice item (CSelectMenu, vtable 0x5543f4; ctor 0x462e80, update 0x463670, draw
     // 0x463850), stepped once a 1/60 s frame.
@@ -425,6 +445,21 @@ private:
     void follow_wave(LayerView& view, const SpriteWave& wave);
     void advance_wave(LayerView& view);
     void step_afterimages(int slot, LayerView& view);
+    void drop_dead_layers();
+    // The support check (support_check.h): run on another thread when a game opens, or its saved
+    // result (support_check.json in the save folder) reused while the archives are unchanged.
+    void start_support_check(const std::string& game_dir, const std::string& save_dir);
+    void poll_support_check();
+    void stop_support_check();
+    std::future<Json> support_future_;
+    std::atomic<bool> support_cancel_{false};
+    Json support_report_;
+    std::string support_path_, support_key_;
+    bool support_notice_ = false; // an info line is owed once the story runs
+    ImageLayer animated(const LayerView& v) const;
+    void drop_left_stands();
+    void step_duck();
+    int duck_bgm_ = 0, duck_se_ = 0; // frames of the voice duck counters (0..32)
     void step_queue(LayerView& view, bool flush = false);
     static bool second_pass(int flags);
     bool save_bar_allowed() const;
@@ -486,6 +521,10 @@ private:
     int64_t type_start_ = 0;
     std::vector<int> char_times_;
     int shown_chars_ = 0;
+    size_t hold_next_ = 0;      // the next MessageText::holds entry
+    int64_t hold_since_ = -1;   // when the text stopped at it, -1 while typing on
+    bool hold_voice_ = false;   // @t waiting for the voice (not a click)
+    void release_hold();
     bool click_wait_ = false;
     // The click-wait icon as the exe steps it each frame (0x45ee80): alpha 0..256, the 1/60 s
     // frame the stepping reached, and the animation counters of the unread / read icon.
@@ -503,6 +542,8 @@ private:
     // scene views
     std::map<int, LayerView> stand_views_, layer_views_;
     std::vector<Ghost> ghosts_;
+    // Layers removed by 0x04e with arg 1 while busy: drawn until their queue has run (0x479420).
+    std::vector<std::pair<int, LayerView>> dying_layers_;
     std::optional<Engine::BackgroundDraw> background_;
     std::optional<Transition> transition_;
     int transition_serial_ = 0;
@@ -522,11 +563,45 @@ private:
         int world_x = 0, world_y = 0, win_x = 0, win_y = 0; // 0x57eed8 / d4, 0x57eed0 / cc
     } exe_shake_;
     uint32_t shake_rng_ = 1; // the LCG at 0x57a7e0 (shared by other objects in the exe)
+    // A CCounter (0x41dea0 / 0x41e120): pos 0..total frames; mode 0 linear, 1 accelerating, 2
+    // decelerating (n (n + 1) / 2 steps); value from + (to - from) × done / all, toward zero.
+    struct LineCounter {
+        int from = 0, to = 0, total = 1, pos = 1, mode = 0;
+        int value() const {
+            int64_t n = total, k = std::min(pos, total), num = k, den = n;
+            if (mode == 1) num = k * (k + 1), den = n * (n + 1);
+            else if (mode == 2) num = 2 * k * n - k * k + k, den = n * (n + 1);
+            return from + static_cast<int>(static_cast<int64_t>(to - from) * num / std::max<int64_t>(1, den));
+        }
+        void go(int target, int frames, int m) {
+            from = value(), to = target, total = std::max(1, frames), pos = frames <= 0 ? 1 : 0, mode = m;
+        }
+        void step() { if (pos < total) ++pos; }
+        bool done() const { return pos >= total; }
+    };
+    // 0x108 radial lines (CRadialLineManager 0x484ad0 / 0x484dc0 / 0x4853a0, CRadialLine
+    // 0x4847d0 / 0x484a00): counters rate, cx, cy, radius, width, height, alpha, life, R, G, B.
+    struct RadialLine {
+        int x = 0, y = 0, angle = 0, w = 256, h = 256, r = 0, g = 0, b = 0;
+        LineCounter alpha;
+    };
+    struct RadialLines {
+        bool active = false;
+        int serial = 0, acc = 0;
+        LineCounter c[11];
+        std::vector<RadialLine> lines;
+    };
+    RadialLines radial_;
+    void start_radial(const std::vector<int>& a);
+    void step_radial();
+    void draw_radial(DrawList& list);
     int64_t shake_frame_ = -1;
     void start_exe_shake(int flags, int frames, int amp, int period);
     bool left_held_ = false, key_a_held_ = false; // the hold to go on (0x43a090)
+    std::set<std::string> keys_down_;             // keys held, to drop the OS's repeats (0x524e30)
     int hold_frames_ = 0;
     void step_hold();
+    void queue_shake(LayerView& v, const StandShake& s);
     void start_sprite_shake(SpriteShake& s, int frames, int flags, int amp, int period);
     void step_sprite_shake(SpriteShake& s);
     void step_shake();
@@ -556,6 +631,9 @@ private:
     std::vector<ChoiceView> choices_;
     std::vector<ChoiceView> closing_choices_; // items fading out after the pick (0x464370)
     int hovered_choice_ = -1;
+    int choice_cursor_ = 0;       // the menu's current slot (+0x1cc)
+    bool choices_were_ready_ = false;
+    void select_choice(int dir);  // 0x4644f0
     int64_t choice_frame_ = -1;
     void step_choices();
     void step_choice(ChoiceView& c);
@@ -635,6 +713,9 @@ private:
     int64_t cursor_ticks_ = 0;
     int64_t cursor_frame_ = -1;
     int64_t last_pointer_move_ = 0;
+    bool mouse_used_ = false, mode_bar_shown_ = false; // [0x57eecb]; the auto / skip bar's state 2
+    int mouse_idle_ = 0;
+    void step_mode_bar_state();
     double pointer_x_ = 0, pointer_y_ = 0;
 
     // Panic mode (boss key F1: PanicMode.bmp fullscreen + window title col 8 + mute).

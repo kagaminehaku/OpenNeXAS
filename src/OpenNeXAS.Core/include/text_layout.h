@@ -22,6 +22,14 @@ struct TextStyle {
     bool bold = true;
     bool gradient = true;
     bool centered = false;
+    // マジこい！ @c: rows from the one holding this character index are each centred at their end:
+    // moved by (max_row_width - char_width - last glyph's x + first glyph's x) / 2, toward zero
+    // (0x46c200). -1: off.
+    int center_from = -1;
+    // マジこい！ ruby (@r, 0x469ca0 case 'r'): each reading glyph ruby_w wide (half for one cp932
+    // byte) and ruby_h high, ruby_gap apart, ruby_h above the row, centred over its base. 0: the
+    // older generations' sizes.
+    double ruby_w = 0, ruby_h = 0, ruby_gap = 0;
     // System.dat 32 / 33 (message and backlog text only): see layout_text.
     bool kinsoku = false, hang_indent = false;
 };
@@ -46,7 +54,7 @@ double text_width(const std::u32string& text, const TextStyle& style);
 // Adds the first `visible` characters of the text at (x, y).
 void draw_text(DrawList& list, const std::u32string& text, const std::vector<CharSize>& sizes, const TextStyle& style,
                double x, double y, int visible = 1 << 30, double opacity = 1, int32_t flags = 0,
-               const std::vector<RubySpan>* rubies = nullptr);
+               const std::vector<RubySpan>* rubies = nullptr, const std::vector<float>* glyph_alpha = nullptr);
 void draw_text(DrawList& list, const std::string& utf8, const TextStyle& style, double x, double y,
                double opacity = 1, int32_t flags = 0);
 

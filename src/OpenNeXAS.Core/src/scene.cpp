@@ -32,6 +32,19 @@ static std::string ascii(const std::u32string& s, size_t from, size_t to) {
     return out;
 }
 
+static std::vector<CharSize>& size_groups() {
+    static std::vector<CharSize> g;
+    return g;
+}
+
+void MessageText::set_size_groups(std::vector<CharSize> groups) { size_groups() = std::move(groups); }
+static bool& exe_codes_flag() {
+    static bool on = false;
+    return on;
+}
+void MessageText::set_exe_codes(bool on) { exe_codes_flag() = on; }
+bool MessageText::exe_codes() { return exe_codes_flag(); }
+
 MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>* vars) {
     MessageText m;
     m.source = utf8;
@@ -74,9 +87,17 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
         case U's':
             if (digits(s, i + 2, 4)) {
                 int w = number(s, i + 2, 2), h = number(s, i + 4, 2);
-                // WW == 0 selects a preset size group (0 = default, 1..4 = small/normal/large/huge).
+                // WW == 0 selects size group HH: マジこい！ reads it from System.dat (0x469ca0 case
+                // 's': 0x64b318 + HH × 0x10); the older generations keep these presets.
                 static constexpr CharSize kPresets[5] = {{0, 0}, {16, 22}, {22, 30}, {32, 42}, {48, 56}};
-                if (w == 0 && h >= 0 && h < 5) {
+                const auto& groups = size_groups();
+                if (w == 0 && !groups.empty() && h >= 0 && h < static_cast<int>(groups.size())) {
+                    if (!has_sizes) {
+                        m.sizes.assign(m.text.size(), CharSize{});
+                        has_sizes = true;
+                    }
+                    size = groups[h];
+                } else if (w == 0 && groups.empty() && h >= 0 && h < 5) {
                     if (!has_sizes) {
                         m.sizes.assign(m.text.size(), CharSize{});
                         has_sizes = true;
@@ -96,7 +117,10 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
             break;
         case U'w':
         case U't':
-            if (digits(s, i + 2, 4)) {
+            if (s[i + 1] == U't' && exe_codes() && digits(s, i + 2, 4)) {
+                m.holds.push_back({static_cast<int>(m.text.size()), number(s, i + 2, 4) * 10});
+                i += 5;
+            } else if (digits(s, i + 2, 4)) {
                 // @w: 1/100 s pause (N * 24 / 5 glyph units); @t: Aozora timed pause in ms synced to voice.
                 int val = number(s, i + 2, 4);
                 pending_pause += (s[i + 1] == U't') ? (val * 24 / 50) : (val * 24 / 5);
@@ -121,8 +145,19 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
         case U'k': m.end = MessageEnd::Continue; ++i; break;
         case U'a': m.end = MessageEnd::Auto; ++i; break;
         case U'e': m.end = MessageEnd::AfterVoice; ++i; break;
-        case U'c': m.centered = true; ++i; break;
-        case U'l': m.centered = false; ++i; break;
+        case U'c':
+            if (exe_codes()) {
+                if (m.center_from < 0) m.center_from = static_cast<int>(m.text.size());
+            } else {
+                m.centered = true;
+            }
+            ++i;
+            break;
+        case U'l':
+            if (exe_codes()) m.voice_no_char = true;
+            else m.centered = false;
+            ++i;
+            break;
         case U'd': m.hidden = true; ++i; break;
         case U'o':
             if (digits(s, i + 2, 3)) {
@@ -194,8 +229,9 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
             break;
         }
         case U'p':
-            // Mid-message pause tag (Parfait / Aozora / NeXAS mode 8).
-            pending_pause += 24 * 5;
+            // マジこい！: a click wait inside the message (wait flag 8). Older generations: a pause.
+            if (exe_codes()) m.holds.push_back({static_cast<int>(m.text.size()), -1});
+            else pending_pause += 24 * 5;
             ++i;
             break;
         case U'@':
@@ -218,6 +254,10 @@ MessageText MessageText::append(const std::string& more, const std::map<int, int
     all.face_suffix = part.face_suffix.empty() ? face_suffix : part.face_suffix;
     all.end = part.end;
     all.shown_before = static_cast<int>(text.size());
+    all.voice_no_char = part.voice_no_char;
+    all.holds.erase(std::remove_if(all.holds.begin(), all.holds.end(),
+                                   [&](const Hold& h) { return h.at < all.shown_before; }),
+                    all.holds.end());
     return all;
 }
 
@@ -237,7 +277,7 @@ std::vector<int> MessageText::schedule(int speed, bool punctuation_wait) const {
         char32_t c = text[i];
         if (c == U'\n') continue;
         int step = (i < speed_overrides.size() && speed_overrides[i] >= 0) ? (32 - speed_overrides[i]) : default_step;
-        bool half = c < 0x80 || (c >= 0xFF61 && c <= 0xFF9F);
+        bool half = c < 0x80 || (c >= 0xFF61 && c <= 0xFF9F) || c == 0xA5 || c == 0x203E; // one cp932 byte
         bool pause_after = punctuation_wait && (c == U'、' || c == U'。' || c == U'…');
         units += half ? step / 2 : pause_after ? 4 * step : step;
     }
@@ -294,6 +334,8 @@ void SceneState::reset() {
     save_char = -1; // 0x438430: [0x6323d8] = -1
     looping_se.clear(); // 0x62f438, inside the cleared block
     stand_swaps.clear();
+    stand_hide_slides.clear();
+    background_drawn = false;
     shake_flags = shake_amp = shake_period = 0;
     all_text_read = false;
     stop_auto = stop_skip = false;
@@ -309,6 +351,7 @@ void SceneState::reset() {
     transition_closes = false;
     screen_shake.reset();
     curtain_closed = false;
+    screen_covered = false;
     curtain_color = 0;
     no_fast_forward = skip_jump = false;
     skip_jump_func = -1;

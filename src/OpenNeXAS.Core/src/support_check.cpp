@@ -1,0 +1,248 @@
+#include "support_check.h"
+
+#include "formats.h"
+#include "opcodes.h"
+#include "pac_archive.h"
+#include "profile.h"
+#include "script_program.h"
+#include "text.h"
+
+#include <algorithm>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <set>
+
+namespace nexas {
+namespace {
+
+#include "vm_cases.inc"
+
+namespace fs = std::filesystem;
+
+// Bump when what the check looks at changes, so saved results are made again.
+constexpr int CheckVersion = 2;
+
+std::string lower(std::string s) {
+    for (char& c : s)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return s;
+}
+
+fs::path u8(const std::string& s) {
+#if defined(__cpp_char8_t)
+    return fs::path(std::u8string(s.begin(), s.end()));
+#else
+    return fs::u8path(s);
+#endif
+}
+
+std::string utf8(const fs::path& p) {
+#if defined(__cpp_char8_t)
+    auto s = p.u8string();
+    return std::string(s.begin(), s.end());
+#else
+    return p.u8string();
+#endif
+}
+
+template <size_t N> std::set<uint32_t> to_set(const uint32_t (&a)[N]) { return std::set<uint32_t>(a, a + N); }
+
+const std::set<uint32_t>& vm_cases(Generation g) {
+    static const std::set<uint32_t> majikoi = to_set(kMajikoiCases), aozora = to_set(kAozoraCases),
+                                    parfait = to_set(kParfaitCases), none;
+    switch (g) {
+    case Generation::Majikoi: return majikoi;
+    case Generation::Aozora: return aozora;
+    case Generation::Parfait: return parfait;
+    default: return none;
+    }
+}
+
+// The @ codes MessageText::parse (scene.cpp) knows; keep in step with its switch.
+constexpr const char* KnownTextCodes = "vnswthHkaecldofmigrp@";
+
+// Codes the parser takes but does not do as まじこい！'s exe does (docs/engine-notes.md).
+const char* approximate_note(Generation g, char c) {
+    if (g != Generation::Majikoi) return nullptr;
+    switch (c) {
+    case 'p': return "exe: a click wait inside the message (0x469ca0); player: a 1 s pause";
+    case 't': return "exe: waits for the voice to reach a position (0x469ca0); player: a timed pause";
+    case 'l': return "exe: the voice's no-character-volume flag; player: ends centring";
+    default: return nullptr;
+    }
+}
+
+// The tables the player reads and their columns in まじこい！, the game it was written against.
+const std::map<std::string, int>& majikoi_shapes() {
+    static const std::map<std::string, int> m = {
+        {"bgm.dat", 4},       {"button.dat", 7},      {"cgmode.dat", 32},    {"char.dat", 11},
+        {"event.dat", 15},    {"eventtype.dat", 4},   {"fontcolor.dat", 4},  {"musicmode.dat", 1},
+        {"replaymode.dat", 1}, {"stand.dat", 5},      {"standpos.dat", 3},   {"visual.dat", 12},
+    };
+    return m;
+}
+
+struct Use {
+    int count = 0;
+    std::string first;
+    void add(const std::string& where) {
+        if (count++ == 0) first = where;
+    }
+};
+
+std::string hex(uint32_t v) {
+    char b[16];
+    snprintf(b, sizeof b, "0x%03x", v);
+    return b;
+}
+
+} // namespace
+
+std::string support_check_key(const std::string& game_dir) {
+    std::string key = "v" + std::to_string(CheckVersion);
+    for (Generation g : {Generation::Majikoi, Generation::Aozora, Generation::Parfait}) {
+        uint32_t h = 2166136261u; // FNV-1a over the case ids
+        for (uint32_t id : vm_cases(g)) h = (h ^ id) * 16777619u;
+        key += ";" + std::to_string(h);
+    }
+    std::vector<std::string> pacs;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(u8(game_dir), ec)) {
+        if (!e.is_regular_file(ec) || lower(utf8(e.path().extension())) != ".pac") continue;
+        auto size = e.file_size(ec);
+        auto time = e.last_write_time(ec).time_since_epoch().count();
+        pacs.push_back(lower(utf8(e.path().filename())) + ":" + std::to_string(size) + ":" + std::to_string(time));
+    }
+    std::sort(pacs.begin(), pacs.end());
+    for (const auto& p : pacs) key += ";" + p;
+    return key;
+}
+
+Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel) {
+    auto cancelled = [&] { return cancel && cancel->load(); };
+    std::map<std::string, std::unique_ptr<PacArchive>> archives;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(u8(game_dir), ec)) {
+        if (!e.is_regular_file(ec) || lower(utf8(e.path().extension())) != ".pac") continue;
+        if (auto pac = PacArchive::open(utf8(e.path()))) archives[lower(utf8(e.path().stem()))] = std::move(pac);
+    }
+    auto find = [&](const std::string& name) -> std::optional<std::vector<uint8_t>> {
+        std::string want = lower(name);
+        for (const auto& [_, pac] : archives)
+            for (const auto& entry : pac->entries())
+                if (lower(sjis_to_utf8(entry.name)) == want) return pac->read_entry(entry);
+        return std::nullopt;
+    };
+    std::vector<std::string> names;
+    for (const auto& [n, _] : archives) names.push_back(n);
+    GameProfile profile = GameProfile::detect(game_dir, find, names);
+
+    Json report = Json::object();
+    report["Generation"] = generation_name(profile.generation);
+    int issues = 0;
+
+    // Scripts: opcodes, builtins and the @ codes of their strings.
+    std::map<uint32_t, Use> ops, builtins;
+    std::map<char, Use> unknown_codes, approximate_codes;
+    int scripts = 0, unreadable = 0, calls = 0, codes = 0;
+    const auto& cases = vm_cases(profile.generation);
+    const std::string known = KnownTextCodes;
+    if (auto it = archives.find("script"); it != archives.end()) {
+        for (const auto& entry : it->second->entries()) {
+            if (cancelled()) return Json();
+            std::string name = sjis_to_utf8(entry.name);
+            if (name.size() < 4 || lower(name.substr(name.size() - 4)) != ".bin") continue;
+            auto data = it->second->read_entry(entry);
+            auto program = ScriptProgram::load(name, data.data(), data.size(), profile.generation);
+            if (!program) {
+                ++unreadable;
+                continue;
+            }
+            ++scripts;
+            for (size_t i = 0; i < program->ops.size(); ++i) {
+                uint32_t o = program->ops[i];
+                if (o > op::JumpFwd38) ops[o].add(name);
+                else if (o == op::Call && (++calls, !cases.count(program->operands[i] & 0xffff)))
+                    builtins[program->operands[i] & 0xffff].add(name);
+            }
+            for (const auto& s : program->strings)
+                for (size_t k = 0; k + 1 < s.size(); ++k) {
+                    if (s[k] != '@') continue;
+                    char c = s[k + 1];
+                    if (c == '@') { ++k; continue; }
+                    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) continue;
+                    ++codes;
+                    if (known.find(c) == std::string::npos) unknown_codes[c].add(name);
+                    else if (approximate_note(profile.generation, c)) approximate_codes[c].add(name);
+                }
+        }
+    }
+    report["Scripts"] = scripts;
+    report["UnreadableScripts"] = unreadable;
+    report["BuiltinCalls"] = calls;
+    report["TextCodes"] = codes;
+    issues += unreadable;
+    auto uses = [](const auto& m, auto key_of) {
+        Json a = Json::array();
+        for (const auto& [k, u] : m) {
+            Json j = Json::object();
+            key_of(j, k);
+            j["Count"] = u.count;
+            j["First"] = u.first;
+            a.push_back(j);
+        }
+        return a;
+    };
+    report["UnknownOps"] = uses(ops, [](Json& j, uint32_t o) { j["Op"] = static_cast<int>(o); });
+    report["UnhandledBuiltins"] = uses(builtins, [](Json& j, uint32_t id) { j["Id"] = hex(id); });
+    report["UnknownTextCodes"] = uses(unknown_codes, [](Json& j, char c) { j["Code"] = std::string("@") + c; });
+    Json approx = Json::array();
+    for (const auto& [c, u] : approximate_codes) {
+        Json j = Json::object();
+        j["Code"] = std::string("@") + c;
+        j["Count"] = u.count;
+        j["First"] = u.first;
+        j["Note"] = approximate_note(profile.generation, c);
+        approx.push_back(j);
+    }
+    report["ApproximateTextCodes"] = approx;
+    issues += static_cast<int>(ops.size() + builtins.size() + unknown_codes.size() + approximate_codes.size());
+
+    // Tables (the Majikoi generation's variable-column .dat files): each parses, and the ones the
+    // player reads have まじこい！'s shape.
+    Json tables = Json::array();
+    if (profile.generation == Generation::Majikoi) {
+        const auto& shapes = majikoi_shapes();
+        std::set<std::string> named;
+        for (const auto& t : profile.tables) named.insert(lower(t));
+        for (const auto& [arc_name, pac] : archives)
+            for (const auto& entry : pac->entries()) {
+                if (cancelled()) return Json();
+                std::string name = sjis_to_utf8(entry.name);
+                std::string base = lower(name.substr(name.find_last_of('/') + 1));
+                if (base.size() < 4 || base.substr(base.size() - 4) != ".dat") continue;
+                auto shape = shapes.find(base);
+                // A .dat System.dat does not name and the player does not read may be anything
+                // (まじこい！'s TDM45.dat is a tool's memory dump).
+                if (shape == shapes.end() && !named.count(base) && base != "system.dat") continue;
+                auto data = pac->read_entry(entry);
+                auto t = DatTable::parse(data.data(), data.size());
+                std::string problem;
+                if (!t) problem = "does not parse";
+                else if (shape != shapes.end() && t->columns() != shape->second)
+                    problem = std::to_string(t->columns()) + " columns, まじこい！ has " + std::to_string(shape->second);
+                if (problem.empty()) continue;
+                Json j = Json::object();
+                j["File"] = arc_name + "/" + name;
+                j["Problem"] = problem;
+                tables.push_back(j);
+            }
+    }
+    report["Tables"] = tables;
+    issues += static_cast<int>(tables.size());
+    report["Issues"] = issues;
+    return report;
+}
+
+} // namespace nexas

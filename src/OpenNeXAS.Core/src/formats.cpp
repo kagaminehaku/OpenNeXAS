@@ -219,7 +219,9 @@ std::unique_ptr<SpmFile> SpmFile::parse(const uint8_t* data, size_t size) {
             part.dest_left = I(); part.dest_top = I(); part.dest_right = I(); part.dest_bottom = I();
             I(); I(); // size
             part.src_left = I(); part.src_top = I(); part.src_right = I(); part.src_bottom = I();
-            pos += 12;
+            part.flag = I();
+            part.alpha = I();
+            I();
         }
         if (overrun) return nullptr;
         spm->frames.push_back(std::move(frame));

@@ -2,10 +2,16 @@
 #include "text.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace nexas {
 
-static bool half_width(char32_t c) { return c < 0x100 || (c >= 0xFF61 && c <= 0xFF9F); }
+// A single cp932 byte (__mbsbtype in 0x469ca0 / 0x46b380): ASCII, the half-width katakana, and
+// the two characters cp932 keeps at 0x5c / 0x7e (¥, ‾). Latin-1 symbols such as × § ° are double
+// byte in cp932, so full width.
+static bool half_width(char32_t c) {
+    return c < 0x80 || (c >= 0xFF61 && c <= 0xFF9F) || c == 0xA5 || c == 0x203E;
+}
 
 // 0x46bab0: 1 = may not begin a row, 2 = may not end one (the exe's two cp932 lists).
 static int kinsoku_class(char32_t c) {
@@ -127,6 +133,26 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
         line_start = false;
     }
     flush(static_cast<int>(text.size()));
+    if (style.center_from >= 0 && !runs.empty()) {
+        int from_row = runs.back().row;
+        for (const auto& r : runs)
+            if (style.center_from < r.start + static_cast<int>(r.text.size())) { from_row = r.row; break; }
+        for (int row = from_row; row <= runs.back().row; ++row) {
+            double first = 1e18, last = -1e18;
+            for (const auto& r : runs) {
+                if (r.row != row) continue;
+                double gx = r.x;
+                for (char32_t c : r.text) {
+                    first = std::min(first, gx), last = std::max(last, gx);
+                    gx += half_width(c) ? r.w / 2 : r.w;
+                }
+            }
+            if (last < first) continue;
+            double shift = std::trunc((style.max_row_width - style.char_width - last + first) / 2);
+            for (auto& r : runs)
+                if (r.row == row) r.x += shift;
+        }
+    }
     if (style.centered && !runs.empty()) {
         int max_row = runs.back().row;
         for (int r = 0; r <= max_row; ++r) {
@@ -161,13 +187,31 @@ double text_width(const std::u32string& text, const TextStyle& style) {
 }
 
 void draw_text(DrawList& list, const std::u32string& text, const std::vector<CharSize>& sizes, const TextStyle& style,
-               double x, double y, int visible, double opacity, int32_t flags, const std::vector<RubySpan>* rubies) {
+               double x, double y, int visible, double opacity, int32_t flags, const std::vector<RubySpan>* rubies,
+               const std::vector<float>* glyph_alpha) {
     if (text.empty() || visible <= 0) return;
     auto runs = layout_text(text, sizes, style);
+    if (glyph_alpha) { // one item a glyph, each at its own alpha (the @f fade, CChar 0x4674c0)
+        std::vector<TextRun> single;
+        for (const auto& run : runs) {
+            double gx = run.x;
+            for (size_t k = 0; k < run.text.size(); ++k) {
+                TextRun g = run;
+                g.start = run.start + static_cast<int>(k);
+                g.text = run.text.substr(k, 1);
+                g.x = gx;
+                gx += half_width(run.text[k]) ? run.w / 2 : run.w;
+                single.push_back(g);
+            }
+        }
+        runs = std::move(single);
+    }
     for (const auto& run : runs) {
         if (run.start >= visible) break;
         int count = std::min(static_cast<int>(run.text.size()), visible - run.start);
         if (count <= 0) continue;
+        float a = glyph_alpha && run.start < static_cast<int>(glyph_alpha->size()) ? (*glyph_alpha)[run.start] : 1.0f;
+        if (a <= 0) continue;
         std::string utf8 = utf32_to_utf8(run.text.substr(0, count));
         DrawItem& item = list.add(DrawKind::Text);
         item.texture = list.add_string(utf8);
@@ -178,13 +222,52 @@ void draw_text(DrawList& list, const std::u32string& text, const std::vector<Cha
         item.sy = static_cast<float>(run.h);
         item.x = static_cast<float>(x + run.x);
         item.y = static_cast<float>(y + run.y);
-        item.opacity = static_cast<float>(opacity);
+        item.opacity = static_cast<float>(opacity * a);
         item.color = style.top;
         item.color2 = style.bottom;
         item.color3 = style.outline_color;
         item.outline = static_cast<float>(style.outline);
     }
-    if (rubies && !rubies->empty()) {
+    if (rubies && !rubies->empty() && style.ruby_w > 0) {
+        for (const auto& rb : *rubies) {
+            if (rb.start >= visible || rb.reading.empty()) continue;
+            double x0 = 1e18, x1 = -1e18, top = 0;
+            for (const auto& run : runs) {
+                double gx = run.x;
+                for (size_t k = 0; k < run.text.size(); ++k) {
+                    int idx = run.start + static_cast<int>(k);
+                    double adv = half_width(run.text[k]) ? run.w / 2 : run.w;
+                    if (idx >= rb.start && idx < rb.start + rb.length) {
+                        if (idx == rb.start) top = run.y;
+                        x0 = std::min(x0, gx), x1 = std::max(x1, gx + adv);
+                    }
+                    gx += adv;
+                }
+            }
+            if (x1 < x0) continue;
+            double read_w = -style.ruby_gap;
+            for (char32_t rc : rb.reading) read_w += (half_width(rc) ? style.ruby_w / 2 : style.ruby_w) + style.ruby_gap;
+            double rx = x + std::trunc((x0 + x1 - read_w) / 2);
+            for (char32_t rc : rb.reading) {
+                std::string utf8 = utf32_to_utf8(std::u32string(1, rc));
+                DrawItem& item = list.add(DrawKind::Text);
+                item.texture = list.add_string(utf8);
+                item.length = static_cast<int32_t>(utf8.size());
+                item.flags = flags | (style.bold ? DrawBold : 0) | (style.gradient ? DrawGradient : 0) |
+                             (style.outline > 0 ? 0 : DrawNoOutline);
+                item.sx = static_cast<float>(style.ruby_w);
+                item.sy = static_cast<float>(style.ruby_h);
+                item.x = static_cast<float>(rx);
+                item.y = static_cast<float>(y + top - style.ruby_h);
+                item.opacity = static_cast<float>(opacity);
+                item.color = style.top;
+                item.color2 = style.bottom;
+                item.color3 = style.outline_color;
+                item.outline = static_cast<float>(style.outline);
+                rx += (half_width(rc) ? style.ruby_w / 2 : style.ruby_w) + style.ruby_gap;
+            }
+        }
+    } else if (rubies && !rubies->empty()) {
         for (const auto& rb : *rubies) {
             if (rb.start >= visible || rb.reading.empty()) continue;
             // Locate the run containing rb.start and compute the base span's horizontal bounds.
