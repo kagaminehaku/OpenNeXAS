@@ -3098,7 +3098,9 @@ void ConfigScreen::draw_config_strings(DrawList& list, double left, double top, 
         double tw = ((cw + sp) * bytes) / 2.0; // 0x45be21
         // Full opacity here: ConfigScreen::draw scales every text by the slide once (0x45ba90:
         // alpha = 256 + x · 256 / 48 with x = -48 + 48 · c_open, i.e. 256 · c_open).
-        draw_text(list, text, st, std::floor(cx - tw / 2.0), std::floor(cy - ch / 2.0) + Game::GlyphTop, 1.0);
+        (void)tw; // the earlier cell-width estimate (0x45be21 is only the texture's width)
+        // Centred on its ink box by the frontend (DrawInkCentre; CConfigString 0x45bf17-0x45bf71).
+        draw_text(list, text, st, cx, cy, 1.0, DrawInkCentre);
     }
 }
 

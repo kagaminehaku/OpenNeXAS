@@ -21,7 +21,7 @@ namespace {
 namespace fs = std::filesystem;
 
 // Bump when what the check looks at changes, so saved results are made again.
-constexpr int CheckVersion = 2;
+constexpr int CheckVersion = 3;
 
 std::string lower(std::string s) {
     for (char& c : s)
@@ -62,16 +62,11 @@ const std::set<uint32_t>& vm_cases(Generation g) {
 // The @ codes MessageText::parse (scene.cpp) knows; keep in step with its switch.
 constexpr const char* KnownTextCodes = "vnswthHkaecldofmigrp@";
 
-// Codes the parser takes but does not do as まじこい！'s exe does (docs/engine-notes.md).
-const char* approximate_note(Generation g, char c) {
-    if (g != Generation::Majikoi) return nullptr;
-    switch (c) {
-    case 'p': return "exe: a click wait inside the message (0x469ca0); player: a 1 s pause";
-    case 't': return "exe: waits for the voice to reach a position (0x469ca0); player: a timed pause";
-    case 'l': return "exe: the voice's no-character-volume flag; player: ends centring";
-    default: return nullptr;
-    }
-}
+// Codes the parser takes but does not do as the generation's exe does, with why
+// (docs/engine-notes.md). None at present: the Majikoi generation's @c / @l / @p / @t / @f / @r
+// follow 0x469ca0 (MessageText::exe_codes); the older generations' exes are not read yet, so their
+// codes are not judged here.
+const char* approximate_note(Generation, char) { return nullptr; }
 
 // The tables the player reads and their columns in まじこい！, the game it was written against.
 const std::map<std::string, int>& majikoi_shapes() {

@@ -67,6 +67,12 @@ frames (0x529b40 sums them), looping wraps it. `SpmAnimation`, `Engine::spm_anim
 offset does not work: animations 9-123 are frames + 19, 124-162 + 16, then they vary (163 / 164
 and 225 / 226 are swapped pairs).
 
+**Part flag and alpha** (CAnime 0x52a330): a frame drawn with blit 0 takes each part's flag and
+alpha × the value >> 8; a non-zero blit is used as it is, with the caller's value, and the part's
+alpha is ignored. Both message window frames (Interface.spm frames 0 / 1) have alpha 0 and are
+drawn with 0x80 (0x468a40), so only the second rule shows them (`draw_frame_blit`); every other
+Interface.spm part is alpha 256.
+
 **Message text** (text object type 1, ctor 0x468d30 from 0x4458d3): size group 2 of the window-type
 table 0x57d288 (0x1c-byte entries, [2] the group), columns 432-435: CreateFontA cell 30 high, 22
 wide (0x46781c), a row 30 + 8 below the last (0x46b916). The first row is column 122 below the
@@ -503,7 +509,9 @@ modes the mode bar may switch to ([0x57ee4c] + 4k; マジこい！ passes -1). T
   rows), BGMName.spm / PlayBGMName.spm / EventName.spm / CharIcon.spm, CharaMode*.dat / .spm.
 - **Unlocks** are the scripts' global lists, set only by 0x162 (CG, by Visual row, [0x64b474]),
   0x164 (BGM, by Bgm.dat row, [0x64b4a4]), 0x166 (回想, by Scene.dat row, [0x64b48c]) and 0x168
-  (events, by Event.dat row, [0x64b51c]); nothing else writes them.
+  (events, by Event.dat row, [0x64b51c]); besides those, playing a track marks it heard in the
+  0x164 list: 0x17e / 0x180 (0x442320 / 0x442500) and the second BGM's 0x17f / 0x181 (0x442410 /
+  0x442600), each when the track arg is ≥ 0.
 - **Page** (0x48b360): cols × rows items from System.dat 276-299 (columns, rows, first x / y, step
   x / y: CG and 回想 5 × 4 from (12, 64) every (152, 116), music and events 2 × 12 from (20, 56) every
   (380, 39)); item i shows entry first row × cols + i. The first row per mode is [0x632830] + 4k,
@@ -765,6 +773,39 @@ times (ACT_A_OP, ACT_J_翔一シナリオ).
   endless shake (0x05b with time 0, restarted on load), from the record 0x57f148 + 0x1c4 n that
   0x4551e0 rebuilds the sprite from.
 
+### One script step, several actions (2026-12-09)
+
+The exe runs every builtin at once on its sprites; the player used to draw only where a step left
+the scene. Found with `NEXAS_STEPLOG` (nexas_run writes each step's builtins) over all 210 scenes:
+
+- **0x044 / 0x045** make the sprite where they put it, at 100 %, unturned (0x47f6a0 / 0x47f760); a
+  move, scale, rotation or turn of the same step runs from there (ACT_A_OP @3152: `#BG001.bmp` put at
+  (-800, 0) and moved to (-800, -600) over 400 units: the pan from the roof down; @5121 the picture
+  sliding out). `ImageLayer::show_x / show_y`. A new sprite only for an empty slot
+  (`sprite_serial`).
+- **Layer actions in order**: a non-queued 0x04f / 0x053 / 0x055 / 0x058 / 0x064 applies the
+  sprite's queue at its end and starts now (0x475c50); queued ones join the queue (0x478940); both
+  kept in script order (`QueuedSpriteAction::now`, `Game::run_sprite_actions`). E.g. ShowSpm >
+  ScaleLayer(0, 0 %) > queued fades > queued ScaleLayer(100 %): a delayed pop-in (504 steps).
+- **Removes after the queue**: the actions of the same sprite before a 0x04e / 0x126 with arg 1 run
+  on it, then it leaves its slot and is deleted once they end: FadeLayer(20, 0) > RemoveImage(…, 1)
+  fades out (516 steps); 0x126 EraseStand(slot, 1) is 0x44be50's 0x479420 path too (FadeStand >
+  OffsetStand > EraseStand: slide-and-fade exits, 345 steps). `Game::dying_stands_`.
+- **0x127 with time 0** moves the sprite at once (0x476340, 0 frames), before a 0x123 of the same
+  step glides it (ACT_A_OP @4175: the robot dropped 600 below, slid across unseen, rose).
+  `SceneState::stand_offset_snaps`.
+- **Walk-ins**: 0x120 / 0x121 in a slot, then 0x123 to another in the same step: the sprite starts
+  at the first slot's place (plus the entry slide) and the 0x123 glide takes it on (0x422310).
+  `StandState::spawn_slot`, `Engine::stand_place`.
+
+### Message lines, script buttons (2026-12-09)
+
+- **Message lines** (0x46c660): per row, under its first glyph that is not a space (0x4682c0 skips
+  them): that glyph's top + height (+ 2); a row of spaces only has none (`@s1010 @n@s4040…`).
+- **Script buttons** (CSelectButtonManager 0x462250): the pointer on another button plays
+  SystemSE_Cursor (0x4625b7), a click SystemSE_Select (0x462394; SystemSE_Fail on a disabled one,
+  0x4623af), a cancel SystemSE_Cancel (0x46241c).
+
 ## Sound and text (module audit, 2026-12-08)
 
 - **SE pitch**: 0x174 arg 3 / 0x175 arg 4 (%): the buffer plays at its rate × pitch / 100 (CSE
@@ -969,13 +1010,27 @@ frame (0x472f8d, 0x473012). The player cuts the sprite into one-pixel rows in `d
 **Fade modes.** 0x064 / 0x13a (layer, easing<<16 | time, mode, value %, queued, wait) set the
 sprite's blit flag (+0xcc, stands start at 0x80) from the mode: 0, 0x10, 0x20, 0x80, 0x100,
 0x200, 0x100000 for 0-6 (0x448947), and fade the value (counter +0x544) to value × 256 / 100.
-The sprite is drawn with that flag at the value (0x473cc0 → surface +0x30 → +0x2c; flags
-0x10000000 / 0x20000000 from +0x154 mirror it). The Direct3D draw (0x5177c0, SetTexture /
-ALPHABLENDENABLE / SRCBLEND / DESTBLEND at 0x5169e0, alpha argument and operation at 0x516940):
-0x80 SRCALPHA / INVSRCALPHA at v; 0x10 blending off, colour × v; 0x20 blending off, then an
-untextured white quad at alpha v; 0x100 SRCALPHA / ONE at v (min 255); 0x100000 the 0x80 draw,
-then the 0x100 one. マジこい！ uses 2 and 4 to flash buttons (CharSelect.bin, System.bin function
-4) and 6 to fade stands out (7 calls). The player draws them in `GameCanvas.DrawSprite` (aux).
+The sprite is drawn with that flag at the value (0x473790; flags 0x10000000 / 0x20000000 from
++0x154 mirror it). The call is made on the sprite's own surface (ecx = +0x3c, the destination
+pushed, 0x474068): plain +0x54 (0x512410) → +0x50 (0x51a7e0), scaled +0x4c (0x51a610), turned
++0x44 (0x5185e0); CAnime parts likewise call each part's +0x44 (0x52d1f0). With a texture source
+(+0x24 & 1) and a render-target destination (& 0x10000) all of them end in the Direct3D draw
+0x517230 (otherwise a CPU copy, 0x51d990). There (SetTexture / ALPHABLENDENABLE / SRCBLEND /
+DESTBLEND at 0x5169e0, stage 0 ALPHAARG1 / ALPHAOP at 0x516940, ARG2 = DIFFUSE) the texture's own
+alpha is always kept: 0 SRCALPHA / INVSRCALPHA, alpha = texture (0x517298); 0x80 the same with
+alpha = texture × v (0x5173dd → 0x51777b); 0x10 colour × v, alpha = texture (0x51737c); 0x20
+whitened by pixel shader 0x632d10 (`r0 = t0 + c1 · (1 - t0)`, alpha t0.a, 0x51740e); 0x100
+SRCALPHA / ONE, alpha = texture × v (v capped at 255, 0x517497); 0x100000 the 0x80 draw, then the
+0x100 one. マジこい！ uses 2 and 4 to flash buttons (CharSelect.bin, System.bin function 4) and 6 to
+fade stands out (7 calls). The player draws them in `GameCanvas.DrawSprite` (aux).
+
+The other Direct3D draw, 0x5177c0 (surface +0x20 / +0x24 / +0x28 / +0x2c / +0x30), takes the
+alpha from the diffuse alone for 0x80 (ALPHAARG1 = DIFFUSE, SELECTARG1, 0x5179e6 → 0x517a2a), and
+for 0 copies with blending off (0x51782e). A sprite takes that path only when bit 4 of its +0x150
+is set, which 0x46f410 does for a CScriptObject (0x47f960): a surface the script fills itself, such
+as builtin 0x049's coloured box (0x446230), whose pixels have no alpha of their own. The screen's
+own pictures (the world under a turn or zoom, 0x518b30) use it too. In D3D the value 2 means
+TEXTURE as an argument and SELECTARG1 as an operation; the earlier reading took one for the other.
 
 **Screen effects.** The camera object 0x632ce8 keeps one screen effect (+0x14c): 0xf1 type 1,
 0x0f2 type 2, 0xf3 type 9, 0xf4 type 10, each with counters +0x150 / +0x16c / +0x188. The main
@@ -1092,14 +1147,28 @@ untested by any script.
   life frames, then gone); live lines take the current width, height and colour each frame. The
   manager goes when the rate is 0 with no lines, or the alpha / width / height counters reach 0.
   Drawn at the end of the world (order 0x1925b). Not done: the queued / skip details.
-- 0x107 speed lines (read, not drawn): CSpeedLine (ctor 0x485bc0, update 0x485f60) moves each frame
-  by (cos, sin)[angle] × speed × 256 (+0x200 >> 10, in 1/256 px) and goes when it leaves the screen
-  by more than its length + margin; its start is picked on a screen edge by the angle's quadrant
-  with the LCG (the branches at 0x485d00-0x485f3b, garbled in the decompile, need the disasm);
-  order 0x1925a. CSpeedLineManager 0x4860b0 / 0x486390 / 0x486a60 not read.
-- Not done: the second BGM object of this exe (0x640938, builtins 0x442410 / 0x442600; the player
-  has a second BGM only for Aozora / Parfait); CAnime's checker surface (+0x78, 0x529da0: who sets
-  it is not traced).
+- 0x107 speed lines (done, `Game::start_speed / step_speed / draw_speed`): arguments (time, rate,
+  angle °, speed, length, thickness, alpha %, R, G, B, wait); args 2 and 6 go in ecx / eax
+  (0x43f93f / 0x43f943); the angle becomes degrees × 65536 / 360 (0x444390) and the alpha arg 6 ×
+  256 / 100 twice over (0x444350, 0x4357c0). CSpeedLineManager (0x4860b0, update 0x486390, set
+  0x486a60): 9 counters from 0 (rate, angle, speed, length, thickness, alpha, R, G, B) moved like
+  the radial ones; each frame rate × speed is added up and every 1000 makes a CSpeedLine (when
+  alpha, length and thickness are above 0) whose start (0x485cf9-0x485f3b, LCG [0x57a7e0]) is: angle
+  0 x 0, y rnd(H + b) × 256 - b (b, the thickness, unshifted on this path); 0x4000 x rnd(W + b) ×
+  256 - b × 256, y 0; 0x8000 x W × 256, y rnd(H + b) × 256 - b × 256; 0xc000 x as 0x4000, y H × 256;
+  otherwise p = LCG % 100 against s = sin × 100 (+0x200 >> 10): below 0x4000 p < s top edge else
+  left; below 0x8000 p < s top else right; below 0xc000 p ≥ -s right else bottom; above p < -s
+  bottom else left. Every line moves by (cos, sin)[angle] × speed × 256 (+0x200 >> 10, 1/256 px) a
+  frame with the current values and goes once past the screen by more than thickness + length.
+  Drawn: SpeedLine.spm stretched (length << 8) / frame width, (thickness << 8) / frame height,
+  turned by the angle, added (0x2000) in R / G / B × alpha >> 8; order 0x1925a.
+- The second BGM (done): 0x17f now (0x442410), 0x181 with a fade (0x442600), 0x183 stop (0x4093e0,
+  wait 0x4000), 0x185 volume (0x41c940 on 0x640938), on the player's Bgm2 channel.
+- CAnime's checker surface (0x529da0): dead code here — +0x78 is set only inside 0x529da0, which
+  the loader (0x52a120) calls only when +0x78 is already set.
+- Config strings (done): centred on their ink box by the frontend (`DrawInkCentre`): CConfigString
+  puts the CString at X - width / 2 + its +0x1e8, Y - height / 2 + its +0x1ec (0x45bf17-0x45bf71),
+  width / height being the furthest glyph bitmap edges with the outline.
 
 ## Not from the exe yet
 
@@ -1110,24 +1179,9 @@ Majikoi builtin calls them):
 - Sprite depth counter animation (`0x4771e0`, called only by internal helpers `0x4473f0`, `0x44c145`,
   `0x4754e1`, `0x475f0a`, `0x478c3d`) and screen roll counter (`+0x284`): not driven by any builtin
   in マジこい！.
-- `0x107` / `0x108` speed and radial lines (`CSpeedLineManager` `0x4860b0` / `0x486390` / `0x486a60`,
-  `CSpeedLine` `0x485bc0` / `0x485f60` / `0x486000`, `CRadialLineManager` `0x484ad0` / `0x484dc0` /
-  `0x4853a0`, `CRadialLine` `0x4847d0` / `0x484a00`): objects of `SpeedLine.spm` / `RadialLine.spm`
-  spawned with the LCG and driven by 11 counters; not drawn. The VM keeps the arguments the
-  dispatcher passes (`0x107`: args 0, 1, 3, 4, 5, 7, 8, 9, wait 10; `0x108`: args 0-6, 8-11, wait 12).
-  マジこい！ never calls either.
-- The config strings' centring (`0x45bb90`): the exe centres on the text object's size (+0xb8 /
-  +0xbc, the furthest glyph bitmap edges with the outline, set at `0x46963c` / `0x469684`) and adds
-  +0x1e8 / +0x1ec (minus the outline); the player centres on cell width × bytes / 2 and the cell
-  height. How far apart these are is not measured.
-- `@p` / `@t` (read, not implemented; マジこい！'s scripts never use them): in the exe (0x469ca0)
-  `@p` is a click wait inside the message (wait flag 8, the text goes on after the click) and
-  `@tNNNN` waits until the voice reaches NNNN (flag 0x40, message +0x1cc), or acts as `@p` with no
-  voice. The player still uses the old guesses (`@p` 1 s, `@t` NNNN × 24 / 50 units). To do for a
-  later game of this generation: the sweep does not flag text codes, so a wrong one is silent.
-- The second BGM object (0x640938, 0x6322cc-0x6322d8, builtins 0x442410 / 0x442600) and its save
-  fields: no マジこい！ script calls it. Left until a game does; the sweep reports it as an
-  unhandled builtin.
+- (Done 2026-12-09) Saves keep the second BGM too (`Bgm2Row` / `Bgm2Volume`, 0x6322cc / 0x6322d0);
+  a load starts both again at their script volumes with a fade time of 0x32 (0x451f40 through
+  0x4090f0 / 0x409240: 50 units = 30 frames).
 - 0x454c70's darken / white test reads the targets, not the counters. The bars' keyboard keep flag
   +0x100 (slot 6: 0x4821c0 control bar in normal play, 0x481d10 auto / skip bars) is not used:
   the player has no keyboard focus on the bars. (Done: queued 0x131 / 0x05b go behind the sprite's
@@ -1144,19 +1198,17 @@ Majikoi builtin calls them):
   the function and the second pass's body are not audited.
 - The screen shake's angle +0x134 for flag `0x80` (taken as 0; never passed by マジこい！), and the
   LCG at `0x57a7e0` being shared with other objects (the random directions differ from the exe's).
-- Texture alpha (read 2026-12-08, not changed): in CD3DSurface's blit 0x5177c0 the blend state
-  0x5169e0 sets SetTexture, ALPHABLENDENABLE = esi, SRCBLEND = edi, DESTBLEND = ebx, and 0x516940
-  stage 0 ALPHAARG1 = esi, ALPHAARG2 = DIFFUSE, ALPHAOP = edi. Flag 0: blend off, alpha = texture;
-  flag 0x80 (0x5179e6 → 0x517a2a): blend on, SRCALPHA / INVSRCALPHA, ALPHAARG1 = DIFFUSE,
-  SELECTARG1 — the alpha is the opacity alone. No ALPHATESTENABLE is set anywhere. 0x5177c0 is
-  reached from the surface's draw methods (vt+0x20 0x518b30, +0x24 0x51a950, +0x28 0x51ace0);
-  CAnime's parts go through vt+0xc4 (0x50f680, a per-row path) and on to vt+0xc8, not traced to
-  its stage setup. Since stands and sprites show transparent in the game, their alpha must be
-  honoured on that path; the player keeps the texture's alpha for every blit.
-- `0x064` / `0x13a` texture alpha stage (`0x5177c0`): D3D uses diffuse alpha alone for `0x80` /
-  `0x20` / `0x100` / `0x100000` (`0x100` clamps ≥ 256 to 255 at `0x517ab5`), whereas Avalonia keeps
-  the texture's own alpha channel too; `0x200` (subtract, `0x517b2f` 3-pass invert-add-invert) and
-  `0` (opaque copy, `0x51782e`) are implemented.
+- Texture alpha (settled 2026-12-09, see Fade modes): sprites and stands keep their texture's
+  alpha in 0x517230 (ALPHAARG1 = TEXTURE; × v for 0x80 / 0x100), which the player matches
+  (`GameCanvas.DrawSprite`: picture alpha × opacity; DrawFadeTint keeps the alpha for 0x10 /
+  0x20; DrawPlus adds src × alpha × v). The diffuse-only 0x5177c0 path is for pictures with no
+  alpha of their own (CScriptObject boxes, the world picture). Not checked: blit 0 on a sprite
+  (0x517230 keeps texture alpha at full strength, ignoring v; the player's aux 1, an opaque copy
+  for 0x5177c0, is never sent), the per-row wave path +0xc0 / +0xc4 (0x50f680 → +0xc8) and the
+  CPU fallbacks (0x51d990, 0x51ea30), used only when a source is not a texture or a shader is
+  missing. No ALPHATESTENABLE is set anywhere.
+- `0x200` (subtract, `0x517b2f` 3-pass invert-add-invert) and `0` (opaque copy, `0x51782e`) of
+  0x5177c0 are implemented.
 
 Verified from the exe and matched in the player (closed from the list above):
 - Speaker name (`CNameWindow` vtable `0x553dec`: ctor `0x45f140`, update `0x45f270`, draw `0x45f380`,
@@ -1224,6 +1276,37 @@ Verified from the exe and matched in the player (closed from the list above):
 - Scaled sprite wave (`0x4741f2` → `0x510260`): cuts destination screen rows one pixel high after
   sprite and camera depth scaling, with a DDA back to source rows.
 
+
+## Aozora and Parfait builtins against their exes (2026-12-09)
+
+The builtins the scripts use most (Aozora 52 ids = 98 % of calls, Parfait 37) read from each exe's
+dispatcher (`ref code/organized_aozora` 0x420853, `organized_parfait` 0x41b3e3; tools/re/exebody.py,
+plcase.py, argcmp.py, fbody.py). Fixed:
+
+- **Window open / close**: Aozora 0x0a2 / 0x0a3 and Parfait 0x04b / 0x04c wait for the window
+  (states 0x200 / 0x400); it fades over 12 frames whose steps fall 12..1 out of 78, decelerating
+  (Aozora 0x424850 / 0x4246d0 / 0x424770; Parfait's ctor 0x41ff86 the same).
+- **Screen shake**: Aozora 0x091 = (time, amplitude, flags, wait), Parfait 0x040 / 0x041 / 0x042 =
+  (amplitude, time, wait, dir) with flags 1 << dir | 0x18 / 8 / 0x10; time × 3 / 5 frames (0 = for
+  ever), linear decay; flag 1 a random offset each frame (Parfait 0x412b90: every script call has
+  dir 0), 2 sideways, else up-down on the cos table; 8 the world, 0x10 the window.
+  `ScreenShake::aozora_model`, `Game::step_aozora_shake`.
+- **Stand motions** (Aozora 0x09e / 0x09f / 0x0a0): CStand states 6 / 7 / 8 (0x42e810-0x42e830),
+  per-frame tables: jump 16 frames y − [0,3,5,6,7,8,8,7,6,5,3,0,−2,−3,−2,−1] (0x482798), nod
+  20 frames y + [0,2,4,5,6,7,8,8,8,8,8,8,8,8,8,6,4,3,2,1] (0x482740), sideways 20 frames
+  x + [0,3,5,6,7,6,5,3,0,−2,−3,−4,−3,−2,0,1,2,1,0,−1] (0x4826e8); the script waits unless noWait.
+  `StandShake::aozora_motion`.
+- **SE channels**: Aozora 0x0bc and Parfait 0x061 / 0x062 make the channel's object only when it
+  has none (0x41e790; [0xe9b6c8]): a sound still playing there is not replaced
+  (`AudioRequest::if_idle`). Aozora 0x0ba and Parfait 0x060 with their wait argument wait for that
+  sound alone, not every channel.
+- Aozora 0x03d with wait 2 fades and then removes; 0x0cd WaitBgm adds with arg 1 0, sets otherwise.
+
+Found, not changed: Aozora 0x02d / 0x02e are a backlog flag (unused); 0x030 / 0x02f (like マジこい！'s
+0x044 / 0x045) rewrite the record but make a sprite only for an empty slot, so a script showing on a
+filled slot keeps the old picture in the exe; Parfait 0x01c makes an effect only for an empty slot
+(the player keeps effects until 0x01d, so their own lifetimes are not read); Parfait 0x006's
+canSkip argument; 0x0c1 / 0x068 start no BGM while skipping.
 
 ## Cross-Generation Decompile Audit (2026-12-05: Parfait 2005 / Aozora 2006 / Majikoi 2009)
 

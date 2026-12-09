@@ -275,9 +275,10 @@ int dump_spm(const Game& game, const std::string& name, int only) {
         printf("    frame %d: %d,%d - %d,%d (%dx%d)\n", f, fr.left, fr.top, fr.right, fr.bottom, fr.right - fr.left,
                fr.bottom - fr.top);
         for (const auto& p : fr.parts)
-            printf("      %s src %d,%d-%d,%d dest %d,%d-%d,%d\n",
+            printf("      %s src %d,%d-%d,%d dest %d,%d-%d,%d flag 0x%x alpha %d\n",
                    p.image >= 0 && p.image < static_cast<int>(spm->images.size()) ? spm->images[p.image].c_str() : "?",
-                   p.src_left, p.src_top, p.src_right, p.src_bottom, p.dest_left, p.dest_top, p.dest_right, p.dest_bottom);
+                   p.src_left, p.src_top, p.src_right, p.src_bottom, p.dest_left, p.dest_top, p.dest_right, p.dest_bottom,
+                   static_cast<unsigned>(p.flag), p.alpha);
     };
     for (size_t i = 0; i < spm->animations.size(); ++i) {
         if (only >= 0 && static_cast<int>(i) != only) continue;

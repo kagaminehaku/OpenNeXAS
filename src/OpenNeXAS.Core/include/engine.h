@@ -81,6 +81,8 @@ public:
     BackgroundDraw background(int row, const ImageEffect& effect);
     AssetRef face();
     std::vector<std::pair<int, ImageLayer>> stands();
+    // マジこい！: StandPos.dat's place of a slot (false when there is none).
+    bool stand_place(int slot, int& x, int& y) const;
     bool size_of(const AssetRef& ref, int& width, int& height);
     Json process_audio(bool skipping, bool bgm_playing);
     void reset_audio();

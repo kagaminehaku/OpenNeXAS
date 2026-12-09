@@ -83,6 +83,8 @@ public:
     bool restore(const VmSnapshot& snapshot);
 
     std::function<void(const std::string&)> trace;
+    // Called before every builtin with its id and argument values (tools: nexas_run's step log).
+    std::function<void(uint32_t, const std::vector<int>&)> on_builtin;
 
     // Set while an event plays from the 回想 / event lists (0x034 returns it).
     bool replay = false;
@@ -215,7 +217,7 @@ private:
     // waits for (exe BGM object +0xd8, relative waits add to it).
     int64_t bgm_started_ = 0;
     int bgm_wait_position_ = 0;
-    void play_se(int channel, const std::string& name, bool loop); // keeps when the channel ends
+    int play_se(int channel, const std::string& name, bool loop); // keeps when the channel ends
     std::map<std::pair<const ScriptProgram*, int>, int> jump_cache_;
 
     const ScriptProgram* program_ = nullptr;

@@ -46,8 +46,8 @@ Status (1 Dec 2026): 210 / 210 scenes played end to end, 112,661 message lines, 
 - ~~Message wrapping: indent under an opening bracket, line-break rule with row stretch~~
 - ~~Saves keep screen effects, looping sounds and the BGM volume~~
 - ~~Stands while a transition runs; the audit's high, medium and low items (ref code/organized/_audit/_SUMMARY.md, rounds 3-5)~~
-- Left as notes: @l / @c / @p / @t / @f / @r (unused by Majikoi), texture alpha stage, config ink-box centring, choice keyboard selection, 0x47bf20 / second pass not fully audited
-- Speed and radial lines (0x107 / 0x108, SpeedLine.spm / RadialLine.spm): not drawn yet; never called in Majikoi
+- ~~Texture alpha~~ (sprites keep it in 0x517230, as the player does; 0x5177c0's diffuse-only alpha is for pictures without alpha). Second BGM kept in saves (0x451f40).
+- ~~Speed and radial lines (0x107 / 0x108)~~, ~~second BGM 0x17f / 0x181 / 0x183 / 0x185~~, ~~config ink-box centring~~, ~~@l / @c / @p / @t / @f / @r~~, ~~choice keys~~ (all from the exe; Majikoi never calls the first two)
 
 ## Text and message window
 

@@ -419,7 +419,19 @@ public sealed class GameCanvas : Control
             : new SolidColorBrush(Argb(item.Color));
         using var clip = PushItemClip(ctx, item);
         using var opacity = item.Opacity < 1 ? ctx.PushOpacity(item.Opacity) : (IDisposable?)null;
-        using (ctx.PushTransform(Matrix.CreateScale(item.Sx / run.Em, 1) * Matrix.CreateTranslation(item.X, item.Y)))
+        double tx = item.X, ty = item.Y;
+        if ((item.Flags & DrawKinds.FlagInkCentre) != 0)
+        {
+            // The ink box (with the outline when drawn) centred on (X, Y), its size halved toward
+            // zero as the exe does (CConfigString 0x45bf17).
+            double kx = item.Sx / run.Em, o = (item.Flags & DrawKinds.FlagNoOutline) == 0 ? item.Outline : 0;
+            var b = geometry.Bounds;
+            double left = b.Left * kx - o, top = b.Top - o;
+            int w = (int)Math.Ceiling(b.Right * kx + o - left), h = (int)Math.Ceiling(b.Bottom + o - top);
+            tx = item.X - w / 2 - left;
+            ty = item.Y - h / 2 - top;
+        }
+        using (ctx.PushTransform(Matrix.CreateScale(item.Sx / run.Em, 1) * Matrix.CreateTranslation(tx, ty)))
         {
             if ((item.Flags & DrawKinds.FlagNoOutline) == 0 && item.Outline > 0)
                 ctx.DrawGeometry(null, new Pen(new SolidColorBrush(Argb(item.Color3)), item.Outline * 2, lineJoin: PenLineJoin.Round), geometry);

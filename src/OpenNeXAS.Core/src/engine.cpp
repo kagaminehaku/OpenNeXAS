@@ -733,6 +733,13 @@ static Json message_json(const MessageText& m) {
 // Stand sprites, back to front. Stand.dat row = [char, name, face png, spm, frame]: the sprite
 // is that frame of the .spm (base body + expression patches), with its origin (the feet) at
 // StandPos.dat[slot].
+bool Engine::stand_place(int slot, int& x, int& y) const {
+    if (profile_.generation != Generation::Majikoi || !stand_pos_ || slot < 0 || slot >= stand_pos_->count()) return false;
+    x = stand_pos_->get_int(slot, 0);
+    y = stand_pos_->get_int(slot, 1);
+    return true;
+}
+
 std::vector<std::pair<int, ImageLayer>> Engine::stands() {
     std::vector<std::pair<int, ImageLayer>> result;
     if (!stand_) return result;
@@ -1485,8 +1492,9 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
         out.push_back(j);
     };
     auto play = [&](const std::string& channel, const AssetRef& ref, double volume, bool loop, int fade, int bgm_row = -1,
-                    int pitch = 100, int voice_switch = -1) {
+                    int pitch = 100, int voice_switch = -1, bool if_idle = false) {
         Json j = asset_json(ref);
+        if (if_idle) j["IfIdle"] = true;
         if (pitch != 100) j["Pitch"] = pitch;
         if (voice_switch >= 0) j["VoiceSwitch"] = voice_switch;
         j["Op"] = "play";
@@ -1539,7 +1547,7 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
                                                        : "se-auto" + std::to_string(auto_se_channel_++ % 8);
             AssetRef ref = audio_file(request);
             if (ref.valid()) {
-                play(channel, ref, volume * se_volume_, request.loop, request.fade_ms, -1, request.pitch);
+                play(channel, ref, volume * se_volume_, request.loop, request.fade_ms, -1, request.pitch, -1, request.if_idle);
                 se_channels_.insert(channel);
             }
             break;
@@ -1904,6 +1912,8 @@ Json Engine::capture(bool at_choice) {
     save["AtChoice"] = at_choice;
     save["BgmRow"] = bgm_row_;
     save["BgmVolume"] = static_cast<int>(bgm_request_volume_ * 100 + 0.5);
+    save["Bgm2Row"] = bgm2_row_; // [0x6322cc] / [0x6322d0]
+    save["Bgm2Volume"] = static_cast<int>(bgm2_request_volume_ * 100 + 0.5);
     save["Vm"] = vm;
     save["Scene"] = sc;
     return save;
@@ -2035,10 +2045,15 @@ bool Engine::restore(const Json& save) {
     scene_.date_day = sc["DateDay"].as_int();
     scene_.date_weekday = sc["DateWeekday"].as_int();
 
+    // Both BGMs again at their script volumes (0x6322bc-0x6322d8), each with a fade time of 0x32
+    // (0x451f40: 50 units = 30 frames, through 0x4090f0 / 0x409240), and the looping sounds.
+    const int restore_fade = time_ms(0x32);
     int bgm = save["BgmRow"].as_int(-1);
-    // The BGM again at its script volume (0x6322bc-0x6322d8), and the looping sounds.
     if (bgm >= 0)
-        scene_.pending_audio.push_back({AudioKind::Bgm, bgm, true, "", save["BgmVolume"].as_int(100), false, 0});
+        scene_.pending_audio.push_back({AudioKind::Bgm, bgm, true, "", save["BgmVolume"].as_int(100), false, restore_fade});
+    int bgm2 = save["Bgm2Row"].as_int(-1);
+    if (bgm2 >= 0)
+        scene_.pending_audio.push_back({AudioKind::Bgm2, bgm2, true, "", save["Bgm2Volume"].as_int(100), true, restore_fade});
     for (const auto& [ch, l] : scene_.looping_se)
         scene_.pending_audio.push_back({AudioKind::Se, ch, true, l.first, l.second, true, 0});
     return true;

@@ -172,6 +172,7 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     stand_views_.clear();
     layer_views_.clear();
     dying_layers_.clear();
+    dying_stands_.clear();
     ghosts_.clear();
     textures_.clear();
     texture_ids_.clear();
@@ -915,6 +916,7 @@ void Game::open_parfait_title(bool stop_all_audio) {
     stand_views_.clear();
     layer_views_.clear();
     dying_layers_.clear();
+    dying_stands_.clear();
     ghosts_.clear();
     choices_.clear();
     closing_choices_.clear();
@@ -1183,6 +1185,19 @@ void Game::present() {
         auto& map = q.is_stand ? stand_views_ : layer_views_;
         if (auto it = map.find(q.target); it != map.end()) step_queue(it->second, true);
     }
+    // 0x127 with time 0: the sprite is at its place + the new offset at once, before a 0x123 of the
+    // same step glides it on (ACT_A_OP @4175: the robot dropped 600 below, then slid across unseen).
+    for (const auto& [slot, ox, oy] : scene.stand_offset_snaps) {
+        auto it = stand_views_.find(slot);
+        if (it == stand_views_.end()) continue;
+        LayerView& v = it->second;
+        v.layer.x += ox - v.offset_x;
+        v.layer.y += oy - v.offset_y;
+        v.offset_x = ox, v.offset_y = oy;
+        v.x.set(v.layer.x);
+        v.y.set(v.layer.y);
+    }
+    scene.stand_offset_snaps.clear();
     // 0x123: the two slots' sprites change places (0x44e5d0), so they keep their looks and are not
     // faded in again; update_stands then puts each at its new place.
     for (const auto& [a, b] : scene.stand_swaps) {
@@ -1195,43 +1210,25 @@ void Game::present() {
         if (hb) stand_views_[a] = vb;
     }
     scene.stand_swaps.clear();
-    // 0x04e with arg 1 (0x479420): the layer's sprite leaves the slot now but is deleted only once
-    // its running and queued actions are done; actions queued before the remove still go to it.
-    std::map<int, size_t> dying_at;
-    for (const auto& q : scene.queued_actions) {
-        if (q.kind != QueuedSpriteAction::Kind::Remove) continue;
-        auto it = layer_views_.find(q.target);
-        if (it == layer_views_.end()) continue;
-        dying_layers_.emplace_back(q.target, std::move(it->second));
-        layer_views_.erase(it);
-        dying_at[q.target] = dying_layers_.size() - 1;
-    }
+    // The step's actions in script order. Those before a remove (0x04e / 0x126 with arg 1) run on
+    // the sprite it parks; update_* then make the new views; the rest run after them.
+    action_done_.assign(scene.queued_actions.size(), 0);
+    run_sprite_actions(scene, true);
     update_stands(starting.has_value());
     update_images();
-    std::set<int> removed_now;
-    for (const auto& q : scene.queued_actions) {
-        if (q.kind == QueuedSpriteAction::Kind::Clear) continue;
-        if (!q.is_stand && !removed_now.count(q.target)) {
-            if (auto d = dying_at.find(q.target); d != dying_at.end()) {
-                LayerView& v = dying_layers_[d->second].second;
-                v.queue.push_back(q);
-                step_queue(v);
-                if (q.kind == QueuedSpriteAction::Kind::Remove) removed_now.insert(q.target);
-                continue;
-            }
-        }
-        if (q.kind == QueuedSpriteAction::Kind::Remove) continue;
-        auto& map = q.is_stand ? stand_views_ : layer_views_;
-        auto it = map.find(q.target);
-        if (it == map.end()) continue;
-        it->second.queue.push_back(q);
-        step_queue(it->second);
-    }
+    run_sprite_actions(scene, false);
     scene.queued_actions.clear();
     drop_dead_layers();
     drop_left_stands();
     if (scene.background_row >= 0) scene.background_drawn = true; // CVisual has run (+0x660)
 
+    if (scene.screen_shake && scene.screen_shake->aozora_model) {
+        // 0x41dc70: while skipping a timed shake is not started, an endless one keeps its amplitude.
+        const ScreenShake& sh = *scene.screen_shake;
+        if (!fast() || sh.frames <= 0) ao_shake_ = AozoraShake{sh.amp, sh.frames, sh.frames, sh.flags};
+        else ao_shake_ = AozoraShake{};
+        scene.screen_shake.reset();
+    }
     if (scene.screen_shake && scene.screen_shake->exe_model) {
         // 0x433810 starts nothing while fast-forwarding (0x57eedc).
         const ScreenShake& sh = *scene.screen_shake;
@@ -1406,7 +1403,30 @@ void Game::update_stands(bool instant) {
         // A queued 0x127 move is left to the stand's queue (Game::step_queue).
         if (!created && off != scene.stand_offsets.end() && off->second.queued) moved = false;
         int ms = fast() || created || !moved ? 0 : layer.move_ms;
-        if (ms > 0) {
+        // Made by 0x120 / 0x121 in another slot this step and moved here by 0x123 (walk-ins from
+        // the off-screen slots): the sprite starts at that slot's place, moved by the entry slide,
+        // and the 0x123 glide (0x422310, decelerating) takes over at once.
+        auto stit = scene.stands.find(slot);
+        int spawn = stit != scene.stands.end() ? stit->second.spawn_slot : -1;
+        int px0 = 0, py0 = 0, px1 = 0, py1 = 0;
+        bool walked = created && spawn >= 0 && spawn != slot && !fast() && !instant &&
+                      engine_.stand_place(spawn, px0, py0) && engine_.stand_place(slot, px1, py1);
+        if (walked) {
+            static const int dx16[9] = {0, -1, 1, 0, 0, -2, 2, -2, 2};
+            static const int dy4[9] = {0, 0, 0, -1, 1, -1, -1, 1, 1};
+            int m = stit->second.slide_mode >= 1 && stit->second.slide_mode <= 8 ? stit->second.slide_mode : 0;
+            double sx = layer.x + (px0 - px1) + dx16[m] * (ScreenWidth / 16);
+            double sy = layer.y + (py0 - py1) + dy4[m] * (ScreenHeight / 4);
+            view.x.set(sx);
+            view.y.set(sy);
+            if (layer.move_ms > 0) {
+                view.x.go(layer.x, now_, layer.move_ms, 2);
+                view.y.go(layer.y, now_, layer.move_ms, 2);
+            } else {
+                view.x.set(layer.x);
+                view.y.set(layer.y);
+            }
+        } else if (ms > 0) {
             view.x.go(layer.x, now_, ms, layer.easing);
             view.y.go(layer.y, now_, ms, layer.easing);
         } else if (created && fade > 0) {
@@ -1501,6 +1521,11 @@ void Game::update_stands(bool instant) {
     for (const auto& s : scene.stand_shakes) {
         auto it = stand_views_.find(s.slot);
         if (it == stand_views_.end()) continue;
+        if (s.aozora_motion) {
+            it->second.motion = fast() ? 0 : s.aozora_motion;
+            it->second.motion_frame = 0;
+            continue;
+        }
         if (s.exe_model) { // not while fast-forwarding (0x57eedc)
             if (s.queued) queue_shake(it->second, s);
             else if (!fast()) start_sprite_shake(it->second.sshake, s.frames, s.flags, s.amp, s.period_frames);
@@ -1513,6 +1538,7 @@ void Game::update_stands(bool instant) {
         it->second.shake_period = std::max(1, s.period_ms);
     }
     scene.stand_shakes.clear();
+    for (auto& [slot, st] : scene.stands) st.spawn_slot = -1; // the step is drawn
 }
 
 // Image / SPM layers keep a view per layer so fades, moves and zooms animate.
@@ -1522,19 +1548,34 @@ void Game::update_images() {
         it = scene.images.count(it->first) ? std::next(it) : layer_views_.erase(it);
 
     for (const auto& [id, layer] : scene.images) {
+        // removed and shown again since the last frame: a new sprite
+        if (auto it = layer_views_.find(id); it != layer_views_.end() && it->second.layer.sprite_serial != layer.sprite_serial)
+            layer_views_.erase(it);
         bool created = !layer_views_.count(id);
         LayerView& view = layer_views_[id];
         int fade = fast() ? 0 : layer.fade_ms, move = fast() ? 0 : layer.move_ms;
+        // A sprite 0x044 / 0x045 made starts where it was put, at 100 %, unturned (0x47f6a0 /
+        // 0x47f760); a move, scale, rotation or turn from the same step then runs from there, as
+        // in the exe (e.g. ACT_A_OP @3152: #BG001.bmp put at (-800, 0) and moved to (-800, -600)
+        // over 400 units).
+        bool from_show = created && layer.show_x != ImageLayer::kNoShow;
         if (created) {
             view.opacity.set(layer.fade_ms > 0 && !fast() ? 0 : layer.opacity);
-            view.x.set(layer.x);
-            view.y.set(layer.y);
-            view.scale_x.set(layer.scale_x);
-            view.scale_y.set(layer.scale_y);
-            view.angle.set(layer.angle);
+            view.x.set(from_show ? layer.show_x : layer.x);
+            view.y.set(from_show ? layer.show_y : layer.y);
+            view.scale_x.set(from_show ? 1.0 : layer.scale_x);
+            view.scale_y.set(from_show ? 1.0 : layer.scale_y);
+            view.angle.set(from_show ? 0.0 : layer.angle);
         }
+        // A property with an action on the queue or this step (run_sprite_actions) is left to it.
         auto queued = [&](QueuedSpriteAction::Kind k) {
-            return std::any_of(view.queue.begin(), view.queue.end(), [&](const QueuedSpriteAction& q) { return q.kind == k; });
+            if (std::any_of(view.queue.begin(), view.queue.end(), [&](const QueuedSpriteAction& q) { return q.kind == k; }))
+                return true;
+            for (size_t j = 0; j < scene.queued_actions.size(); ++j) {
+                const QueuedSpriteAction& q = scene.queued_actions[j];
+                if (!q.is_stand && q.target == id && q.kind == k && !(j < action_done_.size() && action_done_[j])) return true;
+            }
+            return false;
         };
         // 0x084 (0x47b530): another animation restarts the timer only when its length differs.
         if (created || view.anim != layer.frame || view.layer.file != layer.file) {
@@ -1554,7 +1595,7 @@ void Game::update_images() {
             else view.angle.set(layer.angle);
         }
         if ((view.yaw.to != layer.yaw || view.pitch.to != layer.pitch) && !queued(QueuedSpriteAction::Kind::Turn)) {
-            if (!fast() && !created && layer.turn_ms > 0) {
+            if (!fast() && (!created || from_show) && layer.turn_ms > 0) {
                 view.yaw.go(layer.yaw, now_, layer.turn_ms);
                 view.pitch.go(layer.pitch, now_, layer.turn_ms);
             } else {
@@ -1562,7 +1603,7 @@ void Game::update_images() {
                 view.pitch.set(layer.pitch);
             }
         }
-        if (view.opacity.to != layer.opacity) {
+        if (view.opacity.to != layer.opacity && !queued(QueuedSpriteAction::Kind::Fade)) {
             if (fade > 0) view.opacity.go(layer.opacity, now_, fade, layer.fade_easing);
             else view.opacity.set(layer.opacity);
         }
@@ -1577,7 +1618,7 @@ void Game::update_images() {
             }
         }
         if ((view.scale_x.to != layer.scale_x || view.scale_y.to != layer.scale_y) && !queued(QueuedSpriteAction::Kind::Scale)) {
-            int scale_ms = fast() || created ? 0 : layer.scale_ms;
+            int scale_ms = fast() || (created && !from_show) ? 0 : layer.scale_ms;
             if (scale_ms > 0) {
                 view.scale_x.go(layer.scale_x, now_, scale_ms);
                 view.scale_y.go(layer.scale_y, now_, scale_ms);
@@ -2099,6 +2140,120 @@ void Game::draw_radial(DrawList& list) {
     }
 }
 
+// --- 0x107 speed lines ---
+
+// 0x4357c0 → 0x486a60: the manager is made the first time (every counter at 0); each counter moves
+// to its target over time × 3 / 5 frames with the time's easing bits. The angle is degrees ×
+// 65536 / 360 (0x444390); the alpha arg 6 × 256 / 100 twice over (0x444350 and 0x4357c0).
+void Game::start_speed(const std::vector<int>& a) {
+    if (a.size() < 10 || fast()) return;
+    if (!speed_.active) speed_ = SpeedLines{true, speed_.serial, 0, {}, {}};
+    int t = a[0] == 1 ? 1 : (a[0] & 0xffff) * 3 / 5, mode = (a[0] & 0x10000) ? 1 : (a[0] & 0x20000) ? 2 : 0;
+    int target[9] = {a[1], static_cast<int>(static_cast<int64_t>(a[2]) * 0x10000 / 360), a[3], a[4], a[5],
+                     a[6] * 256 / 100 * 256 / 100, a[7] & 0xff, a[8] & 0xff, a[9] & 0xff};
+    for (int k = 0; k < 9; ++k) speed_.c[k].go(target[k], t, mode);
+}
+
+// One frame (0x486390, then each line's 0x485f60): the counters step; the rate × speed is added up
+// and every 1000 makes a line (when alpha, length and thickness are above 0) placed on a screen
+// edge by its angle (0x485cf9-0x485f3b, LCG [0x57a7e0]); every line moves by (cos, sin)[angle] ×
+// speed × 256 (+0x200 >> 10, in 1/256 px) with the current values, and goes once it is past the
+// screen by more than thickness + length.
+void Game::step_speed() {
+    if (!speed_.active) return;
+    for (auto& c : speed_.c) c.step();
+    auto angle = [&] { return static_cast<int>(static_cast<uint32_t>(speed_.c[1].value() + 0x1000000) & 0xffff); };
+    int W = ScreenWidth, H = ScreenHeight;
+    auto rnd = [&](int m) {
+        shake_rng_ = shake_rng_ * 0x343fd + 0x269ec3;
+        return m > 0 ? static_cast<int>((shake_rng_ >> 16) & 0x7fff) % m : 0;
+    };
+    const ExeTrig& T = exe_trig();
+    speed_.acc += speed_.c[0].value() * speed_.c[2].value();
+    while (speed_.acc > 999) {
+        speed_.acc -= 1000;
+        if (speed_.c[5].value() <= 0 || speed_.c[3].value() <= 0 || speed_.c[4].value() <= 0) continue;
+        int a = angle(), b = speed_.c[4].value(); // ebx: the thickness
+        SpeedLine l;
+        auto edge_x = [&] { l.x = rnd(W + b) * 256 - b * 256; };
+        auto side_y = [&] { l.y = rnd(H + b) * 256 - b * 256; };
+        if (a == 0) {
+            l.x = 0, l.y = rnd(H + b) * 256 - b; // this branch skips the shift of b (0x485d12)
+        } else if (a == 0x4000) {
+            edge_x(), l.y = 0;
+        } else if (a == 0x8000) {
+            l.x = W * 256, side_y();
+        } else if (a == 0xc000) {
+            edge_x(), l.y = H * 256;
+        } else {
+            shake_rng_ = shake_rng_ * 0x343fd + 0x269ec3;
+            int p = static_cast<int>((shake_rng_ >> 16) & 0x7fff) % 100;
+            int s = (T.sin[a] * 100 + 0x200) >> 10;
+            if (a < 0x4000) {
+                if (p < s) edge_x(), l.y = 0;
+                else l.x = 0, side_y();
+            } else if (a < 0x8000) {
+                if (p < s) edge_x(), l.y = 0;
+                else l.x = W * 256, side_y();
+            } else if (a < 0xc000) {
+                if (p >= -s) l.x = W * 256, side_y();
+                else edge_x(), l.y = H * 256;
+            } else {
+                if (p < -s) edge_x(), l.y = H * 256;
+                else l.x = 0, side_y();
+            }
+        }
+        speed_.lines.push_back(l);
+    }
+    int a = angle(), v = speed_.c[2].value(), m = speed_.c[4].value() + speed_.c[3].value();
+    for (auto& l : speed_.lines) {
+        l.x += (T.cos[a] * v * 0x100 + 0x200) >> 10;
+        l.y += (T.sin[a] * v * 0x100 + 0x200) >> 10;
+    }
+    speed_.lines.erase(std::remove_if(speed_.lines.begin(), speed_.lines.end(),
+                                      [&](const SpeedLine& l) {
+                                          return (l.x >> 8) < -m || (l.y >> 8) < -m || (l.x >> 8) > W + m || (l.y >> 8) > H + m;
+                                      }),
+                       speed_.lines.end());
+    auto zero = [&](int k) { return speed_.c[k].done() && speed_.c[k].value() == 0; };
+    if ((zero(0) && speed_.lines.empty()) || zero(5) || zero(3) || zero(4)) {
+        speed_.active = false;
+        speed_.lines.clear();
+    }
+}
+
+// 0x486000: SpeedLine.spm stretched (length << 8) / frame width, (thickness << 8) / frame height,
+// turned by the angle, added (0x2000) in (R, G, B) × alpha >> 8, each channel's low byte.
+void Game::draw_speed(DrawList& list) {
+    if (!speed_.active) return;
+    int frame_id = spm_frame("SpeedLine.spm", 0);
+    double x0 = 0, y0 = 0, x1 = 1, y1 = 1;
+    spm_rect("SpeedLine.spm", frame_id, x0, y0, x1, y1);
+    int fw = std::max(1, static_cast<int>(x1 - x0)), fh = std::max(1, static_cast<int>(y1 - y0));
+    double sx = ((speed_.c[3].value() << 8) / fw) / 256.0, sy = ((speed_.c[4].value() << 8) / fh) / 256.0;
+    int al = speed_.c[5].value();
+    uint32_t rgb = static_cast<uint32_t>(((speed_.c[6].value() * al) >> 8 & 0xff) << 16 |
+                                         ((speed_.c[7].value() * al) >> 8 & 0xff) << 8 | ((speed_.c[8].value() * al) >> 8 & 0xff));
+    double deg = (static_cast<uint32_t>(speed_.c[1].value() + 0x1000000) & 0xffff) * 360.0 / 65536.0;
+    const auto& pieces = spm_pieces("SpeedLine.spm", frame_id);
+    for (const auto& l : speed_.lines) {
+        double X = l.x >> 8, Y = l.y >> 8;
+        for (const auto& p : pieces) {
+            DrawItem& item = list.add(DrawKind::Sprite);
+            item.texture = texture({p.ref.archive, p.ref.file, p.keyed, p.effect, p.mask.archive, p.mask.file});
+            item.flags = DrawWorld;
+            item.sx = static_cast<float>(p.sx), item.sy = static_cast<float>(p.sy);
+            item.sw = static_cast<float>(p.sw), item.sh = static_cast<float>(p.sh);
+            item.x = static_cast<float>(X + p.dx * sx), item.y = static_cast<float>(Y + p.dy * sy);
+            item.w = static_cast<float>(p.dw * sx), item.h = static_cast<float>(p.dh * sy);
+            item.angle = static_cast<float>(deg);
+            item.ox = static_cast<float>(X), item.oy = static_cast<float>(Y);
+            item.aux = 0x2000;
+            item.color = rgb;
+        }
+    }
+}
+
 // A shake with its queued argument set goes behind the sprite's queued actions (0x4792a0).
 void Game::queue_shake(LayerView& v, const StandShake& s) {
     QueuedSpriteAction q;
@@ -2285,6 +2440,39 @@ void Game::step_shake() {
     int ox = tdiv(x * amp, 256), oy = tdiv(y * amp, 256);
     s.world_x = (f & 0x1000) ? ox : 0, s.world_y = (f & 0x1000) ? oy : 0;
     s.win_x = (f & 0x2000) ? ox : 0, s.win_y = (f & 0x2000) ? oy : 0;
+}
+
+// Aozora's shake, a frame of 0x410af0: the amplitude falls as left × amp / total (left counted
+// down, the shake gone at 0; total 0 is endless); the phase moves 0x2000 a frame through the cos
+// table 0xa8ab00 (trunc(cos(i / 65536 × 6.28318) × 65536), built at 0x438cf0). Flag 1: x and y
+// rand % (a + 1) - a / 2 (CRT rand); else flag 2: x = cos × a >> 16; else y = cos × a >> 16.
+// Flag 8 moves the world, 0x10 the message window and its text.
+void Game::step_aozora_shake() {
+    AozoraShake& s = ao_shake_;
+    if (s.amp == 0) return;
+    int a = s.amp;
+    if (s.total > 0) {
+        a = s.left * s.amp / s.total;
+        if (--s.left <= 0 || fast()) s = AozoraShake{};
+    }
+    ao_shake_phase_ = (ao_shake_phase_ + 0x2000) & 0xffff;
+    int c = static_cast<int>(std::cos(ao_shake_phase_ * 1.52587890625e-05 * 6.28318) * 65536.0);
+    int wave = static_cast<int>((static_cast<int64_t>(c) * a) >> 16);
+    int x = 0, y = 0;
+    if (s.flags & 1) {
+        auto rnd = [&] {
+            shake_rng_ = shake_rng_ * 0x343fd + 0x269ec3;
+            return static_cast<int>((shake_rng_ >> 16) & 0x7fff);
+        };
+        x = rnd() % (a + 1) - a / 2;
+        y = rnd() % (a + 1) - a / 2;
+    } else if (s.flags & 2) {
+        x = wave;
+    } else {
+        y = wave;
+    }
+    exe_shake_.world_x = (s.flags & 8) ? x : 0, exe_shake_.world_y = (s.flags & 8) ? y : 0;
+    exe_shake_.win_x = (s.flags & 0x10) ? x : 0, exe_shake_.win_y = (s.flags & 0x10) ? y : 0;
 }
 
 // CWaveFade (ctor 0x498830, draw 0x498ad0): counter p 0 → 256 (modes 0, 3) or 256 → 0 (1, 2).
@@ -2617,6 +2805,10 @@ void Game::step(int dt_ms) {
         advance_wave(v);
         step_queue(v);
     }
+    for (auto& [id, v] : dying_stands_) {
+        advance_wave(v);
+        step_queue(v);
+    }
     drop_dead_layers();
     drop_left_stands();
     // 0x0f6's and 0x0f8's phases move by speed << 6 every frame (0x4277d1, 0x42785b), wrapping
@@ -2631,14 +2823,23 @@ void Game::step(int dt_ms) {
     if (shake_frame_ < 0) shake_frame_ = now_ * 60 / 1000;
     for (int64_t frame = now_ * 60 / 1000; shake_frame_ < frame; ++shake_frame_) {
         step_shake();
+        if (profile().generation == Generation::Aozora) step_aozora_shake();
         step_hold();
-        for (auto& [id, v] : stand_views_) step_sprite_shake(v.sshake);
+        for (auto& [id, v] : stand_views_) {
+            step_sprite_shake(v.sshake);
+            if (v.motion && (++v.motion_frame >= (v.motion == 6 ? 16 : 20) || fast())) v.motion = 0;
+        }
         for (auto& [id, v] : layer_views_) step_sprite_shake(v.sshake);
         if (engine_.scene().screen.radial_line_serial != radial_.serial) {
             radial_.serial = engine_.scene().screen.radial_line_serial;
             start_radial(engine_.scene().screen.radial_line_args);
         }
         step_radial();
+        if (engine_.scene().screen.speed_line_serial != speed_.serial) {
+            speed_.serial = engine_.scene().screen.speed_line_serial;
+            start_speed(engine_.scene().screen.speed_line_args);
+        }
+        step_speed();
         for (auto* views : {&stand_views_, &layer_views_})
             for (auto& [id, v] : *views) { // the depth counter (0x4771e0)
                 if (!v.depth_set) v.depth.set(v.layer.depth), v.depth_set = true;
@@ -2657,8 +2858,12 @@ void Game::step(int dt_ms) {
         window_open_ = open;
         // 16 frames at the default speed; skipping finishes it at once (0x468b01 → 0x41de40).
         int frames = std::max(1, 32 - settings_.effect_speed(Settings::WindowEffectRow));
+        // Aozora / Parfait: 12 frames whose steps fall 12..1 out of 78 (Aozora 0x424850 /
+        // 0x4246d0 / 0x424770; Parfait's window ctor 0x41ff86 the same), decelerating both ways.
+        bool aozora = profile().generation == Generation::Aozora || profile().generation == Generation::Parfait;
+        if (aozora) frames = 12;
         window_fade_.set(open ? 0 : 1);
-        window_fade_.go(open ? 1 : 0, now_, fast() ? 0 : frames * 1000 / 60);
+        window_fade_.go(open ? 1 : 0, now_, fast() ? 0 : frames * 1000 / 60, aozora ? 2 : 0);
     }
     if (bar_frame_ < 0) bar_frame_ = now_ * 60 / 1000;
     for (int64_t frame = now_ * 60 / 1000; bar_frame_ < frame; ++bar_frame_) {
@@ -2798,6 +3003,8 @@ void Game::hover_button(int id) {
     if (id == hovered_button_) return;
     int old = hovered_button_;
     hovered_button_ = id;
+    // CSelectButtonManager (0x4625b7): the pointer on another button plays SystemSE_Cursor.
+    if (id >= 0 && profile().generation == Generation::Majikoi) play_system_se(0);
     if (old >= 0) button_callback(1, old);
     if (id >= 0) button_callback(0, id);
 }
@@ -2979,6 +3186,7 @@ void Game::show_restored(bool at_choice) {
     stand_views_.clear();
     layer_views_.clear();
     dying_layers_.clear();
+    dying_stands_.clear();
     ghosts_.clear();
     trail_frame_.clear();
     transition_.reset();
@@ -3874,6 +4082,7 @@ void Game::pointer(int type, double x, double y, int button) {
             return;
         }
         if (waiting_ == WaitKind::Button && engine_.scene().button_cancel) { // 0x4623bc
+            if (profile().generation == Generation::Majikoi) play_system_se(2); // SystemSE_Cancel (0x46241c)
             button_callback(3, 0);
             hovered_button_ = -1;
             continue_vm(-1);
@@ -3891,6 +4100,7 @@ void Game::pointer(int type, double x, double y, int button) {
     if (waiting_ == WaitKind::Button) {
         int id = engine_.hit_button(x, y);
         if (id >= 0) {
+            if (profile().generation == Generation::Majikoi) play_system_se(1); // SystemSE_Select (0x462394)
             button_callback(2, id); // 0x462355
             hovered_button_ = -1;
             continue_vm(id);
@@ -4301,11 +4511,14 @@ void Game::advance_wave(LayerView& v) {
 
 // Exe sprite FIFO action queue (+0x110, 0x4792a0 / 0x479320 → 0x47a180): starts the next queued
 // action once the previous action on the target counter has finished.
-void Game::step_queue(LayerView& v, bool flush) {
+void Game::step_queue(LayerView& v, bool flush, bool force_first) {
+    bool forced = force_first;
     while (!v.queue.empty()) {
         const QueuedSpriteAction& q = v.queue.front();
+        const bool wait_ok = !flush && !forced && !fast(); // may wait for the running counters
+        forced = false;
         if (q.kind == QueuedSpriteAction::Kind::Fade) {
-            if (!flush && !fast() && !v.opacity.done(now_)) break;
+            if (wait_ok && !v.opacity.done(now_)) break;
             v.layer.blit = q.blit;
             v.layer.opacity = q.opacity;
             if (flush || fast() || q.ms <= 0) v.opacity.set(q.opacity);
@@ -4313,7 +4526,7 @@ void Game::step_queue(LayerView& v, bool flush) {
             v.queue.pop_front();
         } else if (q.kind == QueuedSpriteAction::Kind::Shake) {
             // Type 0x15 (0x475170): waits for the shake counter alone.
-            if (!flush && !fast() && v.sshake.pos < v.sshake.total) break;
+            if (wait_ok && v.sshake.pos < v.sshake.total) break;
             if (!fast()) start_sprite_shake(v.sshake, q.shake_frames, q.shake_flags, q.shake_amp, q.shake_period);
             v.queue.pop_front();
         } else if (q.kind == QueuedSpriteAction::Kind::Pulse) {
@@ -4350,7 +4563,7 @@ void Game::step_queue(LayerView& v, bool flush) {
                    q.kind == QueuedSpriteAction::Kind::Turn) {
             Tween* t1 = q.kind == QueuedSpriteAction::Kind::Scale ? &v.scale_x : q.kind == QueuedSpriteAction::Kind::Rotate ? &v.angle : &v.yaw;
             Tween* t2 = q.kind == QueuedSpriteAction::Kind::Scale ? &v.scale_y : q.kind == QueuedSpriteAction::Kind::Turn ? &v.pitch : nullptr;
-            if (!flush && !fast() && (!t1->done(now_) || (t2 && !t2->done(now_)))) break;
+            if (wait_ok && (!t1->done(now_) || (t2 && !t2->done(now_)))) break;
             if (flush || fast() || q.ms <= 0) {
                 t1->set(q.a);
                 if (t2) t2->set(q.b);
@@ -4362,7 +4575,7 @@ void Game::step_queue(LayerView& v, bool flush) {
         } else if (q.kind == QueuedSpriteAction::Kind::Move) {
             // 0x476340 when it comes up: the stand to its StandPos.dat place + the queued offset;
             // a layer to the queued place.
-            if (!flush && !fast() && (!v.x.done(now_) || !v.y.done(now_))) break;
+            if (wait_ok && (!v.x.done(now_) || !v.y.done(now_))) break;
             double tx = q.is_stand ? v.layer.x - v.offset_x + q.move_x : q.move_x;
             double ty = q.is_stand ? v.layer.y - v.offset_y + q.move_y : q.move_y;
             if (flush || fast() || q.ms <= 0) {
@@ -4377,7 +4590,7 @@ void Game::step_queue(LayerView& v, bool flush) {
             // Action 0x37 comes up once everything before it has run.
             bool busy = !v.opacity.done(now_) || !v.x.done(now_) || !v.y.done(now_) || !v.scale_x.done(now_) ||
                         !v.scale_y.done(now_) || !v.angle.done(now_) || !v.yaw.done(now_) || !v.pitch.done(now_);
-            if (!flush && !fast() && busy) break;
+            if (wait_ok && busy) break;
             v.removed = true;
             v.queue.clear();
         } else {
@@ -4401,6 +4614,60 @@ void Game::step_duck() {
     move(duck_se_, voice && settings_.option(159) != 0);
     if (b != duck_bgm_ || e != duck_se_)
         audio_.set_duck(static_cast<float>(256 - duck_bgm_ * 4) / 256.0f, static_cast<float>(256 - duck_se_ * 4) / 256.0f);
+}
+
+// One step's sprite actions (scene.queued_actions) in script order. before_views: only the removes
+// with arg 1 (0x479420): the actions of the same sprite before each run on the old view, which then
+// leaves its slot for dying_layers_ / dying_stands_ with the remove queued. Otherwise every action
+// not yet run: a non-queued one (`now`) applies the sprite's queue at its end and starts at once
+// (0x475c50), a queued one joins the queue (0x478940).
+void Game::run_sprite_actions(SceneState& scene, bool before_views) {
+    auto& qa = scene.queued_actions;
+    auto run_on = [&](LayerView& v, const QueuedSpriteAction& q) {
+        if (q.kind == QueuedSpriteAction::Kind::Clear) {
+            step_queue(v, true);
+        } else if (q.now) {
+            step_queue(v, true);
+            v.queue.push_front(q);
+            step_queue(v, false, true);
+        } else {
+            v.queue.push_back(q);
+            step_queue(v);
+        }
+    };
+    if (before_views) {
+        for (size_t k = 0; k < qa.size(); ++k) {
+            const QueuedSpriteAction& r = qa[k];
+            if (r.kind != QueuedSpriteAction::Kind::Remove) continue;
+            auto& map = r.is_stand ? stand_views_ : layer_views_;
+            auto it = map.find(r.target);
+            action_done_[k] = 1;
+            if (it == map.end()) continue;
+            for (size_t j = 0; j < k; ++j)
+                if (!action_done_[j] && qa[j].is_stand == r.is_stand && qa[j].target == r.target &&
+                    qa[j].kind != QueuedSpriteAction::Kind::Remove) {
+                    run_on(it->second, qa[j]);
+                    action_done_[j] = 1;
+                }
+            auto& dying = r.is_stand ? dying_stands_ : dying_layers_;
+            dying.emplace_back(r.target, std::move(it->second));
+            map.erase(it);
+            LayerView& v = dying.back().second;
+            v.queue.push_back(r);
+            step_queue(v);
+        }
+        return;
+    }
+    for (size_t k = 0; k < qa.size(); ++k) {
+        if (action_done_[k]) continue;
+        const QueuedSpriteAction& q = qa[k];
+        if (q.kind == QueuedSpriteAction::Kind::Remove) continue;
+        auto& map = q.is_stand ? stand_views_ : layer_views_;
+        auto it = map.find(q.target);
+        if (it == map.end()) continue;
+        if (q.kind == QueuedSpriteAction::Kind::Clear) continue; // applied before the step (above)
+        run_on(it->second, q);
+    }
 }
 
 // A stand moved into an off-screen slot (StandState::leaving) is deleted once it has got there.
@@ -4432,9 +4699,15 @@ ImageLayer Game::animated(const LayerView& v) const {
 }
 
 void Game::drop_dead_layers() {
+    drop_dead_stands_();
     dying_layers_.erase(std::remove_if(dying_layers_.begin(), dying_layers_.end(),
                                        [](const auto& d) { return d.second.removed || d.second.queue.empty(); }),
                         dying_layers_.end());
+}
+void Game::drop_dead_stands_() {
+    dying_stands_.erase(std::remove_if(dying_stands_.begin(), dying_stands_.end(),
+                                       [](const auto& d) { return d.second.removed || d.second.queue.empty(); }),
+                        dying_stands_.end());
 }
 
 // The draw group from the flags (0x47208b, first found): 0x80 → 0x20, 0x02 → 0x10, 0x40 → 0x08.
@@ -4539,12 +4812,14 @@ void Game::draw_world(DrawList& list) {
     // order; equal orders keep this order (a ghost over the stand that replaced it).
     struct Entry {
         int64_t z;
-        int kind; // 0 stand, 1 ghost, 2 layer, 3 removed layer finishing its queue (0x04e)
+        int kind; // 0 stand, 1 ghost, 2 layer, 3 / 4 removed layer / stand finishing its queue (0x04e / 0x126)
         int key;
     };
     std::vector<Entry> order;
     for (const auto& [slot, v] : stand_views_) order.push_back({stand_z(slot, v.layer.depth), 0, slot});
     for (size_t i = 0; i < ghosts_.size(); ++i) order.push_back({ghosts_[i].z, 1, static_cast<int>(i)});
+    for (size_t i = 0; i < dying_stands_.size(); ++i)
+        order.push_back({stand_z(dying_stands_[i].first, dying_stands_[i].second.layer.depth), 4, static_cast<int>(i)});
     for (size_t i = 0; i < dying_layers_.size(); ++i)
         if (!second_pass(dying_layers_[i].second.layer.sort_flags()))
             order.push_back({layer_z(dying_layers_[i].first, dying_layers_[i].second.layer.sort_flags()), 3, static_cast<int>(i)});
@@ -4558,11 +4833,22 @@ void Game::draw_world(DrawList& list) {
                        g.around_center ? g.scale_y.at(now_) : 1, false, g.around_center);
             continue;
         }
-        const LayerView& v = e.kind == 3 ? dying_layers_[e.key].second : (e.kind == 0 ? stand_views_ : layer_views_).at(e.key);
+        const LayerView& v = e.kind == 3   ? dying_layers_[e.key].second
+                             : e.kind == 4 ? dying_stands_[e.key].second
+                                           : (e.kind == 0 ? stand_views_ : layer_views_).at(e.key);
         double sx = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ax, v.shake_period, true) + v.sshake.ox;
         double sy = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ay, v.shake_period, true) + v.sshake.oy;
+        if (v.motion) { // Aozora CStand states 6 / 7 / 8 (0x42e3af-0x42e434)
+            static const int jump[17] = {0, 3, 5, 6, 7, 8, 8, 7, 6, 5, 3, 0, -2, -3, -2, -1, 0};          // 0x482798
+            static const int nod[21] = {0, 2, 4, 5, 6, 7, 8, 8, 8, 8, 8, 8, 8, 8, 8, 6, 4, 3, 2, 1, 0};   // 0x482740
+            static const int side[21] = {0, 3, 5, 6, 7, 6, 5, 3, 0, -2, -3, -4, -3, -2, 0, 1, 2, 1, 0, -1, 0}; // 0x4826e8
+            int f = v.motion_frame;
+            if (v.motion == 6) sy -= jump[std::clamp(f, 0, 16)];
+            else if (v.motion == 7) sy += nod[std::clamp(f, 0, 20)];
+            else sx += side[std::clamp(f, 0, 20)];
+        }
         double opacity = v.opacity.at(now_) * v.layer.pulse.at(now_ - v.pulse_start);
-        if (e.kind == 0)
+        if (e.kind == 0 || e.kind == 4)
             draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle.at(now_), 1, 1, false,
                        false, &v, v.yaw_at(now_), v.pitch_at(now_));
         else {
@@ -4624,6 +4910,7 @@ void Game::draw_world(DrawList& list) {
         }
     }
 
+    draw_speed(list);  // order 0x1925a
     draw_radial(list); // order 0x1925b
 
     // 0x0fc / 0x0f6 / 0x102: the picture so far drawn again with shifted copies (0x47cf3f), swaying
@@ -4733,7 +5020,9 @@ void Game::draw_message_items(DrawList& list) {
     bool is_aozora = profile().generation == Generation::Aozora || profile().generation == Generation::Parfait;
     auto draw_msg_frame = [&](double alpha) {
         if (!is_aozora) {
-            draw_frame(list, simple ? 1 : 0, wx, wy, alpha);
+            // Drawn with blit 0x80 of its own, so CAnime 0x52a330 ignores the part's alpha (0
+            // for both window frames in Interface.spm); only a caller blit of 0 takes the part's.
+            draw_frame_blit(list, simple ? 1 : 0, wx, wy, 0x80, 0, alpha);
         } else {
             int f = spm_frame("MessageWindow.ani", simple ? 1 : 0);
             if (f < 0 && simple) f = 1; // Parfait MessageWindow.ani keeps frame 0/1 under a single animation
@@ -4790,8 +5079,18 @@ void Game::draw_message_items(DrawList& list) {
     if (!m.text.empty() && settings_.option(Settings::UnderlineRow) == 0) {
         // MessageLine (Interface frame 2, column 116) 2 below the row's glyphs, i.e. the cell's
         // bottom + 2 (0x43a242 → 0x46c660, 0x46c81f).
-        int rows = text_rows(m.text, m.sizes, style);
-        for (int r = 0; r < rows; ++r) draw_frame(list, 2, text_x, row_top + l.font_height + 2 + r * style.row_pitch);
+        // Per row, under its first glyph that is not a space (0x46c660 skips them with 0x4682c0):
+        // that glyph's top + height; a row of spaces only has no line (@s1010 @n@s4040 lines).
+        std::map<int, double> line_y;
+        for (const auto& run : layout_text(m.text, m.sizes, style)) {
+            if (line_y.count(run.row)) continue;
+            for (char32_t c : run.text)
+                if (c != U' ' && c != U'　') {
+                    line_y[run.row] = run.y + run.h;
+                    break;
+                }
+        }
+        for (const auto& [r, y] : line_y) draw_frame(list, 2, text_x, row_top + y + 2);
     }
     // Speaker name (CNameWindow 0x45f140 / 0x45f270 / 0x43a864-0x43aa6f): shown when the message
     // window is open, the speaker is non-empty, and not hidden by the simple CG window (0x45f28e).
@@ -5331,6 +5630,7 @@ void Game::request(Json event) {
     if (op == "play") {
         // 0x46c3b0 returns before the old voice is released, so it keeps playing.
         if (int sw = e["VoiceSwitch"].is_null() ? -1 : e["VoiceSwitch"].as_int(); sw >= 0 && settings_.option(244 + sw) == 0) return;
+        if (e["IfIdle"].as_bool() && audio_.is_playing(channel)) return; // Aozora 0x0bc (0x41e790)
         auto data = engine_.read_file(e["Archive"].as_string(), e["File"].as_string());
         if (!data || !audio_.play(channel, std::move(*data), static_cast<float>(e["Volume"].as_double(1)),
                                   e["Loop"].as_bool(), fade, static_cast<float>(e["Pitch"].as_int(100)) / 100.0f))

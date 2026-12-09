@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <string>
@@ -199,6 +200,21 @@ int main(int argc, char** argv) {
         };
     }
     if (!sweep) vm.trace = [](const std::string& s) { printf("   ~ %s\n", s.c_str()); };
+    // NEXAS_STEPLOG=<folder>: every builtin call ("C id args") and every return to the frame loop
+    // ("Y kind") into <folder>/<pid>.log (sweeps run several at once): what one script step does.
+    static FILE* steplog = nullptr;
+    if (const char* dir = std::getenv("NEXAS_STEPLOG"); dir && !steplog) {
+        std::string path = std::string(dir) + "/" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".log";
+        steplog = std::fopen(path.c_str(), "a");
+    }
+    if (steplog) {
+        std::fprintf(steplog, "S %s %d\n", file.c_str(), function);
+        vm.on_builtin = [](uint32_t id, const std::vector<int>& a) {
+            std::fprintf(steplog, "C %x", id);
+            for (int x : a) std::fprintf(steplog, " %d", x);
+            std::fputc('\n', steplog);
+        };
+    }
     bool started = vm.start(file, function);
     if (!sweep) printf("start %s #%d: %s\n", file.c_str(), function, started ? "True" : "False");
 
@@ -209,6 +225,9 @@ int main(int argc, char** argv) {
     std::string result = started ? "out of waits" : "cannot start";
     for (int n = 0; started && n < max_waits; ++n) {
         VmWait w = vm.run();
+        if (steplog) std::fprintf(steplog, "Y %d\n", static_cast<int>(w.kind));
+        // As Game::render after each step: the background object has run (0x454c70's +0x660).
+        if (scene.background_row >= 0) scene.background_drawn = true;
         waits = n + 1;
         if (!sweep) {
             if (scene.background_row != last_bg) {

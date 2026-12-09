@@ -282,6 +282,12 @@ VmWait ScriptVm::run() {
             break;
         case op::Call: {
             VmWait wait;
+            if (on_builtin) {
+                size_t argc = std::min<size_t>(static_cast<uint32_t>(v) >> 16, args_.size());
+                std::vector<int> a;
+                for (size_t k = args_.size() - argc; k < args_.size(); ++k) a.push_back(args_[k].value);
+                on_builtin(static_cast<uint32_t>(v) & 0xffff, a);
+            }
             if (call_builtin(prog, static_cast<uint32_t>(v) & 0xffff, static_cast<int>(static_cast<uint32_t>(v) >> 16), wait)) {
                 if (wait.kind == WaitKind::Time) own_clock_ += wait.ms;
                 return wait;
@@ -462,13 +468,14 @@ bool ScriptVm::wait_effects(Busy kind, int target, int type, bool finish_now, Vm
 
 // An SE starts on a channel (-1: the engine's next free one): it is busy for the sound's length,
 // or until stopped when it loops. WaitSe (0x17c) waits on these.
-void ScriptVm::play_se(int channel, const std::string& name, bool loop) {
+int ScriptVm::play_se(int channel, const std::string& name, bool loop) {
     static int auto_channel = 0;
     int target = channel >= 0 ? channel : 1000 + (auto_channel++ % 8);
     int ms = loop ? 1 << 30 : (se_length ? se_length(name) : -1);
     VmWait ignore;
     wait_effects(Busy::Se, target, -1, true, ignore);
     if (ms > 0) start_effect(Busy::Se, target, 0, ms, false, ignore);
+    return target;
 }
 
 // Returns true when the script has to wait (wait is filled in).
@@ -483,7 +490,8 @@ static void queue_layer_action(SceneState& scene, int layer, bool queued, Queued
     QueuedSpriteAction q;
     q.is_stand = false;
     q.target = layer;
-    q.kind = queued ? kind : QueuedSpriteAction::Kind::Clear;
+    q.kind = kind;
+    q.now = !queued;
     q.ms = ms, q.move_x = mx, q.move_y = my, q.a = a, q.b = b;
     scene.queued_actions.push_back(q);
 }
@@ -520,9 +528,12 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         layer.x = I(2);
         layer.y = I(3);
         layer.flags = I(4);
-        layer.put_x = layer.x;
-        layer.put_y = layer.y;
+        layer.put_x = layer.show_x = layer.x;
+        layer.put_y = layer.show_y = layer.y;
         layer.effect = effect_args(5);
+        // A new sprite only for an empty slot (0x445a50 / 0x445c20 build one only then).
+        if (auto old = scene_.images.find(I(0)); old != scene_.images.end()) layer.sprite_serial = old->second.sprite_serial;
+        else layer.sprite_serial = ++scene_.next_sprite_serial;
         scene_.images[I(0)] = layer;
         break;
     }
@@ -533,8 +544,11 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         layer.y = I(4);
         layer.frame = I(2);
         layer.flags = I(5);
-        layer.put_x = layer.x;
-        layer.put_y = layer.y;
+        layer.put_x = layer.show_x = layer.x;
+        layer.put_y = layer.show_y = layer.y;
+        // A new sprite only for an empty slot (0x445a50 / 0x445c20 build one only then).
+        if (auto old = scene_.images.find(I(0)); old != scene_.images.end()) layer.sprite_serial = old->second.sprite_serial;
+        else layer.sprite_serial = ++scene_.next_sprite_serial;
         scene_.images[I(0)] = layer;
         break;
     }
@@ -656,7 +670,12 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
                 it->second.fade_ms = ms;
                 it->second.fade_easing = easing;
                 it->second.blit = blit;
-                scene_.queued_actions.push_back({false, I(0), QueuedSpriteAction::Kind::Clear});
+                QueuedSpriteAction q;
+                q.target = I(0);
+                q.kind = QueuedSpriteAction::Kind::Fade;
+                q.now = true;
+                q.opacity = op, q.ms = ms, q.easing = easing, q.blit = blit;
+                scene_.queued_actions.push_back(q);
             }
         }
         if (start_effect(Busy::Layer, I(0), 0x10, ms, I(5) != 0, wait)) return true;
@@ -930,9 +949,10 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (start_effect(Busy::Screen, 0, 0x10, time_ms(I(0)), I(3) != 0, wait)) return true;
         break;
     case builtin::SpeedLine: {
-        // 0x107: the dispatcher passes args 0, 1, 3, 4, 5, 7, 8, 9 (args 2 and 6 are not read) and
-        // wait = arg 10 (0x43d620 case 0x107 -> 0x444350 -> 0x4357c0). Not drawn yet (see scene.h).
-        scene_.screen.speed_line_args = {I(0), I(1), I(3), I(4), I(5), I(7), I(8), I(9)};
+        // 0x107 (time, rate, angle °, speed, length, thickness, alpha %, R, G, B, wait): args 2 and 6
+        // go in ecx / eax (0x43f93f / 0x43f943); 0x444350 → 0x4357c0 → 0x486a60. Game::start_speed.
+        scene_.screen.speed_line_args = {I(0), I(1), I(2), I(3), I(4), I(5), I(6), I(7), I(8), I(9)};
+        ++scene_.screen.speed_line_serial;
         if (start_effect(Busy::Screen, 0, 0x12, time_ms(I(0)), I(10) != 0, wait)) return true;
         break;
     }
@@ -1215,6 +1235,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
             // The slide mode (0x120 arg 2, 0x121 arg 5; dispatcher 0x43d620): a sprite made in an
             // empty slot starts moved by it and glides in over the fade (CStand 0x4216a0).
             scene_.stands[slot].slide_mode = still ? 0 : ex ? I(5) : I(2);
+            scene_.stands[slot].spawn_slot = slot;
         } else {
             // 0x44b1e0 on a filled slot writes only the row, and the effect when one is given;
             // opacity, blit, wave, afterimage and pulse stay. The sprite crossfades to the new
@@ -1257,6 +1278,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         // (0x478940), else the queue is applied at once and the move starts (0x475c50, 0x476340).
         bool queued = I(4) != 0;
         scene_.stand_offsets[I(0)] = StandOffset{I(2), I(3), ms, (timing >> 16) & 0xffff, queued};
+        if (ms == 0 && !queued) scene_.stand_offset_snaps.emplace_back(I(0), I(2), I(3));
         QueuedSpriteAction q;
         q.is_stand = true;
         q.target = I(0);
@@ -1442,6 +1464,17 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     }
     case builtin::EraseStand: // at once, no fade
+        // (slot | -1, afterQueue) (0x44be50): with arg 1 a busy sprite is deleted only after its
+        // running and queued actions (queue action 0x37), as 0x04e's.
+        if (I(1) != 0)
+            for (const auto& [slot, st] : scene_.stands)
+                if (I(0) < 0 || slot == I(0)) {
+                    QueuedSpriteAction q;
+                    q.is_stand = true;
+                    q.target = slot;
+                    q.kind = QueuedSpriteAction::Kind::Remove;
+                    scene_.queued_actions.push_back(q);
+                }
         if (I(0) < 0) scene_.stands.clear();
         else scene_.stands.erase(I(0));
         forget_stand_motion(I(0));
@@ -1697,6 +1730,8 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     }
     case builtin::PlayBgm: // (Bgm.dat row, fade, volume, ...): fade in 1/100 s as 0x182 / 0x184
+        // 0x442500 (and 0x442320 for 0x17e): the track is marked heard ([0x64b4a4] = list 0x164).
+        if (I(0) >= 0) global_.lists[0x164][I(0)] = 1;
         scene_.pending_audio.push_back({AudioKind::Bgm, I(0), true, "", I(2), true, I(1) > 0 ? time_ms(I(1)) : 0});
         bgm_started_ = now();
         bgm_wait_position_ = 0;
@@ -1739,6 +1774,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         scene_.pending_audio.push_back({AudioKind::Bgm, -1, false, "", 100, false, 0});
         break;
     case builtin::PlayBgmNow:
+        if (I(0) >= 0) global_.lists[0x164][I(0)] = 1; // 0x442320
         scene_.pending_audio.push_back({AudioKind::Bgm, I(0), true, "", I(1), false, 0});
         bgm_started_ = now();
         bgm_wait_position_ = 0;
@@ -1752,6 +1788,27 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     }
     case builtin::SaveColour: scene_.save_char = I(0); break; // 0x43d926: [0x6323d8] = arg 0
+    // The second BGM (object 0x640938, [0x6322cc] row / [0x6322d0] volume), never called by
+    // マジこい！: 0x17f now (0x442410) and 0x181 with a fade (0x442600) mark the track heard as the
+    // first BGM's do; 0x183 (0x4093e0) stops it, waiting (0x4000) with arg 1; 0x185 fades its
+    // volume (0x41c940 on 0x640938).
+    case 0x17f:
+        if (I(0) >= 0) global_.lists[0x164][I(0)] = 1;
+        scene_.pending_audio.push_back({AudioKind::Bgm2, I(0), true, "", I(1), true, 0});
+        break;
+    case 0x181:
+        if (I(0) >= 0) global_.lists[0x164][I(0)] = 1;
+        scene_.pending_audio.push_back({AudioKind::Bgm2, I(0), true, "", I(2), true, I(1) > 0 ? time_ms(I(1)) : 0});
+        break;
+    case 0x183: {
+        int fade = I(0) > 0 ? time_ms(I(0)) : 0;
+        scene_.pending_audio.push_back({AudioKind::Bgm2, 0, false, "", 0, false, fade});
+        if (start_effect(Busy::Bgm, 1, 0, fade, I(1) != 0, wait)) return true;
+        break;
+    }
+    case 0x185:
+        scene_.pending_audio.push_back({AudioKind::Bgm2Volume, 0, true, "", I(1), false, I(0) > 0 ? time_ms(I(0)) : 0});
+        break;
     default:
         ++unhandled_[id];
         break;
@@ -2099,9 +2156,26 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     case 0x03d: { // FadeLayer(id, ms, mode, alpha, wait): wait==2 fades out & removes layer without blocking
         int id0 = I(0), ms = I(1) > 0 ? time_ms(I(1)) : 0;
         if (I(4) == 2) {
+            // CMain_0041bc60: the record is cleared at once, but the sprite fades to the value
+            // and only then deletes itself (CScriptObject_00429de0 with 1).
+            if (scene_.images.count(id0)) {
+                QueuedSpriteAction f;
+                f.target = id0;
+                f.kind = QueuedSpriteAction::Kind::Fade;
+                f.now = true;
+                f.opacity = (I(3) << 8) / 100 / 256.0;
+                f.ms = ms;
+                f.easing = fade_easing(I(1));
+                f.blit = aozora_fade_blit(I(2));
+                scene_.queued_actions.push_back(f);
+                QueuedSpriteAction r;
+                r.target = id0;
+                r.kind = QueuedSpriteAction::Kind::Remove;
+                scene_.queued_actions.push_back(r);
+            }
             scene_.images.erase(id0);
             scene_.buttons.erase(id0);
-            return start_effect(Busy::Layer, id0, 6, ms, false, wait);
+            break;
         }
         if (auto it = scene_.images.find(id0); it != scene_.images.end()) {
             it->second.blit = aozora_fade_blit(I(2));
@@ -2297,14 +2371,16 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         return start_effect(Busy::Screen, 0, 0, ms, I(no_wait_idx) == 0, wait);
     }
     case 0x090: return wait_effects(Busy::Screen, 0, -1, false, wait);
-    case 0x091: { // ScreenShake(amp, ms, flags, wait)
-        int ms = I(1) > 0 ? time_ms(I(1)) : 0;
-        int amp = I(0);
-        int fl = I(2);
-        int ax = (fl & 1) || !(fl & 3) ? amp : 0;
-        int ay = (fl & 2) || !(fl & 3) ? amp : 0;
-        scene_.screen_shake = ScreenShake{ms, ax, ay, 16, 0x3000};
-        return start_effect(Busy::Screen, 0, 1, ms, I(3) != 0, wait);
+    case 0x091: { // ScreenShake(time, amplitude, flags, wait): CMain_0041dc70, e.g. (50, 4, 1, 0)
+        ScreenShake sh;
+        sh.aozora_model = true;
+        sh.frames = std::max(0, I(0) * 3 / 5);
+        sh.amp = I(1);
+        sh.flags = (I(2) & 0x18) == 0 ? I(2) | 0x18 : I(2);
+        scene_.screen_shake = sh;
+        int ms = sh.frames * 1000 / 60;
+        // State 0x4000 waits for the shake's end; an endless one is not waited for.
+        return start_effect(Busy::Screen, 0, 1, ms, I(3) != 0 && ms > 0, wait);
     }
     case 0x092: { // ScreenWave(ms, amp, freq, speed, wait)
         int ms = I(0) > 0 ? time_ms(I(0)) : 0;
@@ -2399,14 +2475,19 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         return start_effect(Busy::Stand, to, 1, ms, I(3) == 0, wait);
     }
     case 0x09e: // StandJump(slot, noWait)
-        scene_.stand_shakes.push_back({I(0), 250, 0, 16, 125});
-        return start_effect(Busy::Stand, I(0), 2, 250, I(1) == 0, wait);
     case 0x09f: // StandNod(slot, noWait)
-        scene_.stand_shakes.push_back({I(0), 250, 0, 10, 125});
-        return start_effect(Busy::Stand, I(0), 2, 250, I(1) == 0, wait);
-    case 0x0a0: // StandShake(slot, noWait)
-        scene_.stand_shakes.push_back({I(0), 300, 10, 0, 50});
-        return start_effect(Busy::Stand, I(0), 2, 300, I(1) == 0, wait);
+    case 0x0a0: { // StandShake(slot, noWait)
+        // Aozora.exe 0x41e3d0 / 0x41e410 / 0x41e450: a stand on screen goes to CStand state 6 / 7 / 8
+        // (0x42e810-0x42e830), a per-frame table of 16 / 20 frames (0x482798 jump up, 0x482740
+        // nod down, 0x4826e8 sideways); the script waits for it (0x80) unless noWait. Skipping:
+        // nothing (0x4a79ac).
+        if (!scene_.stands.count(I(0))) break;
+        StandShake sh{I(0), 0, 0, 0, 16};
+        sh.aozora_motion = id == 0x09e ? 6 : id == 0x09f ? 7 : 8;
+        scene_.stand_shakes.push_back(sh);
+        int ms = (id == 0x09e ? 16 : 20) * 1000 / 60;
+        return start_effect(Busy::Stand, I(0), 2, ms, I(1) == 0, wait);
+    }
     case 0x0a1: { // OffsetStand(slot, dx, dy, time, noWait)
         int slot = I(0), ms = I(3) > 0 ? stand_ms(I(3)) : 0;
         scene_.stand_offsets[slot] = {I(1), I(2), ms, fade_easing(I(3))};
@@ -2414,15 +2495,29 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     }
 
     // --- Messages (0x0a2..0x0a7) ---
-    case 0x0a2:
+    // 0x0a2 (CMain_0041cc10) makes the window when none is (0x41a320; its init 0x424850 fades in
+    // over 12 frames, steps 12..1 of 78) and waits in state 0x200 until it is open (+0x48 = 1);
+    // 0x0a3 (0x41cc40) clears the text and closes it (0x424770, the same 12 frames back) and waits
+    // in state 0x400 until it is gone (0x41ffb0).
+    case 0x0a2: {
+        if (scene_.window_visible) {
+            if (wait_effects(Busy::Window, 0, 0, false, wait)) return true; // still opening
+            break;
+        }
         scene_.window_visible = true;
         scene_.window_plain = I(0) != 0;
+        if (start_effect(Busy::Window, 0, 0, 12 * 1000 / 60, true, wait)) return true;
         break;
-    case 0x0a3:
+    }
+    case 0x0a3: {
+        scene_.clear_message();
+        if (!scene_.window_visible) break;
         scene_.window_visible = false;
         scene_.window_plain = false;
-        scene_.clear_message();
+        busy_.erase(std::make_tuple(static_cast<int>(Busy::Window), 0, 0));
+        if (start_effect(Busy::Window, 0, 1, 12 * 1000 / 60, true, wait)) return true;
         break;
+    }
     case 0x0a4: return show_message(I(0), I(1), S(2), S(3), wait);
     case 0x0a5: return append_message(S(0), wait);
     case 0x0a6: scene_.clear_message(); break;
@@ -2490,8 +2585,9 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     // --- SE (0x0ba..0x0c0) ---
     case 0x0ba: { // PlaySe(name, vol, wait)
         scene_.pending_audio.push_back({AudioKind::Se, -1, true, S(0), n > 1 ? I(1) : 100, false, 0});
-        play_se(-1, S(0), false);
-        if (I(2) != 0) return wait_effects(Busy::Se, -1, -1, false, wait);
+        // Aozora.exe 0x41fe90: with arg 2 the script waits for this sound alone (0x800).
+        int ch = play_se(-1, S(0), false);
+        if (I(2) != 0) return wait_effects(Busy::Se, ch, -1, false, wait);
         break;
     }
     case 0x0bb: { // PlaySeChannel(ch, name, vol, loop)
@@ -2503,6 +2599,9 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     case 0x0bc: { // PlaySeChannelFade(ch, name, fade, vol, ?, loop)
         bool loop = n > 5 ? (I(5) == 0) : true;
         scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), n > 3 ? I(3) : 100, loop, I(2) > 0 ? time_ms(I(2)) : 0});
+        // Aozora.exe 0x41e790: the channel's object is made only when it has none ([0xa88898 + 4 ch]
+        // empty), so a sound still playing there is not replaced.
+        scene_.pending_audio.back().if_idle = true;
         play_se(I(0), S(1), loop);
         break;
     }
@@ -2574,10 +2673,18 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     case 0x0cc: // ResumeBgm
         scene_.pending_audio.push_back({AudioKind::BgmResume, 0, false, "", 0, false, 0});
         break;
-    case 0x0cd: { // WaitBgm(ms, relative)
+    // WaitBgm(position, absolute): CMain_0041ee80, state 0x1000 (0x41ffb0). ≤ 0 waits until the
+    // BGM is gone (its fade-out ended, +0x54 = -1); else arg 1 = 0 adds the position to the one
+    // waited for last (0x0c3 resets it to 0), non-zero sets it; done once the BGM has played that
+    // long (ms) or none plays. Scripts: (-1, 0) ×228, (0, 0) ×20, (ms, 1) for the rest.
+    case 0x0cd: {
         int pos = I(0);
-        if (pos <= 0) break;
-        if (I(1) != 0) bgm_wait_position_ += pos;
+        if (pos <= 0) {
+            bgm_wait_position_ = -1;
+            if (wait_effects(Busy::Bgm, 0, 0, false, wait)) return true;
+            break;
+        }
+        if (I(1) == 0) bgm_wait_position_ = std::max(0, bgm_wait_position_) + pos;
         else bgm_wait_position_ = pos;
         int64_t left = bgm_started_ + bgm_wait_position_ - now();
         if (left > 0) { wait = {WaitKind::Time, static_cast<int>(left)}; return true; }
@@ -2831,11 +2938,19 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         return start_effect(Busy::Screen, 0, 0, ms, !no_wait, wait);
     }
     case 0x03f: return wait_effects(Busy::Screen, 0, -1, false, wait);
-    case 0x040: case 0x041: case 0x042: { // ScreenShake(amp, time, wait, flags)
-        int ms = I(1) > 0 ? time_ms(I(1)) : 0;
-        int amp = I(0);
-        scene_.screen_shake = ScreenShake{ms, amp, amp, 16, 0x3000};
-        return start_effect(Busy::Screen, 0, 1, ms, I(2) != 0, wait);
+    case 0x040: case 0x041: case 0x042: { // ScreenShake(amp, time, wait, dir)
+        // Parfait.exe dispatcher 0x41c5e8: flags = 1 << dir | 0x18 (0x040 world + window), | 8
+        // (0x041 world), | 0x10 (0x042 window); amplitude arg 0, time × 3 / 5 frames (0 = for
+        // ever), arg 2 waits for the end (0x4000). The shake (0x412b90) is Aozora's: linear decay,
+        // flag 1 a random offset each frame (every script call has dir 0).
+        ScreenShake sh;
+        sh.aozora_model = true;
+        sh.amp = I(0);
+        sh.frames = std::max(0, I(1) * 3 / 5);
+        sh.flags = (1 << (I(3) & 31)) | (id == 0x040 ? 0x18 : id == 0x041 ? 0x08 : 0x10);
+        scene_.screen_shake = sh;
+        int ms = sh.frames * 1000 / 60;
+        return start_effect(Busy::Screen, 0, 1, ms, I(2) != 0 && ms > 0, wait);
     }
     case 0x043: { // ScreenWave(amp, freq, time, wait)
         int ms = I(2) > 0 ? time_ms(I(2)) : 0;
@@ -2920,15 +3035,27 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         return start_effect(Busy::Stand, I(0), 2, 300, I(1) == 0, wait);
 
     // --- Messages (0x04b..0x050) ---
-    case 0x04b:
+    // Parfait.exe dispatcher 0x04b / 0x04c: the window object opens (0x41aa50) / closes and the
+    // script waits for it (0x200 / 0x400), 12 steps out of 78 as Aozora's 0x0a2 / 0x0a3.
+    case 0x04b: {
+        if (scene_.window_visible) {
+            if (wait_effects(Busy::Window, 0, 0, false, wait)) return true;
+            break;
+        }
         scene_.window_visible = true;
         scene_.window_plain = I(0) != 0;
+        if (start_effect(Busy::Window, 0, 0, 12 * 1000 / 60, true, wait)) return true;
         break;
-    case 0x04c:
+    }
+    case 0x04c: {
+        scene_.clear_message();
+        if (!scene_.window_visible) break;
         scene_.window_visible = false;
         scene_.window_plain = false;
-        scene_.clear_message();
+        busy_.erase(std::make_tuple(static_cast<int>(Busy::Window), 0, 0));
+        if (start_effect(Busy::Window, 0, 1, 12 * 1000 / 60, true, wait)) return true;
         break;
+    }
     case 0x04d: { // Message(char_id, face_row, name, text)
         int face_row = I(1);
         // Parfait.exe 0x41a11c: auto-update matching on-screen stand's expression to face_row.
@@ -3018,17 +3145,22 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     // --- SE (0x060..0x065) ---
     case 0x060: { // PlaySe(name, vol, wait)
         scene_.pending_audio.push_back({AudioKind::Se, -1, true, S(0), n > 1 ? I(1) : 100, false, 0});
-        play_se(-1, S(0), false);
-        if (I(2) != 0) return wait_effects(Busy::Se, -1, -1, false, wait);
+        // Parfait.exe dispatcher 0x060: with arg 2 the script waits for this sound alone.
+        int ch = play_se(-1, S(0), false);
+        if (I(2) != 0) return wait_effects(Busy::Se, ch, -1, false, wait);
         break;
     }
     case 0x061: { // PlaySeChannel(ch, name, vol)
         scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), n > 2 ? I(2) : 100, true, 0});
+        scene_.pending_audio.back().if_idle = true; // only on an empty channel, as 0x062
         play_se(I(0), S(1), true);
         break;
     }
     case 0x062: { // PlaySeChannelFade(ch, name, fade, vol)
         scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), n > 3 ? I(3) : 100, true, I(2) > 0 ? time_ms(I(2)) : 0});
+        // Parfait.exe dispatcher 0x062: the channel's object is made only when it has none
+        // ([0xe9b6c8 + 4 ch]), as Aozora's 0x0bc.
+        scene_.pending_audio.back().if_idle = true;
         play_se(I(0), S(1), true);
         break;
     }

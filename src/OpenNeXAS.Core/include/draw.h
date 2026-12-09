@@ -37,6 +37,10 @@ enum DrawFlags : int32_t {
     DrawBold = 2,     // text: bold
     DrawNoOutline = 4,
     DrawGradient = 8, // text: vertical gradient from color to color2 over the glyphs
+    // text: (x, y) is the centre of the run's ink box — the furthest glyph edges with the outline
+    // (CString +0xb8 / +0xbc, 0x46963c / 0x469684) — placed at x - width / 2, y - height / 2
+    // (toward zero), as CConfigString does (0x45bf17-0x45bf71). Only the frontend measures glyphs.
+    DrawInkCentre = 16,
 };
 
 #pragma pack(push, 4)

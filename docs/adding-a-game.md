@@ -25,6 +25,9 @@ before the sweep. Nothing is written into the game folder. The tools are describ
    `nexas_tools support` gives what the player will report for the game: builtins without a VM
    case, @ codes it does not know or only approximates, and tables of another shape.
 5. **The executable** (`nexas_tools exeinfo`): build date and the builtin dispatcher's size.
+   Then how much of it is マジこい！'s code: `tools/re/bsim_export.ps1 -Exe <its exe>,<まじこい.exe>`,
+   `bsim_match.py <out> mjk --ref "ref code" --list <exe> map.tsv` and `vtable_match.py` (tools.md,
+   "Comparing exes"): functions at >= 0.8 take マジこい！'s names, the rest need reading.
 6. **From the start** (`nexas_run` from the boot script): logos, title, the first scenes.
 7. **The sweep** (`tests/sweep.ps1`): every scene run to its end.
 8. **The docs**, once it plays through: compatibility.md, builtins.tsv, engine-notes.md.

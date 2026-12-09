@@ -17,7 +17,7 @@ They read a game folder (the folder with the .pac files) and never write to it. 
 | `datcheck` | Every .dat and .spm parsed (a .dat System.dat does not name that is not a table is ignored), then System.dat by column. |
 | `dat <file.dat>` | One table, every row and column (System.dat: one value per line with its column number). |
 | `spm <file.spm> [anim]` | One sprite file: each animation (the ids System.dat and Button.dat use) with its name and steps, then each frame with its box and parts; with an id, that animation and its frames only. |
-| `support` | What the player itself checks when a game opens (`support_check.h`), as JSON: opcodes past the 60, builtins the scripts call that the VM has no case for (the cases are listed from `script_vm.cpp` at build time by `cmake/vm_cases.cmake`), @ codes the message parser does not know or does not do as the exe does (`@p` / `@t` / `@l` in the Majikoi generation), and tables that do not parse or whose columns differ from まじこい！'s; plus how many calls and codes were looked at. マジこい！: 224,900 calls, 69,194 codes, 0 issues, 0.6 s. |
+| `support` | What the player itself checks when a game opens (`support_check.h`), as JSON: opcodes past the 60, builtins the scripts call that the VM has no case for (the cases are listed from `script_vm.cpp` at build time by `cmake/vm_cases.cmake`), @ codes the message parser does not know (and a hook for ones it only approximates; none at present), and tables that do not parse or whose columns differ from まじこい！'s; plus how many calls and codes were looked at. マジこい！: 224,900 calls, 69,194 codes, 0 issues, 0.6 s. |
 | `opcheck [-a]` | Every script loaded; opcodes past the known 60; builtin ids without a name in `NEXAS_BUILTINS`, most used first (`-a`: every id with its name). |
 | `exeinfo` | The game .exe's build date and its switch statements with 40 cases or more: the largest is the builtin dispatcher, the 60-case one the VM. |
 | `calls <id hex> [n]` | The first n calls of one builtin with their arguments as pushed (numbers, "strings", ? for computed values) and what the script does with the result (`-> var`, `-> if`, `-> expression`). |
@@ -38,6 +38,10 @@ With `--sweep` it prints one line:
 `[sweep] file function result messages choices waits ms unhandled` (tab-separated); result is
 `ended`, `left <file>`, `out of waits` or `cannot start`.
 
+`NEXAS_STEPLOG=<folder>` (with a sweep): each nexas_run writes `<folder>\<n>.log` with every
+builtin it calls (`C id args`) and every return to the frame loop (`Y kind`): which builtins one
+script step runs together, on which layer or stand.
+
 ## nexas_api_test
 
 Smoke test of the C API as the frontend uses it: `nexas_api_test <game> <save folder> [max waits]`.
@@ -54,7 +58,7 @@ Every scene of `nexas_tools scenes` through `nexas_run --sweep`, in parallel. Wr
 `script_vm.cpp`: every builtin id the scripts call, how often, the first file, and whether the VM
 has a case for it. `-Folder <game> [-Out <file>]`.
 
-## tools\re (Python 3 + capstone)
+## tools\re (Python 3 + capstone; pefile and Ghidra 12 for the exe comparison)
 
 Reading the game's exe (32-bit PE): `python tools\re\<script>.py <exe> …`.
 
@@ -74,6 +78,26 @@ Reading the game's exe (32-bit PE): `python tools\re\<script>.py <exe> …`.
 | `imports.py <exe> [iat address…]` | the imported function at an IAT address (`call dword ptr [0x53e058]` → `lstrcmpiA`) |
 
 System.dat itself: `nexas_tools extract <game> System.dat <folder>`.
+
+### Comparing exes (Ghidra BSim)
+
+What another exe shares with the one already read (a new game of the same generation, or an
+older generation), so its functions can be named from マジこい！'s and only the changed ones read.
+
+| Script | Does |
+|---|---|
+| `bsim_export.ps1 -Project <file.gpr> -Out <folder>` | Ghidra headless (read-only) over every program of a project: `<folder>\<program>.jsonl` with each function's BSim feature hashes (the decompiler's p-code features, as Ghidra's BSim uses), size, blocks and callees (`ghidra\ExportBsimFeatures.java`). `-Exe <exe>[,<exe>…]` instead imports and analyses exes into `<folder>\project` first. Finds Ghidra from `-Ghidra`, `GHIDRA_INSTALL_DIR` or `D:\GhidraRV\ghidra_*`. |
+| `bsim_match.py <folder> <base> [--ref "ref code"] [--list <program> <file.tsv>]` | Each other program's functions against the base's: TF-IDF weighted features, cosine, "mutual" when each is the other's best; with `--ref`, the base's functions by `organized\` module and its library code set apart; `--list` writes every function with its best base match (to carry names over). |
+| `vtable_match.py <folder> <exe A> <exe B>` | Classes both exes have by RTTI name and how similar their virtuals are (each against the most similar of the same class: slots move when a base class grows), plus the classes only one has. |
+
+Measured 2026-12-09 against まじこい！ (VS 2008), from `nexasmaji.gpr`: Aozora (VS 2003) 156 of
+1,109 engine functions at ≥ 0.8 (14 %), Parfait (VC6) 109 of 894 (12 %), nearly all framework
+(surfaces, D3D / DIB draw, windows, wave streams, pack / zlib). Aozora has 104 of マジこい！'s 146
+classes by name, but inside them only the framework stays (≥ 0.7); the game and interface classes
+(CMessageWindow, CVisual, CButton, CSaveBar, CBackLog, CSE, the bars) score 0.2-0.35 and the VM,
+sprites, fades and menus were rewritten. マジこい！ only: CCounter, CActionObject, CRuleFade,
+CScriptObjectGroup …; Aozora only: CSprite, CScriptObjectSet, CFilterFade, CEventSheet … Parfait
+has no RTTI.
 
 ## tests\newgame.ps1
 

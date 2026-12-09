@@ -7,6 +7,7 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <tuple>
 #include <vector>
 
 namespace nexas {
@@ -176,6 +177,9 @@ struct StandState {
     // マジこい！ 0x123 into a StandPos.dat slot with column 2 set (0x44b920 / 0x422310): the
     // record is gone in the exe; the sprite glides there and is then deleted (0x479420).
     bool leaving = false;
+    // The slot 0x120 / 0x121 made the sprite in, this step (until the next frame): a 0x123 of the
+    // same step glides it from there (walk-ins from the off-screen slots).
+    int spawn_slot = -1;
 };
 
 // Per-slot stand offset from builtin 0x127 (the exe's table at 0x6286ac).
@@ -191,6 +195,12 @@ struct ImageLayer {
     std::string file;
     int x = 0, y = 0, frame = 0;
     int put_x = 0, put_y = 0; // record +0x98 / +0x9c: where 0x044 / 0x045 put it, then MoveLayer's target (0x44701a)
+    // Where 0x044 / 0x045 made the sprite (at 100 %, unturned); a view made later starts there, so a
+    // move / scale / turn the script gives in the same step glides from it. kNoShow: not shown so
+    // (a loaded save, older generations): the view starts at the current values.
+    static constexpr int kNoShow = -0x7fffffff;
+    int show_x = kNoShow, show_y = kNoShow;
+    int sprite_serial = 0; // changes when 0x044 / 0x045 make a new sprite (the slot was empty)
     double opacity = 1;
     int fade_ms = 0, move_ms = 0, easing = 0;
     // 0x064's easing: its time with 0x10000 accelerates, 0x20000 decelerates (sprite 0x478544
@@ -285,6 +295,7 @@ struct AudioRequest {
     int fade_ms = 0;
     int pitch = 100; // SE frequency %: the buffer's rate × pitch / 100 (CSE 0x420770)
     int voice_char = -1; // Voice: the message's Char.dat row (0x46c3b0, message +0x1c8)
+    bool if_idle = false; // SE: only when the channel plays nothing (Aozora 0x0bc, 0x41e790)
 };
 
 struct StandShake {
@@ -294,6 +305,9 @@ struct StandShake {
     bool exe_model = false;
     int frames = 0, flags = 0, amp = 0, period_frames = 1;
     bool queued = false; // argument 6: behind the sprite's queued actions (type 0x15)
+    // Aozora 0x09e / 0x09f / 0x0a0: the stand's per-frame motion table (CStand states 6 / 7 / 8,
+    // 0x42e3af / 0x42e3fc / 0x42e419): 6 jump, 7 nod, 8 sideways shake.
+    int aozora_motion = 0;
 };
 
 struct ScreenShake {
@@ -305,6 +319,11 @@ struct ScreenShake {
     // 0x57eed4), 0x2000 the message window's group 0x10 (0x57eed0 / 0x57eecc). Game::step_shake.
     bool exe_model = false;
     int frames = 0, amp = 0, period_frames = 1;
+    // Aozora 0x091 (CMain_0041dc70 → update 0x410af0): (time, amplitude, flags, wait); frames =
+    // time × 3 / 5 (0 = endless), the amplitude falling linearly to 0 over them; flags with 0x18
+    // added when neither bit is set: 1 random, 2 sideways, else up-down; 8 moves the world
+    // (background and stands), 0x10 the message window and its text. Game::step_aozora_shake.
+    bool aozora_model = false;
 };
 
 // A 3D turn of a stand (0x12e): degrees around the vertical (yaw) and horizontal (pitch) axes.
@@ -344,6 +363,7 @@ struct ScreenView {
     // the LCG, 0x4847d0 / 0x485bc0) are not drawn yet: マジこい！ never calls either builtin.
     std::vector<int> speed_line_args, radial_line_args;
     int radial_line_serial = 0; // each 0x108 call
+    int speed_line_serial = 0;  // each 0x107 call
     // 0x0b2: the background sprite's blit flag (0 until 0x0b2 makes it 0x10, colour × value;
     // a new background resets it, 0x4500e1) and its value 0-1 over its time and easing.
     int bg_blit = 0;
@@ -380,6 +400,9 @@ struct QueuedSpriteAction {
     Turn3d turn;
     int move_x = 0, move_y = 0; // Move: the stand's offset from its StandPos.dat place (0x127), a layer's place (0x04f)
     double a = 0, b = 0;        // Scale: x / y (0x053); Rotate: degrees (0x055); Turn: yaw / pitch (0x058)
+    // Not queued (layers): the sprite's queue is applied at once (0x475c50), then this starts now
+    // from where the sprite is; kept in order with the queued ones of the same step.
+    bool now = false;
     int shake_frames = 0, shake_flags = 0, shake_amp = 0, shake_period = 1; // Shake (0x131 / 0x05b)
 };
 
@@ -398,8 +421,12 @@ public:
     std::map<int, std::pair<double, int>> stand_rotations; // slot → (angle°, ms)
     std::vector<StandShake> stand_shakes;      // started since the last render
     std::vector<std::pair<int, int>> stand_swaps; // 0x123: slots whose sprites swapped since the last render
+    // 0x127 with time 0 and not queued since the last render, in order: (slot, x, y). The exe moves
+    // the sprite at once (0x476340 with 0 frames), so a 0x123 glide in the same step starts there.
+    std::vector<std::tuple<int, int, int>> stand_offset_snaps;
     std::map<int, std::pair<std::string, int>> looping_se; // channel → (name, volume): kept for saves
     std::map<int, Turn3d> stand_turns;         // slot → 3D turn (0x12e)
+    int next_sprite_serial = 0; // ImageLayer::sprite_serial
     std::vector<StandShake> layer_shakes;      // 0x05b, slot = image layer; started since the last render
     std::vector<QueuedSpriteAction> queued_actions; // queued=1 actions of 0x064/0x065/0x130/0x13a/0x13b
     std::map<int, ImageLayer> images;          // layer → image

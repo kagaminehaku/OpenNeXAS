@@ -287,6 +287,7 @@ private:
     struct LayerView {
         ImageLayer layer;
         SpriteShake sshake;
+        int motion = 0, motion_frame = 0; // Aozora stand motion table (StandShake::aozora_motion)
         Tween opacity, x, y, scale_x, scale_y, angle, yaw, pitch;
         Tween depth; // the depth counter (0x052 / 0x128); depth_set once it follows the layer
         bool depth_set = false;
@@ -446,6 +447,7 @@ private:
     void advance_wave(LayerView& view);
     void step_afterimages(int slot, LayerView& view);
     void drop_dead_layers();
+    void drop_dead_stands_();
     // The support check (support_check.h): run on another thread when a game opens, or its saved
     // result (support_check.json in the save folder) reused while the archives are unchanged.
     void start_support_check(const std::string& game_dir, const std::string& save_dir);
@@ -460,7 +462,12 @@ private:
     void drop_left_stands();
     void step_duck();
     int duck_bgm_ = 0, duck_se_ = 0; // frames of the voice duck counters (0..32)
-    void step_queue(LayerView& view, bool flush = false);
+    // force_first: start the first action now whatever runs (a non-queued action, 0x475c50 then
+    // the action from where the sprite is).
+    void step_queue(LayerView& view, bool flush = false, bool force_first = false);
+    // The step's actions on layers and stands, in script order (non-queued ones start at once).
+    void run_sprite_actions(SceneState& scene, bool before_views);
+    std::vector<char> action_done_; // per scene.queued_actions entry: already run this step
     static bool second_pass(int flags);
     bool save_bar_allowed() const;
     void draw_save_bar(DrawList& list);
@@ -544,6 +551,7 @@ private:
     std::vector<Ghost> ghosts_;
     // Layers removed by 0x04e with arg 1 while busy: drawn until their queue has run (0x479420).
     std::vector<std::pair<int, LayerView>> dying_layers_;
+    std::vector<std::pair<int, LayerView>> dying_stands_; // 0x126 with arg 1, by slot (0x44be50)
     std::optional<Engine::BackgroundDraw> background_;
     std::optional<Transition> transition_;
     int transition_serial_ = 0;
@@ -562,6 +570,13 @@ private:
         int from = 0, to = 0, total = 1, pos = 1;        // the amplitude counter +0x10c
         int world_x = 0, world_y = 0, win_x = 0, win_y = 0; // 0x57eed8 / d4, 0x57eed0 / cc
     } exe_shake_;
+    // Aozora's screen shake (CMain +0x58 amplitude, +0x5c / +0x60 frames, +0x64 flags; the phase
+    // 0xa889d0 is global). step_aozora_shake writes its offsets into exe_shake_'s world / window.
+    struct AozoraShake {
+        int amp = 0, total = 0, left = 0, flags = 0;
+    } ao_shake_;
+    int ao_shake_phase_ = 0;
+    void step_aozora_shake();
     uint32_t shake_rng_ = 1; // the LCG at 0x57a7e0 (shared by other objects in the exe)
     // A CCounter (0x41dea0 / 0x41e120): pos 0..total frames; mode 0 linear, 1 accelerating, 2
     // decelerating (n (n + 1) / 2 steps); value from + (to - from) × done / all, toward zero.
@@ -592,6 +607,21 @@ private:
         std::vector<RadialLine> lines;
     };
     RadialLines radial_;
+    // 0x107 speed lines (CSpeedLineManager 0x4860b0 / 0x486390 / 0x486a60, CSpeedLine 0x485bc0 /
+    // 0x485f60 / 0x486000): counters rate, angle, speed, length, thickness, alpha, R, G, B.
+    struct SpeedLine {
+        int x = 0, y = 0; // 1/256 px
+    };
+    struct SpeedLines {
+        bool active = false;
+        int serial = 0, acc = 0;
+        LineCounter c[9];
+        std::vector<SpeedLine> lines;
+    };
+    SpeedLines speed_;
+    void start_speed(const std::vector<int>& a);
+    void step_speed();
+    void draw_speed(DrawList& list);
     void start_radial(const std::vector<int>& a);
     void step_radial();
     void draw_radial(DrawList& list);

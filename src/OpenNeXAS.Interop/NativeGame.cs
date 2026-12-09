@@ -20,7 +20,7 @@ public struct DrawItem
 public static class DrawKinds
 {
     public const int Sprite = 0, Fill = 1, Text = 2, GroupBegin = 3, GroupEnd = 4, SpriteQuad = 5;
-    public const int FlagWorld = 1, FlagBold = 2, FlagNoOutline = 4, FlagGradient = 8;
+    public const int FlagWorld = 1, FlagBold = 2, FlagNoOutline = 4, FlagGradient = 8, FlagInkCentre = 16;
 }
 
 /// <summary>A frame's draw items and its UTF-8 string blob (valid until the next call into the game).</summary>
