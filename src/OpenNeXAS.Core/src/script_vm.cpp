@@ -2139,7 +2139,15 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         }
         return start_effect(Busy::Layer, id0, 2, ms, I(4) != 0, wait);
     }
-    case 0x038: break; // SetLayerScalePulse(id, ms, sx, sy)
+    case 0x038: // (id, time, x %, y %): CMain_0041ba30 → 0x429ae0, the scale bounces linearly
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            auto& l = it->second;
+            l.bounce_from_x = l.scale_x, l.bounce_from_y = l.scale_y;
+            l.bounce_to_x = ((I(2) << 8) / 100) / 256.0, l.bounce_to_y = ((I(3) << 8) / 100) / 256.0;
+            l.bounce_frames = I(1) * 3 / 5;
+            ++l.bounce_serial;
+        }
+        break;
     case 0x039: { // RotateLayer(id, ms, deg, wait)
         int id0 = I(0), ms = I(1) > 0 ? time_ms(I(1)) : 0;
         if (auto it = scene_.images.find(id0); it != scene_.images.end()) {
@@ -2215,7 +2223,14 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         break;
     // 0x03f (id, x div, y div, x mul, y mul → +0x19c..+0x1a8): a parallax against the screen
     // scroll (draw 0x4286c0), not drawn; 0x041 (+0x1c0 / +0x1c4) not read further.
-    case 0x03f: case 0x041: break;
+    case 0x03f: // (id, x div, y div, x mul, y mul): 0x41be40
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end())
+            it->second.par_div_x = I(1), it->second.par_div_y = I(2), it->second.par_mul_x = I(3), it->second.par_mul_y = I(4);
+        break;
+    case 0x041: // (id, across, down): 0x41bf00 → +0x1c0 / +0x1c4, the sprite tiled over the screen
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end())
+            it->second.tile_x = I(1) != 0, it->second.tile_y = I(2) != 0;
+        break;
     case 0x042: { // RegisterButton(id, enabled, hover, click, mode)
         int id0 = I(0);
         if (I(1) != 0) scene_.buttons.insert(id0);
@@ -2231,7 +2246,7 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     case 0x047: return wait_effects(Busy::Layer, I(0), 3, false, wait); // WaitLayerRotate (CMain_0041c0a0)
     case 0x048: return wait_effects(Busy::Layer, I(0), 4, false, wait); // WaitLayerEffect (CMain_0041c0d0)
     case 0x04a: return wait_effects(Busy::Layer, I(0), 6, false, wait);
-    case 0x04b: break; // SetLayerPause
+    case 0x04b: scene_.sprites_paused = I(0) != 0; break; // 0x41c130
     case 0x04c: {
         auto it = scene_.images.find(I(0));
         r_[0] = it != scene_.images.end() ? it->second.x : 0;
@@ -2367,11 +2382,12 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         scene_.screen.bg_value_ms = 0;
         scene_.images.erase(999);
         break;
-    case 0x065: { // BackgroundOverlay(file, ...)
+    case 0x065: { // (file, x, y): CMain_0041cda0 → CVisual 0x432030, part of the background picture
         if (!S(0).empty()) {
             ImageLayer layer;
             layer.file = S(0);
-            layer.flags = 0x40;
+            layer.x = layer.put_x = I(1), layer.y = layer.put_y = I(2);
+            layer.bg_overlay = true;
             scene_.images[999] = layer;
         } else {
             scene_.images.erase(999);
@@ -2442,6 +2458,7 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
             scene_.transition_cx = I(3);
             scene_.transition_cy = I(4);
         } else if (id >= 0x075 && id <= 0x07a) {
+            scene_.transition_angle = I(1); // CMain_00415e40 arg 2: CFade +0x78, 1/65536 turn
             scene_.transition_zoom_x = (I(2) << 8) / 100;
             scene_.transition_zoom_y = (I(3) << 8) / 100;
             scene_.transition_cx = I(4);

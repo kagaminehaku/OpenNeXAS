@@ -292,6 +292,7 @@ private:
         // Aozora 0x035 / 0x036 / 0x03a: the rates and what they have added (1/256 px, 1/65536 turn)
         Tween drift_x, drift_y, speed, direction, spin;
         double moved_x = 0, moved_y = 0, turned = 0;
+        int bounce_serial = 0, bounce_frame = 0; // Aozora 0x038: frames since it started
         Tween depth; // the depth counter (0x052 / 0x128); depth_set once it follows the layer
         bool depth_set = false;
         int64_t shake_start = -1;
@@ -368,6 +369,7 @@ private:
         int zoom_x = 256, zoom_y = 256, cx = 0, cy = 0; // CFade's zoom
         // Aozora's zooming CCrossFade (0x074 / 0x07b): the old picture's zoom and centre (the new one's are above)
         int zoom2_x = 256, zoom2_y = 256, cx2 = 0, cy2 = 0;
+        int angle = 0;     // Aozora CFade's turn (0x40f000), 1/65536 of a turn at its end
         int easing = 0;
         int rule_file = 0, rule_flags = 0; // CRuleFade: RuleNN.fil and flip x 1 / flip y 2 / invert 4
         bool closes = false;
@@ -389,6 +391,7 @@ private:
         int ms = 0, rule = 0, kind = 0, mode = 0, dir = 0, arg2 = 0, easing = 0;
         int zoom_x = 256, zoom_y = 256, cx = 0, cy = 0;
         int zoom2_x = 256, zoom2_y = 256, cx2 = 0, cy2 = 0;
+        int angle = 0;
         bool closes = false;
     };
     Picture take_picture();

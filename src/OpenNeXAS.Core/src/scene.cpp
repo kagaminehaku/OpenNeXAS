@@ -331,6 +331,7 @@ void SceneState::reset() {
     screen = ScreenView{};
     menus_enabled = true;
     cursor_hidden = false;
+    sprites_paused = false;
     save_char = -1; // 0x438430: [0x6323d8] = -1
     looping_se.clear(); // 0x62f438, inside the cleared block
     stand_swaps.clear();

@@ -1397,11 +1397,27 @@ The rest of the usage list (2026-12-10, every id the scripts call now read):
   0x01e, 0x060, 0x043, 0x04a, 0x04c / 0x04d, 0x098, 0x000, 0x0c2 / 0x0c6 / 0x0c9 / 0x0cb /
   0x0cc, 0x023 / 0x024, 0x002-0x009 (0x004 opens CEventInfo), 0x0a6, 0x029, 0x020, 0x017 / 0x018.
 
-Still open (1-5 calls each): the turn arguments of 0x075-0x07b; 0x03f (id, x div, y div, x mul,
-y mul: a parallax against the screen scroll, +0x19c..+0x1a8 in 0x4286c0); 0x038 (scale pulse,
-0x429ae0); 0x041 (+0x1c0 / +0x1c4); 0x04b (pause flag +0x1dc on every sprite); 0x061 / 0x062
-(help chip, 0x41a580 / 0x419fb0); 0x065 (background overlays at a place, up to 16, CVisual
-0x432030; the player shows one at 0, 0); 0x092's frequency / speed.
+The last open ids (2026-12-10):
+
+- 0x03f (id, x div, y div, x mul, y mul): with an x divisor the sprite's x is base + x mul ×
+  scroll x / x div and its y ignores the screen scroll; else with a y divisor the same down y
+  (draw 0x4286c0; +0xf0 / +0x104 always equal the scroll +0xe0 / +0xf4, 0x410af0).
+- 0x038 (id, time, x %, y %): the scale goes linearly from what it was to the new value over
+  time × 3 / 5 frames and back, for ever (0x429ae0, update +0xec..+0x100).
+- 0x041 (id, across, down): the sprite tiled over the screen (draw 0x4286c0 +0x1c0 / +0x1c4,
+  Majikoi 0x06b's tiling).
+- 0x04b (on): every sprite's and emitter's frame stops (+0x1dc / +0x1c4, 0x41c130); the player
+  holds animation, drift / speed / spin, bounce and the emitters (its tweens go on).
+- 0x065 (file, x, y): the overlay is part of the background picture (CVisual 0x432030), drawn
+  under every sprite at (x, y) (was drawn over the stands).
+- 0x075-0x07a turn: CFade's +0x78 in 1/65536 of a turn, × (256 - counter) >> 8 opening and
+  × counter closing, about the centre, screen cleared to black (0x40f000); used once (0x076
+  (20, 4000, …) in 凛奈09.bin).
+- 0x092 matches: its rows are stretched over -dx - a … W - dx + a as Majikoi 0x0f6.
+
+Not done: 0x061 / 0x062 (CHelpChip 0x481f9c, init 0x40acf0: an event panel composed of the
+event table's title, text and character names, only System.bin #0's 3 calls); 0x07b's turns
+(no script calls it).
 
 Found, not changed: Aozora 0x02d / 0x02e are a backlog flag (unused); 0x030 / 0x02f (like マジこい！'s
 0x044 / 0x045) rewrite the record but make a sprite only for an empty slot, so a script showing on a

@@ -1119,6 +1119,8 @@ void Game::present() {
         s.cy = scene.transition_cy;
         s.zoom2_x = scene.transition_zoom2_x, s.zoom2_y = scene.transition_zoom2_y;
         s.cx2 = scene.transition_cx2, s.cy2 = scene.transition_cy2;
+        s.angle = scene.transition_angle;
+        scene.transition_angle = 0;
         scene.transition_zoom2_x = scene.transition_zoom2_y = 256;
         s.easing = scene.transition_easing;
         s.closes = scene.transition_closes;
@@ -1653,6 +1655,7 @@ void Game::begin_transition(const TransitionStart& s, Picture old) {
     t.cx = s.cx;
     t.cy = s.cy;
     t.zoom2_x = s.zoom2_x, t.zoom2_y = s.zoom2_y, t.cx2 = s.cx2, t.cy2 = s.cy2;
+    t.angle = s.angle;
     t.easing = s.easing;
     t.closes = s.closes;
     if (s.kind == SceneState::TransitionRule) {
@@ -1782,7 +1785,11 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
         int cx = transition_ ? transition_->cx : 0, cy = transition_ ? transition_->cy : 0;
         int sx = mode <= 1 ? zx + (256 - zx) * cut / 256 : 256 + (zx - 256) * cut / 256;
         int sy = mode <= 1 ? zy + (256 - zy) * cut / 256 : 256 + (zy - 256) * cut / 256;
-        bool zoomed = zx != 256 || zy != 256;
+        // Aozora's CFade turns too (0x40f000): angle × (256 - counter) >> 8 opening, × counter
+        // closing, in 1/65536 of a turn about the centre, the screen cleared to black first.
+        int turn = transition_ ? (transition_->angle * (mode <= 1 ? 256 - cut : cut)) / 256 : 0;
+        double tc = std::cos(-turn * 6.28318 / 65536.0), ts = std::sin(-turn * 6.28318 / 65536.0);
+        bool zoomed = zx != 256 || zy != 256 || turn != 0;
         int left = cx - ((cx * sx) >> 8), right = cx + (((w - cx) * sx) >> 8);
         int top = cy - ((cy * sy) >> 8), bottom = cy + (((h - cy) * sy) >> 8);
         int dw = std::max(1, right - left), dh = std::max(1, bottom - top);
@@ -1791,6 +1798,10 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
         int sx0 = (x0 - left) * w / dw, sy0 = (y0 - top) * h / dh;
         for (int i = 0; i < n; ++i) {
             int x = i % w, y = i / w;
+            if (turn != 0) {
+                double rx = cx + (x - cx) * tc - (y - cy) * ts, ry = cy + (x - cx) * ts + (y - cy) * tc;
+                x = static_cast<int>(std::floor(rx)), y = static_cast<int>(std::floor(ry));
+            }
             int px = x, py = y;
             if (zoomed) {
                 if (x < left || x >= right || y < top || y >= bottom) { put(i, 0, 0, 0); continue; }
@@ -2865,7 +2876,10 @@ void Game::step(int dt_ms) {
     if (shake_frame_ < 0) shake_frame_ = now_ * 60 / 1000;
     for (int64_t frame = now_ * 60 / 1000; shake_frame_ < frame; ++shake_frame_) {
         step_shake();
-        if (profile().generation == Generation::Aozora) step_aozora_shake(), step_particles();
+        if (profile().generation == Generation::Aozora) {
+            step_aozora_shake();
+            if (!engine_.scene().sprites_paused) step_particles();
+        }
         step_hold();
         for (auto& [id, v] : stand_views_) {
             step_sprite_shake(v.sshake);
@@ -2892,11 +2906,17 @@ void Game::step(int dt_ms) {
             }
         step_duck();
         for (auto& [row, b] : bar_exe_buttons_) b.step();
-        for (auto& [id, v] : layer_views_) ++v.anim_ticks;
-        for (auto& [id, v] : dying_layers_) ++v.anim_ticks;
+        bool paused = engine_.is_open() && engine_.scene().sprites_paused; // Aozora 0x04b
+        if (!paused) {
+            for (auto& [id, v] : layer_views_) ++v.anim_ticks;
+            for (auto& [id, v] : dying_layers_) ++v.anim_ticks;
+        }
         // Aozora sprites add their drift, speed and spin every frame (0x42a090).
         for (auto* views : {&layer_views_})
             for (auto& [id, v] : *views) {
+                if (paused) break;
+                if (v.bounce_serial != v.layer.bounce_serial) v.bounce_serial = v.layer.bounce_serial, v.bounce_frame = 0;
+                ++v.bounce_frame;
                 double dx = v.drift_x.at(now_), dy = v.drift_y.at(now_), sp = v.speed.at(now_);
                 if (sp != 0) {
                     double a = v.direction.at(now_) * 6.28318 / 65536.0;
@@ -5043,7 +5063,8 @@ void Game::draw_world(DrawList& list) {
         if (!second_pass(dying_layers_[i].second.layer.sort_flags()))
             order.push_back({layer_z(dying_layers_[i].first, dying_layers_[i].second.layer.sort_flags()), 3, static_cast<int>(i)});
     for (const auto& [id, v] : layer_views_)
-        if (!second_pass(v.layer.sort_flags())) order.push_back({layer_z(id, v.layer.sort_flags()), 2, id});
+        if (!second_pass(v.layer.sort_flags()))
+            order.push_back({v.layer.bg_overlay ? INT64_MIN / 2 : layer_z(id, v.layer.sort_flags()), 2, id});
     if (engine_.is_open())
         for (const auto& [id, set] : engine_.scene().particle_sets) { // their sprites carry the set's id
             int fl = set.flags | ((set.flags & 0x10) ? 0x40 : 0);
@@ -5083,6 +5104,21 @@ void Game::draw_world(DrawList& list) {
             bool breathing = v.layer.scale_pulse_x.period_ms > 0; // 0x054
             double zx = v.scale_x.at(now_) * (breathing ? v.layer.scale_pulse_x.at(now_ - v.scale_pulse_start) : 1);
             double zy = v.scale_y.at(now_) * (breathing ? v.layer.scale_pulse_y.at(now_ - v.scale_pulse_start) : 1);
+            // Aozora 0x038: the scale bounces linearly between its two values (update 0x42a090 +0xec).
+            if (int n = v.layer.bounce_frames; n > 0) {
+                int half = v.bounce_frame / n, k = v.bounce_frame % n;
+                double fx = half % 2 ? v.layer.bounce_to_x : v.layer.bounce_from_x, tx = half % 2 ? v.layer.bounce_from_x : v.layer.bounce_to_x;
+                double fy = half % 2 ? v.layer.bounce_to_y : v.layer.bounce_from_y, ty = half % 2 ? v.layer.bounce_from_y : v.layer.bounce_to_y;
+                zx = fx + (tx - fx) * k / n, zy = fy + (ty - fy) * k / n;
+            }
+            // Aozora 0x03f: the parallax replaces the screen scroll (which draw_world adds to every
+            // world item afterwards as view_.dx / dy = -scroll) on both axes.
+            if (v.layer.par_div_x != 0 || v.layer.par_div_y != 0) {
+                int scx = static_cast<int>(-view_.dx.at(now_)), scy = static_cast<int>(-view_.dy.at(now_));
+                sx += scx, sy += scy;
+                if (v.layer.par_div_x != 0) sx += v.layer.par_mul_x * scx / v.layer.par_div_x;
+                else sy += v.layer.par_mul_y * scy / v.layer.par_div_y;
+            }
             draw_layer(list, animated(v), v.x.at(now_) + sx + v.moved_x / 256, v.y.at(now_) + sy + v.moved_y / 256, opacity,
                        v.angle.at(now_) + v.turned * 360.0 / 65536.0, zx, zy, false, true, &v, v.yaw.at(now_), v.pitch.at(now_));
         }

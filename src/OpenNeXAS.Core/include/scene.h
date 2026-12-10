@@ -228,6 +228,16 @@ struct ImageLayer {
     int drift_x = 0, drift_y = 0, drift_ms = 0;
     int speed = 0, direction = 0, speed_ms = 0;
     int spin_rate = 0, spin_ms = 0;
+    // Aozora 0x03f (+0x19c..+0x1a8, draw 0x4286c0): a parallax against the screen scroll — with
+    //   an x divisor the sprite's x is base + x mul × scroll x / x div and y ignores the scroll;
+    //   else with a y divisor the same down y, x ignoring the scroll.
+    int par_div_x = 0, par_div_y = 0, par_mul_x = 0, par_mul_y = 0;
+    // Aozora 0x038 (0x429ae0, update +0xec..+0x100): the scale goes linearly from what it was to
+    //   the new one over `bounce_frames` and back, for ever.
+    int bounce_frames = 0, bounce_serial = 0;
+    double bounce_from_x = 1, bounce_from_y = 1, bounce_to_x = 1, bounce_to_y = 1;
+    // Aozora 0x065 (CVisual 0x432030): drawn into the background picture, under every sprite.
+    bool bg_overlay = false;
     // 0x069: +0x65a, the sprite's update leaves its counters +0x2cc / +0x2e8 alone (0x4730xx).
     bool hold_counters = false;
     // 0x06a (0x448d80): +0x154 flip bits, 0x10000000 across (arg 1), 0x20000000 up-down (arg 2).
@@ -511,6 +521,7 @@ public:
     // CFade's zoom (0x0c3 / 0x0c4): size in 1/256 (sx% × 256 / 100, ctor 0x495840) and centre.
     int transition_zoom_x = 256, transition_zoom_y = 256, transition_cx = 0, transition_cy = 0;
     int transition_zoom2_x = 256, transition_zoom2_y = 256, transition_cx2 = 400, transition_cy2 = 300; // Aozora 0x074 / 0x07b
+    int transition_angle = 0; // Aozora 0x075-0x07a: CFade's turn, 1/65536 of a turn (+0x78)
     bool transition_closes = false;
     std::optional<ScreenShake> screen_shake;
     // 0x433810 keeps the last 0x0f5's flags, endless amplitude (0 unless its time was 0) and period
@@ -519,6 +530,9 @@ public:
     ScreenView screen;
     bool menus_enabled = true;   // 0x013 / 0x014: right-click menu, bars and shortcut keys
     bool cursor_hidden = false;  // 0x012 / 0x011
+    // Aozora 0x04b (0x41c130): every sprite's +0x1dc and every emitter's +0x1c4 — their frame
+    // stops (0x42a090 / 0x42abf0 return at once).
+    bool sprites_paused = false;
     bool all_text_read = false;  // 0x02b / 0x02a: every line counts as read (skip goes through)
     bool stop_auto = false, stop_skip = false; // 0x023 / 0x025, for the UI to act on and reset
     std::string movie_file;      // 0x00e: Movie folder file, while WaitKind::Movie
