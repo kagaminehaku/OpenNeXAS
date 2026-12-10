@@ -363,6 +363,8 @@ private:
         int dir = 0;         // scroll direction 1-8; CWaveFade amplitude argument
         int arg2 = 0;        // CWaveFade frequency argument
         int zoom_x = 256, zoom_y = 256, cx = 0, cy = 0; // CFade's zoom
+        // Aozora's zooming CCrossFade (0x074 / 0x07b): the old picture's zoom and centre (the new one's are above)
+        int zoom2_x = 256, zoom2_y = 256, cx2 = 0, cy2 = 0;
         int easing = 0;
         int rule_file = 0, rule_flags = 0; // CRuleFade: RuleNN.fil and flip x 1 / flip y 2 / invert 4
         bool closes = false;
@@ -383,6 +385,7 @@ private:
     struct TransitionStart {
         int ms = 0, rule = 0, kind = 0, mode = 0, dir = 0, arg2 = 0, easing = 0;
         int zoom_x = 256, zoom_y = 256, cx = 0, cy = 0;
+        int zoom2_x = 256, zoom2_y = 256, cx2 = 0, cy2 = 0;
         bool closes = false;
     };
     Picture take_picture();
@@ -577,6 +580,29 @@ private:
     } ao_shake_;
     int ao_shake_phase_ = 0;
     void step_aozora_shake();
+    // Aozora CScriptObjectSet emitters (SceneState::particle_sets) and their sprites: position
+    // in 1/256 px, speed / direction (CScriptObject +0x34 / +0x30, 0x4298c0), angle and spin in
+    // 1/65536 turn (+0x118 / +0x12c), opacity 0-256 with its fade (+0x44, 0x429de0).
+    struct Particle {
+        int x = 0, y = 0, speed = 0, dir = 0, angle = 0, spin = 0;
+        int scale_x = 256, scale_y = 256;
+        int op = 0, op_from = 0, op_to = 0, op_frames = 0, op_pos = 0, blit = 0;
+        int anim = 0, ticks = 0;
+    };
+    struct Emitter {
+        int serial = 0, countdown = -1;
+        int interval_serial = 0, vel_serial = 0, spin_serial = 0, fade_serial = 0;
+        int vel_pos = 0, vel_total = 0, vel_from[4] = {}, vel_cur[4] = {};
+        int spin_pos = 0, spin_total = 0, spin_from[2] = {}, spin_cur[2] = {};
+        int blit = 0, value = 0;
+        std::vector<Particle> parts;
+    };
+    std::map<int, Emitter> emitters_;
+    uint32_t particle_rng_ = 1; // CRT rand() (the exe's 0x44ffb7)
+    int particle_rand(int lo, int hi);
+    void step_particles();
+    bool step_emitter(const SceneState::ParticleSet& set, Emitter& e); // false: a sprite left the set's rectangle
+    void draw_particles(DrawList& list, int id);
     uint32_t shake_rng_ = 1; // the LCG at 0x57a7e0 (shared by other objects in the exe)
     // A CCounter (0x41dea0 / 0x41e120): pos 0..total frames; mode 0 linear, 1 accelerating, 2
     // decelerating (n (n + 1) / 2 steps); value from + (to - from) × done / all, toward zero.

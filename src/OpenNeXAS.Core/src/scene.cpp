@@ -362,6 +362,7 @@ void SceneState::reset() {
     info_message.clear();
     info_message_color = 0;
     object_groups.clear();
+    particle_sets.clear();
     parfait_effects.clear();
 }
 

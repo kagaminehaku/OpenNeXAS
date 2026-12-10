@@ -22,11 +22,13 @@ enum class DrawKind : int32_t {
     SpriteQuad = 5,   // as Sprite, drawn onto the quad's four corners (a 3D turn in perspective)
 };
 
-// A sprite's aux: how the exe's Direct3D draw (0x5177c0) puts it on the screen, with v = opacity:
-//   0x80 (and 0): alpha v (the frontend keeps the picture's own alpha too)
-//   1: exe blit 0 (0x51782e): opaque copy (blending off)
-//   0x10: opaque, colour × v (texture × diffuse v, blending off)
-//   0x20: opaque, then a white quad at alpha v over it
+// A sprite's aux: how the exe's Direct3D draw puts it on the screen, with v = opacity. Sprites go
+// through 0x517230, which keeps the picture's own alpha in every mode (ALPHAARG1 = TEXTURE):
+//   0x80 (and 0): alpha = picture alpha × v
+//   1: exe blit 0: the picture at full strength, its own alpha kept, v ignored (0x517298; on
+//      0x5177c0, for pictures without alpha, a copy with blending off, 0x51782e)
+//   0x10: colour × v, picture alpha kept
+//   0x20: whitened by v (pixel shader 0x632d10), picture alpha kept
 //   0x100: added: dst + src × v (SRCALPHA, ONE)
 //   0x200: subtracted: max(0, dst - src × v) (0x517b2f: invert, add, invert)
 //   0x100000: 0x80, then 0x100, both at v

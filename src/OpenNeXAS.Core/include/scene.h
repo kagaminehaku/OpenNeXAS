@@ -263,6 +263,9 @@ struct ImageLayer {
     std::string patch_file; // Aozora: keyed BMP expression patch on a stand
     int patch_x = 0, patch_y = 0;
     int fill_w = 0, fill_h = 0; // Aozora 0x031: solid rectangle layer
+    // Aozora .ani sprites run their animation (CScriptObject +0x3c ticks, wrapping at the
+    // animation's length, 0x42a090): the frames since it was shown; -1 = its first frame.
+    int ani_ticks = -1;
     uint32_t fill_color = 0;
 
     bool is_spm() const;
@@ -296,6 +299,10 @@ struct AudioRequest {
     int pitch = 100; // SE frequency %: the buffer's rate × pitch / 100 (CSE 0x420770)
     int voice_char = -1; // Voice: the message's Char.dat row (0x46c3b0, message +0x1c8)
     bool if_idle = false; // SE: only when the channel plays nothing (Aozora 0x0bc, 0x41e790)
+    bool auto_only = false; // SE stop -1: only the sounds without a channel (Parfait 0x065)
+    // Bgm / Bgm2: play the current track again from the start (Parfait 0x070 / 0x071: CWave +0x14
+    // 0x430000 stops it and plays from position 0); nothing when no track is set.
+    bool restart = false;
 };
 
 struct StandShake {
@@ -440,6 +447,9 @@ public:
     int menu_arg = -1;
     // 0x2c asked for an autosave at this point (0x4540f0); the player writes it and clears this.
     bool autosave = false;
+    // Parfait: a day effect (0x019) outside System.bin sets CMain +0xcc; the first message after
+    // it (state 4) autosaves while playing (0x41a2b0, 0x41e9d0).
+    bool autosave_at_message = false;
     std::string speaker;
     int speaker_char = -1;    // 0x159 arg 0: Char.dat row whose FontColor the message is drawn in
     int save_char = -1;       // 0x016 ([0x6323d8]): the character whose FontColor colours the save comment
@@ -463,7 +473,8 @@ public:
     int choice_default = 0; // RunChoice arg 1: the slot the keys start from ([0x632458] → +0x1cc)
     // The backlog's lines, newest last. The exe keeps [0x632878] of them (200, set at 0x4084ce) and
     // drops the oldest when a line is added past that (0x43b58a).
-    static constexpr size_t HistoryLimit = 200;
+    // Parfait keeps 64 (0x41b050: `while (0x40 < count)` frees the oldest; saves hold 64).
+    static inline size_t HistoryLimit = 200; // set per game by Engine::open
     std::vector<HistoryEntry> history;
     void add_history(HistoryEntry entry) {
         history.push_back(std::move(entry));
@@ -489,6 +500,7 @@ public:
     int transition_kind = 0, transition_mode = 0, transition_dir = 0, transition_arg2 = 0, transition_easing = 0;
     // CFade's zoom (0x0c3 / 0x0c4): size in 1/256 (sx% × 256 / 100, ctor 0x495840) and centre.
     int transition_zoom_x = 256, transition_zoom_y = 256, transition_cx = 0, transition_cy = 0;
+    int transition_zoom2_x = 256, transition_zoom2_y = 256, transition_cx2 = 400, transition_cy2 = 300; // Aozora 0x074 / 0x07b
     bool transition_closes = false;
     std::optional<ScreenShake> screen_shake;
     // 0x433810 keeps the last 0x0f5's flags, endless amplitude (0 unless its time was 0) and period
@@ -505,6 +517,7 @@ public:
     // 0x57ee49: the screen is covered (a closing transition ended) until an opening one starts with
     // a background; drawn as the curtain and keeps stands still (0x454c70).
     bool screen_covered = false;
+    bool cursor_autohide = false; // Parfait 0x008 / 0x009: the cursor's +0x5c (not drawn yet)
     uint32_t curtain_color = 0;  // its colour, 0xRRGGBB (exe 0x632160: black, or white for 0x0bd, 0x0c4 …)
     // Skip and Ctrl do not fast-forward while either is set (exe 0x4272ef): 0x029 / 0x028
     // (0x6311ba), and a skip jump 0x027 / 0x026 (0x6311b9).
@@ -518,6 +531,29 @@ public:
     int info_message_color = 0;      // 0 = green/cyan, non-zero = amber/red
     int info_message_serial = 0;     // bumped whenever a new CInfoMessage is triggered
     std::map<int, std::vector<int>> object_groups; // 0x090 / 0x091: CScriptObjectGroup -> layer ids
+
+    // Aozora CScriptObjectSet (0x04e makes, 0x04f removes; vtable 0x4821dc, init 0x42a6b0,
+    // update 0x42abf0): an emitter of CScriptObject sprites of one .ani (rain, sea light).
+    // Ranges are picked with rand() for each sprite; Game::step_particles runs them.
+    struct ParticleSet {
+        std::string file;              // the .ani
+        int anim_min = 0, anim_max = 0, flags = 0;
+        int interval_min = -1, interval_max = -1; // 0x050: frames between sprites
+        int interval_serial = 0;
+        int alive[4] = {-100 * 256, -100 * 256, (800 + 100) * 256, (600 + 100) * 256}; // 0x051, 1/256 px
+        int spawn[4] = {0, 0, 800, 600};      // 0x052: x0, y0, x1, y1
+        int vel_frames = 0, vel_to[4] = {};   // 0x05b: speed min / max, direction min / max (degrees)
+        int vel_serial = 0;
+        int scale[4] = {0x100, 0x100, 0x100, 0x100}; // 0x05a: % x min / max, y min / max (y < 0: as x)
+        int rot_min = 0, rot_max = 0;         // 0x053: degrees
+        int spin_frames = 0, spin_to[2] = {}; // 0x05c: 1/65536 turn a frame, min / max
+        int spin_serial = 0;
+        int blit = 0, value = 0;              // 0x05d: blit flag and value × 256 / 100
+        int fade_frames = 0, fade_serial = 0;
+        int serial = 0;                       // a new set (0x04e on an empty slot)
+    };
+    std::map<int, ParticleSet> particle_sets;
+    int particle_serial = 0;
 
     // Parfait (2005) 0x01c / 0x01d effect objects (Staff.ani, Cast.ani, StaffTitle.ani, StaffGiga.ani,
     // Ending10.ani, Visual/Stand overlays).

@@ -442,7 +442,7 @@ class SaveScreen : public HitScreen {
 public:
     SaveScreen(Game& game, bool save)
         : HitScreen(game), save_(save), opened_frame_(game.now() * 60 / 1000),
-          bar_(game, &(g_save_scroll = std::clamp(game.settings().save_scroll, 0, Rows - Shown)), Rows, Shown, 1) {
+          bar_(game, &(g_save_scroll = std::clamp(game.settings().save_scroll, 0, rows_of(game) - Shown)), rows_of(game), Shown, 1) {
         newest_ = newest_slot();
         for (int k = 0; k < 8; ++k) tabs_[k] = ExeButton::of(game_.button_def(36 + k));
         new_fade_.start();
@@ -700,7 +700,9 @@ private:
 
     // 99 slots, then 20 autosaves: the scroll bar is made for 119 rows, 10 shown (0x4396a5); a
     // row of 100 or more is drawn as an autosave (0x460ed5).
-    static constexpr int Shown = 10, Rows = 119, FirstAuto = 100;
+    static constexpr int Shown = 10, FirstAuto = 100;
+    // 99 slots + 20 autosaves; Parfait 99 + 10 (0x41e320: 0x6d rows).
+    static int rows_of(Game& g) { return g.profile().generation == Generation::Parfait ? 109 : 119; }
     static int BarFrames() { return menu_frames(8, 16); }
     static int GlowFrames() { return menu_frames(8, 16); } // +0xd5a8 (0x46053c)
     static constexpr int PulseFrames = 64;               // +0xd5c4: mode 4, 64 frames (0x460556)
@@ -818,7 +820,7 @@ private:
     int newest_slot() {
         int best = -1;
         std::string best_time;
-        for (int row = 0; row < Rows; ++row) {
+        for (int row = 0; row < rows_of(game_); ++row) {
             Json info = game_.engine().save_info(slot_of(row));
             if (info.is_null()) continue;
             std::string t = info["Time"].as_string();

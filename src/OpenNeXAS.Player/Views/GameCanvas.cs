@@ -182,11 +182,11 @@ public sealed class GameCanvas : Control
         // aux = the exe's blit flag (draw.h): how the picture meets the screen at opacity v.
         switch (item.Aux)
         {
-            case 1: // exe blit 0 (0x51782e): opaque copy (blending off)
+            case 1: // exe blit 0 (0x517298): the picture at full strength, its own alpha kept, v ignored
                 ctx.DrawImage(bitmap, src, dest);
                 return;
-            case 0x10: // opaque, colour × v
-            case 0x20: // opaque, then white at v
+            case 0x10: // colour × v, the picture's alpha kept (0x51737c)
+            case 0x20: // whitened by v, the picture's alpha kept (pixel shader 0x632d10)
                 DrawFadeTint(ctx, EnsureWriteable(item.Texture, bitmap), src, dest, item.Aux == 0x20, v);
                 return;
             case 0x100: // added at v

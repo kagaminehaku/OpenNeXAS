@@ -2221,15 +2221,81 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     }
 
     // --- Particle & preload / CBufferObject slots (0x04e..0x05d) ---
-    case 0x04e: case 0x04f: case 0x050: case 0x051: case 0x052: case 0x053:
-    case 0x054: case 0x055: case 0x056: case 0x057: case 0x058: case 0x059: case 0x05a:
+    // CScriptObjectSet, the sprite emitter (records 0xa65c78 + 0xa0 × id): 0x04e (id, ani, anim
+    // min, anim max, flags) makes one only for an empty slot (0x41f6c0); 0x04f (id, -1 all)
+    // removes it with its sprites (0x41c1c0); 0x050 (id, min, max) frames between sprites
+    // (0x42a8a0, the countdown picked at once); 0x051 the rectangle sprites live in (<< 8,
+    // 0x42a8e0); 0x052 the one they start in (0x42a920); 0x053 (id, min, max) start angle
+    // (0x42aa50); 0x05a (id, x min, x max, y min, y max) % scale (0x42aa20); 0x05b (id, time,
+    // speed min, max, direction min, max, wait) and 0x05c (id, time, spin min, max, wait) move
+    // to their new ranges over time × 3 / 5 frames (0x42a950 / 0x42aa70); 0x05d (id, time, mode,
+    // value, wait) fades the set (0x42b130). Waits are state 0x10000000 (+0x4c 1 / 6).
+    case 0x04e: {
+        auto [it, made] = scene_.particle_sets.try_emplace(I(0));
+        auto& p = it->second;
+        p.file = S(1);
+        p.anim_min = I(2), p.anim_max = I(3), p.flags = I(4);
+        if (made) p.serial = ++scene_.particle_serial;
         break;
-    case 0x05b:
-        if (I(6) != 0 && I(1) > 0) { wait = {WaitKind::Time, time_ms(I(1))}; return true; }
+    }
+    case 0x04f:
+        if (I(0) < 0) scene_.particle_sets.clear();
+        else scene_.particle_sets.erase(I(0));
         break;
-    case 0x05c:
-    case 0x05d:
-        if (I(4) != 0 && I(1) > 0) { wait = {WaitKind::Time, time_ms(I(1))}; return true; }
+    case 0x050:
+        if (auto it = scene_.particle_sets.find(I(0)); it != scene_.particle_sets.end()) {
+            it->second.interval_min = I(1), it->second.interval_max = I(2);
+            ++it->second.interval_serial;
+        }
+        break;
+    case 0x051:
+        if (auto it = scene_.particle_sets.find(I(0)); it != scene_.particle_sets.end())
+            for (int k = 0; k < 4; ++k) it->second.alive[k] = I(1 + k) << 8;
+        break;
+    case 0x052:
+        if (auto it = scene_.particle_sets.find(I(0)); it != scene_.particle_sets.end())
+            for (int k = 0; k < 4; ++k) it->second.spawn[k] = I(1 + k);
+        break;
+    case 0x053:
+        if (auto it = scene_.particle_sets.find(I(0)); it != scene_.particle_sets.end())
+            it->second.rot_min = I(1), it->second.rot_max = I(2);
+        break;
+    case 0x05a:
+        if (auto it = scene_.particle_sets.find(I(0)); it != scene_.particle_sets.end())
+            for (int k = 0; k < 4; ++k) it->second.scale[k] = I(1 + k);
+        break;
+    case 0x05b: {
+        auto it = scene_.particle_sets.find(I(0));
+        if (it == scene_.particle_sets.end()) break;
+        it->second.vel_frames = I(1) * 3 / 5;
+        for (int k = 0; k < 4; ++k) it->second.vel_to[k] = I(2 + k);
+        ++it->second.vel_serial;
+        int ms = it->second.vel_frames * 1000 / 60;
+        if (I(6) != 0 && ms > 0) { wait = {WaitKind::Time, ms}; return true; }
+        break;
+    }
+    case 0x05c: {
+        auto it = scene_.particle_sets.find(I(0));
+        if (it == scene_.particle_sets.end()) break;
+        it->second.spin_frames = I(1) * 3 / 5;
+        it->second.spin_to[0] = I(2), it->second.spin_to[1] = I(3);
+        ++it->second.spin_serial;
+        int ms = it->second.spin_frames * 1000 / 60;
+        if (I(4) != 0 && ms > 0) { wait = {WaitKind::Time, ms}; return true; }
+        break;
+    }
+    case 0x05d: {
+        auto it = scene_.particle_sets.find(I(0));
+        if (it == scene_.particle_sets.end()) break;
+        it->second.blit = aozora_fade_blit(I(2));
+        it->second.value = (I(3) << 8) / 100;
+        it->second.fade_frames = I(1) * 3 / 5;
+        ++it->second.fade_serial;
+        int ms = it->second.fade_frames * 1000 / 60;
+        if (I(4) != 0 && ms > 0) { wait = {WaitKind::Time, ms}; return true; }
+        break;
+    }
+    case 0x054: case 0x055: case 0x056: case 0x057: case 0x058: case 0x059:
         break;
 
     // --- Choices & WaitButton (0x05e..0x062) ---
@@ -2357,16 +2423,21 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
             scene_.transition_zoom_y = (I(3) << 8) / 100;
             scene_.transition_cx = I(4);
             scene_.transition_cy = I(5);
-        } else if (id == 0x074) {
-            scene_.transition_zoom_x = (I(5) << 8) / 100;
-            scene_.transition_zoom_y = (I(6) << 8) / 100;
-            scene_.transition_cx = I(7);
-            scene_.transition_cy = I(8);
-        } else if (id == 0x07b) {
-            scene_.transition_zoom_x = (I(6) << 8) / 100;
-            scene_.transition_zoom_y = (I(7) << 8) / 100;
-            scene_.transition_cx = I(8);
-            scene_.transition_cy = I(9);
+        } else if (id == 0x074 || id == 0x07b) {
+            // CMain_004166e0 (time, turn 1, zoom 1 x / y, centre 1, turn 2, zoom 2 x / y, centre 2):
+            // 0x074 passes (time, 0, a1..a4, 0, a5..a8), 0x07b all eleven. The new picture zooms
+            // from set 1 to 100 %, the old one from 100 % to set 2 (CCrossFade 0x409d50); the
+            // turns are not drawn. Scripts: mostly (50, 150, 150, 400, 300, 100, 100, 400, 300, 1).
+            int b = id == 0x074 ? 1 : 2;
+            scene_.transition_zoom_x = (I(b) << 8) / 100;
+            scene_.transition_zoom_y = (I(b + 1) << 8) / 100;
+            scene_.transition_cx = I(b + 2);
+            scene_.transition_cy = I(b + 3);
+            int b2 = id == 0x074 ? 5 : 7;
+            scene_.transition_zoom2_x = (I(b2) << 8) / 100;
+            scene_.transition_zoom2_y = (I(b2 + 1) << 8) / 100;
+            scene_.transition_cx2 = I(b2 + 2);
+            scene_.transition_cy2 = I(b2 + 3);
         }
         return start_effect(Busy::Screen, 0, 0, ms, I(no_wait_idx) == 0, wait);
     }
@@ -2401,8 +2472,17 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         scene_.screen.zoom_easing = fade_easing(I(0));
         return start_effect(Busy::Zoom, 0, 0, ms, I(5) != 0, wait);
     }
-    case 0x094: // ScreenTrail(ms, level, wait)
-        return start_effect(Busy::Screen, 0, 3, I(0) > 0 ? time_ms(I(0)) : 0, I(2) != 0, wait);
+    case 0x094: { // ScreenTrail(time, level, wait)
+        // CMain_0041df40: the world picture's afterimage, drawn over the last frame at 0x100 / level
+        // (level < 1: 0x100, none) with blit 0x80 (0x426281), the value moving linearly over
+        // time × 3 / 5 frames (+0xcc..+0xdc); wait 0x20000. Majikoi 0x102's feedback, no zoom / speed.
+        int frames = I(0) * 3 / 5;
+        scene_.screen.trail_alpha = I(1) < 1 ? 256 : 256 / I(1);
+        scene_.screen.trail_zoom = scene_.screen.trail_speed = scene_.screen.trail_angle = 0;
+        scene_.screen.trail_ms = frames * 1000 / 60;
+        scene_.screen.trail_easing = 0;
+        return start_effect(Busy::Screen, 0, 3, scene_.screen.trail_ms, I(2) != 0, wait);
+    }
     case 0x095: { // ScreenScroll(ms, cam_x, cam_y, wait, unused) — dispatch passes I(0..3) to CMain_0041dff0
         int ms = I(0) > 0 ? time_ms(I(0)) : 0;
         scene_.screen.dx = -I(1);
@@ -2593,6 +2673,8 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     case 0x0bb: { // PlaySeChannel(ch, name, vol, loop)
         bool loop = n > 3 ? (I(3) == 0) : true; // Aozora: 0 = loop on channel
         scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), n > 2 ? I(2) : 100, loop, 0});
+        // CMain_0041e6a0: as 0x0bc, the channel's sound is made only when it has none.
+        scene_.pending_audio.back().if_idle = true;
         play_se(I(0), S(1), loop);
         break;
     }
@@ -2617,6 +2699,8 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         break;
     case 0x0bf: { // StopSeNow(ch)
         scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 0, false, 0});
+        // CMain_0041e9d0: -1 closes only the sounds with no channel (+0x1c < 0), as Parfait's 0x065.
+        scene_.pending_audio.back().auto_only = true;
         VmWait ignore;
         wait_effects(Busy::Se, I(0), -1, true, ignore);
         break;
@@ -2756,23 +2840,18 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     case 0x006: // Wait(time, canSkip)
         if (I(0) > 0) { wait = {WaitKind::Time, time_ms(I(0))}; return true; }
         break;
-    case 0x008: { // ResetScene / ClearAll
-        auto history = std::move(scene_.history);
-        auto audio = std::move(scene_.pending_audio);
-        scene_.reset();
-        scene_.history = std::move(history);
-        scene_.pending_audio = std::move(audio);
-        busy_.clear();
-        break;
-    }
-    case 0x009: // ClearEffects / ResetSub
-        scene_.images.clear();
-        break;
+    // Parfait.exe dispatcher 0x008 / 0x009: the mouse cursor object (CMain +0x10, Mouse.ani,
+    // vtable 0x4610d4) slot 5 / 6 set its +0x5c to 1 / 0, which lets the cursor fade out while
+    // [0x489cbc] is set (0x420700 / 0x420759). Nothing else: not a scene reset.
+    case 0x008: scene_.cursor_autohide = true; break;
+    case 0x009: scene_.cursor_autohide = false; break;
     case 0x00a: scene_.menus_enabled = true; break;
     case 0x00b: scene_.menus_enabled = false; break;
 
     // --- Map / event select & choices (0x00c..0x00e) ---
     case 0x00c: { // MapSelect (Parfait.exe CSelectMap @ 0x4239f0)
+        // Parfait.exe dispatcher 0x00c: the map object is made, then an autosave (0x41e9d0).
+        scene_.autosave = true;
         scene_.choices.clear();
         if (sys_vars_[0] == 0) {
             // Normal day event select: up to 4 slots for current day (base = (cur/4)*4).
@@ -2813,6 +2892,8 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         break;
     }
     case 0x00e: // RunChoice() -> writes sys_vars[22]
+        // Parfait.exe dispatcher 0x00e: the select menu (0x461928) is made, then an autosave.
+        scene_.autosave = true;
         if (!scene_.choices.empty()) {
             parfait_choice_ = ParfaitChoice::Normal;
             wait = {WaitKind::Choice, 0};
@@ -2828,6 +2909,12 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     case 0x017: scene_.day_window_visible = true; break;  // ShowDateWindow (Parfait.exe CMainInit_Sub_0041abf0)
     case 0x018: scene_.day_window_visible = false; break; // HideDateWindow (Parfait.exe CMainInit_Sub_0041ac80)
     case 0x019: // Eyecatch / DayEffect screen (Parfait.exe CDayEffect @ 0x461880)
+        // Outside System.bin the exe sets CMain +0xcc: the next message autosaves (0x41a2b0).
+        {
+            std::string lower = prog.name;
+            for (char& ch : lower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            if (lower != "system.bin") scene_.autosave_at_message = true; // __strcmpi at 0x41b6c9
+        }
         wait = {WaitKind::SystemMenu, static_cast<int>(builtin::ParfaitDayEffect)};
         return true;
     case 0x01a: { // AdvanceDaySlot: cur = (cur / 4) * 4 + 4 (0x41b6eb)
@@ -2996,6 +3083,8 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     case 0x046: { // HideStand(slot, effect, time, noWait)
         int slot = I(0), ms = I(2) > 0 ? stand_ms(I(2)) : 0;
         scene_.stand_hide_ms = ms;
+        // Parfait.exe 0x425ab0: effect 1 / 2 slide the sprite 50 px left / right while it fades.
+        if (ms > 0 && (I(1) == 1 || I(1) == 2)) scene_.stand_hide_slides[slot] = I(1);
         if (slot < 0) {
             scene_.stands.clear();
             scene_.stand_offsets.clear();
@@ -3007,6 +3096,8 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         return start_effect(Busy::Stand, slot, 0, ms, I(3) == 0, wait);
     }
     case 0x047: { // MoveStand(from, to, time, noWait)
+        // Parfait.exe 0x425b40: the sprite itself glides from its place to the new slot's over
+        // time × 3 / 5 frames (state 5) and is filed under the new slot.
         int from = I(0), to = I(1), ms = I(2) > 0 ? stand_ms(I(2)) : 0;
         auto it = scene_.stands.find(from);
         if (it != scene_.stands.end()) {
@@ -3015,24 +3106,32 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
             st.slot = to;
             st.fade_ms = 0;
             scene_.stands[to] = st;
+            scene_.stand_swaps.push_back({from, to}); // the view goes with it
         }
+        StandOffset off;
         if (auto oit = scene_.stand_offsets.find(from); oit != scene_.stand_offsets.end()) {
-            StandOffset off = oit->second;
+            off = oit->second;
             scene_.stand_offsets.erase(oit);
-            off.move_ms = ms;
-            scene_.stand_offsets[to] = off;
         }
+        off.move_ms = ms;
+        off.easing = 2;
+        off.queued = false;
+        scene_.stand_offsets[to] = off;
         return start_effect(Busy::Stand, to, 1, ms, I(3) == 0, wait);
     }
     case 0x048: // StandJump(slot, noWait)
-        scene_.stand_shakes.push_back({I(0), 250, 0, 16, 125});
-        return start_effect(Busy::Stand, I(0), 2, 250, I(1) == 0, wait);
     case 0x049: // StandNod(slot, noWait)
-        scene_.stand_shakes.push_back({I(0), 250, 0, 10, 125});
-        return start_effect(Busy::Stand, I(0), 2, 250, I(1) == 0, wait);
-    case 0x04a: // StandShake(slot, noWait)
-        scene_.stand_shakes.push_back({I(0), 300, 10, 0, 50});
-        return start_effect(Busy::Stand, I(0), 2, 300, I(1) == 0, wait);
+    case 0x04a: { // StandShake(slot, noWait)
+        // Parfait.exe 0x426780 / 0x426790 / 0x4267a0: CStand states 6 / 7 / 8, the same per-frame
+        // tables as Aozora's 0x09e-0x0a0 (0x461c94 jump, 0x461cd8 nod, 0x461d2c sideways; update
+        // 0x42568a-0x4256e9); the script waits (0x80) unless noWait.
+        if (!scene_.stands.count(I(0))) break;
+        StandShake sh{I(0), 0, 0, 0, 16};
+        sh.aozora_motion = id == 0x048 ? 6 : id == 0x049 ? 7 : 8;
+        scene_.stand_shakes.push_back(sh);
+        int ms = (id == 0x048 ? 16 : 20) * 1000 / 60;
+        return start_effect(Busy::Stand, I(0), 2, ms, I(1) == 0, wait);
+    }
 
     // --- Messages (0x04b..0x050) ---
     // Parfait.exe dispatcher 0x04b / 0x04c: the window object opens (0x41aa50) / closes and the
@@ -3057,6 +3156,10 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         break;
     }
     case 0x04d: { // Message(char_id, face_row, name, text)
+        if (scene_.autosave_at_message) {
+            scene_.autosave_at_message = false;
+            scene_.autosave = true;
+        }
         int face_row = I(1);
         // Parfait.exe 0x41a11c: auto-update matching on-screen stand's expression to face_row.
         if (face_row >= 0 && stand_char_id) {
@@ -3176,6 +3279,9 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         break;
     case 0x065: { // StopSeNow(ch)
         scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 0, false, 0});
+        // Parfait.exe dispatcher 0x065: -1 closes the sounds that have no channel (+0x1c < 0)
+        // only; the numbered channels go on.
+        scene_.pending_audio.back().auto_only = true;
         VmWait ignore;
         wait_effects(Busy::Se, I(0), -1, true, ignore);
         break;
@@ -3223,16 +3329,25 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     case 0x06f: // StopBgm2Now
         scene_.pending_audio.push_back({id == 0x06e ? AudioKind::Bgm : AudioKind::Bgm2, 0, false, "", 0, false, 0});
         break;
-    case 0x070: // PauseBgm
-        scene_.pending_audio.push_back({AudioKind::BgmPause, 0, false, "", 0, false, 0});
-        break;
-    case 0x071: // ResumeBgm
-        scene_.pending_audio.push_back({AudioKind::BgmResume, 0, false, "", 0, false, 0});
+    case 0x070: // RestartBgm
+    case 0x071: // RestartBgm2
+        // Parfait.exe dispatcher 0x070 / 0x071: 0x408490 / 0x4084a0 call the BGM / BGM2 object's
+        // 0x4055d0, i.e. CWave +0x14 (0x430000): stop, then play again from position 0. Not a
+        // pause (that is +0x10, 0x42ffa0, used only by the panic screen).
+        scene_.pending_audio.push_back({id == 0x070 ? AudioKind::Bgm : AudioKind::Bgm2, 0, true, "", 0, false, 0});
+        scene_.pending_audio.back().restart = true;
         break;
     case 0x072: { // WaitBgm(ms)
+        // Parfait.exe dispatcher 0x072: a positive time adds to the last target (+0x48, reset
+        // by PlayBgm) and waits for the BGM to reach it (state 0x1000); 0 or less waits for the
+        // BGM object to be gone (its fade-out).
         int pos = I(0);
-        if (pos <= 0) { bgm_wait_position_ = 0; break; }
-        bgm_wait_position_ = pos;
+        if (pos <= 0) {
+            bgm_wait_position_ = -1;
+            if (wait_effects(Busy::Bgm, 0, 0, false, wait)) return true;
+            break;
+        }
+        bgm_wait_position_ = std::max(0, bgm_wait_position_) + pos;
         int64_t left = bgm_started_ + bgm_wait_position_ - now();
         if (left > 0) { wait = {WaitKind::Time, static_cast<int>(left)}; return true; }
         break;

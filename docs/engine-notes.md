@@ -12,7 +12,7 @@ are in [tools.md](tools.md) ("tools\re").
 | Script VM step | 0x51fa10, opcode table 0x5201fc (60 cases) | registers R0-R3 at VM+0x1f8, pc at +0x208 |
 | Builtin dispatcher | 0x43d620: `cmp eax,0x194; jmp [eax*4+0x440cf0]` | one slot per builtin id; result in R0 only via 0x43d99a / 0x43d74d |
 | Text codes (@k, @a, @e, @s…) | switch at 0x469d80 | @k mode 2 (no click wait), @a 0x10, @e 0x20, @sWWHH character size |
-| Image effects | switch at 0x422847 → a blit flag for the Direct3D draw 0x5177c0 | 1 darken (0x10), 2 whiten (0x20), 3 sepia and 5-8 grey × colour (0x1000, pixel shader 0x632d14), 4 grey (2, shader 0x632d18), 9 multiply (0x400, diffuse), 10 add (0x800, specular), 11 negative (0x8000, white quad INVDESTCOLOR / ZERO); flags 0x10000 / 0x20000 flip, 0x40000 inherit |
+| Image effects | switch at 0x422847 → a blit flag for the Direct3D draw (sprites 0x517230, picture alpha kept; 0x5177c0 for pictures without alpha, see Fade modes) | 1 darken (0x10), 2 whiten (0x20), 3 sepia and 5-8 grey × colour (0x1000, pixel shader 0x632d14), 4 grey (2, shader 0x632d18), 9 multiply (0x400, diffuse), 10 add (0x800, specular), 11 negative (0x8000, white quad INVDESTCOLOR / ZERO); flags 0x10000 / 0x20000 flip, 0x40000 inherit |
 | What the script waits for | 0x57eeec + type | screen 0x80, zoom 0x100, stand 0x200, window 0x400, SE 0x1000, BGM 0x4000, movie 0x8000, layer 0x200000 |
 | Counters (tweens) | class CCounter, vtable 0x551808: step 0x41dea0, value 0x41e120 | mode 0 linear, 1 accelerate (total n(n+1)/2), 2 decelerate, 3/4 repeat (4: value from → to → from on the cos table 0x68b808, 0x41e15f), 5/6 one-shot |
 | Play state block | 0x57f148, 0xb34bc bytes, reset by 0x438430 (builtin 0x001) | layers 0x57f148 + 0x1c4 n, system variables 0x6311bc, skip flags 0x6311b9/ba, date 0x6323cc, save caption 0x630cb8 |
@@ -1202,11 +1202,11 @@ Majikoi builtin calls them):
   alpha in 0x517230 (ALPHAARG1 = TEXTURE; × v for 0x80 / 0x100), which the player matches
   (`GameCanvas.DrawSprite`: picture alpha × opacity; DrawFadeTint keeps the alpha for 0x10 /
   0x20; DrawPlus adds src × alpha × v). The diffuse-only 0x5177c0 path is for pictures with no
-  alpha of their own (CScriptObject boxes, the world picture). Not checked: blit 0 on a sprite
-  (0x517230 keeps texture alpha at full strength, ignoring v; the player's aux 1, an opaque copy
-  for 0x5177c0, is never sent), the per-row wave path +0xc0 / +0xc4 (0x50f680 → +0xc8) and the
-  CPU fallbacks (0x51d990, 0x51ea30), used only when a source is not a texture or a shader is
-  missing. No ALPHATESTENABLE is set anywhere.
+  alpha of their own (CScriptObject boxes, the world picture). Blit 0 on a sprite keeps the
+  texture's alpha at full strength and ignores v (0x517298); the player matches it: a layer with
+  blit 0 is sent as aux 1 (`draw_layer`), drawn without the opacity. Not checked: the per-row wave
+  path +0xc0 / +0xc4 (0x50f680 → +0xc8) and the CPU fallbacks (0x51d990, 0x51ea30), used only when
+  a source is not a texture or a shader is missing. No ALPHATESTENABLE is set anywhere.
 - `0x200` (subtract, `0x517b2f` 3-pass invert-add-invert) and `0` (opaque copy, `0x51782e`) of
   0x5177c0 are implemented.
 
@@ -1301,6 +1301,83 @@ plcase.py, argcmp.py, fbody.py). Fixed:
   (`AudioRequest::if_idle`). Aozora 0x0ba and Parfait 0x060 with their wait argument wait for that
   sound alone, not every channel.
 - Aozora 0x03d with wait 2 fades and then removes; 0x0cd WaitBgm adds with arg 1 0, sets otherwise.
+
+Parfait's remaining builtins (2026-12-10, the ids outside the top 37, `organized_parfait` dispatcher):
+
+- **Autosaves**: 0x00c (map select) and 0x00e (RunChoice) make their menu and then autosave
+  (0x41e9d0: Save100 → Save109 shifted, 10 kept; the save list has 109 rows, 0x41e320). 0x019 (day
+  effect) outside System.bin sets CMain +0xcc, and the first message after it (state 4) autosaves
+  while playing (0x41a2b0). `SceneState::autosave_at_message`.
+- **BGM objects**: BGM [0xe9b70c] (0x066 / 0x068 play, 0x06a fade-out, 0x06c volume, 0x06e stop,
+  0x070) and BGM2 [0xe9b708] (0x067 / 0x069 / 0x06b / 0x06d / 0x06f / 0x071). A play of the
+  track already set does nothing; playing marks the track heard ([0xe9a518], 0x407ed0).
+  0x070 / 0x071 are not pause / resume: 0x4055d0 calls CWave +0x14 (0x430000), which stops the
+  track and plays it again from the start (`AudioRequest::restart`); pause is +0x10 (0x42ffa0),
+  used only by the panic screen. 0x06b never waits. 0x072 WaitBgm: a positive time adds to the
+  last target (+0x48, reset by a play) and waits for the BGM to reach it (state 0x1000); 0 or
+  less waits for the BGM object to be gone.
+- 0x065 StopSe(-1) closes only the sounds that have no channel (+0x1c < 0).
+- 0x008 / 0x009: the mouse cursor's +0x5c (fade out while [0x489cbc] is set, 0x420700), not a scene
+  reset (`SceneState::cursor_autohide`, not drawn yet).
+- Stands: 0x046 effect 1 / 2 slides the sprite 50 px left / right while it fades (0x425ab0);
+  0x047 glides the sprite to the new slot over time × 3 / 5 frames (state 5, 0x425b40);
+  0x048 / 0x049 / 0x04a are CStand states 6 / 7 / 8 with Aozora's tables (0x426780-0x4267a0).
+- Choices (CSelectMenu_Init 0x424820): (cp932 bytes + 2) × 10 wide, at least 300, x = (800 - w) / 2,
+  centred on y 260, or 160 while the message window exists; no backlog line. The backlog keeps 64
+  lines (0x41b050).
+- 0x01c effect types 0 / 1 / 2 only load their picture: their update and draw slots are 0x41ed30
+  (`ret`), so nothing is drawn.
+- Read and matching: the transitions 0x020-0x03e (the exe passes wait 1 and tests the script's
+  last argument; zoom 100 at (400, 300) for 0x020-0x023 / 0x028-0x02d), 0x044 screen zoom, 0x04f
+  (clears the text, name, face and icon, window stays), 0x016 / 0x01a / 0x056 / 0x057 / 0x05e date
+  and event, 0x053 / 0x054 flags, 0x058 / 0x059 / 0x05a event done / status / CG seen, 0x05b,
+  0x00a / 0x00b (menus), 0x005 movie, 0x000 title.
+
+Aozora's remaining builtins (2026-12-10, outside the top 52; tools/re/aozcase.py prints the exe
+case, its CMain handler and the player's case; tools/re/ghidra/DecompileAt.java decompiles what
+Ghidra's export missed, e.g. 0x42a6b0 / 0x42abf0):
+
+- **CScriptObjectSet** (0x04e-0x053, 0x05a-0x05d; were no-ops): an emitter of CScriptObject sprites
+  of one .ani (Rain.ani, SeaLight05.ani; init 0x42a6b0, update 0x42abf0). 0x04e (id, ani, anim
+  min, max, flags) makes it for an empty slot; 0x04f (id | -1) removes it and its sprites; 0x050
+  (id, min, max) frames between sprites (the countdown starts at once); 0x051 the rectangle the
+  sprites live in (<< 8, default -100..W+100); 0x052 the one they start in; 0x053 start angle
+  range (degrees); 0x05a % scale ranges (y < 0: as x; all 0x100 = none); 0x05b (time, speed min,
+  max, direction min, max, wait) and 0x05c (time, spin min, max, wait) move their ranges over
+  time × 3 / 5 frames; 0x05d (time, mode, value, wait) fades every sprite and sets the next ones'
+  blit / value (0x42b130). Each frame: the ranges step, sprites out of the rectangle go (a set
+  with no speed drops a sprite once its fade ended), and when the countdown reaches 1 a sprite
+  starts at a random place with random anim, speed ((v << 8) / 100, 1/256 px a frame), direction
+  (× 65536 / 360), scale, angle, spin (1/65536 turn a frame) and the set's blit and value; a set
+  with no speed fades each new sprite to 0 over 100 units. Sprites move x += cos × speed >> 16,
+  y += sin × speed >> 16 on the cos / sin tables (0xa8ab00 / 0xacab00), turn by their spin and run
+  their .ani (0x42a090). On 0x05d a moving set with no sprite first runs until one has crossed its
+  rectangle. `SceneState::ParticleSet`, `Game::step_particles` / `draw_particles` (drawn as the
+  set's layer; CScriptObject's own draw 0x4286c0 is not read: drawn like the 0x030 layers).
+  Checked headless (tools/re/probe_particles.py): the grand ending's sea light keeps ~60 sprites.
+- **.ani animation**: an Aozora .ani sprite runs its animation, looping (+0x3c, 0x42a090);
+  the player showed the first frame only (`ImageLayer::ani_ticks`).
+- 0x0bf StopSeNow(-1) closes only the sounds with no channel (0x41e9d0), as Parfait's 0x065;
+  0x0bb, like 0x0bc, makes the channel's sound only when it has none (0x41e6a0).
+- **Zooming crossfade** 0x074 / 0x07b (were reading the wrong arguments): CMain_004166e0 (time,
+  turn 1, zoom 1, centre 1, turn 2, zoom 2, centre 2); 0x074 passes (time, 0, a1..a4, 0, a5..a8).
+  CCrossFade's draw (0x409d50, p the counter): the old picture zoomed from 256 to set 2 about
+  centre 2, copied while at least 256, else on black with flag 0x10 at 256 - p; the new one
+  zoomed from set 1 to 256 about centre 1 over it at alpha p. Scripts mostly (50, 150, 150, 400,
+  300, 100, 100, 400, 300, 1): the new scene arrives from 150 %. The turns are not drawn.
+- **Screen trail** 0x094 (time, level, wait): the world picture drawn over the last frame with
+  blit 0x80 at 0x100 / level (level < 1: none), linear over time × 3 / 5 frames (0x41df40, used at
+  0x426281) — Majikoi 0x102's feedback with no zoom or speed.
+- CBufferObject 0x055-0x059 (vtable 0x48223c; types 1 / 2 / 3 load an .ani, a 0xa33f54 row or a
+  stand table row, 0x402b50) only keeps pictures loaded: its update and draw slots are 0x40a660
+  (`ret`). Staffroll.bin preloads the credits with it; nothing to draw.
+- Read and matching: 0x027 (autosave flag), 0x093 screen zoom, 0x044 / 0x09a / 0x090 waits, 0x0a0
+  stand shake, 0x042 button record, 0x0b6 JumpLocal (CDSound_00439220 is the function lookup),
+  0x0ab / 0x0b0 / 0x0b3 lists, 0x02b, 0x00b rand, 0x0a1, 0x0c8, 0x0b8, 0x064, 0x031 (r << 16 |
+  g << 8 | b), 0x019.
+
+Still open: the turn (angle) arguments of 0x075-0x07b are not drawn; the usage-list ids after
+0x019 (0x0aa, 0x021, 0x022, 0x03c, 0x06e, 0x00c, 0x0ae, 0x070, 0x01e, 0x015 …) are not read yet.
 
 Found, not changed: Aozora 0x02d / 0x02e are a backlog flag (unused); 0x030 / 0x02f (like マジこい！'s
 0x044 / 0x045) rewrite the record but make a sprite only for an empty slot, so a script showing on a

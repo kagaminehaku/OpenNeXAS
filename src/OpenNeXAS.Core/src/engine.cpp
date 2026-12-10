@@ -242,6 +242,7 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
     std::vector<std::string> archive_names;
     for (const auto& [name, arc] : archives_) archive_names.push_back(name);
     profile_ = GameProfile::detect(game_dir, [this](const std::string& n) { return read_any(n); }, archive_names);
+    SceneState::HistoryLimit = profile_.generation == Generation::Parfait ? 64 : 200;
     {
         std::vector<CharSize> groups;
         if (profile_.generation == Generation::Majikoi)
@@ -837,7 +838,7 @@ std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_fram
     } else if (const SpmFile* spm = load_spm(layer.file); spm && !spm->frames.empty()) {
         int fi = layer.frame;
         if (!raw_frame && spm->is_ani && fi >= 0 && fi < static_cast<int>(spm->animations.size())) {
-            int af = spm->animations[fi].frame_at(0, true);
+            int af = spm->animations[fi].frame_at(std::max(0, layer.ani_ticks), true);
             if (af >= 0) fi = af;
         }
         const SpmFrame& frame = spm->frames[std::clamp(fi, 0, static_cast<int>(spm->frames.size()) - 1)];
@@ -1517,7 +1518,17 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
         double volume = std::clamp(request.volume, 0, 100) / 100.0;
         switch (request.kind) {
         case AudioKind::Bgm:
-            if (!request.has_name) {
+            if (request.restart) {
+                if (bgm_row_ < 0) break;
+                AudioRequest again = request;
+                again.channel = bgm_row_;
+                again.has_name = true;
+                AssetRef ref = audio_file(again);
+                if (ref.valid()) {
+                    play("bgm", ref, bgm_request_volume_ * bgm_volume_ * bgm_track_factor_, true, 0, bgm_row_);
+                    bgm_playing = true;
+                }
+            } else if (!request.has_name) {
                 stop("bgm", request.fade_ms);
                 bgm_row_ = -1;
                 bgm_playing = false;
@@ -1536,6 +1547,8 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
             if (!request.has_name) {
                 if (request.channel >= 0) {
                     stop("se" + std::to_string(request.channel), request.fade_ms);
+                } else if (request.auto_only) { // Parfait 0x065: the channel-less sounds only
+                    for (int k = 0; k < 8; ++k) stop("se-auto" + std::to_string(k), request.fade_ms);
                 } else { // -1: every channel (exe 0x44ac80 / 0x44ad80)
                     for (const auto& name : se_channels_) stop(name, request.fade_ms);
                     se_channels_.clear();
@@ -1572,7 +1585,14 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
             break;
         }
         case AudioKind::Bgm2:
-            if (!request.has_name) {
+            if (request.restart) {
+                if (bgm2_row_ < 0) break;
+                AudioRequest again = request;
+                again.channel = bgm2_row_;
+                again.has_name = true;
+                AssetRef ref = audio_file(again);
+                if (ref.valid()) play("bgm2", ref, bgm2_request_volume_ * bgm_volume_, true, 0, -1);
+            } else if (!request.has_name) {
                 stop("bgm2", request.fade_ms);
                 bgm2_row_ = -1;
             } else if (request.channel != bgm2_row_) {
