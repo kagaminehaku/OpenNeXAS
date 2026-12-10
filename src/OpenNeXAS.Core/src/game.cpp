@@ -1574,6 +1574,17 @@ void Game::update_images() {
                 view.y.set(layer.y);
             }
         }
+        // Aozora 0x035 / 0x036 / 0x03a rates move to their values over their time (linear counters).
+        auto rate = [&](Tween& t, int target, int ms) {
+            if (t.to == target) return;
+            if (fast() || ms <= 0) t.set(target);
+            else t.go(target, now_, ms);
+        };
+        rate(view.drift_x, layer.drift_x, layer.drift_ms);
+        rate(view.drift_y, layer.drift_y, layer.drift_ms);
+        rate(view.speed, layer.speed, layer.speed_ms);
+        rate(view.direction, layer.direction, layer.speed_ms);
+        rate(view.spin, layer.spin_rate, layer.spin_ms);
         if ((view.scale_x.to != layer.scale_x || view.scale_y.to != layer.scale_y) && !queued(QueuedSpriteAction::Kind::Scale)) {
             int scale_ms = fast() || (created && !from_show) ? 0 : layer.scale_ms;
             if (scale_ms > 0) {
@@ -2763,7 +2774,46 @@ void Game::advance() {
         stop["FadeMs"] = fast() ? 0 : 200;
         request(stop);
     }
+    // A click closes Aozora's notice box (CMessageBox +0x14, 0x424330) as it goes on.
+    if (waiting_ == WaitKind::Click && engine_.is_open()) engine_.scene().info_box.clear();
     if (waiting_ == WaitKind::Click || waiting_ == WaitKind::Time) continue_vm();
+}
+
+// Aozora's CMessageBox: MessageBox.png at System.dat +0x504 / +0x508 with blit 0x80 at 0xe0 × the
+// fade (0x4242c0), the text over it, centred across and at y = (box height - text height - 10) / 2
+// down (0x424360; the text object's own placement and font are not read: the message font, centred).
+void Game::draw_notice_box(DrawList& list) {
+    if (!engine_.is_open() || profile().generation != Generation::Aozora) return;
+    const std::string& text = engine_.scene().info_box;
+    int ms = fast() ? 0 : 6 * 1000 / 60;
+    if (!text.empty() && (!notice_open_ || text != notice_text_)) {
+        notice_text_ = text;
+        notice_open_ = true;
+        notice_fade_.set(0);
+        notice_fade_.go(1, now_, ms, 2);
+    } else if (text.empty() && notice_open_) {
+        notice_open_ = false;
+        notice_fade_.go(0, now_, ms, 2);
+    }
+    double f = notice_fade_.at(now_);
+    if (f <= 0 || notice_text_.empty()) return;
+    AssetRef box = engine_.find("MessageBox.png", {"System"});
+    int bw = 0, bh = 0;
+    if (!box.valid() || !engine_.size_of(box, bw, bh)) return;
+    const GameProfile::Layout& l = layout();
+    double alpha = f * 0xe0 / 256.0;
+    draw_texture(list, {box.archive, box.file, false, {}}, l.notice_box_x, l.notice_box_y, bw, bh, alpha);
+    TextStyle s;
+    s.char_width = l.font_width + l.font_spacing;
+    s.font_size = l.font_height;
+    s.row_pitch = l.font_height + l.line_gap;
+    s.max_row_width = bw;
+    s.gradient = false;
+    s.top = s.bottom = 0xFFFFFFFF;
+    double tw = text_width(utf8_to_utf32(notice_text_), s);
+    double x = l.notice_box_x + (bw - tw) / 2;
+    double y = l.notice_box_y + ((bh - l.font_height) - 10) / 2;
+    draw_text(list, notice_text_, s, x, y, f);
 }
 
 // 0x43a090 (+0x104 / +0x108): every frame the left button is down (0x57ef03 & 5) over the screen
@@ -2844,6 +2894,17 @@ void Game::step(int dt_ms) {
         for (auto& [row, b] : bar_exe_buttons_) b.step();
         for (auto& [id, v] : layer_views_) ++v.anim_ticks;
         for (auto& [id, v] : dying_layers_) ++v.anim_ticks;
+        // Aozora sprites add their drift, speed and spin every frame (0x42a090).
+        for (auto* views : {&layer_views_})
+            for (auto& [id, v] : *views) {
+                double dx = v.drift_x.at(now_), dy = v.drift_y.at(now_), sp = v.speed.at(now_);
+                if (sp != 0) {
+                    double a = v.direction.at(now_) * 6.28318 / 65536.0;
+                    dx += std::trunc(std::cos(a) * 65536.0) * sp / 65536.0;
+                    dy += std::trunc(std::sin(a) * 65536.0) * sp / 65536.0;
+                }
+                v.moved_x += dx, v.moved_y += dy, v.turned += v.spin.at(now_);
+            }
     }
     if (!engine_.is_open()) return;
     if (bool open = engine_.scene().window_visible; open != window_open_) {
@@ -4275,7 +4336,10 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
     // 0x068: the BGM-timed move (draw 0x473790).
     if ((layer.bgm_dx != 0 || layer.bgm_dy != 0) && layer.bgm_to > layer.bgm_from && audio_.is_playing("bgm")) {
         int pos = audio_.position_ms("bgm");
-        if (pos > layer.bgm_from) {
+        if (layer.bgm_unclamped) {
+            x += static_cast<double>(pos - layer.bgm_from) * layer.bgm_dx / (layer.bgm_to - layer.bgm_from);
+            y += static_cast<double>(pos - layer.bgm_from) * layer.bgm_dy / (layer.bgm_to - layer.bgm_from);
+        } else if (pos > layer.bgm_from) {
             int t = std::min(pos, layer.bgm_to) - layer.bgm_from, span = layer.bgm_to - layer.bgm_from;
             x += layer.bgm_dx * t / span;
             y += layer.bgm_dy * t / span;
@@ -4754,8 +4818,8 @@ void Game::draw_second_pass(DrawList& list) {
         bool breathing = v.layer.scale_pulse_x.period_ms > 0; // 0x054
         double zx = v.scale_x.at(now_) * (breathing ? v.layer.scale_pulse_x.at(now_ - v.scale_pulse_start) : 1);
         double zy = v.scale_y.at(now_) * (breathing ? v.layer.scale_pulse_y.at(now_ - v.scale_pulse_start) : 1);
-        draw_layer(list, animated(v), v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle.at(now_), zx, zy, false, true,
-                   &v, v.yaw.at(now_), v.pitch.at(now_));
+        draw_layer(list, animated(v), v.x.at(now_) + sx + v.moved_x / 256, v.y.at(now_) + sy + v.moved_y / 256, opacity,
+                   v.angle.at(now_) + v.turned * 360.0 / 65536.0, zx, zy, false, true, &v, v.yaw.at(now_), v.pitch.at(now_));
     }
     // Emitters whose sprites are screen-fixed (flag 0x10, as 0x02f / 0x030 map it), after the layers.
     if (engine_.is_open())
@@ -5019,8 +5083,8 @@ void Game::draw_world(DrawList& list) {
             bool breathing = v.layer.scale_pulse_x.period_ms > 0; // 0x054
             double zx = v.scale_x.at(now_) * (breathing ? v.layer.scale_pulse_x.at(now_ - v.scale_pulse_start) : 1);
             double zy = v.scale_y.at(now_) * (breathing ? v.layer.scale_pulse_y.at(now_ - v.scale_pulse_start) : 1);
-            draw_layer(list, animated(v), v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle.at(now_), zx, zy, false,
-                       true, &v, v.yaw.at(now_), v.pitch.at(now_));
+            draw_layer(list, animated(v), v.x.at(now_) + sx + v.moved_x / 256, v.y.at(now_) + sy + v.moved_y / 256, opacity,
+                       v.angle.at(now_) + v.turned * 360.0 / 65536.0, zx, zy, false, true, &v, v.yaw.at(now_), v.pitch.at(now_));
         }
     }
 
@@ -5773,6 +5837,7 @@ const DrawList& Game::draw() {
     draw_world(list_);
     draw_second_pass(list_);
     draw_message(list_);
+    draw_notice_box(list_);
     if (system_slide_ > 0) draw_bar(list_, system_bar_x(), 54, system_buttons(), system_hover_, static_cast<double>(system_slide_) / BarFrames());
     if (save_bar_slide_ > 0) draw_save_bar(list_);
     draw_backdrop(list_);

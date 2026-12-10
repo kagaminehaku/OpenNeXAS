@@ -94,6 +94,8 @@ static void read_aozora_system_dat(GameProfile& p, const std::vector<uint8_t>& d
 
     GameProfile::Layout& l = p.layout;
     l.scroll_bar_width = le32_at(d, 0x398, l.scroll_bar_width);
+    l.notice_box_x = le32_at(d, 0x504, 200);
+    l.notice_box_y = le32_at(d, 0x508, 260);
     l.window_x = le32_at(d, 0x4ac, 19);
     l.window_y = le32_at(d, 0x4b0, 410);
     l.text_x = le32_at(d, 0x4b4, 116);

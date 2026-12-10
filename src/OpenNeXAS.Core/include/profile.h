@@ -50,6 +50,7 @@ struct GameProfile {
         int font_width = 22, font_height = 30, font_spacing = 0, line_gap = 8;
         int choice_char_width = 22;          // 456: a choice item's width per character (0x463d02)
         std::string name_open = "【", name_close = "】"; // 36, 37: around the name in a backlog entry (0x4456a5)
+        int notice_box_x = 200, notice_box_y = 260; // Aozora System.dat +0x504 / +0x508: CMessageBox (0x424360)
         int scroll_bar_width = 30;           // 42: the backlog's entries are the screen width less this (0x4657a3)
         // 168-174: Interface animations of a backlog entry: box top / middle / bottom, the same
         // for the entry under the pointer, the voice icon (0x4655d5-0x465860)

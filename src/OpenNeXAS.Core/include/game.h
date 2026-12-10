@@ -289,6 +289,9 @@ private:
         SpriteShake sshake;
         int motion = 0, motion_frame = 0; // Aozora stand motion table (StandShake::aozora_motion)
         Tween opacity, x, y, scale_x, scale_y, angle, yaw, pitch;
+        // Aozora 0x035 / 0x036 / 0x03a: the rates and what they have added (1/256 px, 1/65536 turn)
+        Tween drift_x, drift_y, speed, direction, spin;
+        double moved_x = 0, moved_y = 0, turned = 0;
         Tween depth; // the depth counter (0x052 / 0x128); depth_set once it follows the layer
         bool depth_set = false;
         int64_t shake_start = -1;
@@ -603,6 +606,12 @@ private:
     void step_particles();
     bool step_emitter(const SceneState::ParticleSet& set, Emitter& e); // false: a sprite left the set's rectangle
     void draw_particles(DrawList& list, int id);
+    // Aozora's CMessageBox (0x015): the text it shows, open or closing, and its fade (6 frames
+    // whose steps fall 6..1 of 21, to alpha 0xe0; 0x424360 / 0x4242c0 / 0x424330).
+    std::string notice_text_;
+    bool notice_open_ = false;
+    Tween notice_fade_;
+    void draw_notice_box(DrawList& list);
     uint32_t shake_rng_ = 1; // the LCG at 0x57a7e0 (shared by other objects in the exe)
     // A CCounter (0x41dea0 / 0x41e120): pos 0..total frames; mode 0 linear, 1 accelerating, 2
     // decelerating (n (n + 1) / 2 steps); value from + (to - from) × done / all, toward zero.

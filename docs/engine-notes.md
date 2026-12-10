@@ -1376,8 +1376,32 @@ Ghidra's export missed, e.g. 0x42a6b0 / 0x42abf0):
   0x0ab / 0x0b0 / 0x0b3 lists, 0x02b, 0x00b rand, 0x0a1, 0x0c8, 0x0b8, 0x064, 0x031 (r << 16 |
   g << 8 | b), 0x019.
 
-Still open: the turn (angle) arguments of 0x075-0x07b are not drawn; the usage-list ids after
-0x019 (0x0aa, 0x021, 0x022, 0x03c, 0x06e, 0x00c, 0x0ae, 0x070, 0x01e, 0x015 …) are not read yet.
+The rest of the usage list (2026-12-10, every id the scripts call now read):
+
+- **0x015 notice box** (7 calls, "…のシステムボイスが使用可能になりました"): a CMessageBox (0x41f500,
+  vtable 0x480ea4), not the message window: MessageBox.png at System.dat +0x504 / +0x508 (200,
+  260) drawn with blit 0x80 at 0xe0 × a 6-frame decelerating fade (steps 6..1 of 21, 0x4242c0),
+  its text at y = (box height - text height - 10) / 2 down (0x424360); the script waits (state
+  0x800000) and a click closes it the same way (0x424330). `SceneState::info_box`,
+  `Game::draw_notice_box` (the text object's font and x are not read: the message font, centred).
+- **0x040** (id, from ms, to ms, dx, dy): the sprite moves by (BGM position - from) × d /
+  (to - from) while a BGM plays, not held to from..to (0x41bea0, draw 0x4286c0): the credits of
+  Staffroll.bin and the grand ending scroll with the music (`ImageLayer::bgm_unclamped`, Majikoi
+  0x068's move without the clamp).
+- **Sprite motion** 0x035 (id, time, x, y, wait: a drift in 1/256 px a frame, 0x429820), 0x036
+  (id, time, speed, direction°, wait: (speed << 8) / 100 along the direction, 0x4298c0), 0x03a
+  (id, time, spin in 1/65536 turn a frame, wait, 0x429c70): each rate moves linearly to its value
+  over time × 3 / 5 frames and is added every frame (0x42a090). `LayerView::drift_* / speed /
+  direction / spin`, `moved_x / moved_y / turned`. Were no-ops.
+- Read and matching: 0x0aa / 0x0ac / 0x0ae lists, 0x021 / 0x022 stop auto / skip, 0x03c, 0x00c,
+  0x01e, 0x060, 0x043, 0x04a, 0x04c / 0x04d, 0x098, 0x000, 0x0c2 / 0x0c6 / 0x0c9 / 0x0cb /
+  0x0cc, 0x023 / 0x024, 0x002-0x009 (0x004 opens CEventInfo), 0x0a6, 0x029, 0x020, 0x017 / 0x018.
+
+Still open (1-5 calls each): the turn arguments of 0x075-0x07b; 0x03f (id, x div, y div, x mul,
+y mul: a parallax against the screen scroll, +0x19c..+0x1a8 in 0x4286c0); 0x038 (scale pulse,
+0x429ae0); 0x041 (+0x1c0 / +0x1c4); 0x04b (pause flag +0x1dc on every sprite); 0x061 / 0x062
+(help chip, 0x41a580 / 0x419fb0); 0x065 (background overlays at a place, up to 16, CVisual
+0x432030; the player shows one at 0, 0); 0x092's frequency / speed.
 
 Found, not changed: Aozora 0x02d / 0x02e are a backlog flag (unused); 0x030 / 0x02f (like マジこい！'s
 0x044 / 0x045) rewrite the record but make a sprite only for an empty slot, so a script showing on a

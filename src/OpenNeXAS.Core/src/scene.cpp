@@ -360,6 +360,7 @@ void SceneState::reset() {
     date_month = date_day = date_weekday = 0;
     day_window_visible = false;
     info_message.clear();
+    info_box.clear();
     info_message_color = 0;
     object_groups.clear();
     particle_sets.clear();

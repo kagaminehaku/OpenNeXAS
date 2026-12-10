@@ -1990,8 +1990,10 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     case 0x010: break; // RefreshDisplay (Aozora.exe 0x420853 case 0x10)
     case 0x011: scene_.menus_enabled = true; break;
     case 0x012: scene_.menus_enabled = false; break;
-    case 0x015: // MessageBox(text)
-        return show_message(-1, -1, "", S(0), wait);
+    case 0x015: // MessageBox(text): a CMessageBox notice ("…のシステムボイスが使用可能になりました")
+        scene_.info_box = S(0);
+        wait = {WaitKind::Click, 0};
+        return true;
     case 0x016: { // SetCurrentEvent(id): marks event_seen[id] = 2 if 0
         int ev = I(0);
         auto& list = global_.lists[0x168];
@@ -2119,9 +2121,15 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         }
         return start_effect(Busy::Layer, id0, 1, ms, I(4) != 0, wait);
     }
-    case 0x035: // SetLayerVelocity(id, ms, vx, vy, wait)
-    case 0x036: // SetLayerOscillate(id, ms, rx, ry, wait)
-        return start_effect(Busy::Layer, I(0), 1, I(1) > 0 ? time_ms(I(1)) : 0, I(4) != 0, wait);
+    case 0x035: // drift (id, time, x, y, wait): 0x41b8b0 → 0x429820, 1/256 px a frame
+    case 0x036: { // speed (id, time, speed, direction°, wait): 0x41b920 → 0x4298c0
+        int ms = I(1) * 3 / 5 * 1000 / 60;
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            if (id == 0x035) it->second.drift_x = I(2), it->second.drift_y = I(3), it->second.drift_ms = ms;
+            else it->second.speed = (I(2) << 8) / 100, it->second.direction = I(3) * 0x10000 / 360, it->second.speed_ms = ms;
+        }
+        return start_effect(Busy::Layer, I(0), 1, ms, I(4) != 0, wait);
+    }
     case 0x037: { // ScaleLayer(id, ms, sx, sy, wait)
         int id0 = I(0), ms = I(1) > 0 ? time_ms(I(1)) : 0;
         if (auto it = scene_.images.find(id0); it != scene_.images.end()) {
@@ -2140,8 +2148,12 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         }
         return start_effect(Busy::Layer, id0, 3, ms, I(3) != 0, wait);
     }
-    case 0x03a: // SetLayerSpin(id, ms, speed, wait)
-        return start_effect(Busy::Layer, I(0), 3, I(1) > 0 ? time_ms(I(1)) : 0, I(3) != 0, wait);
+    case 0x03a: { // spin (id, time, 1/65536 turn a frame, wait): 0x41bb00 → 0x429c70
+        int ms = I(1) * 3 / 5 * 1000 / 60;
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end())
+            it->second.spin_rate = I(2), it->second.spin_ms = ms;
+        return start_effect(Busy::Layer, I(0), 3, ms, I(3) != 0, wait);
+    }
     case 0x03b: // SetLayerTurn/Effect(id, ms, val1, val2, wait) (Aozora.exe CMain_0041bb60 -> CScriptObject_00429d00)
         return start_effect(Busy::Layer, I(0), 4, I(1) > 0 ? time_ms(I(1)) : 0, I(4) != 0, wait);
     case 0x03c: { // SetLayerWave(id, ms, amp, wavelength, speed, wait)
@@ -2192,7 +2204,18 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         }
         break;
     }
-    case 0x03f: case 0x040: case 0x041: break; // clip / time-scroll / repeat
+    // 0x040 (id, from ms, to ms, dx, dy): moved by (BGM position - from) × d / (to - from) while a
+    // BGM plays, not held to from..to (0x41bea0 → +0x1ac..+0x1b8, draw 0x4286c0).
+    case 0x040:
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            it->second.bgm_from = I(1), it->second.bgm_to = I(2);
+            it->second.bgm_dx = I(3), it->second.bgm_dy = I(4);
+            it->second.bgm_unclamped = true;
+        }
+        break;
+    // 0x03f (id, x div, y div, x mul, y mul → +0x19c..+0x1a8): a parallax against the screen
+    // scroll (draw 0x4286c0), not drawn; 0x041 (+0x1c0 / +0x1c4) not read further.
+    case 0x03f: case 0x041: break;
     case 0x042: { // RegisterButton(id, enabled, hover, click, mode)
         int id0 = I(0);
         if (I(1) != 0) scene_.buttons.insert(id0);

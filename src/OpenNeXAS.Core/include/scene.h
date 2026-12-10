@@ -218,6 +218,16 @@ struct ImageLayer {
     // 0x068 (0x448d20): moved by (dx, dy) × (BGM position - from) / (to - from) while the BGM's
     //   position (ms, 0x43c040) is past `from` (sprite +0x644-+0x650, draw 0x473790).
     int bgm_from = 0, bgm_to = 0, bgm_dx = 0, bgm_dy = 0;
+    // Aozora 0x040 (CScriptObject +0x1ac..+0x1b8, draw 0x4286c0): the same move, not held to
+    //   from..to (the credits of Staffroll.bin scroll with the BGM).
+    bool bgm_unclamped = false;
+    // Aozora 0x035 (+0x90 / +0x94, 0x429820): a drift in 1/256 px a frame; 0x036 (+0x34 / +0x30,
+    //   0x4298c0): a speed ((v << 8) / 100, 1/256 px a frame) along a direction (degrees); 0x03a
+    //   (+0x12c, 0x429c70): a spin in 1/65536 turn a frame. Each moves to its value over its time
+    //   and is added every frame (0x42a090); the view keeps the sums.
+    int drift_x = 0, drift_y = 0, drift_ms = 0;
+    int speed = 0, direction = 0, speed_ms = 0;
+    int spin_rate = 0, spin_ms = 0;
     // 0x069: +0x65a, the sprite's update leaves its counters +0x2cc / +0x2e8 alone (0x4730xx).
     bool hold_counters = false;
     // 0x06a (0x448d80): +0x154 flip bits, 0x10000000 across (arg 1), 0x20000000 up-down (arg 2).
@@ -530,6 +540,9 @@ public:
     std::string info_message;        // Aozora 0x01f: CInfoMessage banner text
     int info_message_color = 0;      // 0 = green/cyan, non-zero = amber/red
     int info_message_serial = 0;     // bumped whenever a new CInfoMessage is triggered
+    // Aozora 0x015 (CMessageBox, 0x41f500): a notice box (MessageBox.png at System.dat +0x504 /
+    // +0x508) with this text; the script waits (state 0x800000) until a click closes it.
+    std::string info_box;
     std::map<int, std::vector<int>> object_groups; // 0x090 / 0x091: CScriptObjectGroup -> layer ids
 
     // Aozora CScriptObjectSet (0x04e makes, 0x04f removes; vtable 0x4821dc, init 0x42a6b0,
