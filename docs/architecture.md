@@ -75,7 +75,7 @@ generation's files; everything else is shared:
 | Generation | Builtins (`ScriptVm::call_builtin*`) | `Game` features of its own |
 |---|---|---|
 | マジこい！ (2009) | `script_vm_majikoi.cpp` | — (the shared code was written from まじこい.exe) |
-| Aozora (2006) | `script_vm_aozora.cpp` | `game_aozora.cpp`: screen shake model, CMessageBox notice, CScriptObjectSet emitters; `game_ui_aozora.cpp`: the save bar and save / load list |
+| Aozora (2006) | `script_vm_aozora.cpp` | `game_aozora.cpp`: screen shake model, CMessageBox notice, CScriptObjectSet emitters; `game_ui_aozora.cpp`: the save bar and save / load list, config, backlog, extras, the bars in play |
 | Parfait (2005) | `script_vm_parfait.cpp` | `game_parfait.cpp` (effect objects, title, scenario start), `game_ui_parfait.cpp` (title, map, day effect screens) |
 
 Shared: the VM loop and helpers (`script_vm.cpp`, `script_vm_shared.h`), formats, audio, the draw

@@ -80,6 +80,8 @@ public:
     };
     BackgroundDraw background(int row, const ImageEffect& effect);
     AssetRef face();
+    // The face picture of a Stand.dat row, or a Face.pac file (which wins), as face() finds it.
+    AssetRef face_of(int row, const std::string& file) const;
     std::vector<std::pair<int, ImageLayer>> stands();
     // マジこい！: StandPos.dat's place of a slot (false when there is none).
     bool stand_place(int slot, int& x, int& y) const;

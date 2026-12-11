@@ -301,6 +301,10 @@ struct HistoryEntry {
     // The message's @s sizes, one per character of text (empty: all the default size); the backlog
     // draws them as the message did (its text object parses the same codes).
     std::vector<CharSize> sizes;
+    // Aozora's backlog line (CBackLog +0x6c / +0x70): the speaker's Char.dat row for its colour and
+    // the face shown with the message (Stand.dat row or file); filled by add_history.
+    int char_id = -1, face_row = -1;
+    std::string face_file;
 };
 
 // SystemVoice: System.pac SystemVoice*.ogg (0x01e), name without extension. BgmVolume / Bgm2Volume /
@@ -497,6 +501,8 @@ public:
     static inline size_t HistoryLimit = 200; // set per game by Engine::open
     std::vector<HistoryEntry> history;
     void add_history(HistoryEntry entry) {
+        if (entry.char_id < 0) entry.char_id = speaker_char;
+        if (entry.face_row < 0 && entry.face_file.empty()) entry.face_row = face_row, entry.face_file = face_file;
         history.push_back(std::move(entry));
         if (history.size() > HistoryLimit) history.erase(history.begin(), history.end() - HistoryLimit);
     }

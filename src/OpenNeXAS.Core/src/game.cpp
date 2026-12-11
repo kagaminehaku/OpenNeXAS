@@ -14,6 +14,14 @@
 
 namespace nexas {
 
+// game_ui_aozora.cpp: Aozora's bars in play.
+double aozora_bar_x(Game& g, int kind);
+std::string aozora_button_help(Game& g, int row);
+void aozora_bar_step(std::initializer_list<int> hovered);
+void aozora_draw_bar(Game& g, DrawList& list, int kind, double c, bool pinned, int speed);
+int aozora_bar_row_at(Game& g, int kind, double c, double px, double py);
+int aozora_bar_speed_at(Game& g, double c, double px);
+
 static std::string lower_ascii(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(c < 0x80 ? std::tolower(c) : c); });
     return s;
@@ -2788,6 +2796,8 @@ void Game::step(int dt_ms) {
         if (mouse_used_ && ++mouse_idle_ >= 0x80) mouse_used_ = false;
         step_mode_bar_state();
         mode_slide_ = std::clamp(mode_slide_ + (mode_bar_shown_ ? 1 : -1), 0, BarFrames());
+        if (profile().generation == Generation::Aozora)
+            aozora_bar_step({bar_hover_ >= 0 ? bar_hover_ + 1 : -1, system_hover_ >= 0 ? 25 + system_hover_ : -1, aozora_mode_hover_});
         // The save bar opens while the pointer is in the screen's right column 42 (30) px and
         // closes otherwise unless pinned; it is closed while a system screen is open (0x482760).
         bool save_bar = save_bar_allowed() && (save_bar_pinned_ || pointer_x_ >= ScreenWidth - profile().number(42, 30));
@@ -3490,6 +3500,10 @@ static const char* bar_short_label(Game::BarAction action) {
 
 void Game::draw_bar(DrawList& list, double x, int background, const std::vector<BarButton>& buttons, int hover,
                     double c) {
+    if (profile().generation == Generation::Aozora && (background == 52 || background == 54)) {
+        aozora_draw_bar(*this, list, background == 52 ? 0 : 1, c, bar_pinned_, 0);
+        return;
+    }
     double bh = bar_height();
     double y = ScreenHeight - bh * c;
     bool legacy = profile().generation != Generation::Majikoi;
@@ -3581,7 +3595,8 @@ void Game::draw_bar(DrawList& list, double x, int background, const std::vector<
 void Game::update_control_bar(double x, double y) {
     // マジこい！ (CControlBar 0x481f40): the pointer in the strip x >= the bar's x (column 187),
     // 600 - the bar's height <= y < 600. (The older generations keep the message box's corner.)
-    bool over = profile().generation == Generation::Majikoi
+    // Aozora's (0x409b50) is the same strip at System.dat +0x530.
+    bool over = profile().generation != Generation::Parfait
                     ? x >= control_bar_x() && y >= ScreenHeight - bar_height() && y < ScreenHeight
                     : x >= 19 && y >= 426;
     bool show = engine_.scene().window_visible && !window_hidden_ && !auto_ && !skip_ && !system_bar_ &&
@@ -3592,7 +3607,9 @@ void Game::update_control_bar(double x, double y) {
     control_bar_ = show;
     if (!system_bar_) {
         std::string help;
-        if (bar_hover_ >= 0) help = engine_.button(btns[bar_hover_].help_row)["Help"].as_string();
+        if (bar_hover_ >= 0)
+            help = profile().generation == Generation::Aozora ? aozora_button_help(*this, bar_hover_ + 1)
+                                                              : engine_.button(btns[bar_hover_].help_row)["Help"].as_string();
         show_help(help, x, y);
     }
 }
@@ -3755,6 +3772,14 @@ void Game::frame_size(int frame, double& width, double& height) {
 Game::ModeBar Game::mode_bar() {
     const GameProfile::Layout& l = layout();
     ModeBar b;
+    if (profile().generation == Generation::Aozora) { // CAutoModeBar: AutoModeBar.png, rows 28-30
+        b.frame = -1;
+        b.height = bar_height();
+        b.x = aozora_bar_x(*this, 2);
+        b.y = ScreenHeight - b.height;
+        b.row = 28;
+        return b;
+    }
     const SpmAnimation* a = engine_.spm_animation(InterfaceSpm, skip_ ? l.skip_bar_anim : l.auto_bar_anim);
     b.frame = a ? a->frame_at(0, false) : -1;
     double width;
@@ -3784,10 +3809,20 @@ void Game::step_mode_bar_state() {
     }
     if (pinned) mode_bar_shown_ = true;
     if (!(auto_ || skip_)) mode_bar_shown_ = false;
+    if (profile().generation == Generation::Aozora && (!auto_ || skip_)) mode_bar_shown_ = false; // only in auto (0x10000)
 }
 
 bool Game::handle_mode_bar_click(double px, double py) {
     if (!(auto_ || skip_) || mode_slide_ <= 0) return false; // hidden: its buttons are below the screen
+    if (profile().generation == Generation::Aozora) {
+        double c = static_cast<double>(mode_slide_) / BarFrames();
+        if (px < aozora_bar_x(*this, 2) || py < ScreenHeight - bar_height() * c) return false;
+        int row = aozora_bar_row_at(*this, 2, c, px, py);
+        if (row == 28) mode_bar_pinned_[0] = !mode_bar_pinned_[0];
+        else if (row == 29) auto_ = skip_ = false, timer_at_ = -1;
+        else if (row == 30) settings_.auto_speed = aozora_bar_speed_at(*this, c, px);
+        return true;
+    }
     ModeBar b = mode_bar();
     b.y += b.height * (1 - static_cast<double>(mode_slide_) / BarFrames());
     double x = px - b.x, y = py - b.y;
@@ -3831,7 +3866,14 @@ bool Game::handle_mode_bar_click(double px, double py) {
 static int backdrop_frames() { return std::max(32 - menu_speed(), 1); }
 static int backlog_entry_frames() { return std::max((32 - menu_speed()) * 8 / 16, 1); }
 
+std::unique_ptr<GameScreen> make_aozora_backlog(Game& game); // game_ui_aozora.cpp
+
 void Game::open_backlog() {
+    if (profile().generation == Generation::Aozora) { // CBackLogManager: its own screen
+        if (screen_ || engine_.scene().history.empty()) return;
+        screen_ = make_aozora_backlog(*this);
+        return;
+    }
     if (backlog_open_) {
         close_backlog();
         return;
@@ -3985,6 +4027,12 @@ void Game::pointer(int type, double x, double y, int button) {
         if (waiting_ == WaitKind::Button) hover_button(engine_.hit_button(x, y));
         else if (waiting_ == WaitKind::Choice) hover_choice(x, y);
         update_control_bar(x, y);
+        if (profile().generation == Generation::Aozora) {
+            int row = auto_ && mode_slide_ > 0 ? aozora_bar_row_at(*this, 2, static_cast<double>(mode_slide_) / BarFrames(), x, y) : -1;
+            if (row >= 0 && row != aozora_mode_hover_) play_system_se(0);
+            aozora_mode_hover_ = row;
+            if (row >= 0) show_help(aozora_button_help(*this, row), x, y);
+        }
         if ((auto_ || skip_) && profile().generation == Generation::Majikoi) {
             ModeBar b = mode_bar();
             std::vector<BarButton> mb;
@@ -4000,7 +4048,9 @@ void Game::pointer(int type, double x, double y, int button) {
             system_hover_ = bar_button_at(x, y, system_bar_x(), system_buttons());
             hover_bar_buttons(system_buttons(), system_hover_);
             std::string help;
-            if (system_hover_ >= 0) help = engine_.button(system_buttons()[system_hover_].help_row)["Help"].as_string();
+            if (system_hover_ >= 0)
+                help = profile().generation == Generation::Aozora ? aozora_button_help(*this, 25 + system_hover_)
+                                                                  : engine_.button(system_buttons()[system_hover_].help_row)["Help"].as_string();
             show_help(help, x, y);
         }
         return;
@@ -5151,6 +5201,15 @@ void Game::draw_message_items(DrawList& list) {
     if (mode_slide_ > 0) {
         bool was_skip = skip_;
         skip_ = mode_bar_skip_; // the bar sliding out keeps its kind
+        ModeBar b = mode_bar();
+        skip_ = was_skip;
+        double c = static_cast<double>(mode_slide_) / BarFrames();
+        b.y += b.height * (1 - c);
+        if (profile().generation == Generation::Aozora) aozora_draw_bar(*this, list, 2, c, mode_bar_pinned_[0], settings_.auto_speed);
+    }
+    if (mode_slide_ > 0 && profile().generation != Generation::Aozora) {
+        bool was_skip = skip_;
+        skip_ = mode_bar_skip_;
         ModeBar b = mode_bar();
         skip_ = was_skip;
         double c = static_cast<double>(mode_slide_) / BarFrames();

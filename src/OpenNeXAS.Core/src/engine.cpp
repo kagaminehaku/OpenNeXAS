@@ -957,15 +957,16 @@ Json Engine::background_json(int row, const ImageEffect& in_effect) {
     return j;
 }
 
-AssetRef Engine::face() {
+AssetRef Engine::face() { return face_of(scene_.face_row, scene_.face_file); }
+
+AssetRef Engine::face_of(int row, const std::string& file) const {
     AssetRef face;
-    if (!scene_.face_file.empty()) {
-        face = find(scene_.face_file, {"Face"});
-        if (!face.valid() && scene_.face_file.size() > 4 && lower_ascii(scene_.face_file.substr(scene_.face_file.size() - 4)) == ".png")
-            face = find(scene_.face_file.substr(0, scene_.face_file.size() - 4) + ".bmp", {"Face"});
+    if (!file.empty()) {
+        face = find(file, {"Face"});
+        if (!face.valid() && file.size() > 4 && lower_ascii(file.substr(file.size() - 4)) == ".png")
+            face = find(file.substr(0, file.size() - 4) + ".bmp", {"Face"});
     }
-    if (!face.valid() && stand_ && scene_.face_row >= 0 && scene_.face_row < stand_->count())
-        face = find(stand_->get_str(scene_.face_row, 2), {"Face"});
+    if (!face.valid() && stand_ && row >= 0 && row < stand_->count()) face = find(stand_->get_str(row, 2), {"Face"});
     return face;
 }
 
@@ -1375,6 +1376,7 @@ Json Engine::event_info(int event_row) const {
     auto num = [&](int c) { return c < t->columns() && !t->is_string(c) ? t->get_int(event_row, c) : -1; };
     Json j = Json::object();
     j["Name"] = str(1);
+    j["Kind"] = num(0);
     j["Text"] = str(2);
     j["Text2"] = str(3);
     // The type line (0x45c683-0x45c869): the EventType.dat row of column 0 ([0x64b69c], 0x28-byte

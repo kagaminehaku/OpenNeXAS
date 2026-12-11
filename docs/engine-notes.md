@@ -1436,10 +1436,10 @@ tools/re/ghidra/DecompileAt.java decompiles the slots Ghidra's export missed):
 | Screen | Aozora.exe | Player now | Gap |
 |---|---|---|---|
 | Save / load | CSaveBar 0x48186c (always made, [0xa87518], 0x4199ef); a CSaveMenu 0x48192c per slot (made at 0x417c98; init 0x428340, update 0x427b90, draw 0x427650, close 0x427ad0); CSaveInfo 0x481ffc on hover (init 0x426ff0) | `AozoraSaveScreen` (`game_ui_aozora.cpp`, 2026-12-11) | done; see below |
-| Config | CConfigMenu 0x48198c (init 0x408e50, update 0x408cd0, draw 0x409290) | LegacyConfigScreen | not read yet |
-| Backlog | CBackLogManager 0x480de4 (update 0x402000), CBackLog 0x480404 per line (draw 0x401820) | draw_backlog (マジこい！'s) | not read yet |
-| Extras | CExtraMode 0x4820bc (init 0x40b930, update 0x40d630), CExtraModeBar 0x4817ac | ExtrasScreen (マジこい！'s) | not read yet |
-| Bars | CControlBar 0x48168c, CSystemBar 0x4816ec, CSoundBar 0x48180c, CTabBar 0x4818cc, CTitleBar 0x4809ec | マジこい！'s bars | not read yet |
+| Config | CConfigMenu 0x48198c (init 0x408e50, update 0x408cd0, draw 0x409290, open 0x409440) | `AozoraConfigScreen` | done; see below |
+| Backlog | CBackLogManager 0x480de4 (init 0x402000, update 0x402260, close 0x401e60), CBackLog 0x480404 per line (init 0x401570, draw 0x401820) | `AozoraBacklogScreen` | done; see below |
+| Extras | CExtraMode 0x4820bc (init 0x40b930, update 0x40d630, page 0x40cf10), CExtraModeBar 0x4817ac, thumbnails 0x48098c / 0x480a4c / 0x480aac | `AozoraExtrasScreen` | done; see below |
+| Bars | CControlBar 0x48168c, CSystemBar 0x4816ec, CAutoModeBar 0x48174c, CSoundBar 0x48180c, CTabBar 0x4818cc, CTitleBar 0x4809ec | `aozora_draw_bar` + the screens' parts | done; see below |
 | Message / name window | CMessageWindow 0x481e1c (done: fade), CNameWindow 0x481e7c | shared draw_message_items | partly read |
 
 The save bar and save / load list (`game_ui_aozora.cpp`, written from Aozora.exe 2026-12-11):
@@ -1488,10 +1488,87 @@ The save bar and save / load list (`game_ui_aozora.cpp`, written from Aozora.exe
   (both 180 wide); empty: 「<<　ＮＯ　ＤＡＴＡ　>>」 at (162, 75) in the list, or at (162, 55) over
   「※左クリックでセーブ@n　右クリックでロード」 (0x482588; 0x482560 with a pad) at (166, 86) in 0x00ffff
   in play.
-- Not read: the NEW icon (vtable 0x4825dc, made at the last saved slot [0xa86918]), CSaveInfo's
-  update (the fade out is the fade in backwards here), CButton's hover drawing (the bar's buttons
-  glow like the items here), CScrollBar's track clicks and thumb drag, and what the save / load
-  confirmation does after saving.
+- CNewIcon (vtable 0x4825dc; init 0x425670, update 0x425730, draw 0x4256b0, close 0x425700): made by
+  an item whose slot is the last saved ([0xa86918]; the player takes the newest save) while the item
+  is at x 0 (NewIcon.ani 1 at x + 0x1c) or docked at W - bw (0 at x - 4); scale 0x200 - c × 256 /
+  36 about its place and alpha c / 36, c by 8 … 1 to 36 in and back out; in between it moves 1 px
+  every 6 frames, 3 down then 3 up.
+- CSaveInfo's update (0x40fac0) and close (0x40acd0): c by 6 … 1 to 21; closing sets c 21 and takes
+  6 … 1 back off.
+- CScrollBar input (CMain 0x41313b, 0x42b500, drag 0x415603): a press on the bar above the thumb
+  pages back, below it pages on (0x4122a0 / 0x4123c0: the save list 10, the config 400 back and its
+  shown height on, the backlog 480 px, the extras their shown rows), on the thumb drags: pos = pos at
+  the press + (y - y at the press) × total / 500.
+- Not read: what the save / load confirmation does after saving.
+
+Shared parts (`game_ui_aozora.cpp`):
+- Button.dat (180-byte records: x, y, .ani, three animation ids, help) is read raw; the exe's
+  200-byte table adds a header of type, state masks, a variable and a value (the boot table
+  0x407e60-0x408dc0, local_8388 + row × 200). CButton (vtable 0x4802d4, draw 0x403090, hit
+  0x403340): its first animation while its variable holds its value (or it has none / no second
+  animation), else the second; under the parent's alpha 256 the picture alone at that alpha;
+  at 256 the picture then the hover picture (third id) at the glow, or the picture again with
+  blit 0x2000 in the glow colour. Hover (0x402fb0): +0x20 a frame to 0xc0, then a pulse 0 ↔ 0xc0
+  by 4 (sliders 0 ↔ 0x80); entering / leaving resets the pulse. Draw call 0x5c is a rectangle
+  outline (CCGThumbnail draws a white one 1 px out and a black one 2 px out).
+- CString font types map to System.dat size groups (0x4313e0's table): 1, 2, 0x10 → 2; 4 → 7;
+  8 → 8; 0x20 → 9; 0x40 → 10; 0x80 → 12; 0x100 → 13; 0x200, 0x400 → 14; 0x800 → 11;
+  0x1000 → 15. Text surfaces (0x405090) take [0xa8692c] (文字装飾; its start value is 1): 0 a
+  shadow 2 px down-right, 1 an 8-way 1 px outline, both black at 3/4 alpha; 2 none.
+- CTabBar (0x431c20): shown once the menu is in (the save list's items still, 0x4111f5; the
+  config at state 2, 0x411656): animation 1 with rows 35-39 (first rows 0 / 24 / 49 / 74 / 99,
+  0x496694) or 0 with rows 31-34 (scroll to that page's top, 0x408e30); x -bw → 0, 5 px a frame,
+  at y H - bw - 35. CSystemBar (0x431a20): SystemBar.png at System.dat +0x534, y H → H - bw;
+  rows 25 / 26 / 27 title / exit / close. Both show and hide with the menu. The save bar also
+  stays out in every menu ([0x4a79c0] & 0x1fc0f0b8), its up / down buttons moving that menu.
+
+The config (`AozoraConfigScreen`): ConfigMenu01-04.png (03_ while global flag 6 is 0) one under
+the other (590 / 770 / 450 / 430), x -48 → 0 by 6 a frame (alpha x × 256 / 48 + 256), clipped
+to y 35 - 535, scrolled ([0xa868e0]) 80 px by the wheel and the bar's arrows; the controls are
+rows 52-218 placed on their page (0x408e50 adds the pages above: 93-114 and 147-198 to page 2,
+115-122 and 199-218 to page 3, 123-146 to page 4). Rows 52-146 bind to the variables of the
+boot table (`kBindings`); the player maps them onto its settings (`ao_var` / `set_ao_var`) and
+keeps the others (window-inactive behaviour, quick save bar, the confirmations, bold, system
+voice volume, voice-continue, the voice checks 199-210, the system voice 211-218) as the exe's
+start values in Settings::options. Sliders (CSlider 0x480334, draw 0x42dd30): the knob at x +
+width × value / range, hit 6 px beside and 12 px above / below the track. CConfigString
+(0x409780): the font, the A / B / C keys, the characters' names (in their colours) centred on
+ConfigString.dat's points in type 0x800; the pad's buttons as "BUTTON%d" ([0xa867dc], starting 0 /
+1 / 2). Sliders take ((width / range) / 2 + x - the track's x) × range / width (0x42e040). Rows
+123-128 (0x413b3x) put up a CMessageBox 「Ａボタンに割り当てるキーを押してください@n（右クリック、ＥＳ
+Ｃキーでキャンセル）」 (and its B / C / ボタン forms) and wait (CMain +0x134, 0x4156b0): a right click or
+Escape cancels (SE 2); a key goes to that row, the row that had it taking its old one, SE 1 (the
+keyboard defaults are Z / X / C, 0x408698). The pad rows wait for a pad button, which the player has
+no input for. A system voice (rows 211-218) whose SystemVoice.dat flag (+4) is still 0 says
+「クリアしないと使用できません」 with SE 3 (0x413ed3).
+
+The backlog (`AozoraBacklogScreen`): lines newest at the bottom, each max(text + 0x16, face +
+0x18) high, BackLog.ani 0 / 1 tiled from the screen's top / 2, two white outlines under the
+pointer (counter 0x10 a frame to 0x80, System.dat +0x50c-+0x518 insets), the face (Stand.dat's,
++0x524 / +0x528) in a black outline, the voice icon (animation 3) at +0x51c / +0x520, the text
+(type 0x10, +0x52c, +0x4bc wide) centred in its character's colour or 0xffff00; fades 0x20 a
+frame; CScrollBar over the lines (600 shown, 80 px steps); a click plays the line's voice (SE 3
+without one). HistoryEntry now keeps the speaker and face for it.
+
+The extras (`AozoraExtrasScreen`, 0x40cf10): modes CG / 回想 (20 CCGThumbnails at 12 + 152 (i %
+5), 64 + 116 (i / 5), 4 rows shown) and music / event (24 items at 20 + 380 (i % 2), 60 + 40 (i
+/ 2), 12 shown); TitleBar.ani 3-6; CExtraModeBar (ExtraModeBar.png at +0x53c, y -bw → 0, rows
+45-48 CG / music / 回想 / event) and CSoundBar (SoundBar.png at +0x540, y H → H - bw, rows 40-44
+previous / play / next / stop / back). Thumbnails fade 0x20 a frame and cycle their seen
+pictures every 64 frames; unseen entries say 「一度も見たことがないＣＧです」 / 「…曲です」 /
+「…シーンです」 with SE 3. A CG opens its pictures one at a time (a click on, a right click back;
+the pointer within 20 px of an edge pans up to 8 px a frame). A seen event under the pointer shows
+CEventInfo (init 0x40acf0, made by 0x41a580 from 0x40cd60): 340 wide about the plate's middle, 20
+below it (items above y 0x118) or 20 above, kept 10 px inside; 60 high plus each summary's height + 5;
+the title at (0, 7) in 0xffff00, white lines at 30 and 58, the kind ([0x4965e8]: 通常 / 重要 / 強制 /
+条件付き強制 / キャラルート イベント, エピローグ, 特別イベント) with 「（name，name）」 at (0, 34) in its
+colour ([0x480928]), the summaries at 61 (0x00ffff) and below (white), all type 0x400; fading like
+CSaveInfo. Not done: the pad navigation.
+
+The bars in play: CControlBar (ControlBar.png at +0x530, rows 1-11, row 1 the pin), CSystemBar
+and CAutoModeBar (AutoModeBar.png at +0x538, rows 28 pin / 29 auto off / 30 the speed slider,
+0-32 over 175 px) all at y H - bw × c, c over 6 frames (5 px a frame); the control bar shows for
+the pointer in the strip x ≥ its x, y ≥ H - bw (0x409b50); the auto bar only in auto mode.
 
 Parfait has no RTTI for its own classes; its screens are in `organized_parfait/06_ui_menus`
 (CBackLog, CSaveMenu, CSelectMap, CSelectMenu) and `07_ui_bars`, not read against the player yet.

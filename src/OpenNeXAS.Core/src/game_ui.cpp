@@ -3884,13 +3884,19 @@ private:
     std::vector<SliderHit> sliders_;
 };
 
+std::unique_ptr<GameScreen> make_aozora_config_screen(Game& game); // game_ui_aozora.cpp
+
 std::unique_ptr<GameScreen> make_config_screen(Game& game) {
+    if (game.profile().generation == Generation::Aozora) return make_aozora_config_screen(game);
     if (game.profile().generation != Generation::Majikoi && game.button_def(68).is_null())
         return std::make_unique<LegacyConfigScreen>(game);
     return std::make_unique<ConfigScreen>(game);
 }
 
+std::unique_ptr<GameScreen> make_aozora_extras_screen(Game& game, int mode, std::function<void(int, int)> play);
+
 std::unique_ptr<GameScreen> make_extras_screen(Game& game, int mode, int allowed, std::function<void(int, int)> play) {
+    if (game.profile().generation == Generation::Aozora) return make_aozora_extras_screen(game, mode, std::move(play));
     return std::make_unique<ExtrasScreen>(game, mode, allowed, std::move(play));
 }
 
