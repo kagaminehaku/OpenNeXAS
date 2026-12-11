@@ -17,9 +17,14 @@ namespace OpenNeXAS.Player.Android;
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode)]
 public class MainActivity : AvaloniaMainActivity<App>
 {
+    /// <summary>The running activity (AndroidUpdates hands the installer from it).</summary>
+    public static MainActivity? Current { get; private set; }
+
     protected override void OnCreate(Bundle? savedInstanceState)
     {
+        Current = this;
         MainView.AudioOutputFactory = audio => new AndroidAudioOutput(audio);
+        OpenNeXAS.Player.UI.AppUpdater.InstallPackage = AndroidUpdates.InstallPackage;
         base.OnCreate(savedInstanceState);
         RequestStorageAccess();
     }

@@ -156,6 +156,25 @@ public static class UiStrings
     public static string SaveRoot => T("Thư mục dữ liệu & Save", "Data & saves folder", "データ・セーブフォルダ");
     public static string OpenFolder => T("Mở thư mục", "Open folder", "フォルダを開く");
 
+    // Updates (AppUpdater, from OpenShiina)
+    public static string GroupOnline => T("Trực tuyến", "Online", "オンライン");
+    public static string CheckGitHub => T("Tìm bản cập nhật trên GitHub", "Look for updates on GitHub", "GitHubで更新を確認");
+    public static string CheckGitHubHelp => T("Phiên bản mới của OpenNeXAS. Tắt: OpenNeXAS không kết nối mạng.",
+        "New versions of OpenNeXAS. Off: OpenNeXAS does not go online.", "OpenNeXASの新しいバージョン。オフ：OpenNeXASはネットに接続しません。");
+    public static string UpdateTitle => T("Đã có OpenNeXAS {0}", "OpenNeXAS {0} is out", "OpenNeXAS {0} が公開されました");
+    public static string UpdateYouHave => T("Bạn đang dùng {0}. Những gì thay đổi:", "You have {0}. What changed:", "現在のバージョンは {0} です。変更点：");
+    public static string UpdateNow => T("Cập nhật ({0})", "Update ({0})", "更新 ({0})");
+    public static string UpdateLater => T("Để sau", "Later", "後で");
+    public static string UpdateSkip => T("Bỏ qua bản này", "Skip this version", "このバージョンをスキップ");
+    public static string UpdateDownloading => T("Đang tải… {0} / {1}", "Downloading… {0} of {1}", "ダウンロード中… {0} / {1}");
+    public static string UpdateFailed => T("Cập nhật không được: {0}", "The update stopped: {0}", "更新できませんでした：{0}");
+    public static string UpdateByHand => T("OpenNeXAS không tự thay được ở thư mục này: hãy tải bản mới từ trang release.",
+        "OpenNeXAS cannot replace itself where it is: download the new version from its page.",
+        "この場所ではOpenNeXASを置き換えられません：リリースページから新しいバージョンをダウンロードしてください。");
+    public static string UpdateAllowInstall => T("Hãy cho phép OpenNeXAS cài ứng dụng ở trang vừa mở, rồi bấm Cập nhật lần nữa.",
+        "Allow OpenNeXAS to install apps in the page that opened, then press Update again.",
+        "開いたページでOpenNeXASにアプリのインストールを許可してから、もう一度「更新」を押してください。");
+
     public static IReadOnlyList<(string Key, string Desc)> Shortcuts =>
     [
         ("Click / Enter / Space", T("Tiếp tục hội thoại / chọn mục", "Advance text / confirm", "テキスト送り / 決定")),

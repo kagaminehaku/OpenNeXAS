@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the app's FileProvider may hand to other apps (AndroidUpdates): a release's APK downloaded
+     into the player folder's update\ (the app's own files) -->
+<paths>
+  <files-path name="files" path="." />
+  <external-files-path name="external-files" path="." />
+  <external-path name="storage" path="." />
+</paths>

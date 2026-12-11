@@ -18,3 +18,16 @@ What plays, per game and per platform. Re-check a game with `tests\newgame.ps1 -
 | Windows x64 | `build.ps1` | yes (Debug and Release) | sound through NAudio WaveOut |
 | Linux x64 | `build.ps1 -Linux` (core with g++ in WSL) | engine checked headless in WSL only | sound through libpulse-simple; no GUI test yet |
 | Android arm64 / x86_64 | `build.ps1 -Android` | never run | sound through AudioTrack; game folder in /sdcard/OpenNeXAS/<game> |
+
+### Updates (from OpenShiina)
+
+A release build looks on GitHub once a run for a newer release of `kagaminehaku/OpenNeXAS`
+(`src/OpenNeXAS.Player/UI/AppUpdater.cs`, the library's dialog; Settings > Storage > Online turns it
+off): it offers the new version's notes, Update / Later / Skip this version, downloads the package
+for its platform and puts it in place of the running program (Windows, Linux), or hands the APK to
+Android's installer (`AndroidUpdates.cs`, FileProvider, `REQUEST_INSTALL_PACKAGES`). Builds made by
+hand are `0.0.0-dev` (`Directory.Build.props`) and never look. A release is built with
+`.\build.ps1 -Configuration Release -Version X.Y.Z [-Linux] [-Android]`, which stamps the version
+and writes `build\release\OpenNeXAS-X.Y.Z-windows-x64.zip`, `-linux-x64.tar.gz` (a folder
+`OpenNeXAS/`) and `-android.apk` (version code: the build's hour); those files go on a GitHub
+release tagged `vX.Y.Z`. There is no release workflow yet.

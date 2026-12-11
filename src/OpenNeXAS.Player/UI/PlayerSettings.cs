@@ -30,6 +30,10 @@ public sealed class PlayerUiSettings
     public bool CrispPixels { get; set; }
     public bool StartFullscreen { get; set; }
     public bool ShowFps { get; set; }
+    /// <summary>Look for newer releases on GitHub (AppUpdater); off: the player does not go online.</summary>
+    public bool CheckGitHub { get; set; } = true;
+    /// <summary>The release the user chose to skip: not told of again.</summary>
+    public string SkippedRelease { get; set; } = "";
 
     public static string AppDataDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenNeXAS");

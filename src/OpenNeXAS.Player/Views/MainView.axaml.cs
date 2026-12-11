@@ -73,6 +73,14 @@ public partial class MainView : UserControl
         _library.Play += OpenGame;
         _library.AddRequested += () => _ = AddGameFolderAsync();
         _library.SettingsChanged += ApplyUiSettings;
+        // An update installed and its new program started (AppUpdater): this one quits.
+        _library.QuitForUpdate += () =>
+        {
+            if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+                desktop.Shutdown();
+            else
+                Environment.Exit(0);
+        };
         _library.LanguageChanged += () => BuildLibrary(SettingsPage.Appearance);
         LibraryHost.Children.Clear();
         LibraryHost.Children.Add(_library);

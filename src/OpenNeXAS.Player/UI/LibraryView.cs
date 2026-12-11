@@ -57,6 +57,8 @@ public sealed class LibraryView : UserControl
     public event Action? AddRequested;
     public event Action? LanguageChanged;
     public event Action? SettingsChanged;
+    /// <summary>An update was installed and the new program started: the host quits.</summary>
+    public event Action? QuitForUpdate;
 
     public LibraryView()
     {
@@ -104,6 +106,7 @@ public sealed class LibraryView : UserControl
         {
             _window = TopLevel.GetTopLevel(this);
             _window?.AddHandler(KeyDownEvent, FindKey);
+            LookOnline();
             if (_window is Window w) w.Activated += OnWindowActivated;
         };
         DetachedFromVisualTree += (_, _) =>
@@ -849,6 +852,111 @@ public sealed class LibraryView : UserControl
     }
 
     private static string Saves(long bytes) => bytes > 0 ? string.Format(UiStrings.SavesSize, Bytes(bytes)) : UiStrings.NoSavesYet;
+
+    // ---- A newer release (AppUpdater, as OpenShiina tells it)
+
+    private static bool s_lookedOnline;
+
+    /// <summary>Once a run: the files an update left removed, a newer release told.</summary>
+    private void LookOnline()
+    {
+        if (s_lookedOnline || !PlayerUiSettings.Load().CheckGitHub)
+            return;
+        s_lookedOnline = true;
+        AppUpdater.CleanUp();
+        _ = TellReleaseAsync();
+    }
+
+    private async Task TellReleaseAsync()
+    {
+        var release = await AppUpdater.CheckAsync();
+        if (release == null || release.Version == PlayerUiSettings.Load().SkippedRelease)
+            return;
+        var notes = new TextBlock { Text = Shorter(release.Notes), TextWrapping = TextWrapping.Wrap, FontSize = 13 }.Use(TextBlock.ForegroundProperty, PlayerTheme.Keys.Ink);
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, IsVisible = false }.Use(TextBlock.ForegroundProperty, PlayerTheme.Keys.Ink);
+        var skip = new Button { Content = UiStrings.UpdateSkip };
+        var later = new Button { Content = UiStrings.UpdateLater };
+        var update = new Button { Content = string.Format(UiStrings.UpdateNow, Bytes(release.PackageSize)) };
+        update.Classes.Add("accent");
+        skip.Click += (_, _) =>
+        {
+            var settings = PlayerUiSettings.Load();
+            settings.SkippedRelease = release.Version;
+            settings.Save();
+            CloseOverlay();
+        };
+        later.Click += (_, _) => CloseOverlay();
+        update.Click += async (_, _) =>
+        {
+            update.IsEnabled = later.IsEnabled = skip.IsEnabled = false;
+            status.IsVisible = true;
+            status.Text = string.Format(UiStrings.UpdateDownloading, Bytes(0), Bytes(release.PackageSize));
+            var progress = new Progress<long>(n => status.Text = string.Format(UiStrings.UpdateDownloading, Bytes(n), Bytes(release.PackageSize)));
+            bool installed;
+            try
+            {
+                installed = await AppUpdater.InstallAsync(release, progress);
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                status.Text = string.Format(UiStrings.UpdateFailed, e.Message);
+                update.IsEnabled = later.IsEnabled = skip.IsEnabled = true;
+                return;
+            }
+            if (installed)
+            {
+                CloseOverlay();
+                if (AppUpdater.InstallPackage == null)
+                    QuitForUpdate?.Invoke();
+                return;
+            }
+            // Android: installing from OpenNeXAS is to be allowed first (its settings page opened)
+            if (AppUpdater.InstallPackage != null)
+            {
+                status.Text = UiStrings.UpdateAllowInstall;
+                update.IsEnabled = later.IsEnabled = skip.IsEnabled = true;
+                return;
+            }
+            // (a folder the player may not write in: the release's page)
+            status.Text = UiStrings.UpdateByHand;
+            if (TopLevel.GetTopLevel(this)?.Launcher is { } launcher)
+                await launcher.LaunchUriAsync(new Uri(release.Page));
+            later.IsEnabled = true;
+        };
+        var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 6, 0, 0), Children = { skip, later, update } };
+        foreach (var b in buttons.Children)
+            b.Margin = new Thickness(8, 0, 0, 8);
+        var dialog = new Border
+        {
+            CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(1), Padding = new Thickness(20),
+            MaxWidth = 560, Margin = new Thickness(16),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Child = new StackPanel
+            {
+                Spacing = 12,
+                Children =
+                {
+                    new TextBlock { Text = string.Format(UiStrings.UpdateTitle, release.Version), FontSize = 18, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap }
+                        .Use(TextBlock.ForegroundProperty, PlayerTheme.Keys.Ink),
+                    new TextBlock { Text = string.Format(UiStrings.UpdateYouHave, AppVersion.Text), TextWrapping = TextWrapping.Wrap, FontSize = 13 }
+                        .Use(TextBlock.ForegroundProperty, PlayerTheme.Keys.InkMuted),
+                    new ScrollViewer { MaxHeight = 260, Content = notes },
+                    status, buttons,
+                },
+            },
+        }.Use(Border.BackgroundProperty, PlayerTheme.Keys.Surface).Use(Border.BorderBrushProperty, PlayerTheme.Keys.Border);
+        ShowOverlay(dialog);
+    }
+
+    /// <summary>A release's notes for the dialog: the Markdown's marks left out, at most 30 lines.</summary>
+    private static string Shorter(string notes)
+    {
+        var lines = notes.Replace("\r", "").Split('\n')
+            .Select(l => l.Replace("**", "").Replace("`", "").TrimEnd())
+            .Select(l => l.StartsWith("## ", StringComparison.Ordinal) ? l[3..] : l.StartsWith("- ", StringComparison.Ordinal) ? "• " + l[2..] : l)
+            .ToList();
+        return string.Join('\n', lines.Take(30)) + (lines.Count > 30 ? "\n…" : "");
+    }
 
     private static string Bytes(long bytes)
     {

@@ -3,5 +3,13 @@
     <!-- The game data (several GB of .pac files) is read in place from shared storage. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
-    <application android:label="OpenNeXAS Player" android:requestLegacyExternalStorage="true" />
+    <!-- GitHub: new releases (AppUpdater), and a new release's APK given to the system's installer -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <application android:label="OpenNeXAS Player" android:requestLegacyExternalStorage="true">
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.files"
+                  android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
+    </application>
 </manifest>

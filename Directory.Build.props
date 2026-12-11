@@ -1,0 +1,7 @@
+<Project>
+  <!-- The players' version (AppVersion): "-dev" for builds made by hand, which do not look for updates;
+       a release is built with .\build.ps1 -Configuration Release -Version X.Y.Z (-p:Version=X.Y.Z). -->
+  <PropertyGroup>
+    <Version>0.0.0-dev</Version>
+  </PropertyGroup>
+</Project>

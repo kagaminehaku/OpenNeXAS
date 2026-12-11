@@ -299,9 +299,12 @@ public sealed class SettingsView : UserControl
             catch { }
         };
 
+        var github = Toggle(_settings.CheckGitHub, v => { _settings.CheckGitHub = v; _settings.Save(); });
+
         return
         [
             Group(UiStrings.GroupData, Row(UiStrings.SaveRoot, PlayerUiSettings.AppDataDir, open)),
+            Group(UiStrings.GroupOnline, Row(UiStrings.CheckGitHub, UiStrings.CheckGitHubHelp, github)),
         ];
     }
 
