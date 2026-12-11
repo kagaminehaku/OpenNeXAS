@@ -57,7 +57,7 @@ go through `nexas_game_call` with JSON `{"Op": …}`. Engine queries are in `eng
 | Kind of work | Place |
 |---|---|
 | File formats, VM, builtins, text codes | `Engine`, `ScriptVm`, `formats.cpp`, `scene.cpp` |
-| What the screen shows and when (layout, timing, animation, screens, input rules) | `Game` (`game.cpp`, `game_ui.cpp`) |
+| What the screen shows and when (layout, timing, animation, screens, input rules) | `Game` (`game.cpp`, `game_ui.cpp`; per generation `game_aozora.cpp`, `game_ui_aozora.cpp`, `game_parfait.cpp`, `game_ui_parfait.cpp`) |
 | Settings (config screen) | `Settings` (`settings.cpp`), `settings.json` shared by all games |
 | Decoding and mixing sound | `AudioMixer` (`audio_mixer.cpp`) |
 | Decoding pictures, drawing, sending sound to the device, window, file dialogs | the frontend |
@@ -68,6 +68,21 @@ Button.dat, Interface.spm), and builtin or layout differences recorded per engin
 (Parfait, Aozora, Majikoi: different tables, sprites and builtin ids) and, for Majikoi, the
 System.dat settings (screen, font, boot script, tables). `Game::open` refuses a generation that
 does not play yet and says why. See [adding-a-game.md](adding-a-game.md).
+
+**Shared and per generation.** What one engine generation's exe does on its own lives in that
+generation's files; everything else is shared:
+
+| Generation | Builtins (`ScriptVm::call_builtin*`) | `Game` features of its own |
+|---|---|---|
+| マジこい！ (2009) | `script_vm_majikoi.cpp` | — (the shared code was written from まじこい.exe) |
+| Aozora (2006) | `script_vm_aozora.cpp` | `game_aozora.cpp`: screen shake model, CMessageBox notice, CScriptObjectSet emitters; `game_ui_aozora.cpp`: the save bar and save / load list |
+| Parfait (2005) | `script_vm_parfait.cpp` | `game_parfait.cpp` (effect objects, title, scenario start), `game_ui_parfait.cpp` (title, map, day effect screens) |
+
+Shared: the VM loop and helpers (`script_vm.cpp`, `script_vm_shared.h`), formats, audio, the draw
+list, transitions, layer / stand views and the screens (`game.cpp`, `game_ui.cpp`,
+`game_ui_shared.h`). A small difference inside shared code stays an `if` on
+`profile().generation`; a block only one generation has moves to its file. A new game of a known
+generation needs only its data; a new generation gets its own `script_vm_<name>.cpp`.
 
 ## Tools
 

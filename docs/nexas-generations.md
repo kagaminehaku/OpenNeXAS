@@ -97,4 +97,4 @@ Cả 3 bản **kế thừa trực tiếp từ cùng 1 codebase** (đội dev nâ
 Khi gặp một game NeXAS đời 2005–2009 chưa có trong danh sách:
 1. Chạy `.\tests\newgame.ps1 -Folder "<thư mục game>"` để xác định thế hệ (kiểu `System.dat` / `Table.pac`), số opcode VM và địa chỉ bảng `DispatchScriptBuiltin`.
 2. Toàn bộ phần giải nén `.pac`, giải mã ảnh/`.fil`/`.ani`/`.spm`, âm thanh Ogg/WAV/ADPCM, parser `@` + ruby, hệ thống chuyển cảnh và HUD đã có sẵn và tái sử dụng trực tiếp.
-3. Chỉ cần ánh xạ bảng ID builtin của game đó (nếu đánh số khác 3 thế hệ trên) và cấu trúc bảng `.dat` đặc thù (nếu có) trong `profile.cpp` / `engine.cpp` / `script_vm.cpp`.
+3. Chỉ cần ánh xạ bảng ID builtin của game đó (nếu đánh số khác 3 thế hệ trên) và cấu trúc bảng `.dat` đặc thù (nếu có) trong `profile.cpp` / `engine.cpp` / `script_vm_<đời>.cpp`.

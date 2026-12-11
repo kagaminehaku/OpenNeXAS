@@ -1,6 +1,6 @@
 # Writes docs\builtins.tsv: every builtin id the game's scripts call, with its name and note from
 # NEXAS_BUILTINS (src\OpenNeXAS.Core\include\opcodes.h), how often the scripts call it, the first
-# file that does, and whether the VM (script_vm.cpp) has a case for it.
+# file that does, and whether the VM (script_vm*.cpp: the dispatchers per generation) has a case for it.
 #
 #   .\tests\builtins.ps1 -Folder "E:\NeXAS\<game>" [-Out docs\builtins.tsv]
 #
@@ -24,7 +24,8 @@ foreach ($line in Get-Content (Join-Path $Root 'src\OpenNeXAS.Core\include\opcod
         $names[[Convert]::ToInt32($Matches[2], 16)] = @{ Name = $Matches[1]; Note = $Matches[3] }
     }
 }
-$vm = Get-Content (Join-Path $Root 'src\OpenNeXAS.Core\src\script_vm.cpp') -Raw -Encoding UTF8
+$vm = (Get-ChildItem (Join-Path $Root 'src\OpenNeXAS.Core\src') -Filter 'script_vm*.cpp' |
+    ForEach-Object { Get-Content $_.FullName -Raw -Encoding UTF8 }) -join "`n"
 $cases = [Collections.Generic.HashSet[string]]::new()
 foreach ($m in [regex]::Matches($vm, 'case builtin::(\w+)\s*:')) { [void]$cases.Add($m.Groups[1].Value) }
 

@@ -1,11 +1,11 @@
 """aozcase.py <id hex>...: for each Aozora builtin, the exe dispatcher case (0x420853), the body of the
-CMain handler it calls, and the player's case in call_builtin_aozora (script_vm.cpp), one after another."""
+CMain handler it calls, and the player's case in call_builtin_aozora (script_vm_aozora.cpp), one after another."""
 import glob, os, re, sys
 sys.stdout.reconfigure(encoding='utf-8')
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 ORG = os.path.join(ROOT, 'ref code', 'organized_aozora')
 DISP = os.path.join(ORG, '03_script_vm', '02_cmain_builtin_dispatch.c')
-VM = os.path.join(ROOT, 'src', 'OpenNeXAS.Core', 'src', 'script_vm.cpp')
+VM = os.path.join(ROOT, 'src', 'OpenNeXAS.Core', 'src', 'script_vm_aozora.cpp')
 
 funcs = {}
 for f in glob.glob(os.path.join(ORG, '**', '*.c'), recursive=True):
@@ -18,7 +18,7 @@ d = open(DISP, encoding='utf-8', errors='replace').read()
 d = d[d.index('switch(param_2)'):]
 heads = [(m.start(), m.group(1)) for m in re.finditer(r'\n  case (0x[0-9a-f]+|\d+):', d)]
 vm = open(VM, encoding='utf-8').read()
-vm = vm[vm.index('bool ScriptVm::call_builtin_aozora'):vm.index('bool ScriptVm::call_builtin_parfait')].splitlines()
+vm = vm[vm.index('bool ScriptVm::call_builtin_aozora'):].splitlines()
 
 for want in [int(x, 16) for x in sys.argv[1:]]:
     print(f'################ 0x{want:03x}')

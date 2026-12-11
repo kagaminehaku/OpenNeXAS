@@ -29,14 +29,17 @@ if(MSVC)
                            $<$<COMPILE_LANGUAGE:C>:/wd4244 /wd4245 /wd4456 /wd4457 /wd4701>)
 endif()
 
-# The builtin ids each generation's VM has a case for (support_check.cpp), read from script_vm.cpp
-# whenever it changes.
+# The builtin ids each generation's VM has a case for (support_check.cpp), read from the three
+# dispatcher files whenever they change.
 set(NEXAS_VM_CASES ${CMAKE_CURRENT_BINARY_DIR}/generated/vm_cases.inc)
 add_custom_command(
     OUTPUT ${NEXAS_VM_CASES}
-    COMMAND ${CMAKE_COMMAND} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/src/script_vm.cpp -DOUT=${NEXAS_VM_CASES}
+    COMMAND ${CMAKE_COMMAND} -DSRC_MAJIKOI=${CMAKE_CURRENT_SOURCE_DIR}/src/script_vm_majikoi.cpp
+            -DSRC_AOZORA=${CMAKE_CURRENT_SOURCE_DIR}/src/script_vm_aozora.cpp
+            -DSRC_PARFAIT=${CMAKE_CURRENT_SOURCE_DIR}/src/script_vm_parfait.cpp -DOUT=${NEXAS_VM_CASES}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/vm_cases.cmake
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/script_vm.cpp ${CMAKE_CURRENT_SOURCE_DIR}/cmake/vm_cases.cmake
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/script_vm_majikoi.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/script_vm_aozora.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/script_vm_parfait.cpp ${CMAKE_CURRENT_SOURCE_DIR}/cmake/vm_cases.cmake
     COMMENT "Listing the VM's builtin cases")
 
 # The engine sources are compiled once and used by the shared library (C API) and by the tools.
@@ -51,6 +54,9 @@ add_library(nexas_core_obj OBJECT
     src/script_program.cpp
     src/scene.cpp
     src/script_vm.cpp
+    src/script_vm_majikoi.cpp
+    src/script_vm_aozora.cpp
+    src/script_vm_parfait.cpp
     src/json.cpp
     src/image_ops.cpp
     src/engine.cpp
@@ -58,7 +64,11 @@ add_library(nexas_core_obj OBJECT
     src/settings.cpp
     src/text_layout.cpp
     src/game.cpp
+    src/game_aozora.cpp
+    src/game_parfait.cpp
     src/game_ui.cpp
+    src/game_ui_aozora.cpp
+    src/game_ui_parfait.cpp
     src/nexas_api.cpp
     src/support_check.cpp
     ${NEXAS_VM_CASES}

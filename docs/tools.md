@@ -17,7 +17,7 @@ They read a game folder (the folder with the .pac files) and never write to it. 
 | `datcheck` | Every .dat and .spm parsed (a .dat System.dat does not name that is not a table is ignored), then System.dat by column. |
 | `dat <file.dat>` | One table, every row and column (System.dat: one value per line with its column number). |
 | `spm <file.spm> [anim]` | One sprite file: each animation (the ids System.dat and Button.dat use) with its name and steps, then each frame with its box and parts; with an id, that animation and its frames only. |
-| `support` | What the player itself checks when a game opens (`support_check.h`), as JSON: opcodes past the 60, builtins the scripts call that the VM has no case for (the cases are listed from `script_vm.cpp` at build time by `cmake/vm_cases.cmake`), @ codes the message parser does not know (and a hook for ones it only approximates; none at present), and tables that do not parse or whose columns differ from まじこい！'s; plus how many calls and codes were looked at. マジこい！: 224,900 calls, 69,194 codes, 0 issues, 0.6 s. |
+| `support` | What the player itself checks when a game opens (`support_check.h`), as JSON: opcodes past the 60, builtins the scripts call that the VM has no case for (the cases are listed from `script_vm_majikoi.cpp`, `script_vm_aozora.cpp` and `script_vm_parfait.cpp` at build time by `cmake/vm_cases.cmake`), @ codes the message parser does not know (and a hook for ones it only approximates; none at present), and tables that do not parse or whose columns differ from まじこい！'s; plus how many calls and codes were looked at. マジこい！: 224,900 calls, 69,194 codes, 0 issues, 0.6 s. |
 | `opcheck [-a]` | Every script loaded; opcodes past the known 60; builtin ids without a name in `NEXAS_BUILTINS`, most used first (`-a`: every id with its name). |
 | `exeinfo` | The game .exe's build date and its switch statements with 40 cases or more: the largest is the builtin dispatcher, the 60-case one the VM. |
 | `calls <id hex> [n]` | The first n calls of one builtin with their arguments as pushed (numbers, "strings", ? for computed values) and what the script does with the result (`-> var`, `-> if`, `-> expression`). |
@@ -55,7 +55,7 @@ Every scene of `nexas_tools scenes` through `nexas_run --sweep`, in parallel. Wr
 ## tests\builtins.ps1
 
 `docs\builtins.tsv` from `opcheck -a`, the names and notes of `NEXAS_BUILTINS` and the cases of
-`script_vm.cpp`: every builtin id the scripts call, how often, the first file, and whether the VM
+`script_vm*.cpp`: every builtin id the scripts call, how often, the first file, and whether the VM
 has a case for it. `-Folder <game> [-Out <file>]`.
 
 ## tools\re (Python 3 + capstone; pefile and Ghidra 12 for the exe comparison)

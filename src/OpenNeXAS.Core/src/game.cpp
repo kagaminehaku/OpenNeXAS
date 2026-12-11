@@ -465,58 +465,6 @@ void Game::draw_day_window(DrawList& list) {
     draw_text(list, buf, s, x + 10, y + 5, alpha);
 }
 
-// Parfait (2005) 0x01c effect objects (Staff.ani, Cast.ani, StaffTitle.ani, StaffGiga.ani,
-// Ending10.ani, Visual/Stand overlays).
-void Game::draw_parfait_effects(DrawList& list) {
-    const auto& effects = engine_.scene().parfait_effects;
-    if (effects.empty()) return;
-    for (const auto& [slot, fx] : effects) {
-        int a0 = fx.args[0], a1 = fx.args[1], a2 = fx.args[2], a3 = fx.args[3], a4 = fx.args[4];
-        switch (fx.type) {
-        // Types 0 / 1 / 2 (vtables 0x46182c / 0x4617d8 / 0x461784) only load an ending picture,
-        // a Visual.dat row or a Stand.dat row: their update and draw slots are 0x41ed30 (`ret`).
-        case 0: case 1: case 2:
-            break;
-        case 3: { // Cast.ani multi-glyph VA line (01_extra_cast_eventsheet_fades.c:179-225)
-            const SpmFile* cast = engine_.load_spm("Cast.ani");
-            if (!cast || a0 < 0 || a0 >= static_cast<int>(cast->animations.size())) break;
-            const auto& anim = cast->animations[a0];
-            int count = static_cast<int>(anim.steps.size());
-            if (count <= 0) break;
-            int align = a1; // 0=right, 1=left, 2=center
-            double cx = a2 >= 0 ? a2 : 400.0;
-            double cy = a3 >= 0 ? a3 : 450.0;
-            double step = (a4 == 1) ? 20.0 : 30.0;
-            for (int i = 0; i < count; ++i) {
-                double gx = cx;
-                if (align == 0) gx = cx - (count - 1 - i) * step;
-                else if (align == 1) gx = cx + i * step;
-                else gx = cx - (count * step) * 0.5 + i * step;
-                draw_spm(list, "Cast.ani", anim.steps[i].frame, gx, cy, 1.0);
-            }
-            break;
-        }
-        case 5: { // Staff.ani credit line at (a1, a2)
-            double cx = a1 >= 0 ? a1 : 400.0;
-            double cy = a2 >= 0 ? a2 : 300.0;
-            if (a0 >= 0) draw_spm(list, "Staff.ani", a0, cx, cy, 1.0);
-            break;
-        }
-        case 8: { // StaffTitle.ani centered
-            if (a0 >= 0) draw_spm(list, "StaffTitle.ani", a0, 400.0, 300.0, 1.0);
-            break;
-        }
-        case 9: { // StaffGiga.ani at (a1, a2)
-            double cx = a1 >= 0 ? a1 : 400.0;
-            double cy = a2 >= 0 ? a2 : 475.0;
-            if (a0 >= 0) draw_spm(list, "StaffGiga.ani", a0, cx, cy, 1.0);
-            break;
-        }
-        default: break;
-        }
-    }
-}
-
 // --- Textures and drawing helpers ---
 
 int Game::texture(const TextureKey& key) {
@@ -848,43 +796,6 @@ void Game::return_to_title() {
         return;
     }
     start_script("System.bin", 30); // Majikoi resets the play-through and shows the title menu
-}
-
-void Game::open_parfait_title(bool stop_all_audio) {
-    choice_points_.clear();
-    auto_ = skip_ = false;
-    playing_extra_ = false;
-    window_hidden_ = false;
-    backlog_open_ = false;
-    backlog_shown_ = false;
-    if (stop_all_audio) {
-        audio_.stop_all();
-        engine_.reset_audio();
-    } else {
-        audio_.stop("voice", 0);
-        audio_.stop("sysvoice", 0);
-        audio_.stop("bgm2", 0);
-    }
-    engine_.scene().reset();
-    stand_views_.clear();
-    layer_views_.clear();
-    dying_layers_.clear();
-    dying_stands_.clear();
-    ghosts_.clear();
-    choices_.clear();
-    closing_choices_.clear();
-    screen_ = make_parfait_title_screen(*this);
-}
-
-void Game::start_parfait_scenario(const std::string& bin_file) {
-    choice_points_.clear();
-    auto_ = skip_ = false;
-    playing_extra_ = false;
-    screen_.reset();
-    closing_screens_.clear();
-    engine_.scene().reset();
-    engine_.vm().reset_state();
-    start_script(bin_file, 0);
 }
 
 void Game::open_sub_screen(int menu_id, std::function<void()> on_done) {
@@ -2456,39 +2367,6 @@ void Game::step_shake() {
     s.win_x = (f & 0x2000) ? ox : 0, s.win_y = (f & 0x2000) ? oy : 0;
 }
 
-// Aozora's shake, a frame of 0x410af0: the amplitude falls as left × amp / total (left counted
-// down, the shake gone at 0; total 0 is endless); the phase moves 0x2000 a frame through the cos
-// table 0xa8ab00 (trunc(cos(i / 65536 × 6.28318) × 65536), built at 0x438cf0). Flag 1: x and y
-// rand % (a + 1) - a / 2 (CRT rand); else flag 2: x = cos × a >> 16; else y = cos × a >> 16.
-// Flag 8 moves the world, 0x10 the message window and its text.
-void Game::step_aozora_shake() {
-    AozoraShake& s = ao_shake_;
-    if (s.amp == 0) return;
-    int a = s.amp;
-    if (s.total > 0) {
-        a = s.left * s.amp / s.total;
-        if (--s.left <= 0 || fast()) s = AozoraShake{};
-    }
-    ao_shake_phase_ = (ao_shake_phase_ + 0x2000) & 0xffff;
-    int c = static_cast<int>(std::cos(ao_shake_phase_ * 1.52587890625e-05 * 6.28318) * 65536.0);
-    int wave = static_cast<int>((static_cast<int64_t>(c) * a) >> 16);
-    int x = 0, y = 0;
-    if (s.flags & 1) {
-        auto rnd = [&] {
-            shake_rng_ = shake_rng_ * 0x343fd + 0x269ec3;
-            return static_cast<int>((shake_rng_ >> 16) & 0x7fff);
-        };
-        x = rnd() % (a + 1) - a / 2;
-        y = rnd() % (a + 1) - a / 2;
-    } else if (s.flags & 2) {
-        x = wave;
-    } else {
-        y = wave;
-    }
-    exe_shake_.world_x = (s.flags & 8) ? x : 0, exe_shake_.world_y = (s.flags & 8) ? y : 0;
-    exe_shake_.win_x = (s.flags & 0x10) ? x : 0, exe_shake_.win_y = (s.flags & 0x10) ? y : 0;
-}
-
 // CWaveFade (ctor 0x498830, draw 0x498ad0): counter p 0 → 256 (modes 0, 3) or 256 → 0 (1, 2).
 // Every pixel (x, y) of the screen, from the centre (X, Y) = (x - w/2, y - h/2), takes the
 // picture's pixel moved back along its radius by sin(((r - p·1024) << frequency) & ~7) × 8 / 360)
@@ -2788,43 +2666,6 @@ void Game::advance() {
     // A click closes Aozora's notice box (CMessageBox +0x14, 0x424330) as it goes on.
     if (waiting_ == WaitKind::Click && engine_.is_open()) engine_.scene().info_box.clear();
     if (waiting_ == WaitKind::Click || waiting_ == WaitKind::Time) continue_vm();
-}
-
-// Aozora's CMessageBox: MessageBox.png at System.dat +0x504 / +0x508 with blit 0x80 at 0xe0 × the
-// fade (0x4242c0), the text over it, centred across and at y = (box height - text height - 10) / 2
-// down (0x424360; the text object's own placement and font are not read: the message font, centred).
-void Game::draw_notice_box(DrawList& list) {
-    if (!engine_.is_open() || profile().generation != Generation::Aozora) return;
-    const std::string& text = engine_.scene().info_box;
-    int ms = fast() ? 0 : 6 * 1000 / 60;
-    if (!text.empty() && (!notice_open_ || text != notice_text_)) {
-        notice_text_ = text;
-        notice_open_ = true;
-        notice_fade_.set(0);
-        notice_fade_.go(1, now_, ms, 2);
-    } else if (text.empty() && notice_open_) {
-        notice_open_ = false;
-        notice_fade_.go(0, now_, ms, 2);
-    }
-    double f = notice_fade_.at(now_);
-    if (f <= 0 || notice_text_.empty()) return;
-    AssetRef box = engine_.find("MessageBox.png", {"System"});
-    int bw = 0, bh = 0;
-    if (!box.valid() || !engine_.size_of(box, bw, bh)) return;
-    const GameProfile::Layout& l = layout();
-    double alpha = f * 0xe0 / 256.0;
-    draw_texture(list, {box.archive, box.file, false, {}}, l.notice_box_x, l.notice_box_y, bw, bh, alpha);
-    TextStyle s;
-    s.char_width = l.font_width + l.font_spacing;
-    s.font_size = l.font_height;
-    s.row_pitch = l.font_height + l.line_gap;
-    s.max_row_width = bw;
-    s.gradient = false;
-    s.top = s.bottom = 0xFFFFFFFF;
-    double tw = text_width(utf8_to_utf32(notice_text_), s);
-    double x = l.notice_box_x + (bw - tw) / 2;
-    double y = l.notice_box_y + ((bh - l.font_height) - 10) / 2;
-    draw_text(list, notice_text_, s, x, y, f);
 }
 
 // 0x43a090 (+0x104 / +0x108): every frame the left button is down (0x57ef03 & 5) over the screen
@@ -3769,6 +3610,12 @@ double Game::save_bar_x() const {
 // Animation column 188 at (800 - 30 × c, 0), alpha c; the save list's items docked at its x; its
 // buttons: Button.dat 14 up, 25 down, 26 pin (its `on` picture while pinned).
 void Game::draw_save_bar(DrawList& list) {
+    if (profile().generation == Generation::Aozora) { // the bar, its buttons and items: game_ui_aozora.cpp
+        if (screen_) return; // an open save list draws the bar itself
+        if (!save_dock_) save_dock_ = make_save_dock(*this);
+        save_dock_->draw_docked(list, save_bar_x(), static_cast<double>(save_bar_slide_) / SaveBarFrames());
+        return;
+    }
     static const int rows[3] = {14, 25, 26};
     if (!save_bar_buttons_made_) {
         for (int k = 0; k < 3; ++k) save_bar_buttons_[k] = ExeButton::of(button_def(rows[k]));
@@ -3795,6 +3642,10 @@ void Game::draw_save_bar(DrawList& list) {
 // inside the bar goes no further.
 bool Game::save_bar_pointer(int type, double x, double y, int button) {
     if (save_bar_slide_ <= 0 || !save_dock_) return false;
+    if (profile().generation == Generation::Aozora) {
+        save_dock_->pointer(type, x, y, button);
+        return type == 1 && x >= save_bar_x();
+    }
     static const int rows[3] = {14, 25, 26};
     double bx = save_bar_x();
     int hit = -1;
@@ -4847,147 +4698,6 @@ void Game::draw_second_pass(DrawList& list) {
             if (second_pass(set.flags | ((set.flags & 0x10) ? 0x40 : 0))) draw_particles(list, id);
 }
 
-// --- Aozora CScriptObjectSet (update 0x42abf0, sprite update 0x42a090) ---
-
-int Game::particle_rand(int lo, int hi) {
-    if (lo >= hi) return lo;
-    particle_rng_ = particle_rng_ * 0x343fd + 0x269ec3;
-    return static_cast<int>((particle_rng_ >> 16) & 0x7fff) % (hi - lo + 1) + lo;
-}
-
-static int ao_cos(int i) {
-    return static_cast<int>(std::cos((i & 0xffff) * 1.52587890625e-05 * 6.28318) * 65536.0); // 0xa8ab00
-}
-static int ao_sin(int i) {
-    return static_cast<int>(std::sin((i & 0xffff) * 1.52587890625e-05 * 6.28318) * 65536.0); // 0xacab00
-}
-
-// One frame of an emitter and then of its sprites. Returns false when a sprite has left the
-// rectangle (the prewarm of 0x42b130 stops there).
-bool Game::step_emitter(const SceneState::ParticleSet& set, Emitter& e) {
-    bool skip = fast();
-    // 0x05b / 0x05c ranges move linearly to their targets.
-    if (e.vel_pos < e.vel_total) {
-        e.vel_pos = skip ? e.vel_total : e.vel_pos + 1;
-        for (int k = 0; k < 4; ++k) e.vel_cur[k] = (set.vel_to[k] - e.vel_from[k]) * e.vel_pos / e.vel_total + e.vel_from[k];
-    }
-    if (e.spin_pos < e.spin_total) {
-        e.spin_pos = skip ? e.spin_total : e.spin_pos + 1;
-        for (int k = 0; k < 2; ++k) e.spin_cur[k] = (set.spin_to[k] - e.spin_from[k]) * e.spin_pos / e.spin_total + e.spin_from[k];
-    }
-    // Sprites out of the rectangle go; a set that does not move drops each sprite once its fade
-    // has ended.
-    bool still = e.vel_cur[0] == 0 && e.vel_cur[1] == 0;
-    bool left = false;
-    e.parts.erase(std::remove_if(e.parts.begin(), e.parts.end(), [&](const Particle& p) {
-        if (still) return p.op_frames >= 1 && p.op_pos == p.op_frames;
-        bool out = p.x < set.alive[0] || p.y < set.alive[1] || p.x >= set.alive[2] || p.y >= set.alive[3];
-        left |= out;
-        return out;
-    }), e.parts.end());
-    // The countdown: a sprite when it reaches 1, then a new count from 0x050's range.
-    if (e.countdown > 0) {
-        if (e.countdown > 1) {
-            --e.countdown;
-        } else {
-            e.countdown = particle_rand(set.interval_min, set.interval_max);
-            Particle p;
-            p.x = particle_rand(set.spawn[0], set.spawn[2]) * 256;
-            p.y = particle_rand(set.spawn[1], set.spawn[3]) * 256;
-            p.anim = particle_rand(set.anim_min, set.anim_max);
-            if (e.vel_cur[1] > 0) {
-                int v = particle_rand(e.vel_cur[0], e.vel_cur[1]);
-                int d = particle_rand(e.vel_cur[2], e.vel_cur[3]);
-                p.speed = (v << 8) / 100;
-                p.dir = d * 0x10000 / 360;
-            }
-            if (set.scale[0] != 0x100 || set.scale[1] != 0x100 || set.scale[2] != 0x100 || set.scale[3] != 0x100) {
-                int sx = particle_rand(set.scale[0], set.scale[1]);
-                int sy = sx;
-                if (set.scale[2] >= 0 && set.scale[3] >= 0) sy = particle_rand(set.scale[2], set.scale[3]);
-                p.scale_x = (sx << 8) / 100, p.scale_y = (sy << 8) / 100;
-            }
-            if (set.rot_min != 0 || set.rot_max != 0) p.angle = particle_rand(set.rot_min, set.rot_max) * 0x10000 / 360;
-            if (e.spin_cur[0] != 0 || e.spin_cur[1] != 0) p.spin = particle_rand(e.spin_cur[0], e.spin_cur[1]);
-            p.blit = e.blit, p.op = p.op_to = e.value;
-            if (e.vel_cur[1] == 0) // still: fade out over 100 units
-                p.op_from = p.op, p.op_to = 0, p.op_frames = 60, p.op_pos = 0;
-            e.parts.push_back(p);
-        }
-    }
-    // The sprites' own frame (0x42a090).
-    for (Particle& p : e.parts) {
-        if (p.speed != 0) {
-            p.x += static_cast<int>((static_cast<int64_t>(ao_cos(p.dir)) * p.speed) >> 16);
-            p.y += static_cast<int>((static_cast<int64_t>(ao_sin(p.dir)) * p.speed) >> 16);
-        }
-        p.angle += p.spin;
-        if (p.op_pos < p.op_frames) {
-            p.op_pos = skip ? p.op_frames : p.op_pos + 1;
-            p.op = (p.op_to - p.op_from) * p.op_pos / p.op_frames + p.op_from;
-        }
-        ++p.ticks;
-    }
-    return !left;
-}
-
-void Game::step_particles() {
-    if (!engine_.is_open()) return;
-    const auto& sets = engine_.scene().particle_sets;
-    for (auto it = emitters_.begin(); it != emitters_.end();)
-        it = sets.count(it->first) ? std::next(it) : emitters_.erase(it);
-    for (const auto& [id, set] : sets) {
-        Emitter& e = emitters_[id];
-        if (e.serial != set.serial) e = Emitter{}, e.serial = set.serial;
-        if (e.interval_serial != set.interval_serial) { // 0x42a8a0
-            e.interval_serial = set.interval_serial;
-            e.countdown = particle_rand(set.interval_min, set.interval_max);
-        }
-        if (e.vel_serial != set.vel_serial) { // 0x42a950
-            e.vel_serial = set.vel_serial;
-            std::copy(e.vel_cur, e.vel_cur + 4, e.vel_from);
-            e.vel_total = set.vel_frames, e.vel_pos = 0;
-            if (e.vel_total <= 0) std::copy(set.vel_to, set.vel_to + 4, e.vel_cur), e.vel_total = 0;
-        }
-        if (e.spin_serial != set.spin_serial) { // 0x42aa70
-            e.spin_serial = set.spin_serial;
-            std::copy(e.spin_cur, e.spin_cur + 2, e.spin_from);
-            e.spin_total = set.spin_frames, e.spin_pos = 0;
-            if (e.spin_total <= 0) std::copy(set.spin_to, set.spin_to + 2, e.spin_cur), e.spin_total = 0;
-        }
-        if (e.fade_serial != set.fade_serial) { // 0x42b130
-            e.fade_serial = set.fade_serial;
-            // A moving set with no sprite yet runs until one has crossed its rectangle.
-            if (e.parts.empty() && set.interval_max > 0 && (e.vel_cur[0] != 0 || e.vel_cur[1] != 0))
-                for (int n = 0; n < 20000 && step_emitter(set, e); ++n) {}
-            for (Particle& p : e.parts) { // 0x429de0
-                p.blit = set.blit;
-                p.op_from = p.op, p.op_to = set.value, p.op_frames = set.fade_frames, p.op_pos = 0;
-                if (p.op_frames <= 0) p.op = set.value, p.op_frames = 0;
-            }
-            e.blit = set.blit, e.value = set.value;
-        }
-        step_emitter(set, e);
-    }
-}
-
-void Game::draw_particles(DrawList& list, int id) {
-    auto set_it = engine_.scene().particle_sets.find(id);
-    auto e_it = emitters_.find(id);
-    if (set_it == engine_.scene().particle_sets.end() || e_it == emitters_.end()) return;
-    const auto& set = set_it->second;
-    for (const Particle& p : e_it->second.parts) {
-        ImageLayer l;
-        l.file = set.file;
-        l.frame = p.anim;
-        l.flags = set.flags | ((set.flags & 0x10) ? 0x40 : 0);
-        l.blit = p.blit;
-        l.ani_ticks = p.ticks;
-        draw_layer(list, l, p.x >> 8, p.y >> 8, p.op / 256.0, p.angle * 360.0 / 65536.0, p.scale_x / 256.0,
-                   p.scale_y / 256.0, false, true);
-    }
-}
-
 int64_t Game::layer_z(int id, int flags) {
     // 0x47fbc0: the first flag found of 0x80, 0x02, 0x40, 0x01 (sprite +0x9c = the layer number)
     if (flags & 0x80) return id + 0x19653;
@@ -5003,7 +4713,6 @@ int64_t Game::stand_z(int slot, int depth) {
     int counter = depth * 256 / 100;
     return static_cast<int64_t>(std::min(999 - counter, 999)) * 100 + slot + 1002;
 }
-
 
 static double shake_offset(int64_t now, int64_t start, int ms, int amp, int period, bool endless_ok) {
     if (start < 0) return 0;

@@ -1,6 +1,7 @@
 // The engine's own screens (まじこい.exe draws these natively): save / load, config, the extras
 // lists and the CG gallery. Each screen rebuilds its clickable areas while drawing.
 #include "game.h"
+#include "game_ui_shared.h"
 #include "opcodes.h"
 #include "text.h"
 
@@ -14,9 +15,9 @@
 
 namespace nexas {
 
-namespace {
+using namespace screen_ui;
 
-constexpr double W = Game::ScreenWidth, H = Game::ScreenHeight;
+namespace {
 
 // An exe counter in mode 2 (0x41dedd): it moves by n, n - 1, … 1 a frame to n (n + 1) / 2; n =
 // (32 - [0x632ac8]) × 8 / 16 = 8 for the confirmation window, the NEW icon and the slot panel.
@@ -42,14 +43,6 @@ struct Hit {
     std::string help;
     bool enabled = true;
 };
-
-TextStyle style(double size, double char_width) {
-    TextStyle s;
-    s.font_size = size;
-    s.char_width = char_width;
-    s.max_row_width = 760;
-    return s;
-}
 
 bool inside(const Hit& h, double x, double y) { return x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h; }
 
@@ -2603,7 +2596,6 @@ void ExtrasScreen::draw_viewer(DrawList& list, int64_t frame) {
         game_.draw_texture(list, {bg.patch.archive, bg.patch.file, true, {}}, bg.patch_x - ox, bg.patch_y - oy, pw, ph);
 }
 
-
 // --- Config (CConfigMenu 0x45a600; docs/engine-notes.md, "Config menu") ---
 //
 // The four pages (System.dat columns 233-236: animations 68-71, SYSTEM 690, MESSAGE 970, SOUND
@@ -2725,7 +2717,6 @@ private:
     void step_sample(int64_t frame);
     void draw_sample(DrawList& list, double x, double y, int64_t frame);
 };
-
 
 uint32_t ConfigScreen::font_color_rgb(int group) const {
     if (group < 0 || group >= static_cast<int>(font_colors_.size())) return 0xFFFFFFu;
@@ -3541,9 +3532,21 @@ void Game::confirm_pointer(int type, double x, double y, int button) {
     if (confirm_) confirm_->pointer(type, x, y, button);
 }
 
+std::unique_ptr<GameScreen> make_aozora_save_screen(Game& game, bool save); // game_ui_aozora.cpp
+std::unique_ptr<GameScreen> make_aozora_save_dock(Game& game);
 
-std::unique_ptr<GameScreen> make_save_screen(Game& game, bool save) { return std::make_unique<SaveScreen>(game, save); }
-std::unique_ptr<GameScreen> make_save_dock(Game& game) { return std::make_unique<SaveScreen>(game, true); }
+std::unique_ptr<GameScreen> make_save_screen(Game& game, bool save) {
+    if (game.profile().generation == Generation::Aozora) return make_aozora_save_screen(game, save);
+    return std::make_unique<SaveScreen>(game, save);
+}
+std::unique_ptr<GameScreen> make_save_dock(Game& game) {
+    if (game.profile().generation == Generation::Aozora) return make_aozora_save_dock(game);
+    return std::make_unique<SaveScreen>(game, true);
+}
+
+void screen_ui::info_chip(Game& g, DrawList& list, int cx, int cy, int w, int h, int s, double alpha) {
+    draw_info_chip(g, list, g.profile(), cx, cy, w, h, s, alpha);
+}
 int extras_next_listed(int mode) {
     if (extras::g_list_mode != mode || extras::g_list_pos < 0 || extras::g_list_pos + 1 >= static_cast<int>(extras::g_list.size())) {
         extras::g_list_pos = -1;
@@ -3551,445 +3554,6 @@ int extras_next_listed(int mode) {
     }
     return extras::g_list[++extras::g_list_pos];
 }
-
-// =============================================================================
-// Parfait ~Chocolat Second Brew~ Re-order (2005) — Authentic CTitle (0x428490)
-// =============================================================================
-// Reconstructed from Parfait.exe:
-//   - TitleBG01.bmp / TitleBG02.bmp (1520x600): smooth 720 px horizontal pan (0x2d0) + crossfade
-//   - TitleSnow.ani (16x16): gentle snow particles drifting down-left (CTitle_Sub_00429640)
-//   - TitleLine01..08.bmp + -msk.fil: exact 8-piece 800x600 ornate café border (CTitle_InitLine_004297d0)
-//   - TitleLogo.bmp + -msk.fil at (122, -4) (0x7a, -4) & Copyright.bmp centered at bottom (CTitle_Sub_00429af0)
-//   - TitleMenu.ani (8 plaques 160x32 at x=400, y=320+i*34): START, LOAD, Parfait au Chocolat,
-//     CG MODE, MUSIC MODE, REPLAY MODE, CONFIG, EXIT (or 7 plaques on non-Reorder)
-//   - TitleSubMenu.ani (4 plaques 240x32): 第1章『curio』, 第2章『famille』, 第3章『つまんない恋』, 戻る
-//   - TitlePac.bmp + -msk.fil (531x44): Re-order advisory note shown for Parfait au Chocolat
-class ParfaitTitleScreen : public GameScreen {
-public:
-    explicit ParfaitTitleScreen(Game& game) : GameScreen(game) {
-        if (const SpmFile* tm = game_.engine().load_spm("TitleMenu.ani"))
-            menu_count_ = std::min<int>(8, static_cast<int>(tm->frames.size()));
-        if (menu_count_ <= 0) menu_count_ = 8;
-        has_reorder_ = menu_count_ >= 8 && game_.engine().load_spm("TitleSubMenu.ani") != nullptr;
-        has_bg2_ = game_.engine().find("TitleBG02.bmp", {"System"}).valid();
-        has_snow_ = game_.engine().load_spm("TitleSnow.ani") != nullptr;
-
-        // Seed gentle snow particles (matching CTitle_Sub_00429640 velocities: dx=-v/4, dy=v*2 in 1/256 px)
-        uint32_t seed = 0x50415246u;
-        auto rng = [&]() -> uint32_t { seed = seed * 1103515245u + 12345u; return (seed >> 16) & 0x7fffu; };
-        for (auto& s : snow_) {
-            s.x = static_cast<double>(rng() % 800);
-            s.y = static_cast<double>(rng() % 600);
-            int speed = static_cast<int>(rng() % 0xc0) + 0x40;
-            s.vx = -(speed / 4) / 256.0;
-            s.vy = (speed * 2) / 256.0;
-            s.alpha = 0.55 + (rng() % 45) / 100.0;
-        }
-
-        // Parfait.exe CTitle_Init_00428490 line 693: DAT_00e99bd8 = 5; play Title BGM row 5 if silent.
-        if (!game_.bgm_playing()) game_.play_bgm_row(5);
-    }
-
-    void draw(DrawList& list) override {
-        int64_t frame = game_.now() * 60 / 1000;
-        if (stepped_ < 0) stepped_ = frame;
-        for (; stepped_ < frame; ++stepped_) step_one();
-
-        double intro = std::clamp(intro_t_ / 24.0, 0.0, 1.0);
-        // 1. Panoramic scrolling background (1520x600 -> 720 px horizontal pan, smooth cosine ping-pong)
-        double phase = bg_tick_ / 720.0;
-        double pan = 360.0 * (1.0 - std::cos(phase * 3.141592653589793));
-        game_.draw_asset_cropped(list, "TitleBG01.bmp", pan, 0, W, H, 0, 0, 1.0);
-        if (has_bg2_) {
-            double cycle = std::fmod(bg_tick_ / 1440.0, 2.0);
-            double blend = cycle < 1.0 ? std::clamp((cycle - 0.75) * 4.0, 0.0, 1.0)
-                                       : std::clamp((1.75 - cycle) * 4.0, 0.0, 1.0);
-            if (blend > 0.005)
-                game_.draw_asset_cropped(list, "TitleBG02.bmp", pan, 0, W, H, 0, 0, blend);
-        }
-
-        // 2. Drifting snow particles (TitleSnow.ani)
-        if (has_snow_) {
-            for (const auto& s : snow_)
-                game_.draw_spm(list, "TitleSnow.ani", 0, s.x, s.y, s.alpha * intro);
-        }
-
-        // 3. Ornate 8-piece 800x600 café frame (exact coords from CTitle_InitLine_004297d0)
-        static const struct { const char* bmp; const char* msk; double x; double y; } kLines[8] = {
-            {"TitleLine01.bmp", "TitleLine01-msk.fil", 160, 0},
-            {"TitleLine02.bmp", "TitleLine02-msk.fil", 160, 560},
-            {"TitleLine03.bmp", "TitleLine03-msk.fil", 0, 160},
-            {"TitleLine04.bmp", "TitleLine04-msk.fil", 760, 160},
-            {"TitleLine05.bmp", "TitleLine05-msk.fil", 0, 0},
-            {"TitleLine06.bmp", "TitleLine06-msk.fil", 640, 0},
-            {"TitleLine07.bmp", "TitleLine07-msk.fil", 0, 440},
-            {"TitleLine08.bmp", "TitleLine08-msk.fil", 640, 440},
-        };
-        for (const auto& ln : kLines)
-            game_.draw_asset(list, ln.bmp, ln.msk, ln.x, ln.y, intro);
-
-        // 4. TitleLogo.bmp at (122, -4) (0x7a, -4) & Copyright.bmp centered at bottom (0x252 - h)
-        game_.draw_asset(list, "TitleLogo.bmp", "TitleLogo-msk.fil", 122.0, -4.0, intro);
-        {
-            AssetRef cr = game_.engine().find("Copyright.bmp", {"System"});
-            int cw = 238, ch = 18;
-            if (cr.valid()) game_.engine().size_of(cr, cw, ch);
-            double cx = (W - cw) * 0.5;
-            double cy = 594.0 - ch;
-            game_.draw_asset(list, "Copyright.bmp", "", cx + 2.0, cy + 2.0, intro * 0.88, 0x200, 0, true);
-            game_.draw_asset(list, "Copyright.bmp", "", cx, cy, intro * 0.88, 0x100, 0, true);
-        }
-
-        // 5. Menu plaques: main TitleMenu.ani OR Parfait au Chocolat TitleSubMenu.ani
-        double menu_a = intro * std::clamp(menu_fade_ / 12.0, 0.0, 1.0);
-        double pulse = 0.5 + 0.5 * std::sin(bg_tick_ * 0.14);
-        uint32_t glow_col = (static_cast<uint32_t>(48 + 44 * pulse) << 16)
-                          | (static_cast<uint32_t>(44 + 40 * pulse) << 8)
-                          | static_cast<uint32_t>(32 + 28 * pulse);
-
-        if (!in_submenu_) {
-            for (int i = 0; i < menu_count_; ++i) {
-                double by = 320.0 + i * 34.0;
-                double bx = 400.0;
-                bool hot = (i == hovered_);
-                game_.draw_spm(list, "TitleMenu.ani", i, bx, by, menu_a * (hot ? 1.0 : 0.92));
-                if (hot)
-                    game_.draw_spm(list, "TitleMenu.ani", i, bx, by, menu_a, 0x2000, glow_col);
-            }
-            if (has_reorder_ && hovered_ == 2) {
-                // Show subtle Re-order advisory banner on right/bottom when hovering Parfait au Chocolat
-                game_.draw_asset(list, "TitlePac.bmp", "TitlePac-msk.fil", (W - 531.0) * 0.5, 520.0, menu_a * 0.92);
-            }
-        } else {
-            for (int i = 0; i < 4; ++i) {
-                double by = 352.0 + i * 38.0;
-                double bx = 400.0;
-                bool hot = (i == hovered_);
-                game_.draw_spm(list, "TitleSubMenu.ani", i, bx, by, menu_a * (hot ? 1.0 : 0.92));
-                if (hot)
-                    game_.draw_spm(list, "TitleSubMenu.ani", i, bx, by, menu_a, 0x2000, glow_col);
-            }
-            game_.draw_asset(list, "TitlePac.bmp", "TitlePac-msk.fil", (W - 531.0) * 0.5, 512.0, menu_a);
-        }
-    }
-
-    void pointer(int type, double x, double y, int button) override {
-        if (type == 0) {
-            int hit = hit_at(x, y);
-            if (hit != hovered_) {
-                hovered_ = hit;
-                if (hit >= 0) game_.play_system_se(0);
-            }
-            return;
-        }
-        if (type != 1) return;
-        if (button == 1 && in_submenu_) {
-            game_.play_system_se(2);
-            in_submenu_ = false;
-            hovered_ = 2;
-            menu_fade_ = 0;
-            return;
-        }
-        if (button != 0) return;
-        int hit = hit_at(x, y);
-        if (hit >= 0) {
-            hovered_ = hit;
-            activate(hit);
-        }
-    }
-
-    bool key(const std::string& name) override {
-        int count = in_submenu_ ? 4 : menu_count_;
-        if (name == "Up") {
-            hovered_ = hovered_ <= 0 ? count - 1 : hovered_ - 1;
-            game_.play_system_se(0);
-            return true;
-        }
-        if (name == "Down") {
-            hovered_ = (hovered_ + 1) % count;
-            game_.play_system_se(0);
-            return true;
-        }
-        if (name == "Escape" || name == "Back") {
-            if (in_submenu_) {
-                game_.play_system_se(2);
-                in_submenu_ = false;
-                hovered_ = 2;
-                menu_fade_ = 0;
-            }
-            return true;
-        }
-        if (name == "Return" || name == "Enter" || name == "Space") {
-            if (hovered_ < 0) hovered_ = 0;
-            activate(hovered_);
-            return true;
-        }
-        return false;
-    }
-
-private:
-    struct Snow { double x, y, vx, vy, alpha; };
-
-    void step_one() {
-        if (intro_t_ < 24) ++intro_t_;
-        if (menu_fade_ < 12) ++menu_fade_;
-        bg_tick_ += 0.35;
-        for (auto& s : snow_) {
-            s.x += s.vx;
-            s.y += s.vy;
-            if (s.y > H + 12.0) { s.y = -12.0; s.x = std::fmod(s.x + 860.0, 860.0); }
-            if (s.x < -12.0) s.x += 824.0;
-        }
-    }
-
-    int hit_at(double px, double py) const {
-        if (!in_submenu_) {
-            for (int i = 0; i < menu_count_; ++i) {
-                double by = 320.0 + i * 34.0;
-                if (px >= 320.0 && px < 480.0 && py >= by - 16.0 && py < by + 16.0) return i;
-            }
-        } else {
-            for (int i = 0; i < 4; ++i) {
-                double by = 352.0 + i * 38.0;
-                if (px >= 280.0 && px < 520.0 && py >= by - 16.0 && py < by + 16.0) return i;
-            }
-        }
-        return -1;
-    }
-
-    void activate(int idx) {
-        if (in_submenu_) {
-            if (idx == 3) {
-                game_.play_system_se(2);
-                in_submenu_ = false;
-                hovered_ = 2;
-                menu_fade_ = 0;
-                return;
-            }
-            game_.play_system_se(6); // SystemSE_Start
-            static const char* const kBins[3] = {"reorder1.bin", "reorder2.bin", "reorder3.bin"};
-            game_.start_parfait_scenario(kBins[std::clamp(idx, 0, 2)]);
-            return;
-        }
-
-        // Map main menu index (8-item Re-order vs 7-item original Parfait)
-        int logical = idx;
-        if (!has_reorder_ && idx >= 2) logical = idx + 1;
-
-        auto back_to_title = [g = &game_] { g->open_parfait_title(false); };
-        switch (logical) {
-        case 0: // START
-            game_.play_system_se(6);
-            game_.start_parfait_scenario("プロローグ.bin");
-            break;
-        case 1: // LOAD
-            game_.play_system_se(1);
-            game_.open_sub_screen(static_cast<int>(builtin::OpenLoadMenu), back_to_title);
-            break;
-        case 2: // Parfait au Chocolat submenu
-            game_.play_system_se(1);
-            in_submenu_ = true;
-            hovered_ = 0;
-            menu_fade_ = 0;
-            break;
-        case 3: // CG MODE
-            game_.play_system_se(1);
-            game_.open_sub_screen(static_cast<int>(builtin::OpenCgMode), back_to_title);
-            break;
-        case 4: // MUSIC MODE
-            game_.play_system_se(1);
-            game_.open_sub_screen(static_cast<int>(builtin::OpenMusicMode), back_to_title);
-            break;
-        case 5: // REPLAY MODE
-            game_.play_system_se(1);
-            game_.open_sub_screen(static_cast<int>(builtin::OpenReplayMode), back_to_title);
-            break;
-        case 6: // CONFIG
-            game_.play_system_se(1);
-            game_.open_sub_screen(static_cast<int>(builtin::OpenConfig), back_to_title);
-            break;
-        case 7: // EXIT
-            game_.play_system_se(1);
-            game_.confirm(8, [g = &game_] {
-                g->engine().save_global();
-                Json q = Json::object();
-                q["Op"] = "quit";
-                g->request(q);
-            });
-            break;
-        }
-    }
-
-    int menu_count_ = 8;
-    bool has_reorder_ = false;
-    bool has_bg2_ = false;
-    bool has_snow_ = false;
-    bool in_submenu_ = false;
-    int hovered_ = -1;
-    int intro_t_ = 0;
-    int menu_fade_ = 12;
-    int64_t stepped_ = -1;
-    double bg_tick_ = 0;
-    std::array<Snow, 24> snow_{};
-};
-
-// =============================================================================
-// Parfait ~Chocolat Second Brew~ Re-order (2005) — Authentic CSelectMap (0x4239f0)
-// =============================================================================
-// Uses SelectMapTitle.ani (at 400, 100), SelectMapA.ani / SelectMapB.ani (4 isometric café/town
-// dioramas), SelectMapName.ani (location plaques), and SelectMapIcon.ani markers.
-class ParfaitSelectMapScreen : public GameScreen {
-public:
-    ParfaitSelectMapScreen(Game& game, const std::vector<Choice>& choices, bool is_map, std::function<void(int)> pick)
-        : GameScreen(game), choices_(choices), is_map_(is_map), pick_(std::move(pick)) {
-        has_map_art_ = is_map_ && game_.engine().load_spm("SelectMapA.ani") != nullptr;
-    }
-
-    void draw(DrawList& list) override {
-        int64_t frame = game_.now() * 60 / 1000;
-        if (stepped_ < 0) stepped_ = frame;
-        for (; stepped_ < frame; ++stepped_) {
-            if (fade_ < 12) ++fade_;
-            ++tick_;
-        }
-        double a = fade_ / 12.0;
-        game_.fill(list, 0, 0, W, H, static_cast<uint32_t>(a * 110) << 24);
-
-        // SelectMapTitle.ani ("行き先を選んでください") at (400, 74)
-        game_.draw_spm(list, "SelectMapTitle.ani", 0, 400.0, 68.0, a);
-
-        double pulse = 0.5 + 0.5 * std::sin(tick_ * 0.14);
-        uint32_t glow = (static_cast<uint32_t>(44 + 38 * pulse) << 16)
-                      | (static_cast<uint32_t>(40 + 36 * pulse) << 8)
-                      | static_cast<uint32_t>(26 + 24 * pulse);
-
-        if (has_map_art_) {
-            // 2x2 isometric café/town dioramas (SelectMapA.ani frames 0..3 / SelectMapB.ani frames 0..3)
-            static const double kPos[4][2] = {{215, 255}, {585, 255}, {215, 455}, {585, 455}};
-            const char* ani = use_map_b() ? "SelectMapB.ani" : "SelectMapA.ani";
-            int name_base = use_map_b() ? 4 : 0;
-
-            for (size_t i = 0; i < choices_.size() && i < 4; ++i) {
-                double cx = kPos[i][0], cy = kPos[i][1];
-                bool hot = static_cast<int>(i) == hovered_;
-                int fi = static_cast<int>(i);
-                game_.draw_spm(list, ani, fi, cx, cy, a * (hot ? 1.0 : 0.88));
-                if (hot) game_.draw_spm(list, ani, fi, cx, cy, a, 0x2000, glow);
-
-                // Location plaque below diorama
-                game_.draw_spm(list, "SelectMapName.ani", name_base + fi, cx, cy + 56.0, a);
-                if (hot) game_.draw_spm(list, "SelectMapName.ani", name_base + fi, cx, cy + 56.0, a, 0x2000, glow);
-
-                // Event badge icon
-                game_.draw_spm(list, "SelectMapIcon.ani", fi % 6, cx - 108.0, cy + 56.0, a);
-
-                // Event title pill centered over bottom edge of plaque when available
-                if (!choices_[i].text.empty()) {
-                    TextStyle ts = style(15, 14);
-                    ts.top = hot ? 0xFFFFFFB8u : 0xFFE8F4E0u;
-                    ts.bottom = hot ? 0xFFFFE080u : 0xFFC8E0C0u;
-                    double tw = text_width(utf8_to_utf32(choices_[i].text), ts);
-                    game_.fill(list, cx - tw * 0.5 - 10, cy + 82.0, tw + 20, 22,
-                               (static_cast<uint32_t>(a * (hot ? 210 : 165)) << 24) | 0x0A2410u);
-                    draw_text(list, choices_[i].text, ts, cx - tw * 0.5, cy + 85.0, a);
-                }
-            }
-        } else {
-            // Heroine route selection using ornate SelectMenu.ani plaques
-            double start_y = 300.0 - choices_.size() * 28.0;
-            for (size_t i = 0; i < choices_.size(); ++i) {
-                double cy = start_y + i * 56.0;
-                bool hot = static_cast<int>(i) == hovered_;
-                double bw = 360.0, bx = (W - bw) * 0.5;
-                game_.draw_spm(list, "SelectMenu.ani", 0, bx, cy, a);
-                game_.draw_frame_stretched(list, game_.interface_frame(81), bx + 20, cy, bw - 40, 40, a);
-                game_.draw_spm(list, "SelectMenu.ani", 2, bx + bw - 20, cy, a);
-                if (hot) {
-                    game_.draw_spm(list, "SelectMenu.ani", 3, bx, cy - 5, a, 0x2000, glow);
-                    game_.draw_spm(list, "SelectMenu.ani", 5, bx + bw - 30, cy - 5, a, 0x2000, glow);
-                }
-                TextStyle ts = style(22, 21);
-                ts.top = hot ? 0xFFFFFFC0u : 0xFFFFFFFFu;
-                double tw = text_width(utf8_to_utf32(choices_[i].text), ts);
-                draw_text(list, choices_[i].text, ts, (W - tw) * 0.5, cy + 9.0, a);
-            }
-        }
-    }
-
-    void pointer(int type, double x, double y, int button) override {
-        if (type == 0) {
-            int hit = hit_at(x, y);
-            if (hit != hovered_) {
-                hovered_ = hit;
-                if (hit >= 0) game_.play_system_se(0);
-            }
-            return;
-        }
-        if (type == 1 && button == 0) {
-            int hit = hit_at(x, y);
-            if (hit >= 0 && hit < static_cast<int>(choices_.size())) choose(hit);
-        }
-    }
-
-    bool key(const std::string& name) override {
-        if (choices_.empty()) return false;
-        int n = static_cast<int>(choices_.size());
-        if (name == "Up" || name == "Left") {
-            hovered_ = hovered_ <= 0 ? n - 1 : hovered_ - 1;
-            game_.play_system_se(0);
-            return true;
-        }
-        if (name == "Down" || name == "Right") {
-            hovered_ = (hovered_ + 1) % n;
-            game_.play_system_se(0);
-            return true;
-        }
-        if (name == "Return" || name == "Enter" || name == "Space") {
-            choose(std::clamp(hovered_, 0, n - 1));
-            return true;
-        }
-        return false;
-    }
-
-private:
-    bool use_map_b() const {
-        return !choices_.empty() && ((choices_[0].value / 4) & 1) != 0;
-    }
-
-    int hit_at(double px, double py) const {
-        if (has_map_art_) {
-            static const double kPos[4][2] = {{215, 255}, {585, 255}, {215, 455}, {585, 455}};
-            for (size_t i = 0; i < choices_.size() && i < 4; ++i) {
-                double cx = kPos[i][0], cy = kPos[i][1];
-                if (px >= cx - 140 && px < cx + 140 && py >= cy - 115 && py < cy + 100) return static_cast<int>(i);
-            }
-        } else {
-            double start_y = 300.0 - choices_.size() * 28.0;
-            for (size_t i = 0; i < choices_.size(); ++i) {
-                double cy = start_y + i * 56.0;
-                if (px >= 220 && px < 580 && py >= cy && py < cy + 44) return static_cast<int>(i);
-            }
-        }
-        return -1;
-    }
-
-    void choose(int idx) {
-        game_.play_system_se(1);
-        int val = choices_[idx].value;
-        auto cb = std::move(pick_);
-        close();
-        if (cb) cb(val);
-    }
-
-    std::vector<Choice> choices_;
-    bool is_map_ = true;
-    bool has_map_art_ = false;
-    std::function<void(int)> pick_;
-    int hovered_ = -1;
-    int fade_ = 0;
-    int64_t stepped_ = -1;
-    int64_t tick_ = 0;
-};
 
 // =============================================================================
 // Legacy (Parfait 2005 / Aozora 2006) — Interactive Native Config Screen
@@ -4320,106 +3884,6 @@ private:
     std::vector<SliderHit> sliders_;
 };
 
-// =============================================================================
-// Parfait ~Chocolat Second Brew~ Re-order (2005) — Authentic CDayEffect (0x019)
-// =============================================================================
-// Plays the daily eyecatch: DayEffectBG01..17.bmp + DayEffectFrame.ani (top/bottom café ribbons)
-// + DayEffectStand01A..05D.ani + DayEffectName.ani + DayWindow.ani date plaque.
-// Click, Enter, or Skip ends it immediately.
-class ParfaitDayEffectScreen : public GameScreen {
-public:
-    explicit ParfaitDayEffectScreen(Game& game) : GameScreen(game) {
-        const SceneState& sc = game_.engine().scene();
-        int idx = std::max(1, ((sc.date_day > 0 ? sc.date_day : 1) - 1) % 17 + 1);
-        snprintf(bg_file_, sizeof(bg_file_), "DayEffectBG%02d.bmp", idx);
-        int heroine = (idx - 1) % 5 + 1;
-        char variant = static_cast<char>('A' + ((idx - 1) % 4));
-        snprintf(stand_file_, sizeof(stand_file_), "DayEffectStand%02d%c.ani", heroine, variant);
-        name_frame_ = heroine - 1;
-    }
-
-    void draw(DrawList& list) override {
-        int64_t frame = game_.now() * 60 / 1000;
-        if (stepped_ < 0) stepped_ = frame;
-        for (; stepped_ < frame; ++stepped_) ++tick_;
-
-        constexpr int FadeIn = 20, Hold = 90, FadeOut = 20, Total = FadeIn + Hold + FadeOut;
-        if (tick_ >= Total) {
-            close();
-            return;
-        }
-        double a = tick_ < FadeIn ? (tick_ / static_cast<double>(FadeIn))
-                 : tick_ < FadeIn + Hold ? 1.0
-                 : (Total - tick_) / static_cast<double>(FadeOut);
-        double slide = tick_ < FadeIn ? (1.0 - tick_ / static_cast<double>(FadeIn)) : 0.0;
-
-        game_.fill(list, 0, 0, W, H, static_cast<uint32_t>(a * 255) << 24);
-        game_.draw_asset(list, bg_file_, "", 0, 0, a);
-
-        // Heroine stand sliding in on the right
-        if (game_.engine().load_spm(stand_file_))
-            game_.draw_spm(list, stand_file_, 0, 560.0 + slide * 80.0, 46.0, a);
-
-        // Top and bottom DayEffectFrame.ani ribbons
-        if (game_.engine().load_spm("DayEffectFrame.ani")) {
-            game_.draw_spm(list, "DayEffectFrame.ani", 0, 0, -35.0 * slide, a);
-            game_.draw_spm(list, "DayEffectFrame.ani", 1, 0, 568.0 + 32.0 * slide, a);
-        }
-
-        // Heroine name banner
-        if (game_.engine().load_spm("DayEffectName.ani"))
-            game_.draw_spm(list, "DayEffectName.ani", name_frame_, 380.0 - slide * 60.0, 520.0, a);
-
-        // Date plaque centered on left
-        if (const SpmFile* dw = game_.engine().load_spm("DayWindow.ani"); dw && dw->frames.size() >= 21) {
-            const SceneState& sc = game_.engine().scene();
-            double dx = 72.0, dy = 240.0;
-            game_.draw_spm(list, "DayWindow.ani", 0, dx, dy, a);
-            if (sc.date_month > 0 || sc.date_day > 0) {
-                std::vector<int> glyphs;
-                auto push_num = [&](int v) {
-                    if (v >= 10) glyphs.push_back(1 + ((v / 10) % 10));
-                    glyphs.push_back(1 + (v % 10));
-                };
-                push_num(sc.date_month);
-                glyphs.push_back(12); // 月
-                push_num(sc.date_day);
-                glyphs.push_back(13); // 日
-                double cx = dx + 28.0, cy = dy + 28.0;
-                for (int g : glyphs) {
-                    double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-                    double w = game_.spm_rect("DayWindow.ani", g, x0, y0, x1, y1) ? (x1 - x0) : 14.0;
-                    game_.draw_spm(list, "DayWindow.ani", g, cx - x0, cy, a);
-                    cx += w + 1.0;
-                }
-                int wd = 14 + ((std::clamp(sc.date_weekday, 0, 6) + 6) % 7);
-                double wx0 = 0, wy0 = 0, wx1 = 0, wy1 = 0;
-                game_.spm_rect("DayWindow.ani", wd, wx0, wy0, wx1, wy1);
-                game_.draw_spm(list, "DayWindow.ani", wd, cx + 6.0 - wx0, cy, a);
-            }
-        }
-    }
-
-    void pointer(int type, double, double, int button) override {
-        if (type == 1 && (button == 0 || button == 1)) close();
-    }
-
-    bool key(const std::string& name) override {
-        if (name == "Return" || name == "Enter" || name == "Space" || name == "Escape") {
-            close();
-            return true;
-        }
-        return false;
-    }
-
-private:
-    char bg_file_[32]{};
-    char stand_file_[32]{};
-    int name_frame_ = 0;
-    int64_t stepped_ = -1;
-    int64_t tick_ = 0;
-};
-
 std::unique_ptr<GameScreen> make_config_screen(Game& game) {
     if (game.profile().generation != Generation::Majikoi && game.button_def(68).is_null())
         return std::make_unique<LegacyConfigScreen>(game);
@@ -4428,19 +3892,6 @@ std::unique_ptr<GameScreen> make_config_screen(Game& game) {
 
 std::unique_ptr<GameScreen> make_extras_screen(Game& game, int mode, int allowed, std::function<void(int, int)> play) {
     return std::make_unique<ExtrasScreen>(game, mode, allowed, std::move(play));
-}
-
-std::unique_ptr<GameScreen> make_parfait_title_screen(Game& game) {
-    return std::make_unique<ParfaitTitleScreen>(game);
-}
-
-std::unique_ptr<GameScreen> make_parfait_select_map_screen(Game& game, const std::vector<Choice>& choices, bool is_map,
-                                                           std::function<void(int)> pick) {
-    return std::make_unique<ParfaitSelectMapScreen>(game, choices, is_map, std::move(pick));
-}
-
-std::unique_ptr<GameScreen> make_parfait_day_effect_screen(Game& game) {
-    return std::make_unique<ParfaitDayEffectScreen>(game);
 }
 
 } // namespace nexas

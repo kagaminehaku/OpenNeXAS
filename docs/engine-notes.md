@@ -1425,6 +1425,77 @@ filled slot keeps the old picture in the exe; Parfait 0x01c makes an effect only
 (the player keeps effects until 0x01d, so their own lifetimes are not read); Parfait 0x006's
 canSkip argument; 0x0c1 / 0x068 start no BGM while skipping.
 
+## Aozora and Parfait screens against their exes (audit started 2026-12-11)
+
+The builtins are done (above); the engine's own screens are not. The player draws Aozora's and
+Parfait's save / load, extras and backlog with マジこい！'s screens (`SaveScreen`, `ExtrasScreen`,
+`Game::draw_backlog`) plus `legacy` tweaks, and their config with `LegacyConfigScreen`; their exes
+have screens of their own. Classes (Aozora RTTI; vtable slots 0 init, 2 update, 3 draw, 5 close;
+tools/re/ghidra/DecompileAt.java decompiles the slots Ghidra's export missed):
+
+| Screen | Aozora.exe | Player now | Gap |
+|---|---|---|---|
+| Save / load | CSaveBar 0x48186c (always made, [0xa87518], 0x4199ef); a CSaveMenu 0x48192c per slot (made at 0x417c98; init 0x428340, update 0x427b90, draw 0x427650, close 0x427ad0); CSaveInfo 0x481ffc on hover (init 0x426ff0) | `AozoraSaveScreen` (`game_ui_aozora.cpp`, 2026-12-11) | done; see below |
+| Config | CConfigMenu 0x48198c (init 0x408e50, update 0x408cd0, draw 0x409290) | LegacyConfigScreen | not read yet |
+| Backlog | CBackLogManager 0x480de4 (update 0x402000), CBackLog 0x480404 per line (draw 0x401820) | draw_backlog (マジこい！'s) | not read yet |
+| Extras | CExtraMode 0x4820bc (init 0x40b930, update 0x40d630), CExtraModeBar 0x4817ac | ExtrasScreen (マジこい！'s) | not read yet |
+| Bars | CControlBar 0x48168c, CSystemBar 0x4816ec, CSoundBar 0x48180c, CTabBar 0x4818cc, CTitleBar 0x4809ec | マジこい！'s bars | not read yet |
+| Message / name window | CMessageWindow 0x481e1c (done: fade), CNameWindow 0x481e7c | shared draw_message_items | partly read |
+
+The save bar and save / load list (`game_ui_aozora.cpp`, written from Aozora.exe 2026-12-11):
+- Button.dat in Aozora is 180-byte records (the exe keeps each after a 0x14-byte header, 200 apart
+  at [0xa33f3c]): x, y, the .ani name (32 bytes), three animation ids (-1 = none), the help text.
+  The save bar's buttons are rows 12 (up, (0, 0)), 23 (down, (0, 535)), 24 (pin, (0, 570),
+  animations 2 / 3 pinned); the ten items rows 13-22 (x 0, y 35 + 50 i, SaveMenu.ani).
+- CSaveBar (vtable 0x48186c; init 0x426bb0, update 0x426d20, draw 0x4099e0): SaveBar.png at (x, 0)
+  at alpha (W - x) × 256 / bw (bw = System.dat +0x398 = 30); x moves 5 px a frame between W and
+  W - bw, so the player's bar counter runs over 6 frames in Aozora. Shown while the pointer is in
+  the right bw px, pinned, or a system screen is open.
+- CSaveMenu (vtable 0x48192c; init 0x428340, update 0x427b90, draw 0x427650, close 0x427ad0,
+  hover 0x427b40 / 0x427b60, contents 0x427ee0): state 0 follows the bar (docked; no contents);
+  0x423000 (open, CMain +0x120 = load) puts each in state 1 for its index's frames, then state 2
+  slides x = W - (W - bw) × p / 78 - bw with p by steps 12..1; state 4 (close) x = bar x - p × W /
+  78, p back down by 12..1. Drawn: SaveMenu.ani animation [0xa86628 + page + i] (1 = protected),
+  then again with blit 0x2000 in (v × R / 255, v × G / 255, v × B / 255), v = +0x78 - +0x70 (+0x78
+  up 0x20 a frame to 0xc0 while hovered, then +0x70 bouncing 0..0xc0 by 4; down 0x20 a frame
+  after), RGB = System.dat +0x56c..+0x574 (192, 128, 0); the contents in states 1-4; the number
+  from SaveMenuNo.ani (animation 0 at (+15, +25), or (+10 / +19, +25); from slot 100 'A'
+  (animation 2) at (+15, +19) and animation 1's digits at +33), each plain and glowing.
+- The contents (0x427ee0, text drawn by 0x405090: with [0xa8692c] = 0 a shadow 2 px right and
+  down at 3/4 alpha, then the text): an empty slot 「<<　ＮＯ　ＤＡＴＡ　>>」 (0xff6000, type 0x20 =
+  group 9) at x (W - 2 bw - bytes × group 9 width / 2) / 2 + bw, y (50 - group 9 size) / 2; a
+  saved one the comment (save +0x4bf0, type 0x80 = group 12, its character's colour) at x +0x54c
+  (64) and the date (0xffff00, type 0x100 = group 13) at x +0x550 (560), each at (50 - size) / 2.
+  +0x548 (a "%d/%d" progress) is -1 in Aozora.
+- 0x423000 also makes CScrollBar (vtable 0x480464; init 0x42b5c0, update 0x42b250, draw 0x42b340,
+  close 0x42b4f0) at (W - bw, 35)-(W, H - bw - 35), 109 rows, 10 shown, position [0xa868dc]:
+  ScrollBar.ani 0 / 1 repeated / 2 for the track, 3 / 4 / 5 for the thumb (10 × 500 / 109 + 1
+  high); it waits a frame, slides in 6 frames (x + bw - 5 c, alpha c / 5), then pulses animations
+  6 / 7 (0 ↔ 0x80 by 4) at the up / down buttons while the list can move that way. And CTitleBar
+  (vtable 0x4809ec; 0x431db0, 0x431e20, 0x431d00, 0x431d90): TitleBar.ani 0 (save) / 1 (load) at
+  (0, c × 35 / 36 - 35), alpha c / 36, c by 8..1 to 36 and back.
+- Input (CMain 0x412190, 0x412bb0 / 0x412ec0, 0x412fd0, 0x414080, 0x415a0e): the wheel and the up /
+  down buttons move the list 2 rows; the third button moves it 10 on those buttons and toggles a
+  slot's protection on an item; a left click saves (below row 99; confirmation 0) in play and the
+  save list, loads in the load list (confirmation 1, or "%d番にはセーブされていません" /
+  "AUTO %d番…" and SE 3 for an empty one); a right click on an item in play loads.
+- CSaveInfo (vtable 0x481ffc; init 0x426ff0, draw 0x426f10, box 0x40fbe0 / 0x40fb00): centred on
+  (604, y) — in play the item's middle, in the list 70 below the first five items' bottom or 70
+  above the others' top — 340 × 140, kept 8 px inside the screen; a HelpChip.ani box stretched
+  from 0x120 / 0x100 at alpha c / 21 (c by 6..1); the 133 × 100 thumbnail (NoData.bmp when empty)
+  at (6, 35); texts of type 0x20: the event's title (event table +4, or 「－」) at (10, 6) in
+  0xffff00, the comment at (152, 46) in its character's colour, the date at (164, 106) in 0xffff00
+  (both 180 wide); empty: 「<<　ＮＯ　ＤＡＴＡ　>>」 at (162, 75) in the list, or at (162, 55) over
+  「※左クリックでセーブ@n　右クリックでロード」 (0x482588; 0x482560 with a pad) at (166, 86) in 0x00ffff
+  in play.
+- Not read: the NEW icon (vtable 0x4825dc, made at the last saved slot [0xa86918]), CSaveInfo's
+  update (the fade out is the fade in backwards here), CButton's hover drawing (the bar's buttons
+  glow like the items here), CScrollBar's track clicks and thumb drag, and what the save / load
+  confirmation does after saving.
+
+Parfait has no RTTI for its own classes; its screens are in `organized_parfait/06_ui_menus`
+(CBackLog, CSaveMenu, CSelectMap, CSelectMenu) and `07_ui_bars`, not read against the player yet.
+
 ## Cross-Generation Decompile Audit (2026-12-05: Parfait 2005 / Aozora 2006 / Majikoi 2009)
 
 Full decompiled codebases for all three generations are organized in `ref code/organized_parfait/`

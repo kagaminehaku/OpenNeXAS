@@ -1,21 +1,20 @@
-# Writes the builtin ids each generation's VM has a case for, read from script_vm.cpp, so the
+# Writes the builtin ids each generation's VM has a case for, read from its dispatcher file, so the
 # support check (support_check.cpp) can tell which builtins a game calls that the player ignores.
-# Run as: cmake -DSRC=<script_vm.cpp> -DOUT=<vm_cases.inc> -P vm_cases.cmake
-file(READ "${SRC}" text)
+# Run as: cmake -DSRC_MAJIKOI=<script_vm_majikoi.cpp> -DSRC_AOZORA=<script_vm_aozora.cpp>
+#               -DSRC_PARFAIT=<script_vm_parfait.cpp> -DOUT=<vm_cases.inc> -P vm_cases.cmake
 
-# The part of the file between two function headers.
-function(section start_marker end_marker out)
-    string(FIND "${text}" "${start_marker}" a)
+# The body of the function whose header starts with `marker` in `file`, up to the first line that
+# is a lone closing brace at column 0 (the function's end).
+function(section file marker out)
+    file(READ "${file}" text)
+    string(FIND "${text}" "${marker}" a)
     if(a EQUAL -1)
-        message(FATAL_ERROR "vm_cases: ${start_marker} not found in ${SRC}")
+        message(FATAL_ERROR "vm_cases: ${marker} not found in ${file}")
     endif()
     string(SUBSTRING "${text}" ${a} -1 rest)
-    if(end_marker STREQUAL "")
-        set(${out} "${rest}" PARENT_SCOPE)
-        return()
-    endif()
-    string(FIND "${rest}" "${end_marker}" b)
-    if(b EQUAL -1)
+    string(REGEX MATCH "\r?\n}\r?\n" closing "${rest}")
+    string(FIND "${rest}" "${closing}" b)
+    if(closing STREQUAL "" OR b EQUAL -1)
         set(${out} "${rest}" PARENT_SCOPE)
     else()
         string(SUBSTRING "${rest}" 0 ${b} part)
@@ -34,14 +33,14 @@ function(case_items part out)
     set(${out} "${items}" PARENT_SCOPE)
 endfunction()
 
-section("bool ScriptVm::call_builtin(const" "bool ScriptVm::message_wait(" majikoi)
-section("bool ScriptVm::call_builtin_aozora(" "bool ScriptVm::call_builtin_parfait(" aozora)
-section("bool ScriptVm::call_builtin_parfait(" "\n}\n" parfait)
+section("${SRC_MAJIKOI}" "bool ScriptVm::call_builtin(const" majikoi)
+section("${SRC_AOZORA}" "bool ScriptVm::call_builtin_aozora(" aozora)
+section("${SRC_PARFAIT}" "bool ScriptVm::call_builtin_parfait(" parfait)
 case_items("${majikoi}" m)
 case_items("${aozora}" a)
 case_items("${parfait}" p)
 
-set(body "// Generated from script_vm.cpp by cmake/vm_cases.cmake; do not edit.\n")
+set(body "// Generated from script_vm_majikoi.cpp / _aozora.cpp / _parfait.cpp by cmake/vm_cases.cmake; do not edit.\n")
 string(APPEND body "static const uint32_t kMajikoiCases[] = {\n${m}};\n")
 string(APPEND body "static const uint32_t kAozoraCases[] = {\n${a}};\n")
 string(APPEND body "static const uint32_t kParfaitCases[] = {\n${p}};\n")

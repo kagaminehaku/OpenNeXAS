@@ -214,6 +214,10 @@ public:
     // "" only closes it. sticky stays until replaced (interface colour 17), warn uses colour 18,
     // else 16. Shown while 情報メッセージ (row 80) is on.
     void info(const std::string& text, bool sticky = false, bool warn = false);
+    // The save bar in play: its left edge, and its pin (Aozora's save screens, game_ui_aozora.cpp).
+    double save_bar_left() const { return save_bar_x(); }
+    bool save_bar_pinned() const { return save_bar_pinned_; }
+    void toggle_save_bar_pin() { save_bar_pinned_ = !save_bar_pinned_; }
     void apply_settings();
     void save_settings();
     // An audio command (play / stop / stopall / setvolume / master) goes to the mixer, anything
@@ -737,7 +741,8 @@ private:
     // The save bar in play (CSaveBar 0x482450 / 0x482760): its counter (0 → (32 - [0x632ac8]) / 2
     // frames), pinned (+0x100), the up / down / pin buttons (Button.dat 14, 25, 26) and the save
     // list's items docked in it.
-    static int SaveBarFrames() { return menu_frames(1, 2); }
+    // Aozora's bar moves 5 px a frame over its width (30, System.dat +0x398; CSaveBar 0x426d20).
+    int SaveBarFrames() const { return profile().generation == Generation::Aozora ? 6 : menu_frames(1, 2); }
     int save_bar_slide_ = 0;
     bool save_bar_pinned_ = false;
     ExeButton save_bar_buttons_[3];
