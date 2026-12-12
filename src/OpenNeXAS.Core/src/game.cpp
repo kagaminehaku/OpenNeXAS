@@ -3627,7 +3627,7 @@ double Game::save_bar_x() const {
 // Animation column 188 at (800 - 30 × c, 0), alpha c; the save list's items docked at its x; its
 // buttons: Button.dat 14 up, 25 down, 26 pin (its `on` picture while pinned).
 void Game::draw_save_bar(DrawList& list) {
-    if (profile().generation == Generation::Aozora) { // the bar, its buttons and items: game_ui_aozora.cpp
+    if (profile().generation != Generation::Majikoi) { // the bar, its buttons and items: game_ui_aozora.cpp (Aozora, Parfait)
         if (screen_) return; // an open save list draws the bar itself
         if (!save_dock_) save_dock_ = make_save_dock(*this);
         save_dock_->draw_docked(list, save_bar_x(), static_cast<double>(save_bar_slide_) / SaveBarFrames());
@@ -3659,7 +3659,7 @@ void Game::draw_save_bar(DrawList& list) {
 // inside the bar goes no further.
 bool Game::save_bar_pointer(int type, double x, double y, int button) {
     if (save_bar_slide_ <= 0 || !save_dock_) return false;
-    if (profile().generation == Generation::Aozora) {
+    if (profile().generation != Generation::Majikoi) {
         save_dock_->pointer(type, x, y, button);
         return type == 1 && x >= save_bar_x();
     }
@@ -3869,7 +3869,7 @@ static int backlog_entry_frames() { return std::max((32 - menu_speed()) * 8 / 16
 std::unique_ptr<GameScreen> make_aozora_backlog(Game& game); // game_ui_aozora.cpp
 
 void Game::open_backlog() {
-    if (profile().generation == Generation::Aozora) { // CBackLogManager: its own screen
+    if (profile().generation != Generation::Majikoi) { // CBackLogManager: its own screen (Aozora, Parfait)
         if (screen_ || engine_.scene().history.empty()) return;
         screen_ = make_aozora_backlog(*this);
         return;

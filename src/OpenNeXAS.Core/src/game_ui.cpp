@@ -3536,11 +3536,11 @@ std::unique_ptr<GameScreen> make_aozora_save_screen(Game& game, bool save); // g
 std::unique_ptr<GameScreen> make_aozora_save_dock(Game& game);
 
 std::unique_ptr<GameScreen> make_save_screen(Game& game, bool save) {
-    if (game.profile().generation == Generation::Aozora) return make_aozora_save_screen(game, save);
+    if (game.profile().generation != Generation::Majikoi) return make_aozora_save_screen(game, save); // and Parfait's (same design)
     return std::make_unique<SaveScreen>(game, save);
 }
 std::unique_ptr<GameScreen> make_save_dock(Game& game) {
-    if (game.profile().generation == Generation::Aozora) return make_aozora_save_dock(game);
+    if (game.profile().generation != Generation::Majikoi) return make_aozora_save_dock(game);
     return std::make_unique<SaveScreen>(game, true);
 }
 
@@ -3885,9 +3885,11 @@ private:
 };
 
 std::unique_ptr<GameScreen> make_aozora_config_screen(Game& game); // game_ui_aozora.cpp
+std::unique_ptr<GameScreen> make_parfait_config_screen(Game& game); // game_ui_aozora.cpp
 
 std::unique_ptr<GameScreen> make_config_screen(Game& game) {
     if (game.profile().generation == Generation::Aozora) return make_aozora_config_screen(game);
+    if (game.profile().generation == Generation::Parfait) return make_parfait_config_screen(game);
     if (game.profile().generation != Generation::Majikoi && game.button_def(68).is_null())
         return std::make_unique<LegacyConfigScreen>(game);
     return std::make_unique<ConfigScreen>(game);

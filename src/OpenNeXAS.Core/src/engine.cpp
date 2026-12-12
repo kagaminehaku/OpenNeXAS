@@ -1318,6 +1318,13 @@ std::vector<std::vector<int>> Engine::int_table(const std::string& name) const {
 
 std::vector<Engine::FontColorEntry> Engine::font_colors() const {
     std::vector<FontColorEntry> out;
+    if (profile_.generation == Generation::Parfait) { // no FontColor.dat: 0x460450 and the config's names
+        static const char* const names[10] = {"仁", "由飛", "玲愛", "明日香", "かすり", "恵麻", "里伽子", "サブキャラ", "その他", ""};
+        static const int rgb[10][3] = {{8, 15, 15}, {15, 12, 12}, {15, 8, 8}, {15, 12, 8}, {10, 15, 10},
+                                       {15, 15, 8}, {14, 10, 14}, {13, 15, 13}, {15, 15, 15}, {15, 15, 0}};
+        for (int k = 0; k < 10; ++k) out.push_back({names[k], rgb[k][0], rgb[k][1], rgb[k][2]});
+        return out;
+    }
     auto table = load_table("FontColor.dat");
     if (!table || table->columns() < 4) return out;
     for (int r = 0; r < table->count(); ++r)
@@ -1326,6 +1333,11 @@ std::vector<Engine::FontColorEntry> Engine::font_colors() const {
 }
 
 int Engine::char_color_group(int char_id) const {
+    if (profile_.generation == Generation::Parfait) {
+        // A message's colour index ([0xe9a6f8 + i × 4]): 0x407d20 writes group 7 into 7-10, 8 into 11, 9 into 12.
+        if (char_id < 0 || char_id > 12) return -1;
+        return char_id <= 7 ? char_id : char_id <= 10 ? 7 : char_id - 3;
+    }
     auto table = load_table("Char.dat");
     if (!table || char_id < 0 || char_id >= table->count() || table->columns() < 2) return -1;
     return table->get_int(char_id, 1);
@@ -2100,6 +2112,10 @@ Json Engine::save_info(int slot) const {
     if (!ok) return Json();
     Json info = Json::object();
     info["Time"] = save["Time"];
+    if (save["Scene"].is_object()) { // the story's date at the save (Parfait's slots show it)
+        info["DateMonth"] = save["Scene"]["DateMonth"];
+        info["DateDay"] = save["Scene"]["DateDay"];
+    }
     info["Summary"] = save["Summary"];
     info["Caption"] = save["Scene"].is_object() ? save["Scene"]["SaveCaption"] : Json("");
     info["FontColor"] = save["FontColor"];

@@ -744,7 +744,7 @@ private:
     // frames), pinned (+0x100), the up / down / pin buttons (Button.dat 14, 25, 26) and the save
     // list's items docked in it.
     // Aozora's bar moves 5 px a frame over its width (30, System.dat +0x398; CSaveBar 0x426d20).
-    int SaveBarFrames() const { return profile().generation == Generation::Aozora ? 6 : menu_frames(1, 2); }
+    int SaveBarFrames() const { return profile().generation != Generation::Majikoi ? 6 : menu_frames(1, 2); } // Parfait's 0x403950 too
     int save_bar_slide_ = 0;
     bool save_bar_pinned_ = false;
     ExeButton save_bar_buttons_[3];

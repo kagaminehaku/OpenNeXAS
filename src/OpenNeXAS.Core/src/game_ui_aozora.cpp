@@ -26,10 +26,17 @@ struct AoButton {
     std::string ani;
     int anim[3] = {-1, -1, -1};
     std::string help;
+    // Parfait: the frame of its animation, and only a hover glow (its picture is in the bar's).
+    int step = 0;
+    bool glow_only = false;
 };
 
 struct AoSystem {
     bool read = false;
+    // Parfait.exe (2005) has the same CSaveMenu / CSaveBar / CScrollBar / CTitleBar / CTabBar /
+    // CSystemBar design with its numbers in the code and its buttons in a table in the exe (0x46bd50,
+    // 0xa0 a row: x, y, frame, type, …, variable +0x98, value +0x9c).
+    bool parfait = false;
     int bw = 30;                        // +0x398 ([0xa86f18]): the save bar's width
     int text_x[3] = {-1, 64, 560};      // +0x548 / +0x54c / +0x550: progress, comment, date x
     int glow[3] = {192, 128, 0};        // +0x56c / +0x570 / +0x574 ([0xa870ec..f4]): glow RGB
@@ -45,6 +52,8 @@ struct AoSystem {
     }
 };
 
+bool g_parfait_text = false; // Parfait's 0x4086b0: its outline is the 4 diagonal places
+
 int32_t le32(const std::vector<uint8_t>& d, size_t off) {
     if (off + 4 > d.size()) return 0;
     return static_cast<int32_t>(d[off] | d[off + 1] << 8 | d[off + 2] << 16 | static_cast<uint32_t>(d[off + 3]) << 24);
@@ -56,6 +65,28 @@ const AoSystem& ao_system(Game& g) {
     if (read_for == &g.engine() && s.read) return s;
     s = AoSystem{};
     read_for = &g.engine();
+    g_parfait_text = g.profile().generation == Generation::Parfait;
+    if (g.profile().generation == Generation::Parfait) {
+        s.parfait = true;
+        s.bw = 30;               // 0x1e in CSaveBar / CSaveMenu (0x403af0, 0x422540)
+        s.system_bar_x = 0x208;  // CSystemBar (0x403e30)
+        s.buttons.resize(50);
+        auto set = [&](int row, int x, int y, const char* ani, int step) {
+            AoButton& b = s.buttons[row];
+            b.x = x, b.y = y, b.ani = ani, b.anim[0] = 0, b.step = step, b.glow_only = true;
+        };
+        // The save bar's rows 0xb / 0x16 / 0x17 (0x403770): SaveBarButton.ani frames 0-2.
+        set(12, 0, 1, "SaveBarButton.ani", 0);
+        set(23, 0, 0x219, "SaveBarButton.ani", 1);
+        set(24, 0, 0x23a, "SaveBarButton.ani", 2);
+        // CSystemBar rows 0x18-0x1a, CTabBar rows 0x96-0x99 (config) / 0x9a-0x9e (save):
+        // ControlBarButton.ani frame 2 (80 wide) at the table's x.
+        for (int k = 0; k < 3; ++k) set(25 + k, 8 + 80 * k, 0, "ControlBarButton.ani", 2);
+        for (int k = 0; k < 4; ++k) set(31 + k, 80 * k, 0, "ControlBarButton.ani", 2);
+        for (int k = 0; k < 5; ++k) set(35 + k, 80 * k, 0, "ControlBarButton.ani", 2);
+        s.read = true;
+        return s;
+    }
     if (auto d = g.engine().read_any("System.dat"); d && d->size() >= 0x678) {
         s.bw = le32(*d, 0x398);
         s.system_bar_x = le32(*d, 0x534);
@@ -125,7 +156,11 @@ void clip_items(DrawList& list, size_t first, double x, double y, double w, doub
 // A CString's font type as size group (the exe measures type 0x20 with group 9's width
 // [0xa87188], 0x80 with group 12's [0xa871b8 / bc], 0x100 with group 13's height [0xa871cc],
 // 0x800 with group 11's [0xa871a8 / ac]).
+TextStyle pf_style(int type, uint32_t rgb, double max_width);
+int text_decoration(Game& g);
+
 TextStyle ao_style(const AoSystem& s, int type, uint32_t rgb, double max_width) {
+    if (s.parfait) return pf_style(type, rgb, max_width);
     // 0x4313e0's table: 1, 2, 0x10 → 2; 4 → 7; 8 → 8; 0x20 → 9; 0x40 → 10; 0x80 → 12; 0x100 → 13;
     // 0x200, 0x400 → 14; 0x800 → 11; 0x1000 → 15.
     int g = 9;
@@ -155,6 +190,29 @@ TextStyle ao_style(const AoSystem& s, int type, uint32_t rgb, double max_width) 
 int ao_var(Game& g, int var);
 int g_decoration = 1; // [0xa8692c] (文字装飾, config rows 106-108): 0 shadow, 1 outline (its start), 2 none
 
+// Parfait's CString sizes (0x4267e0, +0x90 / +0x94 / +0xa0): 1 / 2 / 4 / 8 20 × 30 (8 between
+// rows), 0x10 12 × 18, 0x20 14 × 21, 0x40 20 × 30, 0x80 16 × 24, 0x100 14 × 21 (6), 0x200 14 × 21,
+// 0x400 14 × 21 (8).
+TextStyle pf_style(int type, uint32_t rgb, double max_width) {
+    int cw = 14, size = 21, gap = 0;
+    switch (type) {
+    case 1: case 2: case 4: case 8: cw = 20, size = 30, gap = 8; break;
+    case 0x10: cw = 12, size = 18; break;
+    case 0x40: cw = 20, size = 30; break;
+    case 0x80: cw = 16, size = 24; break;
+    case 0x100: gap = 6; break;
+    case 0x400: gap = 8; break;
+    default: break;
+    }
+    TextStyle t;
+    t.char_width = cw, t.font_size = size, t.row_pitch = size + gap;
+    t.max_row_width = max_width;
+    t.top = t.bottom = 0xFF000000u | rgb;
+    t.gradient = false;
+    t.outline = 0;
+    return t;
+}
+
 // A text surface as 0x405090 draws it: with [0xa8692c] = 0 a shadow 2 px right and down, with 1 an
 // outline (the 8 places 1 px around), each blit 0x20000 (black) at 3/4 of the alpha; then the text.
 void ao_text(DrawList& list, const std::string& utf8, const TextStyle& st, double x, double y, double opacity) {
@@ -167,8 +225,10 @@ void ao_text(DrawList& list, const std::string& utf8, const TextStyle& st, doubl
         draw_text(list, u, {}, shadow, x + 2, y + 2 + Game::GlyphTop, 1 << 30, opacity * 0.75);
     } else if (g_decoration == 1) {
         static const int around[8][2] = {{1, 1}, {-1, 1}, {1, -1}, {-1, -1}, {1, 0}, {0, 1}, {-1, 0}, {0, -1}};
-        for (const auto& d : around)
+        for (int k = 0; k < (g_parfait_text ? 4 : 8); ++k) {
+            const auto& d = around[k];
             draw_text(list, u, {}, shadow, x + d[0], y + d[1] + Game::GlyphTop, 1 << 30, opacity * 0.75);
+        }
     }
     draw_text(list, u, {}, st, x, y + Game::GlyphTop, 1 << 30, opacity);
 }
@@ -191,14 +251,16 @@ uint32_t glow_of(const AoSystem& s, int v) {
 // Entering (0x402e50) and leaving (0x402e70) put the pulse back to 0.
 struct AoGlow {
     int on = 0, pulse = 0, dir = 4, top = 0xc0;
+    int on_max = 0xc0, pulse_step = 4; // Parfait's CButton (0x405b00): to 0x80, then 0 ↔ 0x60 by 2
     bool hovered = false;
+    void parfait() { on_max = 0x80, top = 0x60, pulse_step = 2, dir = 2; }
     void hover(bool h) {
-        if (h != hovered) pulse = 0, dir = 4;
+        if (h != hovered) pulse = 0, dir = pulse_step;
         hovered = h;
     }
     void step() {
         if (hovered) {
-            if (on > 0xbf) {
+            if (on >= on_max) {
                 pulse += dir;
                 if (pulse == 0 || pulse == top) dir = -dir;
             } else {
@@ -221,6 +283,10 @@ void ao_button(Game& g, DrawList& list, const AoSystem& s, int row, double px, d
     if (b.ani.empty()) return;
     int anim = b.anim[1] < 0 || selected ? b.anim[0] : b.anim[1];
     double x = px + b.x, y = py + b.y;
+    if (b.glow_only) { // Parfait's CButton (0x405b50): its frame added (blit 0x100) at the glow
+        if (a >= 256 && glow.value() > 0) draw_ani(g, list, b.ani, anim, b.step, x, y, glow.value() / 256.0, 0x100);
+        return;
+    }
     if (a < 256) {
         if (anim >= 0) draw_ani(g, list, b.ani, anim, 0, x, y, std::max(0, a) / 256.0);
         return;
@@ -237,8 +303,15 @@ void ao_button(Game& g, DrawList& list, const AoSystem& s, int row, double px, d
 bool ao_button_hit(Game& g, const AoSystem& s, int row, double px, double py, double mx, double my) {
     const AoButton& b = s.row(row);
     int anim = b.anim[2] >= 0 ? b.anim[2] : b.anim[0];
-    double w, h, x0, y0;
-    if (b.ani.empty() || anim < 0 || !ani_size(g, b.ani, anim, w, h, x0, y0)) return false;
+    double w = 0, h = 0, x0 = 0, y0 = 0, x1, y1;
+    if (b.ani.empty() || anim < 0) return false;
+    if (b.step > 0) {
+        int f = ani_frame(g, b.ani, anim, b.step);
+        if (f < 0 || !g.spm_rect(b.ani, f, x0, y0, x1, y1)) return false;
+        w = x1 - x0, h = y1 - y0;
+    } else if (!ani_size(g, b.ani, anim, w, h, x0, y0)) {
+        return false;
+    }
     double x = px + b.x + x0, y = py + b.y + y0;
     return mx >= x && mx < x + w && my >= y && my < y + h;
 }
@@ -248,6 +321,7 @@ bool ao_button_hit(Game& g, const AoSystem& s, int row, double px, double py, do
 // c by steps of 8 … 1 to 36 and back out; at (0, 0) once in.
 struct AoTitleBar {
     int anim = 0, state = 0, step_n = 8, c = 0;
+    int frame = 0; // Parfait (0x42a2a0): TitleBar.ani's one animation, frame 0 save / 1 load / 2 config
     void close() { state = 2, step_n = 8, c = 36; }
     bool gone() const { return state == 3; }
     void step() {
@@ -261,8 +335,8 @@ struct AoTitleBar {
     }
     void draw(Game& g, DrawList& list) const {
         if (state == 3) return;
-        if (state == 1) draw_ani(g, list, "TitleBar.ani", anim, 0, 0, 0);
-        else draw_ani(g, list, "TitleBar.ani", anim, 0, 0, c * 35 / 36 - 35, c / 36.0);
+        if (state == 1) draw_ani(g, list, "TitleBar.ani", anim, frame, 0, 0);
+        else draw_ani(g, list, "TitleBar.ani", anim, frame, 0, c * 35 / 36 - 35, c / 36.0);
     }
 };
 
@@ -273,6 +347,10 @@ struct AoTitleBar {
 // (0 ↔ 0x80 by 4) at the save bar's up / down buttons (rows 12 / 23) while pos can move that way.
 struct AoScrollBar {
     int total = 1, shown = 1;
+    // Parfait (0x46038c; 0x422ec0 / 0x423110 / 0x423200): ScrollBar.ani 0 every 16 px for the track,
+    // 1's frames 0 / 1 every 16 / 2 for the thumb; the arrows animation 2 frame 0 / 1 at (0x308, 7) /
+    // (0x308, 0x21d), added (blit 0x100) at the pulse.
+    bool parfait = false;
     int state = 0, wait = 1, c = 0, pulse = 0, dir = 4;
     // Input (CMain 0x41313b on Button.dat row 0): a press on the bar (0x42b570: x from W - bw, y 35 to
     // H - bw - 35) above the thumb pages back, below it pages on (0x4122a0 / 0x4123c0), on it starts a
@@ -292,6 +370,7 @@ struct AoScrollBar {
     int drag_to(const AoSystem& s, double py) const {
         return drag_pos + (static_cast<int>(py) - drag_y) * total / std::max(1, track(s));
     }
+    void draw_parfait(Game& g, DrawList& list, const AoSystem& s, int pos) const;
     void close() { state = 2; }
     bool gone() const { return state == 2 && c <= 0; }
     void step() {
@@ -307,6 +386,7 @@ struct AoScrollBar {
     }
     void draw(Game& g, DrawList& list, const AoSystem& s, int pos, double bar_x) const {
         if (c <= 0 && state != 1) return;
+        if (parfait) return draw_parfait(g, list, s, pos);
         double x0 = W - s.bw, top = 35, h = H - s.bw - 35 - top;
         double dx = state == 1 ? 0 : s.bw - 5.0 * c;
         double a = state == 1 ? 1.0 : std::min(1.0, c / 5.0);
@@ -331,6 +411,22 @@ struct AoScrollBar {
         if (pos != total - shown) draw_ani(g, list, "ScrollBar.ani", 7, 0, bar_x + down.x, down.y, pa);
     }
 };
+
+void AoScrollBar::draw_parfait(Game& g, DrawList& list, const AoSystem& s, int pos) const {
+    double x0 = W - s.bw, top = 35, h = H - s.bw - 35 - top;
+    double dx = state == 1 ? 0 : (6 - c) * 5.0;
+    double a = state == 1 ? 1.0 : std::min(1.0, c / 5.0);
+    draw_ani(g, list, "ScrollBar.ani", 0, 0, x0 + dx, top, a);
+    for (double y = 16; y < h - 16; y += 16) draw_ani(g, list, "ScrollBar.ani", 0, 0, x0 + dx, top + y, a);
+    draw_ani(g, list, "ScrollBar.ani", 0, 0, x0 + dx, top + h - 16, a);
+    double ty = top + static_cast<int>(h * pos) / total, th = static_cast<int>(shown * h) / total + 1;
+    draw_ani(g, list, "ScrollBar.ani", 1, 0, x0 + dx, ty, a);
+    for (double y = 16; y < th - 16; y += 16) draw_ani(g, list, "ScrollBar.ani", 1, 1, x0 + dx, ty + y, a);
+    draw_ani(g, list, "ScrollBar.ani", 1, 2, x0 + dx, ty + th - 16, a);
+    if (state != 1) return;
+    if (pos != 0) draw_ani(g, list, "ScrollBar.ani", 2, 0, 0x308, 7, pulse / 256.0, 0x100);
+    if (pos != total - shown) draw_ani(g, list, "ScrollBar.ani", 2, 1, 0x308, 0x21d, pulse / 256.0, 0x100);
+}
 
 // A menu's scroll bar input: true when the event was the bar's. set(pos) takes the new position
 // (kept in range by the menu); up / down are the page steps.
@@ -361,6 +457,7 @@ bool scroll_bar_input(Game& g, AoScrollBar& sb, int type, double x, double y, in
 // 256 / bw. Closing takes its buttons away at once.
 struct AoTabBar {
     int anim = 0, first = 31, last = 34;
+    int frame = 0; // Parfait (0x404090): TabBar.ani frame 1 save / 0 config / 2 extras
     double x = -30;
     bool shown = false, buttons = false;
     AoGlow glow[8];
@@ -375,7 +472,7 @@ struct AoTabBar {
     }
     void draw(Game& g, DrawList& list, const AoSystem& s) const {
         if (!shown && x <= -s.bw) return;
-        draw_ani(g, list, "TabBar.ani", anim, 0, x, y(s), alpha(s) / 256.0);
+        draw_ani(g, list, "TabBar.ani", anim, frame, x, y(s), alpha(s) / 256.0);
         if (buttons)
             for (int r = first; r <= last; ++r) ao_button(g, list, s, r, x, y(s), alpha(s), true, glow[r - first]);
     }
@@ -404,7 +501,8 @@ struct AoSystemBar {
     void draw(Game& g, DrawList& list, const AoSystem& s) const {
         if (y >= H) return;
         int a = alpha(s);
-        g.draw_asset(list, "SystemBar.png", "", s.system_bar_x, y, std::clamp(a, 0, 256) / 256.0);
+        g.draw_asset(list, s.parfait ? "SystemBar.bmp" : "SystemBar.png", s.parfait ? "SystemBar-msk.fil" : "", s.system_bar_x, y,
+                     std::clamp(a, 0, 256) / 256.0);
         for (int k = 0; k < 3; ++k) ao_button(g, list, s, 25 + k, s.system_bar_x, y, a, true, glow[k]);
     }
     int hit(Game& g, const AoSystem& s, double mx, double my) const {
@@ -473,6 +571,14 @@ public:
         }
         scroll_.total = Rows, scroll_.shown = Shown;
         tabs_.anim = 1, tabs_.first = 35, tabs_.last = 39, tabs_.x = -s.bw;
+        if (s.parfait) { // the same objects, drawn Parfait's way (0x41e320)
+            title_.anim = 0, title_.frame = save ? 0 : 1;
+            tabs_.anim = 0, tabs_.frame = 1;
+            scroll_.parfait = true;
+            for (auto& gl : bar_glow_) gl.parfait();
+            for (auto& gl : tabs_.glow) gl.parfait();
+            for (auto& gl : sys_.glow) gl.parfait();
+        }
         for (int i = 0; i < Shown; ++i) {
             items_[i].x = docked ? W : bar_x_;
             if (!docked) { // 0x427e70: state 1, waiting its index frames
@@ -514,7 +620,7 @@ public:
     // The open list (save or load screen).
     void draw(DrawList& list) override {
         tick();
-        g_decoration = ao_var(game_, 0x92c);
+        g_decoration = text_decoration(game_);
         const AoSystem& s = ao_system(game_);
         draw_bar(list, bar_x_, 256);
         for (int i = 0; i < Shown; ++i) draw_item(list, s, i, items_[i].x, 1.0);
@@ -529,7 +635,7 @@ public:
     // The save bar in play: the bar, its buttons and the items at its x (state 0: no contents).
     void draw_docked(DrawList& list, double x, double alpha) override {
         tick();
-        g_decoration = ao_var(game_, 0x92c);
+        g_decoration = text_decoration(game_);
         const AoSystem& s = ao_system(game_);
         bar_x_ = x;
         for (auto& it : items_) it.x = x;
@@ -680,7 +786,9 @@ private:
             default:
                 break;
             }
-            if (it.hovered) {
+            if (s.parfait) { // 0x4222f0: +0x70 up 0x10 a frame to 0x80 while hovered, back after
+                it.on = std::clamp(it.on + (it.hovered ? 0x10 : -0x10), 0, 0x80);
+            } else if (it.hovered) {
                 if (it.on > 0xbf) {
                     it.pulse += it.dir;
                     if (it.pulse == 0 || it.pulse == 0xc0) it.dir = -it.dir;
@@ -721,6 +829,12 @@ private:
     void draw_bar(DrawList& list, double x, int alpha) {
         const AoSystem& s = ao_system(game_);
         double a = std::clamp(alpha, 0, 256) / 256.0;
+        if (s.parfait) { // CSaveBar (0x403af0): SaveBar.bmp; the pin's LockButton.ani 1 frame stamped on it at 0x238 (0x403b40)
+            game_.draw_asset(list, "SaveBar.bmp", "SaveBar-msk.fil", x, 0, a);
+            draw_ani(game_, list, "LockButton.ani", 1, game_.save_bar_pinned() ? 1 : 0, x, 0x238, a);
+            for (int k = 0; k < 3; ++k) ao_button(game_, list, s, k == 0 ? 12 : k == 1 ? 23 : 24, x, 0, alpha, true, bar_glow_[k]);
+            return;
+        }
         game_.draw_asset(list, "SaveBar.png", "", x, 0, a);
         // Row 24's variable is the pin ([0xa8683c], value 1): its first animation while pinned.
         ao_button(game_, list, s, 12, x, 0, alpha, true, bar_glow_[0]);
@@ -753,6 +867,7 @@ private:
         const Item& it = items_[i];
         int slot = page() + i; // the exe's index
         double y = 35 + MenuH * i;
+        if (s.parfait) return draw_parfait_item(list, s, i, slot, x, y, alpha);
         uint32_t glow = glow_of(s, it.on - it.pulse);
         int anim = game_.engine().slot_protected(slot + 1) ? 1 : 0;
         draw_ani(game_, list, "SaveMenu.ani", anim, 0, x, y, alpha);
@@ -779,6 +894,55 @@ private:
             digit(set, n / 10, 10, dy);
             digit(set, n % 10, 19, dy);
         }
+    }
+
+    // Parfait's item (0x422540): SaveMenu.bmp, its number column added (blit 0x100) at 0xe0 (docked:
+    // both at the bar's share, (770 - x) × 256 / 30 + 256 and × 0xe0 / 30 + 0xe0), its contents in
+    // states 1-4, and under the pointer SaveMenu.bmp added again at +0x70. The numbers (0x422870):
+    // SaveMenuNo.ani 0 at (+0x11, +0x19), or (+0xc / +0x15, +0x19); an autosave 2 at (+0x11, +0x13)
+    // and 1's digits at +0x21.
+    void draw_parfait_item(DrawList& list, const AoSystem& s, int i, int slot, double x, double y, double alpha) {
+        const Item& it = items_[i];
+        double a = alpha, na = 0xe0 / 256.0 * alpha;
+        game_.draw_asset(list, "SaveMenu.bmp", "SaveMenu-msk.fil", x, y, a);
+        auto digit = [&](int set, int d, double dx, double dy) {
+            draw_ani(game_, list, "SaveMenuNo.ani", set, d, x + dx, y + dy, na, 0x100);
+        };
+        int n = slot + 1, set = 0;
+        double dy = 0x19;
+        if (n >= 100) {
+            n -= 99;
+            draw_ani(game_, list, "SaveMenuNo.ani", 2, 0, x + 0x11, y + 0x13, na, 0x100);
+            set = 1, dy = 0x21;
+        }
+        if (n < 10) {
+            digit(set, n, 0x11, dy);
+        } else {
+            digit(set, n / 10, 0xc, dy);
+            digit(set, n % 10, 0x15, dy);
+        }
+        if (it.state != 0) draw_parfait_contents(list, slot, x, y, alpha);
+        if (it.on > 0) game_.draw_asset(list, "SaveMenu.bmp", "SaveMenu-msk.fil", x, y, it.on / 256.0, 0x100);
+        (void)s;
+    }
+
+    // Parfait's contents (0x422870): an empty slot 「<<　ＮＯ　ＤＡＴＡ　>>」 at (0x148, 0x10) in
+    // 0xff6000 (type 0x10); a saved one its date "%d/%d" (or the route's name, or 「－」) right-aligned
+    // at 0x52 - 5 × its bytes, y 10 (type 0x40), the comment at (0x7c, 10) (type 0x40) in its
+    // character's colour, the time at (0x250, 0xf) in 0xffff00 (type 0x80).
+    void draw_parfait_contents(DrawList& list, int slot, double x, double y, double alpha) {
+        Json info = game_.engine().save_info(slot + 1);
+        if (info.is_null()) {
+            ao_text(list, "<<　ＮＯ　ＤＡＴＡ　>>", pf_style(0x10, 0xff6000, W), x + 0x148, y + 0x10, alpha);
+            return;
+        }
+        int month = info["DateMonth"].as_int(0), day = info["DateDay"].as_int(0);
+        std::string date = month >= 1 ? std::to_string(month) + "/" + std::to_string(day) : "－";
+        uint32_t c0 = game_.char_font_colour(0, 0xffffff) & 0xffffff;
+        ao_text(list, date, pf_style(0x40, c0, W), x + 0x52 - 5 * cp932_bytes(date), y + 10, alpha);
+        uint32_t cc = game_.char_font_colour(info["FontColor"].as_int(-1), 0xFFFFFF) & 0xffffff;
+        ao_text(list, info["Summary"].as_string(), pf_style(0x40, cc, W), x + 0x7c, y + 10, alpha);
+        ao_text(list, format_time(info["Time"].as_string()), pf_style(0x80, 0xffff00, W), x + 0x250, y + 0xf, alpha);
     }
 
     // An item's contents (0x427ee0, a surface of the item's size drawn by 0x405090).
@@ -860,6 +1024,22 @@ private:
                 game_.draw_asset(list, "NoData.bmp", "", tx, ty, a);
 
             TextStyle st;
+            if (s.parfait) { // Parfait's (0x4219b2-0x421f8b)
+                if (info.is_null()) {
+                    ao_text(list, "<<　ＮＯ　ＤＡＴＡ　>>", pf_style(0x10, 0xff6000, 0xb4), left + 0xa2, top + (pn.docked ? 0x37 : 0x4b), a);
+                    if (pn.docked)
+                        ao_text(list, "※左クリックでセーブ@n　右クリックでロード", pf_style(0x10, 0x00ffff, 0xb4), left + 0xa6, top + 0x5a, a);
+                    continue;
+                }
+                int month = info["DateMonth"].as_int(0), day = info["DateDay"].as_int(0);
+                std::string date = month >= 1 ? std::to_string(month) + "月" + std::to_string(day) + "日" : "－";
+                ao_text(list, date, pf_style(0x100, game_.char_font_colour(0, 0xffffff) & 0xffffff, 0xb4), left + 8, top + 6, a);
+                ao_text(list, "－", pf_style(0x100, 0xffff00, 0xb4), left + 0x46, top + 6, a); // the route ([0xe994fc], not followed)
+                uint32_t cc = game_.char_font_colour(info["FontColor"].as_int(-1), 0xFFFFFF) & 0xffffff;
+                ao_text(list, info["Summary"].as_string(), pf_style(0x100, cc, 0xb4), left + 0x98, top + 0x2e, a);
+                ao_text(list, format_time(info["Time"].as_string()), pf_style(0x100, 0xffff00, 0xb4), left + 0xa4, top + 0x6a, a);
+                continue;
+            }
             if (info.is_null()) {
                 st = ao_style(s, 0x20, 0xff6000, w);
                 ao_text(list, "<<　ＮＯ　ＤＡＴＡ　>>", st, left + 162, top + (pn.docked ? 0x37 : 0x4b), a);
@@ -972,7 +1152,8 @@ private:
         for (const auto& n : icons_) {
             int a = n.c * 256 / 36, k = 0x200 - a;
             size_t first = list.items.size();
-            draw_ani(game_, list, "NewIcon.ani", n.anim, 0, n.x, n.y, a / 256.0);
+            if (ao_system(game_).parfait) draw_ani(game_, list, "NewIcon.ani", 0, n.anim, n.x, n.y, a / 256.0); // 0x461b44
+            else draw_ani(game_, list, "NewIcon.ani", n.anim, 0, n.x, n.y, a / 256.0);
             for (size_t j = first; j < list.items.size(); ++j) { // 0x4337a0: scaled about its place
                 DrawItem& it = list.items[j];
                 it.x = static_cast<float>(n.x + (it.x - n.x) * k / 256.0);
@@ -1121,6 +1302,12 @@ void set_ao_var(Game& g, int var, int v) {
     }
 }
 
+int pf_var(Game& g, int var);
+// The text decoration (0 shadow, 1 outline, 2 none): Aozora's [0xa8692c], Parfait's [0xe9aef0].
+int text_decoration(Game& g) {
+    return g.profile().generation == Generation::Parfait ? pf_var(g, 0xaef0) : ao_var(g, 0x92c);
+}
+
 class AozoraConfigScreen : public GameScreen {
 public:
     explicit AozoraConfigScreen(Game& game) : GameScreen(game) {
@@ -1174,7 +1361,7 @@ public:
 
     void draw(DrawList& list) override {
         tick();
-        g_decoration = ao_var(game_, 0x92c);
+        g_decoration = text_decoration(game_);
         const AoSystem& s = ao_system(game_);
         double clip_y = 35, clip_h = H - s.bw - 35 - 35;
         int a = alpha();
@@ -1531,6 +1718,528 @@ bool AozoraConfigScreen::bar_pointer(int type, double x, double y, int button) {
     return static_cast<AozoraSaveScreen*>(bar_.get())->bar_pointer(type, x, y, button);
 }
 
+// --- Parfait's config (CConfigMenu: init 0x408850, update 0x408c20, draw 0x408c80, close 0x408fc0;
+// its controls 0x408e00) ---
+//
+// One picture, ConfigMenu.bmp (770 × 2460, with ConfigMenu-msk.fil), at (x, 35 - scroll) inside
+// y 35-535; its controls are rows 0xab-0x136 of the exe's button table (0x46bd50, 0xa0 a row: x, y,
+// frame, type; variable +0x98 ([0xe9xxxx], the low half below), value +0x9c). Type 0xa is an
+// option, on while its variable holds its value; 0xb a check box, 0xc a radio button, 0xd a slider
+// (the frame is its width); the rest are plain buttons. The picture has every option painted lit:
+// 0x408850 stamps an option that is off with its ConfigMenuButton.ani frame at colour × 0x80
+// (blit 0x10), a check that is on with CheckButton.ani frame 1 at x + 10 (x + 5 for the voices),
+// the radio that is on with RadioButton.ani frame 1 at x + 5.
+struct PfRow {
+    int row, x, y, frame, type, var, value;
+};
+constexpr PfRow kPfRows[] = {
+    {0xab, 310, 70, 0, 0xa, 0xa680, 1}, {0xac, 510, 70, 1, 0xa, 0xa680, 0}, {0xad, 310, 100, 31, 0xa, 0xa6b8, 1},
+    {0xae, 510, 100, 32, 0xa, 0xa6b8, 0}, {0xaf, 270, 130, 2, 0xa, 0xaf0c, 0}, {0xb0, 410, 130, 3, 0xa, 0xaf0c, 1},
+    {0xb1, 550, 130, 4, 0xa, 0xaf0c, 2}, {0xb2, 310, 160, 5, 0xa, 0xa684, 1}, {0xb3, 510, 160, 6, 0xa, 0xa684, 0},
+    {0xb4, 310, 190, 7, 0xa, 0xa6a4, 1}, {0xb5, 510, 190, 8, 0xa, 0xa6a4, 0}, {0xb6, 310, 220, 7, 0xa, 0xa698, 1},
+    {0xb7, 510, 220, 8, 0xa, 0xa698, 0}, {0xb8, 310, 250, 7, 0xa, 0xa69c, 1}, {0xb9, 510, 250, 8, 0xa, 0xa69c, 0},
+    {0xba, 310, 280, 7, 0xa, 0xa6a8, 1}, {0xbb, 510, 280, 8, 0xa, 0xa6a8, 0}, {0xbc, 310, 880, 9, 0xa, 0xa688, 0},
+    {0xbd, 510, 880, 10, 0xa, 0xa688, 1}, {0xbe, 310, 910, 11, 0xa, 0xa6b0, 1}, {0xbf, 510, 910, 12, 0xa, 0xa6b0, 0},
+    {0xc0, 270, 1060, 13, 0xa, 0xaef0, 0}, {0xc1, 410, 1060, 14, 0xa, 0xaef0, 1},
+    {0xc2, 550, 1060, 15, 0xa, 0xaef0, 2}, {0xc3, 310, 1090, 11, 0xa, 0xa6c0, 1},
+    {0xc4, 510, 1090, 12, 0xa, 0xa6c0, 0}, {0xc5, 310, 1120, 11, 0xa, 0xa6bc, 1},
+    {0xc6, 510, 1120, 12, 0xa, 0xa6bc, 0}, {0xc7, 310, 400, 16, 0xa, 0xa6c4, 0},
+    {0xc8, 510, 400, 17, 0xa, 0xa6c4, 1}, {0xc9, 310, 430, 16, 0xa, 0xa6c8, 0}, {0xca, 510, 430, 17, 0xa, 0xa6c8, 1},
+    {0xcb, 310, 460, 16, 0xa, 0xa6cc, 0}, {0xcc, 510, 460, 17, 0xa, 0xa6cc, 1}, {0xcd, 310, 490, 16, 0xa, 0xa6d0, 0},
+    {0xce, 510, 490, 17, 0xa, 0xa6d0, 1}, {0xcf, 270, 2260, 18, 0xa, 0xaef4, 1},
+    {0xd0, 410, 2260, 19, 0xa, 0xaef4, 2}, {0xd1, 550, 2260, 20, 0xa, 0xaef4, 4},
+    {0xd2, 270, 2290, 18, 0xa, 0xaef8, 1}, {0xd3, 410, 2290, 19, 0xa, 0xaef8, 2},
+    {0xd4, 550, 2290, 20, 0xa, 0xaef8, 4}, {0xd5, 270, 2320, 18, 0xa, 0xaefc, 1},
+    {0xd6, 410, 2320, 19, 0xa, 0xaefc, 2}, {0xd7, 550, 2320, 20, 0xa, 0xaefc, 4},
+    {0xd8, 270, 2350, 18, 0xa, 0xaf00, 1}, {0xd9, 410, 2350, 19, 0xa, 0xaf00, 2},
+    {0xda, 550, 2350, 20, 0xa, 0xaf00, 4}, {0xdb, 270, 2380, 18, 0xa, 0xaf04, 1},
+    {0xdc, 410, 2380, 19, 0xa, 0xaf04, 2}, {0xdd, 550, 2380, 20, 0xa, 0xaf04, 4},
+    {0xde, 270, 2410, 18, 0xa, 0xaf08, 1}, {0xdf, 410, 2410, 19, 0xa, 0xaf08, 2},
+    {0xe0, 550, 2410, 20, 0xa, 0xaf08, 4}, {0xe1, 310, 550, 21, 0xa, 0xa6d4, 1},
+    {0xe2, 510, 550, 22, 0xa, 0xa6d4, 0}, {0xe3, 310, 580, 21, 0xa, 0xa6d8, 1}, {0xe4, 510, 580, 22, 0xa, 0xa6d8, 0},
+    {0xe5, 310, 610, 21, 0xa, 0xa6dc, 1}, {0xe6, 510, 610, 22, 0xa, 0xa6dc, 0}, {0xe7, 310, 640, 21, 0xa, 0xa6e0, 1},
+    {0xe8, 510, 640, 22, 0xa, 0xa6e0, 0}, {0xe9, 310, 670, 21, 0xa, 0xa6e4, 1}, {0xea, 510, 670, 22, 0xa, 0xa6e4, 0},
+    {0xeb, 310, 700, 21, 0xa, 0xa6e8, 1}, {0xec, 510, 700, 22, 0xa, 0xa6e8, 0}, {0xed, 635, 1180, 23, 0xa, 0x0, 0},
+    {0xee, 635, 1210, 23, 0xa, 0x0, 0}, {0xef, 635, 1240, 23, 0xa, 0x0, 0}, {0xf0, 635, 1270, 23, 0xa, 0x0, 0},
+    {0xf1, 635, 1300, 23, 0xa, 0x0, 0}, {0xf2, 635, 1330, 23, 0xa, 0x0, 0}, {0xf3, 635, 1360, 23, 0xa, 0x0, 0},
+    {0xf4, 635, 1390, 23, 0xa, 0x0, 0}, {0xf5, 635, 1420, 23, 0xa, 0x0, 0}, {0xf6, 410, 2020, 26, 0xa, 0x0, 0},
+    {0xf7, 410, 2050, 26, 0xa, 0x0, 0}, {0xf8, 410, 2080, 26, 0xa, 0x0, 0}, {0xf9, 410, 2140, 26, 0xa, 0x0, 0},
+    {0xfa, 410, 2170, 26, 0xa, 0x0, 0}, {0xfb, 410, 2200, 26, 0xa, 0x0, 0}, {0xfc, 60, 1690, 28, 0xb, 0xa68c, 0},
+    {0xfd, 60, 1720, 28, 0xb, 0xa690, 0}, {0xfe, 60, 310, 28, 0xb, 0xa6ec, 0}, {0xff, 60, 340, 28, 0xb, 0xa6f0, 0},
+    {0x100, 60, 940, 28, 0xb, 0xa6ac, 0}, {0x101, 60, 970, 28, 0xb, 0xa6b4, 0},
+    {0x102, 65, 1780, 27, 0xb, 0xa640, 0}, {0x103, 170, 1780, 27, 0xb, 0xa644, 0},
+    {0x104, 275, 1780, 27, 0xb, 0xa648, 0}, {0x105, 380, 1780, 27, 0xb, 0xa64c, 0},
+    {0x106, 485, 1780, 27, 0xb, 0xa650, 0}, {0x107, 590, 1780, 27, 0xb, 0xa654, 0},
+    {0x108, 65, 1810, 27, 0xb, 0xa658, 0}, {0x109, 170, 1810, 27, 0xb, 0xa65c, 0},
+    {0x10a, 275, 1810, 27, 0xb, 0xa660, 0}, {0x10b, 380, 1810, 27, 0xb, 0xa664, 0},
+    {0x10c, 65, 1870, 27, 0xc, 0xaf3c, 1}, {0x10d, 170, 1870, 27, 0xc, 0xaf3c, 2},
+    {0x10e, 275, 1870, 27, 0xc, 0xaf3c, 3}, {0x10f, 380, 1870, 27, 0xc, 0xaf3c, 4},
+    {0x110, 485, 1870, 27, 0xc, 0xaf3c, 5}, {0x111, 590, 1870, 27, 0xc, 0xaf3c, 6},
+    {0x112, 65, 1900, 27, 0xc, 0xaf3c, 0}, {0x113, 295, 1030, 24, 0xa, 0x0, 0}, {0x114, 630, 1030, 25, 0xa, 0x0, 0},
+    {0x115, 310, 1550, 350, 0xd, 0xaec0, 0}, {0x116, 310, 1580, 350, 0xd, 0xaec4, 0},
+    {0x117, 310, 1610, 350, 0xd, 0xaec8, 0}, {0x118, 310, 1640, 350, 0xd, 0xaecc, 0},
+    {0x119, 310, 1670, 350, 0xd, 0xaed0, 0}, {0x11a, 310, 830, 350, 0xd, 0xaed4, 0},
+    {0x11b, 310, 860, 350, 0xd, 0xaed8, 0}, {0x11c, 180, 1190, 120, 0xd, 0xae1c, 0},
+    {0x11d, 340, 1190, 120, 0xd, 0xae20, 0}, {0x11e, 500, 1190, 120, 0xd, 0xae24, 0},
+    {0x11f, 180, 1220, 120, 0xd, 0xae28, 0}, {0x120, 340, 1220, 120, 0xd, 0xae2c, 0},
+    {0x121, 500, 1220, 120, 0xd, 0xae30, 0}, {0x122, 180, 1250, 120, 0xd, 0xae34, 0},
+    {0x123, 340, 1250, 120, 0xd, 0xae38, 0}, {0x124, 500, 1250, 120, 0xd, 0xae3c, 0},
+    {0x125, 180, 1280, 120, 0xd, 0xae40, 0}, {0x126, 340, 1280, 120, 0xd, 0xae44, 0},
+    {0x127, 500, 1280, 120, 0xd, 0xae48, 0}, {0x128, 180, 1310, 120, 0xd, 0xae4c, 0},
+    {0x129, 340, 1310, 120, 0xd, 0xae50, 0}, {0x12a, 500, 1310, 120, 0xd, 0xae54, 0},
+    {0x12b, 180, 1340, 120, 0xd, 0xae58, 0}, {0x12c, 340, 1340, 120, 0xd, 0xae5c, 0},
+    {0x12d, 500, 1340, 120, 0xd, 0xae60, 0}, {0x12e, 180, 1370, 120, 0xd, 0xae64, 0},
+    {0x12f, 340, 1370, 120, 0xd, 0xae68, 0}, {0x130, 500, 1370, 120, 0xd, 0xae6c, 0},
+    {0x131, 180, 1400, 120, 0xd, 0xae70, 0}, {0x132, 340, 1400, 120, 0xd, 0xae74, 0},
+    {0x133, 500, 1400, 120, 0xd, 0xae78, 0}, {0x134, 180, 1430, 120, 0xd, 0xae7c, 0},
+    {0x135, 340, 1430, 120, 0xd, 0xae80, 0}, {0x136, 500, 1430, 120, 0xd, 0xae84, 0},
+};
+
+// A Parfait config variable as the player keeps it (as ao_var: the ones the player acts on map onto
+// its settings, the rest are kept, Settings::options 0x40000 + var, from 0x407e60's starting values).
+int pf_var(Game& g, int var) {
+    Settings& st = g.settings();
+    auto stored = [&](int def) {
+        auto it = st.options.find(0x40000 + var);
+        return it != st.options.end() ? it->second : def;
+    };
+    auto fn = [&](int row) { // 1 close the window, 2 auto, 4 skip
+        int f = st.option(row);
+        return f == 0 ? 1 : f == 1 ? 2 : 4;
+    };
+    switch (var) {
+    case 0xa680: return st.option(Settings::ScreenModeRow) == 2 ? 0 : 1;
+    case 0xaf0c: return std::clamp(st.option(Settings::CursorRow), 0, 2);
+    case 0xa698: return st.option(Settings::HelpRow) == 0;
+    case 0xa69c: return st.option(80) == 0;
+    case 0xa6a8: return st.option(Settings::BgmTitleRow) == 0;
+    case 0xa6c4: return st.effect_speed(Settings::ScreenEffectRow) >= 32 ? 0 : 1; // 0 通常表示, 1 瞬間表示
+    case 0xa6c8: return st.effect_speed(Settings::StandEffectRow) >= 32 ? 0 : 1;
+    case 0xa6cc: return st.effect_speed(Settings::WindowEffectRow) >= 32 ? 0 : 1;
+    case 0xa6d0: return st.effect_speed(95) >= 32 ? 0 : 1;
+    case 0xa688: return st.option(Settings::SkipModeRow) != 0;
+    case 0xa6b0: return st.option(Settings::PunctuationWaitRow) == 0;
+    case 0xaef0: return st.option(144) > 0 ? 1 : st.option(147) > 0 ? 0 : 2;
+    case 0xa6c0: return st.option(137) != 0;
+    case 0xa6ac: return st.option(Settings::ReadTextAtOnceRow) == 1;
+    case 0xa68c: return st.option(158) != 0;
+    case 0xa690: return st.option(159) != 0;
+    case 0xaef4: return fn(Settings::RightClickRow);
+    case 0xaef8: return fn(Settings::WheelRow);
+    case 0xaefc: return fn(Settings::BButtonRow);
+    case 0xaf00: return fn(Settings::CButtonRow);
+    case 0xaf04: return fn(Settings::CtrlRow);
+    case 0xaf08: return fn(Settings::ShiftRow);
+    case 0xaec0: return static_cast<int>(std::lround(st.bgm_volume * 64));
+    case 0xaec4: return static_cast<int>(std::lround(st.se_volume * 64));
+    case 0xaec8: return static_cast<int>(std::lround(st.voice_volume * 64));
+    case 0xaecc: return static_cast<int>(std::lround(st.system_volume * 64));
+    case 0xaed0: return stored(0x40);
+    case 0xaed4: return std::clamp(st.text_speed, 0, 32);
+    case 0xaed8: return std::clamp(st.auto_speed, 0, 32);
+    case 0xa6b8: case 0xa684: case 0xa6a4: case 0xa6d4: case 0xa6d8: case 0xa6dc: case 0xa6e0: case 0xa6e4:
+    case 0xa6e8: return stored(1);
+    default: return stored(0);
+    }
+}
+
+void set_pf_var(Game& g, int var, int v) {
+    Settings& st = g.settings();
+    auto fn = [&](int row) { st.options[row] = v == 1 ? 0 : v == 2 ? 1 : 2; };
+    switch (var) {
+    case 0xa680: st.options[Settings::ScreenModeRow] = v ? 0 : 2; break;
+    case 0xaf0c: st.options[Settings::CursorRow] = v; break;
+    case 0xa698: st.options[Settings::HelpRow] = v ? 0 : 1; break;
+    case 0xa69c: st.options[80] = v ? 0 : 1; break;
+    case 0xa6a8: st.options[Settings::BgmTitleRow] = v ? 0 : 1; break;
+    case 0xa6c4: st.sliders[Settings::ScreenEffectRow] = v ? 0.5 : 1.0; break;
+    case 0xa6c8: st.sliders[Settings::StandEffectRow] = v ? 0.5 : 1.0; break;
+    case 0xa6cc: st.sliders[Settings::WindowEffectRow] = v ? 0.5 : 1.0; break;
+    case 0xa6d0: st.sliders[95] = v ? 0.5 : 1.0; break;
+    case 0xa688: st.options[Settings::SkipModeRow] = v; break;
+    case 0xa6b0: st.options[Settings::PunctuationWaitRow] = v ? 0 : 1; break;
+    case 0xaef0:
+        st.options[147] = v == 0 ? 2 : 0;
+        st.options[144] = v == 1 ? 1 : 0;
+        break;
+    case 0xa6c0: st.options[137] = v ? 2 : 0; break;
+    case 0xa6ac: st.options[Settings::ReadTextAtOnceRow] = v ? 1 : 0; break;
+    case 0xa68c: st.options[158] = v; break;
+    case 0xa690: st.options[159] = v; break;
+    case 0xaef4: fn(Settings::RightClickRow); break;
+    case 0xaef8: fn(Settings::WheelRow); break;
+    case 0xaefc: fn(Settings::BButtonRow); break;
+    case 0xaf00: fn(Settings::CButtonRow); break;
+    case 0xaf04: fn(Settings::CtrlRow); break;
+    case 0xaf08: fn(Settings::ShiftRow); break;
+    case 0xaec0: st.bgm_volume = v / 64.0f; break;
+    case 0xaec4: st.se_volume = v / 64.0f; break;
+    case 0xaec8: st.voice_volume = v / 64.0f; break;
+    case 0xaecc: st.system_volume = v / 64.0f; break;
+    case 0xaed4: st.text_speed = v; break;
+    case 0xaed8: st.auto_speed = v; break;
+    default: st.options[0x40000 + var] = v; break;
+    }
+}
+
+class ParfaitConfigScreen : public GameScreen {
+public:
+    explicit ParfaitConfigScreen(Game& game) : GameScreen(game) {
+        const AoSystem& s = ao_system(game);
+        int w = 0, h = 0;
+        AssetRef ref = game.engine().find("ConfigMenu.bmp", {"System"});
+        total_ = ref.valid() && game.engine().size_of(ref, w, h) ? h : 2460;
+        scroll() = std::clamp(scroll(), 0, std::max(0, total_ - Shown));
+        // 0x408c20: the menu's 通常 / 瞬間 effect ([0xe9a6d0]) puts it straight in.
+        x_ = pf_var(game, 0xa6d0) ? 0 : -0x30;
+        title_.anim = 0, title_.frame = 2;
+        scroll_bar_.parfait = true;
+        scroll_bar_.total = total_, scroll_bar_.shown = Shown;
+        tabs_.anim = 0, tabs_.frame = 0, tabs_.first = 31, tabs_.last = 34, tabs_.x = -s.bw;
+        for (auto& gl : tabs_.glow) gl.parfait();
+        for (auto& gl : sys_.glow) gl.parfait();
+        auto* dock = new AozoraSaveScreen(game, true, true);
+        dock->bar_scroll = [this](int d) { move(d); };
+        bar_ = std::unique_ptr<GameScreen>(dock);
+        bar_x_ = game.save_bar_left();
+        for (const auto& r : kPfRows) {
+            if (r.type == 0xe) continue;
+            AoGlow& gl = glows_[r.row];
+            if (r.type == 0xd) gl.top = 0x80; // CSlider 0x424ee0: to 0xc0 by 0x20, then 0 ↔ 0x80 by 4
+            else gl.parfait();                // CButton 0x405b00
+        }
+    }
+
+    bool backdrop() const override { return true; }
+
+    void begin_close() override {
+        if (state_ == 3 || state_ == 0) return;
+        state_ = 3; // 0x408fc0
+        game_.hide_help();
+        title_.close();
+        scroll_bar_.close();
+        tabs_.close();
+        sys_.shown = false;
+        drag_ = -1;
+        game_.save_settings();
+    }
+    bool closed() const override {
+        const AoSystem& s = ao_system(game_);
+        return state_ == 0 && title_.gone() && scroll_bar_.gone() && tabs_.gone(s) && sys_.gone();
+    }
+
+    void draw(DrawList& list) override {
+        tick();
+        g_decoration = pf_var(game_, 0xaef0);
+        const AoSystem& s = ao_system(game_);
+        int a = alpha();
+        double op = std::clamp(a, 0, 256) / 256.0;
+        double y0 = 35 - scroll();
+        size_t first = list.items.size();
+        game_.draw_asset(list, "ConfigMenu.bmp", "ConfigMenu-msk.fil", x_, y0, op);
+        for (const auto& r : kPfRows) draw_stamp(list, r, y0, op);
+        if (state_ == 2)
+            for (const auto& r : kPfRows) draw_control(list, r, y0);
+        else if (state_ == 1)
+            for (const auto& r : kPfRows)
+                if (r.type == 0xd) draw_knob(list, r, y0, op); // 0x424f40 while the menu moves: the knob at its alpha
+        draw_strings(list, y0, op);
+        clip_items(list, first, 0, 35, W, Shown);
+
+        if (auto* dock = bar_.get()) dock->draw_docked(list, bar_x_, std::clamp((W - bar_x_) / s.bw, 0.0, 1.0));
+        scroll_bar_.draw(game_, list, s, scroll(), bar_x_);
+        title_.draw(game_, list);
+        tabs_.draw(game_, list, s);
+        sys_.draw(game_, list, s);
+        ao_message_box(game_, list, box_text_, box_fade_);
+    }
+
+    // A key being set (rows 0xf6-0xfb, CKeyConfig vtable 0x4609ec): as Aozora's.
+    bool key(const std::string& name) override {
+        if (capture_ < 0) return false;
+        if (name == "Escape") {
+            cancel_capture();
+            return true;
+        }
+        if (capture_ > 0xf8) return true; // the pad's rows wait for a pad button
+        Settings& st = game_.settings();
+        int k = capture_ - 0xf6;
+        std::string old = st.key(Settings::KeyA + k);
+        for (int j = 0; j < 3; ++j)
+            if (j != k && st.key(Settings::KeyA + j) == name) st.keys[Settings::KeyA + j] = old;
+        st.keys[Settings::KeyA + k] = name;
+        capture_ = -1;
+        game_.apply_settings();
+        return true;
+    }
+
+    void pointer(int type, double x, double y, int button) override {
+        if (state_ == 3 || state_ == 0) return;
+        const AoSystem& s = ao_system(game_);
+        if (type == 2) drag_ = -1;
+        if (drag_ >= 0 && type == 0) {
+            drag_to(*drag_row_, x);
+            return;
+        }
+        if (capture_ >= 0) {
+            if (type == 1 && button == 1) cancel_capture();
+            return;
+        }
+        // The bar pages 400 (0x412xxx: DAT_00e9aeac -= 400) and the wheel 0x50.
+        if (state_ == 2 && scroll_bar_input(game_, scroll_bar_, type, x, y, button, scroll(), 400, Shown,
+                                            [this](int v) { scroll() = std::clamp(v, 0, std::max(0, total_ - Shown)); }))
+            return;
+        int tab = tabs_.hit(game_, s, x, y), sys = sys_.hit(game_, s, x, y);
+        hover_glows(game_, tabs_.glow, 31, 4, tab);
+        hover_glows(game_, sys_.glow, 25, 3, sys);
+        bool on_bar = bar_ && static_cast<AozoraSaveScreen*>(bar_.get())->bar_pointer(type, x, y, button);
+        const PfRow* row = (tab >= 0 || sys >= 0 || on_bar || state_ != 2) ? nullptr : control_at(x, y);
+        for (auto& [r, gl] : glows_) gl.hover(row && row->row == r);
+        if (type == 0 && !on_bar) game_.hide_help();
+        if (type != 1 || on_bar) return;
+        if (button == 1) return close();
+        if (button != 0) return;
+        if (tab >= 0) { // rows 0x96-0x99: the scroll from 0x478190 (0 / 720 / 1440 / 1920)
+            static const int top[4] = {0, 720, 1440, 1920};
+            scroll() = std::clamp(top[tab - 31], 0, std::max(0, total_ - Shown));
+            return;
+        }
+        if (sys >= 0) {
+            if (sys == 25) game_.run_bar_action(Game::BarAction::Title);
+            else if (sys == 26) game_.run_bar_action(Game::BarAction::Exit);
+            else close();
+            return;
+        }
+        if (row) click(*row, x);
+    }
+
+    void wheel(double dy) override {
+        if (state_ != 2) return;
+        move(dy > 0 ? -1 : 1);
+    }
+
+private:
+    static constexpr int Shown = 500; // the clip 35-535 (0x408c80)
+    int& scroll() { return game_.settings().config_scroll; } // [0xe9aeac]
+    int scroll() const { return game_.settings().config_scroll; }
+    void move(int d) { scroll() = std::clamp(scroll() + 0x50 * d, 0, std::max(0, total_ - Shown)); }
+
+    int alpha() const { return state_ == 2 ? 256 : (static_cast<int>(x_) << 8) / 0x30 + 0x100; }
+
+    void tick() {
+        int64_t frame = game_.now() * 60 / 1000;
+        if (frame_ < 0) frame_ = frame;
+        for (int n = 0; frame_ < frame && n < 120; ++n) ++frame_, step();
+        frame_ = frame;
+    }
+    void step() {
+        const AoSystem& s = ao_system(game_);
+        bool instant = pf_var(game_, 0xa6d0) != 0;
+        if (state_ == 1) {
+            x_ = instant ? 0 : x_ + 6;
+            if (x_ >= 0) x_ = 0, state_ = 2;
+        } else if (state_ == 3) {
+            x_ = instant ? -0x30 : x_ - 6;
+            if (x_ <= -0x30) x_ = -0x30, state_ = 0;
+        }
+        if (state_ == 2 && !tabs_.shown && !tabs_.buttons) tabs_.show(), sys_.shown = true;
+        double to = state_ == 3 || state_ == 0 ? W : W - s.bw;
+        bar_x_ = bar_x_ < to ? std::min(to, bar_x_ + 5) : std::max(to, bar_x_ - 5);
+        title_.step();
+        scroll_bar_.step();
+        tabs_.step(s);
+        sys_.step(s);
+        for (auto& [r, gl] : glows_) gl.step();
+        box_fade_ = std::clamp(box_fade_ + (capture_ >= 0 ? 1 : -1), 0, 6);
+    }
+
+    void cancel_capture() {
+        capture_ = -1;
+        game_.play_system_se(2);
+    }
+
+    // The sliders' ranges (0x408e00): rows 0x115-0x117 0x40, 0x118-0x11b 0x20, the colours 0x10.
+    static int range_of(const PfRow& r) { return r.row <= 0x117 ? 0x40 : r.row <= 0x11b ? 0x20 : 0x10; }
+
+    // A colour slider's value: 0-16 of group (row - 0x11c) / 3's channel, the exe's default (0x460450).
+    int colour_value(int g, int k) const {
+        auto& sl = game_.settings().sliders;
+        auto it = sl.find(200 + 4 * g + k);
+        if (it != sl.end()) return static_cast<int>(std::lround(it->second * 16));
+        auto colors = game_.engine().font_colors();
+        if (g >= static_cast<int>(colors.size())) return 16;
+        return k == 0 ? colors[g].r : k == 1 ? colors[g].g : colors[g].b;
+    }
+    int value_of(const PfRow& r) const {
+        if (r.row >= 0x11c) return colour_value((r.row - 0x11c) / 3, (r.row - 0x11c) % 3);
+        if (r.var == 0) return 0;
+        int v = pf_var(const_cast<Game&>(game_), r.var);
+        return r.type == 0xd ? std::clamp(v, 0, range_of(r)) : v; // 0x424e50 keeps it in range
+    }
+    bool on(const PfRow& r) const {
+        if (r.type == 0xb) return value_of(r) != 0;
+        return value_of(r) == r.value;
+    }
+
+    void draw_stamp(DrawList& list, const PfRow& r, double y0, double op) {
+        double x = x_ + r.x, y = y0 + r.y;
+        if (r.type == 0xa && r.var != 0 && !on(r)) {
+            draw_ani(game_, list, "ConfigMenuButton.ani", 0, r.frame, x, y, 0x80 / 256.0, 0x10);
+        } else if (r.type == 0xb && on(r)) {
+            draw_ani(game_, list, "CheckButton.ani", 0, 1, x + (r.row >= 0x102 ? 5 : 10), y, op);
+        } else if (r.type == 0xc && on(r)) {
+            draw_ani(game_, list, "RadioButton.ani", 0, 1, x + 5, y, op);
+        }
+    }
+
+    // CSlider's knob (0x424f40): Slider.ani 0 at x + width × value / range, then added at its glow.
+    void draw_knob(DrawList& list, const PfRow& r, double y0, double op) {
+        double kx = x_ + r.x + r.frame * value_of(r) / range_of(r), ky = y0 + r.y;
+        draw_ani(game_, list, "Slider.ani", 0, 0, kx, ky, op);
+    }
+    void draw_control(DrawList& list, const PfRow& r, double y0) {
+        if (r.type == 0xe) return;
+        const AoGlow& gl = glows_[r.row];
+        if (r.type == 0xd) {
+            draw_knob(list, r, y0, 1);
+            double kx = x_ + r.x + r.frame * value_of(r) / range_of(r);
+            if (gl.value() > 0) draw_ani(game_, list, "Slider.ani", 0, 0, kx, y0 + r.y, gl.value() / 256.0, 0x100);
+            return;
+        }
+        // CButton (0x405b50): its ConfigMenuButton.ani frame added at the glow.
+        if (gl.value() > 0) draw_ani(game_, list, "ConfigMenuButton.ani", 0, r.frame, x_ + r.x, y0 + r.y, gl.value() / 256.0, 0x100);
+    }
+
+    // The texts (0x409030, 16 surfaces drawn by 0x4086b0 at 0x460570's places): the keyboard's
+    // A / B / C keys and the pad's "BUTTON%d" (120 wide), the font's name (180), the characters'
+    // names in their colours (100); type 0x200, centred: (width - 7 × bytes) / 2.
+    void draw_strings(DrawList& list, double y0, double op) {
+        static const int place[16][2] = {{410, 2020}, {410, 2050}, {410, 2080}, {410, 2140}, {410, 2170}, {410, 2200},
+                                         {380, 1030}, {40, 1180},  {40, 1210},  {40, 1240},  {40, 1270},  {40, 1300},
+                                         {40, 1330},  {40, 1360},  {40, 1390},  {40, 1420}};
+        auto colors = game_.engine().font_colors();
+        for (int i = 0; i < 16; ++i) {
+            std::string text;
+            uint32_t rgb = 0xffffff;
+            int width = i < 6 ? 120 : i == 6 ? 180 : 100;
+            if (i < 3) text = game_.settings().key(Settings::KeyA + i);
+            else if (i < 6) {
+                auto& o = game_.settings().options;
+                auto it = o.find(0x30000 + i - 3);
+                text = "BUTTON" + std::to_string((it != o.end() ? it->second : i - 3) + 1);
+            } else if (i == 6) text = game_.settings().font;
+            else if (i - 7 < static_cast<int>(colors.size())) {
+                int g = i - 7;
+                auto ch = [&](int k) { return static_cast<uint32_t>(std::min(255, colour_value(g, k) * 16)); };
+                text = colors[g].name;
+                rgb = ch(0) << 16 | ch(1) << 8 | ch(2);
+                if (rgb == 0) rgb = 1;
+            }
+            if (text.empty()) continue;
+            double tx = x_ + place[i][0] + ((width - 7 * cp932_bytes(text)) >> 1);
+            ao_text(list, text, pf_style(0x200, rgb, W), tx, y0 + place[i][1], op);
+        }
+    }
+
+    // A control under the pointer: inside y 0x1e-0x217 (0x405cb0 / 0x425250); a slider's track
+    // ± 6 / ± 12, a button its frame.
+    const PfRow* control_at(double mx, double my) const {
+        if (my < 0x1e || my >= 0x217) return nullptr;
+        double y0 = 35 - scroll();
+        for (const auto& r : kPfRows) {
+            double rx = x_ + r.x, ry = y0 + r.y;
+            if (r.type == 0xe) continue;
+            if (r.type == 0xd) {
+                if (mx >= rx - 6 && mx < rx + r.frame + 6 && my >= ry - 12 && my < ry + 12) return &r;
+                continue;
+            }
+            int f = ani_frame(const_cast<Game&>(game_), "ConfigMenuButton.ani", 0, r.frame);
+            double x0, y0f, x1, y1;
+            if (f < 0 || !const_cast<Game&>(game_).spm_rect("ConfigMenuButton.ani", f, x0, y0f, x1, y1)) continue;
+            if (mx >= rx + x0 && mx < rx + x1 && my >= ry + y0f && my < ry + y1) return &r;
+        }
+        return nullptr;
+    }
+
+    // Parfait's CSlider::drag (0x425330 -> 0x425380): ((width / range) / 2 + x - track_x) * range / width, clamped 0..range.
+    void drag_to(const PfRow& r, double mx) {
+        int range = range_of(r), w = std::max(1, r.frame);
+        int v = std::clamp((w / range / 2 + static_cast<int>(mx - (x_ + r.x))) * range / w, 0, range);
+        set_value(r, v);
+    }
+
+    void set_value(const PfRow& r, int v) {
+        if (r.row >= 0x11c) {
+            int g = (r.row - 0x11c) / 3, k = (r.row - 0x11c) % 3;
+            game_.settings().sliders[200 + 4 * g + k] = v / 16.0;
+        } else if (r.var != 0) {
+            set_pf_var(game_, r.var, v);
+        }
+        game_.apply_settings();
+    }
+
+    // A click (0x414xxx, rows 0xab-0x136).
+    void click(const PfRow& r, double mx) {
+        if (r.type == 0xd) {
+            drag_ = r.row;
+            drag_row_ = &r;
+            drag_to(r, mx);
+            return;
+        }
+        if (r.row == 0x113 || r.row == 0x114) { // the font list from its one end / the other
+            game_.cycle_font(r.row == 0x113 ? 1 : -1);
+            game_.apply_settings();
+            return;
+        }
+        if (r.row >= 0xed && r.row <= 0xf5) { // デフォルト: 0x407ce0 puts 0x460450's colour back
+            int g = r.row - 0xed;
+            for (int k = 0; k < 3; ++k) game_.settings().sliders.erase(200 + 4 * g + k);
+            game_.apply_settings();
+            return;
+        }
+        if (r.row >= 0xf6 && r.row <= 0xfb) {
+            static const char* const prompts[6] = {
+                "Ａボタンに割り当てるキーを押してください@n（右クリック、ＥＳＣキーでキャンセル）",
+                "Ｂボタンに割り当てるキーを押してください@n（右クリック、ＥＳＣキーでキャンセル）",
+                "Ｃボタンに割り当てるキーを押してください@n（右クリック、ＥＳＣキーでキャンセル）",
+                "Ａボタンに割り当てるボタンを押してください@n（右クリック、ＥＳＣキーでキャンセル）",
+                "Ｂボタンに割り当てるボタンを押してください@n（右クリック、ＥＳＣキーでキャンセル）",
+                "Ｃボタンに割り当てるボタンを押してください@n（右クリック、ＥＳＣキーでキャンセル）"};
+            capture_ = r.row;
+            box_text_ = prompts[r.row - 0xf6];
+            return;
+        }
+        if (r.type == 0xb) return set_value(r, value_of(r) == 0); // *var = *var == 0
+        if (r.var == 0 || value_of(r) == r.value) return;
+        // A system voice (0x10c-0x112) needs its global flag (value - 1, [0xe9aaf8 + value × 4]).
+        if (r.type == 0xc && r.value > 0) {
+            auto& flags = game_.engine().vm().global().flags;
+            auto f = flags.find(r.value - 1);
+            if (f == flags.end() || f->second == 0) {
+                game_.info("クリアしないと使用できません");
+                return;
+            }
+        }
+        set_value(r, r.value);
+    }
+
+    int total_ = 2460;
+    int state_ = 1;
+    double x_ = -0x30;
+    mutable std::map<int, AoGlow> glows_;
+    int drag_ = -1;
+    const PfRow* drag_row_ = nullptr;
+    int capture_ = -1, box_fade_ = 0;
+    std::string box_text_;
+    AoTitleBar title_;
+    AoScrollBar scroll_bar_;
+    AoTabBar tabs_;
+    AoSystemBar sys_;
+    std::unique_ptr<GameScreen> bar_;
+    double bar_x_ = W;
+    int64_t frame_ = -1;
+};
+
 // --- The backlog (CBackLogManager, vtable 0x480de4; init 0x402000, update 0x402260, close
 // 0x401e60; a CBackLog per line, vtable 0x480404: init 0x401570, update 0x401790, draw 0x401820) ---
 //
@@ -1544,11 +2253,24 @@ bool AozoraConfigScreen::bar_pointer(int type, double x, double y, int button) {
 // 0xffff00. Each fades in 0x20 a frame and out the same once the backlog closes. The scroll bar
 // (0x4021b7) is CScrollBar over the lines' height, 600 shown, at the newest; the wheel and the
 // save bar's arrows move it 80 px (0x412bb0 / 0x412ec0); a click on a line with a voice plays it.
+//
+// Parfait's (CBackLogManager vtable 0x460998: init 0x404c60, update 0x404e90, close 0x405050; a
+// CBackLog per line, vtable 0x4603e0: init 0x404250, update 0x404490, draw 0x404520): each line
+// 770 wide and its text's height + 0x16 high (0x7c at least with a face); BackLog.ani 0's frame 6
+// tiled every 16 px from the screen's top fills it (its middle, and 8 px bands inside the top and
+// bottom), frames 0 / 1 its top / bottom, 2-5 its corners; under the pointer the two white frames
+// at a counter up 0x10 to 0x80; its face at (0x40, centred) in a black frame; its voice icon
+// (animation 1, a frame a tick) at (0x20, its middle); its text (type 8, 0x280 wide) at x 0xb4,
+// centred, in its colour ([0xe9a6f8 + i × 4]). The scroll bar runs over the lines' height + 600 with
+// 600 shown, at the newest; the wheel moves it 0x50 (0x413eb0 / 0x414190); a hovered line plays SE 0;
+// a click plays its voice (and SE 1) or SE 3.
 class AozoraBacklogScreen : public GameScreen {
 public:
     explicit AozoraBacklogScreen(Game& game) : GameScreen(game) {
         const AoSystem& s = ao_system(game);
-        if (auto d = game.engine().read_any("System.dat"); d && d->size() >= 0x530) {
+        parfait_ = s.parfait;
+        if (parfait_) text_x_ = 0xb4, text_w_ = 0x280, face_x_ = 0x40, voice_x_ = 0x20;
+        if (auto d = game.engine().read_any("System.dat"); !parfait_ && d && d->size() >= 0x530) {
             text_w_ = le32(*d, 0x4bc);
             for (int k = 0; k < 4; ++k) inset_[k] = le32(*d, 0x50c + 4 * k);
             voice_x_ = le32(*d, 0x51c), voice_y_ = le32(*d, 0x520);
@@ -1565,13 +2287,15 @@ public:
             line.text = prefix + h.text;
             line.voice = h.voice;
             line.colour = h.char_id >= 0 ? game.char_font_colour(h.char_id, 0xffff00) & 0xffffff : 0xffff00;
+            if (parfait_) line.colour = game.char_font_colour(std::max(0, h.char_id), 0xffffff) & 0xffffff;
             line.face = game.engine().face_of(h.face_row, h.face_file);
             if (line.face.valid()) game.engine().size_of(line.face, line.face_w, line.face_h);
-            TextStyle st = ao_style(s, 0x10, line.colour, text_w_);
+            TextStyle st = text_style(s, line.colour);
             double bottom = 0;
             for (const auto& run : layout_text(utf8_to_utf32(line.text), {}, st)) bottom = std::max(bottom, run.y + run.h);
             line.text_h = bottom;
-            line.h = std::max(bottom + 0x16, line.face.valid() ? line.face_h + 24.0 : 0.0);
+            if (parfait_) line.h = std::max(bottom + 0x16, line.face.valid() ? 124.0 : 0.0);
+            else line.h = std::max(bottom + 0x16, line.face.valid() ? line.face_h + 24.0 : 0.0);
             y -= line.h;
             line.y = y;
             lines_.push_back(std::move(line));
@@ -1579,6 +2303,11 @@ public:
         total_ = static_cast<int>(H - y);
         scroll_bar_.total = std::max(1, total_);
         scroll_bar_.shown = std::min(static_cast<int>(H), scroll_bar_.total);
+        if (parfait_) { // 0x404c60: 1200 - the top line's y, 600 shown, at 600 - that y
+            scroll_bar_.parfait = true;
+            scroll_bar_.total = total_ + static_cast<int>(H);
+            scroll_bar_.shown = static_cast<int>(H);
+        }
         pos_ = scroll_bar_.total - scroll_bar_.shown;
         auto* dock = new AozoraSaveScreen(game, true, true);
         dock->bar_scroll = [this](int d) { move(d); };
@@ -1597,7 +2326,7 @@ public:
 
     void draw(DrawList& list) override {
         tick();
-        g_decoration = ao_var(game_, 0x92c);
+        g_decoration = text_decoration(game_);
         const AoSystem& s = ao_system(game_);
         double off = scroll_bar_.total - scroll_bar_.shown - pos_;
         double tile_h = 20, top_h = 15, bottom_h = 15, w;
@@ -1606,6 +2335,12 @@ public:
         ani_size(game_, "BackLog.ani", 0, w, top_h, ax, ay);
         ani_size(game_, "BackLog.ani", 2, w, bottom_h, ax, ay);
         double lw = W - s.bw;
+        if (parfait_) {
+            for (const Line& line : lines_) draw_parfait_line(list, line, line.y + off, lw);
+            if (auto* dock = bar_.get()) dock->draw_docked(list, bar_x_, std::clamp((W - bar_x_) / s.bw, 0.0, 1.0));
+            scroll_bar_.draw(game_, list, s, pos_, bar_x_);
+            return;
+        }
         for (const Line& line : lines_) {
             double y = line.y + off;
             if (y >= H || y + line.h < 0) continue; // 0x401820
@@ -1656,16 +2391,54 @@ public:
         if (!on_bar && x < W - s.bw)
             for (size_t i = 0; i < lines_.size(); ++i) // CBackLog's hit (0x4014a0): its rectangle
                 if (y >= lines_[i].y + off && y < lines_[i].y + off + lines_[i].h) hit = static_cast<int>(i);
+        if (parfait_ && hit >= 0 && !lines_[hit].hovered) game_.play_system_se(0); // 0x404e90
         for (size_t i = 0; i < lines_.size(); ++i) lines_[i].hovered = static_cast<int>(i) == hit;
+        selected_ = hit;
         if (type != 1 || on_bar) return;
         if (button == 1) return close();
-        if (button == 0 && hit >= 0) { // 0x40236c: a line with a voice plays it, else SE 3
-            if (lines_[hit].voice.empty()) {
-                game_.play_system_se(3);
-            } else {
-                game_.play_voice(lines_[hit].voice);
-            }
+        if (button == 0 && hit >= 0) play_line(hit);
+    }
+
+    bool key(const std::string& name) override {
+        if (closing_) return false;
+        if (name == "Escape" || name == "Back" || name == "Backspace" || name == game_.settings().key(Settings::KeyB)) {
+            close();
+            return true;
         }
+        if (lines_.empty()) return false;
+        int n = static_cast<int>(lines_.size());
+        auto select = [&](int idx) {
+            for (int i = 0; i < n; ++i) lines_[i].hovered = (i == idx);
+            selected_ = idx;
+            // CBackLog_Sub_00405110: recentre the selected entry in the 600 px viewport.
+            double off = H / 2.0 - (lines_[idx].y + lines_[idx].h / 2.0);
+            pos_ = std::clamp(static_cast<int>(std::lround(scroll_bar_.total - scroll_bar_.shown - off)), 0,
+                              scroll_bar_.total - scroll_bar_.shown);
+            if (parfait_) game_.play_system_se(0);
+        };
+        if (name == "Up") {
+            int next = selected_ < 0 ? 0 : (selected_ + 1 == n ? 0 : selected_ + 1);
+            select(next);
+            return true;
+        }
+        if (name == "Down") {
+            int next = selected_ < 0 ? 0 : (selected_ - 1 < 0 ? n - 1 : selected_ - 1);
+            select(next);
+            return true;
+        }
+        if (name == "Left" || name == "PageUp") {
+            select(std::min(n - 1, std::max(0, selected_) + 4));
+            return true;
+        }
+        if (name == "Right" || name == "PageDown") {
+            select(std::max(0, (selected_ < 0 ? 0 : selected_) - 4));
+            return true;
+        }
+        if (name == "Return" || name == "Enter" || name == "Space" || name == game_.settings().key(Settings::KeyA)) {
+            if (selected_ >= 0 && selected_ < n) play_line(selected_);
+            return true;
+        }
+        return false;
     }
 
     void wheel(double dy) override {
@@ -1683,7 +2456,61 @@ private:
         bool hovered = false;
     };
 
+    void play_line(int hit) { // 0x40236c (Aozora) / 0x404e90 (Parfait): voice + SE 1, or SE 3
+        if (lines_[hit].voice.empty()) {
+            game_.play_system_se(3);
+        } else {
+            game_.play_voice(lines_[hit].voice);
+            if (parfait_) game_.play_system_se(1);
+        }
+    }
+
     void move(int d) { pos_ = std::clamp(pos_ + 0x50 * d, 0, scroll_bar_.total - scroll_bar_.shown); }
+
+    TextStyle text_style(const AoSystem& s, uint32_t rgb) const {
+        return parfait_ ? pf_style(8, rgb, text_w_) : ao_style(s, 0x10, rgb, text_w_);
+    }
+
+    // Parfait's line (0x404520): drawn plain once in, at its fade while it comes or goes.
+    void draw_parfait_line(DrawList& list, const Line& line, double y, double w) {
+        if (y >= H || y + line.h < 0) return;
+        double a = std::min(256, line.fade) / 256.0, h = line.h;
+        auto band = [&](double l, double t, double r, double b) {
+            if (b <= t) return;
+            size_t first = list.items.size();
+            for (double ty = std::floor(t / 16) * 16; ty < b; ty += 16) draw_ani(game_, list, "BackLog.ani", 0, 6, 0, ty, a);
+            clip_items(list, first, l, t, r - l, b - t);
+        };
+        band(8, y + 8, w - 8, y + 16);
+        band(8, y + h - 16, w - 8, y + h - 8);
+        band(0, y + 16, w, y + h - 16);
+        draw_ani(game_, list, "BackLog.ani", 0, 0, 0, y, a);
+        draw_ani(game_, list, "BackLog.ani", 0, 1, 0, y + h - 8, a);
+        draw_ani(game_, list, "BackLog.ani", 0, 2, 0, y + 8, a);
+        draw_ani(game_, list, "BackLog.ani", 0, 3, w - 8, y + 8, a);
+        draw_ani(game_, list, "BackLog.ani", 0, 4, 0, y + h - 16, a);
+        draw_ani(game_, list, "BackLog.ani", 0, 5, w - 8, y + h - 16, a);
+        if (line.hover > 0 && line.fade >= 0x100 && !closing_) {
+            frame(list, 7, y + 7, w - 7, y + h - 7, 0xffffff, line.hover / 2 / 256.0);
+            frame(list, 8, y + 8, w - 8, y + h - 8, 0xffffff, line.hover / 256.0);
+        }
+        if (line.face.valid()) {
+            double fx = face_x_, fy = y + std::trunc((h - line.face_h) / 2);
+            DrawItem& it = list.add(DrawKind::Sprite);
+            it.texture = game_.texture({line.face.archive, line.face.file, false, {}, "", ""});
+            it.sx = 0, it.sy = 0, it.sw = static_cast<float>(line.face_w), it.sh = static_cast<float>(line.face_h);
+            it.x = static_cast<float>(fx), it.y = static_cast<float>(fy);
+            it.w = it.sw, it.h = it.sh;
+            it.opacity = static_cast<float>(a);
+            frame(list, 0x3f, fy - 1, 0xa5, fy + 0x65, 0, a);
+        }
+        if (!line.voice.empty()) {
+            const SpmAnimation* an = game_.engine().spm_animation("BackLog.ani", 1);
+            int n = an ? std::max<int>(1, static_cast<int>(an->steps.size())) : 1;
+            draw_ani(game_, list, "BackLog.ani", 1, static_cast<int>((frame_ - opened_) % n), voice_x_, y + std::trunc(h / 2), a);
+        }
+        ao_text(list, line.text, pf_style(8, line.colour, text_w_), text_x_, y + std::trunc((h - line.text_h) / 2), a);
+    }
 
     // A rectangle's outline (the exe's 0x5c draw: CBackLog's pointer frames and its face's frame).
     void frame(DrawList& list, double l, double t, double r, double b, uint32_t rgb, double a) {
@@ -1713,8 +2540,9 @@ private:
     }
 
     std::vector<Line> lines_;
+    bool parfait_ = false;
     int text_w_ = 616, inset_[4] = {6, 6, 6, 6}, voice_x_ = 20, voice_y_ = -1, face_x_ = 88, face_y_ = -1, text_x_ = 144;
-    int total_ = 0, pos_ = 0, out_ = 0;
+    int total_ = 0, pos_ = 0, out_ = 0, selected_ = -1;
     bool closing_ = false;
     AoScrollBar scroll_bar_;
     std::unique_ptr<GameScreen> bar_;
@@ -1782,7 +2610,7 @@ public:
 
     void draw(DrawList& list) override {
         tick();
-        g_decoration = ao_var(game_, 0x92c);
+        g_decoration = text_decoration(game_);
         const AoSystem& s = ao_system(game_);
         if (viewer_ >= 0) return draw_viewer(list);
         for (int i = 0; i < static_cast<int>(items_.size()); ++i) draw_item(list, s, i);
@@ -2245,6 +3073,7 @@ std::unique_ptr<GameScreen> make_aozora_save_screen(Game& game, bool save) {
 }
 std::unique_ptr<GameScreen> make_aozora_save_dock(Game& game) { return std::make_unique<AozoraSaveScreen>(game, true, true); }
 std::unique_ptr<GameScreen> make_aozora_config_screen(Game& game) { return std::make_unique<AozoraConfigScreen>(game); }
+std::unique_ptr<GameScreen> make_parfait_config_screen(Game& game) { return std::make_unique<ParfaitConfigScreen>(game); }
 std::unique_ptr<GameScreen> make_aozora_backlog(Game& game) { return std::make_unique<AozoraBacklogScreen>(game); }
 std::unique_ptr<GameScreen> make_aozora_extras_screen(Game& game, int mode, std::function<void(int, int)> play) {
     return std::make_unique<AozoraExtrasScreen>(game, mode, std::move(play));

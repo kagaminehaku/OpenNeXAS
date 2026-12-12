@@ -1570,8 +1570,20 @@ and CAutoModeBar (AutoModeBar.png at +0x538, rows 28 pin / 29 auto off / 30 the 
 0-32 over 175 px) all at y H - bw × c, c over 6 frames (5 px a frame); the control bar shows for
 the pointer in the strip x ≥ its x, y ≥ H - bw (0x409b50); the auto bar only in auto mode.
 
-Parfait has no RTTI for its own classes; its screens are in `organized_parfait/06_ui_menus`
-(CBackLog, CSaveMenu, CSelectMap, CSelectMenu) and `07_ui_bars`, not read against the player yet.
+Parfait's screens (`game_ui_aozora.cpp`, read from `Parfait.exe` 2026-12-12):
+- Save bar, save/load list (`CSaveBar` 0x403770/0x403af0, `CSaveMenu` 0x41e320/0x422540/0x422870, `CSaveInfo` 0x4219b2-0x421f8b):
+  109 rows (99 slots + 10 autosaves), `SaveBar.bmp` + `LockButton.ani` frame 1 at y 0x238, `SaveBarButton.ani` frames 0-2,
+  `SaveMenu.bmp` + additive hover glow (0x4222f0: +0x10/frame to 0x80), `SaveMenuNo.ani` added at 0xe0, contents at (0x52 - 5*len, 10) date,
+  (0x7c, 10) comment in character colour (`0x460450` / `0x407d20`), (0x250, 0xf) timestamp in 0xffff00; `TitleBar.ani` 0 frames 0/1/2,
+  `TabBar.ani` 0 frames 1/0/2, `SystemBar.bmp` at x 0x208, `ScrollBar.ani` 0/1/2, `NewIcon.ani` 0.
+- Config (`ParfaitConfigScreen`, `CConfigMenu` 0x408850/0x408c20/0x408c80/0x408fc0, controls 0x408e00, table 0x46bd50):
+  `ConfigMenu.bmp` + `-msk.fil` (770 × 2460) clipped to y 35..535, rows 0xab..0x136 (`ConfigMenuButton.ani` dimmed at blit 0x10 when off,
+  `CheckButton.ani` / `RadioButton.ani` / `Slider.ani`), `CSlider::drag` `0x425330 -> 0x425380` (`((w / range) / 2 + x - track_x) * range / w`),
+  16 value strings at `0x460570` (`0x409030`, 4-diagonal outline `0x4086b0` controlled by `[0xe9aef0]`), tab jumps `0x478190` (0 / 720 / 1440 / 1920).
+- Backlog (`AozoraBacklogScreen` Parfait path, `CBackLogManager` 0x460998: 0x404c60/0x404e90/0x405050, `CBackLog` 0x4603e0: 0x404250/0x404490/0x404520):
+  64 entries (`0x41b050`), 770 wide, `max(text_h + 0x16, face ? 0x7c : 0)` high, `BackLog.ani` frames 0..6, face at x 0x40, voice anim 1 at x 0x20,
+  text type 8 (20×30, gap 8) at x 0xb4 width 0x280, scroll bar `total + 600` with 600 shown, keyboard Up/Down (wrap + recentre `0x405110`), Left/Right (±4), Enter/click plays voice + SE 1 or SE 3.
+- Still open for Parfait screens: Extras (`ParfaitExtrasScreen`), in-play control/auto bars, and `CheckWindow` confirmations.
 
 ## Cross-Generation Decompile Audit (2026-12-05: Parfait 2005 / Aozora 2006 / Majikoi 2009)
 
