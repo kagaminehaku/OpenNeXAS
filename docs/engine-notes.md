@@ -1594,6 +1594,12 @@ Parfait's screens (`game_ui_aozora.cpp`, read from `Parfait.exe` 2026-12-12):
   `CAutoModeBar` (0x402e90/0x403150: x 0x1c8, auto mode only, `AutoModeBar.bmp` + `-msk.fil`, `LockButton.ani` 0, pin/off + speed slider 0x1c at rel (114, 15) width 156 `Slider.ani`),
   `CheckWindow` (0x406b60..0x40730d: `CheckWindow1..4.bmp` for save/load/title/quit linked to `[0xe9a6d4..e8]`, centered at (400,300) anchor (w/2-5, h/2-5),
   6-frame decelerating fade 1.25→1.0 / 1.0→0.875, `CheckButton.ani` at (+0x36,+0x5e), `YesNoButton.ani` 0/1/2 at (0x12d,0x12a)/(0x195,0x12a)/(0x11f,0x147) with additive `0x100` glow).
+- Text & message window (`scene.cpp`, `text_layout.cpp`, `profile.cpp`, `game.cpp`, `P1` #1–#14):
+  `MessageText::Dialect::Parfait` (`0x427080`): `@tNNNN` voice-synced hold (`NNNN*10` ms), `@p` click-wait, `@h<SUFFIX>` deferred per segment (`face_changes`, 20-frame / 333 ms crossfade `0x425bf0`),
+  `@fNN` `(units)*3/5 + (tens)*10` + default 6-frame per-glyph fade (`0x4267e0:112`), `@s00HH` presets from `0x461db0` (16×24..32×48), `@iNN` glyph colour group `[0xe9a6f8 + NN*4]`,
+  `@n` ignored at row start (`0x427080:628`), `@g<char>` emits gaiji char, `@oNNN` voice volume %, unknown `@x` dropped;
+  20×30 font with 8 px row gap (`0x4267e0` kinds 1/2/4/8), post-glyph kinsoku wrap without stretch (`0x427910`, no-head `0x479204`), centring `((limit - last) + 0x10 + first)/2 - w` (`0x428130`, on for windowless text),
+  and 75% 4-diagonal `(±1,±1)` / `(+2,+2)` shadow controlled by `[0xe9aef0]` (`0x4061a0`).
 
 ## Cross-Generation Decompile Audit (2026-12-05: Parfait 2005 / Aozora 2006 / Majikoi 2009)
 

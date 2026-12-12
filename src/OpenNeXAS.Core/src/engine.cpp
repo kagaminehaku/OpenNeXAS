@@ -245,11 +245,18 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
     SceneState::HistoryLimit = profile_.generation == Generation::Parfait ? 64 : 200;
     {
         std::vector<CharSize> groups;
-        if (profile_.generation == Generation::Majikoi)
+        if (profile_.generation == Generation::Majikoi) {
             for (int h = 0; h < 15; ++h)
                 groups.push_back(CharSize{profile_.number(420 + 4 * h, 0), profile_.number(421 + 4 * h, 0)});
+            MessageText::set_dialect(MessageText::Dialect::Majikoi);
+        } else if (profile_.generation == Generation::Parfait) {
+            // Parfait 0x427080 case 's' (table 0x461db0): HH 0..6 presets.
+            groups = {{0, 0}, {16, 24}, {18, 27}, {20, 30}, {24, 36}, {28, 42}, {32, 48}};
+            MessageText::set_dialect(MessageText::Dialect::Parfait);
+        } else {
+            MessageText::set_dialect(MessageText::Dialect::Aozora);
+        }
         MessageText::set_size_groups(std::move(groups));
-        MessageText::set_exe_codes(profile_.generation == Generation::Majikoi);
     }
     vm_->generation = profile_.generation;
     vm_->result_sys_var = profile_.result_sys_var;
@@ -958,6 +965,23 @@ Json Engine::background_json(int row, const ImageEffect& in_effect) {
 }
 
 AssetRef Engine::face() { return face_of(scene_.face_row, scene_.face_file); }
+
+void Engine::apply_stand_suffix(const std::string& suffix, int fade_ms) {
+    if (suffix.empty() || !vm_ || !vm_->stand_by_suffix) return;
+    int ch = (scene_.face_row >= 0 && vm_->stand_char_id) ? vm_->stand_char_id(scene_.face_row) : scene_.speaker_char;
+    int matched = vm_->stand_by_suffix(ch, suffix);
+    if (matched < 0) return;
+    scene_.face_row = matched;
+    scene_.face_file.clear();
+    int mch = vm_->stand_char_id ? vm_->stand_char_id(matched) : ch;
+    if (mch < 0) return;
+    for (auto& [slot, st] : scene_.stands) {
+        if (st.row != matched && vm_->stand_char_id && vm_->stand_char_id(st.row) == mch) {
+            st.row = matched;
+            st.fade_ms = fade_ms;
+        }
+    }
+}
 
 AssetRef Engine::face_of(int row, const std::string& file) const {
     AssetRef face;

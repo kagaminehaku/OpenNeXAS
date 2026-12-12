@@ -13,11 +13,13 @@ static bool half_width(char32_t c) {
     return c < 0x80 || (c >= 0xFF61 && c <= 0xFF9F) || c == 0xA5 || c == 0x203E;
 }
 
-// 0x46bab0: 1 = may not begin a row, 2 = may not end one (the exe's two cp932 lists).
-static int kinsoku_class(char32_t c) {
+// 0x46bab0 (Majikoi) / 0x479204 (Parfait): 1 = may not begin a row, 2 = may not end one.
+static int kinsoku_class(char32_t c, bool parfait = false) {
     static const std::u32string no_head = U"・：；！？゛゜‐’”）〕］｝〉》」』】、。，．";
+    static const std::u32string pf_no_head = U"」、。…．，】』》〉｝］〕）”’‐゜゛？！；：・";
     static const std::u32string no_tail = U"‘“（〔［｛〈《「『【";
-    if (no_head.find(c) != std::u32string::npos) return 1;
+    const auto& nh = parfait ? pf_no_head : no_head;
+    if (nh.find(c) != std::u32string::npos) return 1;
     if (no_tail.find(c) != std::u32string::npos) return 2;
     return 0;
 }
@@ -87,10 +89,34 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
         }
         char32_t c = text[i];
         if (c == U'\n') {
-            new_line(i + 1);
+            // Parfait 0x427080:628: @n at the start of a row is ignored.
+            if (!style.parfait_wrap || !line_start) new_line(i + 1);
             continue;
         }
         double advance = half_width(c) ? w / 2 : w;
+        if (style.parfait_wrap) {
+            if (current.text.empty()) {
+                current.start = i;
+                current.x = x;
+            }
+            current.text += c;
+            x += advance;
+            line_start = false;
+            // Parfait 0x427910 (disasm 0x427bd4-0x427cb3): post-glyph break rule (no row stretch).
+            if (i + 1 < static_cast<int>(text.size()) && text[i + 1] != U'\n') {
+                bool brk = (x + w >= style.max_row_width);
+                if (!brk && x + 2 * w >= style.max_row_width) {
+                    if (kinsoku_class(c, true) != 2 && kinsoku_class(text[i + 1], true) != 1) brk = true;
+                }
+                if (!brk && i + 3 < static_cast<int>(text.size()) && x + 3 * w >= style.max_row_width) {
+                    if (kinsoku_class(text[i + 1], true) == 0 && kinsoku_class(text[i + 2], true) == 1 &&
+                        kinsoku_class(text[i + 3], true) == 1)
+                        brk = true;
+                }
+                if (brk) new_line(i + 1);
+            }
+            continue;
+        }
         if (x + advance > style.max_row_width && x > 0) {
             new_line(i);
         } else if (style.kinsoku && x > 0) {
@@ -148,7 +174,9 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
                 }
             }
             if (last < first) continue;
-            double shift = std::trunc((style.max_row_width - style.char_width - last + first) / 2);
+            double shift = style.parfait_wrap
+                               ? std::trunc(((style.max_row_width - last) + 0x10 + first) / 2.0 - style.char_width)
+                               : std::trunc((style.max_row_width - style.char_width - last + first) / 2);
             for (auto& r : runs)
                 if (r.row == row) r.x += shift;
         }
@@ -156,6 +184,22 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
     if (style.centered && !runs.empty()) {
         int max_row = runs.back().row;
         for (int r = 0; r <= max_row; ++r) {
+            if (style.parfait_wrap) { // Parfait 0x428130: ((limit - last) + 0x10 + first)/2 - w
+                double first = 1e18, last = -1e18;
+                for (const auto& run : runs) {
+                    if (run.row != r) continue;
+                    double gx = run.x;
+                    for (char32_t c : run.text) {
+                        first = std::min(first, gx), last = std::max(last, gx);
+                        gx += half_width(c) ? run.w / 2 : run.w;
+                    }
+                }
+                if (last < first) continue;
+                double shift = std::trunc(((style.max_row_width - last) + 0x10 + first) / 2.0 - style.char_width);
+                for (auto& run : runs)
+                    if (run.row == r) run.x += shift;
+                continue;
+            }
             double row_w = 0;
             for (const auto& run : runs) {
                 if (run.row != r) continue;
@@ -213,11 +257,35 @@ void draw_text(DrawList& list, const std::u32string& text, const std::vector<Cha
         float a = glyph_alpha && run.start < static_cast<int>(glyph_alpha->size()) ? (*glyph_alpha)[run.start] : 1.0f;
         if (a <= 0) continue;
         std::string utf8 = utf32_to_utf8(run.text.substr(0, count));
+        int32_t tex = list.add_string(utf8);
+        int32_t len = static_cast<int32_t>(utf8.size());
+        if (style.parfait_shadow) {
+            // Parfait 0x4061a0: mode [0xe9aef0] == 1 draws 4 diagonal shadows (±1,±1) at 75% alpha;
+            // mode 0 draws one shadow at (+2,+2) at 75% alpha; mode 2 draws none.
+            auto emit_shadow = [&](double dx, double dy) {
+                DrawItem& sh = list.add(DrawKind::Text);
+                sh.texture = tex, sh.length = len;
+                sh.flags = flags | (style.bold ? DrawBold : 0) | DrawNoOutline;
+                sh.sx = static_cast<float>(run.w), sh.sy = static_cast<float>(run.h);
+                sh.x = static_cast<float>(x + run.x + dx), sh.y = static_cast<float>(y + run.y + dy);
+                sh.opacity = static_cast<float>(opacity * a * 0.75);
+                sh.color = sh.color2 = 0xFF000000u;
+                sh.outline = 0;
+            };
+            if (style.parfait_deco == 0) {
+                emit_shadow(2, 2);
+            } else if (style.parfait_deco == 1) {
+                emit_shadow(-1, -1);
+                emit_shadow(1, -1);
+                emit_shadow(-1, 1);
+                emit_shadow(1, 1);
+            }
+        }
         DrawItem& item = list.add(DrawKind::Text);
-        item.texture = list.add_string(utf8);
-        item.length = static_cast<int32_t>(utf8.size());
+        item.texture = tex;
+        item.length = len;
         item.flags = flags | (style.bold ? DrawBold : 0) | (style.gradient ? DrawGradient : 0) |
-                     (style.outline > 0 ? 0 : DrawNoOutline);
+                     ((style.outline > 0 && !style.parfait_shadow) ? 0 : DrawNoOutline);
         item.sx = static_cast<float>(run.w);
         item.sy = static_cast<float>(run.h);
         item.x = static_cast<float>(x + run.x);
@@ -226,7 +294,7 @@ void draw_text(DrawList& list, const std::u32string& text, const std::vector<Cha
         item.color = style.top;
         item.color2 = style.bottom;
         item.color3 = style.outline_color;
-        item.outline = static_cast<float>(style.outline);
+        item.outline = style.parfait_shadow ? 0.0f : static_cast<float>(style.outline);
     }
     if (rubies && !rubies->empty() && style.ruby_w > 0) {
         for (const auto& rb : *rubies) {

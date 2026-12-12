@@ -546,6 +546,8 @@ private:
     size_t hold_next_ = 0;      // the next MessageText::holds entry
     int64_t hold_since_ = -1;   // when the text stopped at it, -1 while typing on
     bool hold_voice_ = false;   // @t waiting for the voice (not a click)
+    size_t face_change_next_ = 0; // Parfait @h segment changes (0x427080:571-619)
+    void apply_face_changes(int up_to);
     void release_hold();
     bool click_wait_ = false;
     // The click-wait icon as the exe steps it each frame (0x45ee80): alpha 0..256, the 1/60 s

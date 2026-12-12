@@ -470,7 +470,7 @@ bool ScriptVm::show_message(int char_id, int face_row, const std::string& name, 
 
     MessageText message = MessageText::parse(text, &sys_vars_);
     if (!message.voice.empty()) {
-        scene_.pending_audio.push_back({AudioKind::Voice, 0, true, message.voice, 100, false, 0});
+        scene_.pending_audio.push_back({AudioKind::Voice, 0, true, message.voice, message.voice_volume, false, 0});
         scene_.pending_audio.back().voice_char = message.voice_no_char ? -1 : char_id; // @l
     }
 
@@ -505,9 +505,9 @@ bool ScriptVm::show_message(int char_id, int face_row, const std::string& name, 
     scene_.speaker_char = char_id;
     scene_.face_row = face_row;
     scene_.face_file = message.face;
-    // Aozora (0x430560) & Parfait (0x427080): @h<SUFFIX> swaps matching speaker's stand & face mid-dialogue.
-    if ((generation == Generation::Aozora || generation == Generation::Parfait) &&
-        !message.face_suffix.empty() && stand_by_suffix) {
+    // Aozora (0x430560): @h<SUFFIX> swaps matching speaker's stand & face.
+    // Parfait (0x427080:571-619): deferred per segment in Game::apply_face_changes (only apply at==0 here if no hold).
+    if (generation == Generation::Aozora && !message.face_suffix.empty() && stand_by_suffix) {
         int ch = (face_row >= 0 && stand_char_id) ? stand_char_id(face_row) : char_id;
         int matched = stand_by_suffix(ch, message.face_suffix);
         if (matched >= 0) {
@@ -536,11 +536,10 @@ bool ScriptVm::append_message(const std::string& text, VmWait& wait) {
 
     MessageText message = scene_.message.append(text, &sys_vars_);
     if (!message.voice.empty())
-        scene_.pending_audio.push_back({AudioKind::Voice, 0, true, message.voice, 100, false, 0});
+        scene_.pending_audio.push_back({AudioKind::Voice, 0, true, message.voice, message.voice_volume, false, 0});
 
     scene_.face_file = message.face;
-    if ((generation == Generation::Aozora || generation == Generation::Parfait) &&
-        !message.face_suffix.empty() && stand_by_suffix) {
+    if (generation == Generation::Aozora && !message.face_suffix.empty() && stand_by_suffix) {
         int ch = (scene_.face_row >= 0 && stand_char_id) ? stand_char_id(scene_.face_row) : scene_.speaker_char;
         int matched = stand_by_suffix(ch, message.face_suffix);
         if (matched >= 0) {

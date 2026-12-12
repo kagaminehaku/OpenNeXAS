@@ -261,12 +261,13 @@ GameProfile GameProfile::detect(const std::string& game_dir,
         l.name_x = 26;
         l.name_y = 350;
         l.name_text_x = 88;
-        l.name_text_y = 24;
-        l.font_width = 22;
-        l.font_height = 24;
+        l.name_text_y = 25; // CNameWindow (0x41a514): y = 0x168 = 360 (= 350 + 25 - 30/2)
+        // CString::Init (0x4267e0) kinds 1/2/4/8: 20x30 (0x14 x 0x1e) with 8 px row gap.
+        l.font_width = 20;
+        l.font_height = 30;
         l.font_spacing = 0;
-        l.line_gap = 12;
-        l.choice_char_width = 22;
+        l.line_gap = 8;
+        l.choice_char_width = 20;
         l.wait_anim_x = 708;
         l.wait_anim_y = 140;
         l.control_bar_x = 216; // Parfait ControlBar.bmp is 584x32 (216 + 584 = 800)

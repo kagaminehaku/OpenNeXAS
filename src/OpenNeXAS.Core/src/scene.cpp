@@ -38,15 +38,19 @@ static std::vector<CharSize>& size_groups() {
 }
 
 void MessageText::set_size_groups(std::vector<CharSize> groups) { size_groups() = std::move(groups); }
-static bool& exe_codes_flag() {
-    static bool on = false;
-    return on;
+static MessageText::Dialect& dialect_state() {
+    static MessageText::Dialect d = MessageText::Dialect::Aozora;
+    return d;
 }
-void MessageText::set_exe_codes(bool on) { exe_codes_flag() = on; }
-bool MessageText::exe_codes() { return exe_codes_flag(); }
+void MessageText::set_dialect(Dialect d) { dialect_state() = d; }
+MessageText::Dialect MessageText::dialect() { return dialect_state(); }
+void MessageText::set_exe_codes(bool on) { dialect_state() = on ? Dialect::Majikoi : Dialect::Aozora; }
+bool MessageText::exe_codes() { return dialect_state() == Dialect::Majikoi; }
 
 MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>* vars) {
     MessageText m;
+    const bool is_majikoi = dialect() == Dialect::Majikoi;
+    const bool is_parfait = dialect() == Dialect::Parfait;
     m.source = utf8;
     const std::u32string s = utf8_to_utf32(utf8);
     m.text.reserve(s.size());
@@ -81,7 +85,8 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
             break;
         }
         case U'n':
-            add(U'\n');
+            // Parfait 0x427080:628-633: @n at the start of a row (+0xb0 == +0x20) is ignored.
+            if (!is_parfait || (!m.text.empty() && m.text.back() != U'\n')) add(U'\n');
             ++i;
             break;
         case U's':
@@ -117,7 +122,8 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
             break;
         case U'w':
         case U't':
-            if (s[i + 1] == U't' && exe_codes() && digits(s, i + 2, 4)) {
+            if (s[i + 1] == U't' && (is_majikoi || is_parfait) && digits(s, i + 2, 4)) {
+                // Majikoi 0x469ca0 / Parfait 0x427080:731-753: voice-synced hold (or click wait if no voice).
                 m.holds.push_back({static_cast<int>(m.text.size()), number(s, i + 2, 4) * 10});
                 i += 5;
             } else if (digits(s, i + 2, 4)) {
@@ -137,6 +143,7 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
                 std::string suf = ascii(s, start, stop);
                 m.face_suffix = suf;
                 m.face = "F_" + suf + ".png";
+                m.face_changes.push_back({static_cast<int>(m.text.size()), suf});
             }
             i = stop - 1;
             break;
@@ -146,7 +153,7 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
         case U'a': m.end = MessageEnd::Auto; ++i; break;
         case U'e': m.end = MessageEnd::AfterVoice; ++i; break;
         case U'c':
-            if (exe_codes()) {
+            if (is_majikoi || is_parfait) {
                 if (m.center_from < 0) m.center_from = static_cast<int>(m.text.size());
             } else {
                 m.centered = true;
@@ -154,24 +161,35 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
             ++i;
             break;
         case U'l':
-            if (exe_codes()) m.voice_no_char = true;
-            else m.centered = false;
+            if (is_majikoi) m.voice_no_char = true;
+            else if (!is_parfait) m.centered = false; // Parfait 0x427080 has no @l (dropped)
             ++i;
             break;
-        case U'd': m.hidden = true; ++i; break;
+        case U'd':
+            if (!is_parfait) m.hidden = true; // Parfait 0x427080 has no @d (dropped)
+            ++i;
+            break;
         case U'o':
             if (digits(s, i + 2, 3)) {
-                m.outline_override = number(s, i + 2, 3);
+                if (is_parfait) m.voice_volume = number(s, i + 2, 3); // Parfait 0x427080:633-644: voice volume %
+                else m.outline_override = number(s, i + 2, 3);
                 i += 4;
+            } else if (is_parfait) {
+                ++i;
             } else {
                 add(c);
             }
             break;
         case U'f':
             if (digits(s, i + 2, 2)) {
-                // 0x469ee0: fade duration in 1/100s -> frames (min 1)
-                m.fade_override = std::max(1, number(s, i + 2, 2) * 3 / 5);
+                // Parfait 0x427080:530-536: (units)*3/5 + (tens)*10; Majikoi 0x469ee0: NN*3/5.
+                if (is_parfait)
+                    m.fade_override = std::max(1, static_cast<int>(s[i + 3] - U'0') * 3 / 5 + static_cast<int>(s[i + 2] - U'0') * 10);
+                else
+                    m.fade_override = std::max(1, number(s, i + 2, 2) * 3 / 5);
                 i += 3;
+            } else if (is_parfait) {
+                ++i;
             } else {
                 add(c);
             }
@@ -185,27 +203,44 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
                 }
                 speed_ov = std::clamp(number(s, i + 2, 2), 0, 32);
                 i += 3;
+            } else if (is_parfait) {
+                ++i;
             } else {
                 add(c);
             }
             break;
         case U'i':
             if (digits(s, i + 2, 2)) {
-                // 0x469f00: integer variable interpolation (@iNN)
                 int idx = number(s, i + 2, 2);
-                int val = 0;
-                if (vars) {
-                    auto it = vars->find(idx);
-                    if (it != vars->end()) val = it->second;
+                if (is_parfait) {
+                    // Parfait 0x427080:621-627: @iNN sets glyph colour from [0xe9a6f8 + NN*4], prints nothing.
+                    m.color_override = idx;
+                } else {
+                    // 0x469f00: integer variable interpolation (@iNN)
+                    int val = 0;
+                    if (vars) {
+                        auto it = vars->find(idx);
+                        if (it != vars->end()) val = it->second;
+                    }
+                    for (char ch : std::to_string(val)) add(static_cast<char32_t>(ch));
                 }
-                for (char ch : std::to_string(val)) add(static_cast<char32_t>(ch));
                 i += 3;
+            } else if (is_parfait) {
+                ++i;
             } else {
                 add(c);
             }
             break;
         case U'g':
-            if (digits(s, i + 2, 2)) {
+            if (is_parfait) {
+                // Parfait 0x427080:537-541: @g followed by a single 2-byte gaiji char (e.g. @g－).
+                if (i + 2 < s.size()) {
+                    add(s[i + 2]);
+                    i += 2;
+                } else {
+                    ++i;
+                }
+            } else if (digits(s, i + 2, 2)) {
                 // 0x469ee5: inline glyph code (consume cleanly)
                 i += 3;
             } else {
@@ -213,6 +248,7 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
             }
             break;
         case U'r': {
+            if (is_parfait) { ++i; break; } // Parfait 0x427080 has no @r (drops 2 chars)
             // Ruby / furigana: @r<base>@<reading>@ -> emit <base> and attach RubySpan for drawing above it.
             size_t mid = s.find(U'@', i + 2);
             size_t end = mid != std::u32string::npos ? s.find(U'@', mid + 1) : std::u32string::npos;
@@ -229,17 +265,18 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
             break;
         }
         case U'p':
-            // マジこい！: a click wait inside the message (wait flag 8). Older generations: a pause.
-            if (exe_codes()) m.holds.push_back({static_cast<int>(m.text.size()), -1});
+            // Majikoi 0x469ca0 & Parfait 0x427080:697-712: click wait inside the message (wait flag 8).
+            if (is_majikoi || is_parfait) m.holds.push_back({static_cast<int>(m.text.size()), -1});
             else pending_pause += 24 * 5;
             ++i;
             break;
         case U'@':
-            add(U'@');
+            if (!is_parfait) add(U'@'); // Parfait 0x427080 has no @@ case (drops 2 chars)
             ++i;
             break;
         default:
-            add(c);
+            if (is_parfait) ++i; // Parfait 0x427080 drops unknown @x (2 chars)
+            else add(c);
             break;
         }
     }
@@ -258,6 +295,10 @@ MessageText MessageText::append(const std::string& more, const std::map<int, int
     all.holds.erase(std::remove_if(all.holds.begin(), all.holds.end(),
                                    [&](const Hold& h) { return h.at < all.shown_before; }),
                     all.holds.end());
+    all.face_changes.erase(std::remove_if(all.face_changes.begin(), all.face_changes.end(),
+                                          [&](const FaceChange& fc) { return fc.at < all.shown_before; }),
+                           all.face_changes.end());
+    all.voice_volume = part.voice_volume;
     return all;
 }
 

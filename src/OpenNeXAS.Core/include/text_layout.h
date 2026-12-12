@@ -32,6 +32,11 @@ struct TextStyle {
     double ruby_w = 0, ruby_h = 0, ruby_gap = 0;
     // System.dat 32 / 33 (message and backlog text only): see layout_text.
     bool kinsoku = false, hang_indent = false;
+    // Parfait (0x427910 / 0x428130 / 0x4061a0): post-glyph wrap/kinsoku without stretch,
+    // centring shift ((limit - last) + 0x10 + first)/2 - w, and 4-diagonal / (+2,+2) 75% shadow.
+    bool parfait_wrap = false;
+    bool parfait_shadow = false;
+    int parfait_deco = 1; // [0xe9aef0]: 0 shadow (+2,+2), 1 4-diagonal (±1,±1), 2 none
 };
 
 // A run of characters on one row with one box size; start indexes the text.

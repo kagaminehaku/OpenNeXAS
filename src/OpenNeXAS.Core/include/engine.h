@@ -82,6 +82,8 @@ public:
     AssetRef face();
     // The face picture of a Stand.dat row, or a Face.pac file (which wins), as face() finds it.
     AssetRef face_of(int row, const std::string& file) const;
+    // Parfait @h<SUFFIX> (0x427080:571-619): swap speaker's stand & face at segment time.
+    void apply_stand_suffix(const std::string& suffix, int fade_ms);
     std::vector<std::pair<int, ImageLayer>> stands();
     // マジこい！: StandPos.dat's place of a slot (false when there is none).
     bool stand_place(int slot, int& x, int& y) const;

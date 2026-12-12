@@ -46,11 +46,11 @@ struct RubySpan {
 class MessageText {
 public:
     static MessageText parse(const std::string& utf8, const std::map<int, int>* vars = nullptr);
-    // @s00HH: the size of System.dat's size-group table entry HH (マジこい！: width column 420 +
-    // 4·HH, height 421 + 4·HH; 0x469ca0 case 's'). Empty: the older generations' presets.
+    enum class Dialect { Aozora, Majikoi, Parfait };
     static void set_size_groups(std::vector<CharSize> groups);
-    // マジこい！'s meanings of @l / @c / @p / @t (CString 0x469ca0); off for the older generations,
-    // whose exes are not read (they keep the earlier guesses).
+    static void set_dialect(Dialect d);
+    static Dialect dialect();
+    // マジこい！'s meanings of @l / @c / @p / @t (CString 0x469ca0).
     static void set_exe_codes(bool on);
     static bool exe_codes();
 
@@ -90,8 +90,16 @@ public:
         int at = 0, voice_ms = -1;
     };
     std::vector<Hold> holds;
+    // Parfait @h<SUFFIX> (0x427080:571-619): expression swaps run when their segment is parsed (after @t/@p holds).
+    struct FaceChange {
+        int at = 0;
+        std::string suffix;
+    };
+    std::vector<FaceChange> face_changes;
     bool hidden = false;       // @d
-    int outline_override = -1; // @oNNN (-1 = default)
+    int outline_override = -1; // @oNNN (-1 = default; Majikoi/Aozora)
+    int voice_volume = 100;    // Parfait @oNNN (0x427080:633-644): voice volume percent
+    int color_override = -1;   // Parfait @iNN (0x427080:621-627): colour group index ([0xe9a6f8 + NN*4])
     int fade_override = -1;    // @fNN (-1 = default)
     int shown_before = 0;
 };

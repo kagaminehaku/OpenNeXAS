@@ -2558,15 +2558,30 @@ void Game::draw_crossfade(DrawList& list, int old_id, const DrawList& old_pic, i
 
 // --- Typewriter ---
 
+void Game::apply_face_changes(int up_to) {
+    if (profile().generation != Generation::Parfait) return;
+    const auto& changes = engine_.scene().message.face_changes;
+    bool changed = false;
+    while (face_change_next_ < changes.size() && changes[face_change_next_].at <= up_to) {
+        // CStand_Sub_00425bf0(row, 0x14): 20-frame (333 ms) crossfade (0 when fast-forwarding).
+        engine_.apply_stand_suffix(changes[face_change_next_].suffix, fast() ? 0 : 333);
+        ++face_change_next_;
+        changed = true;
+    }
+    if (changed) update_stands(false);
+}
+
 void Game::start_typing() {
     const MessageText& m = engine_.scene().message;
     typed_serial_ = engine_.scene().message_serial;
     typing_ = false;
     message_start_ = now_;
+    face_change_next_ = 0;
     set_click_wait(false);
     bool read_at_once = settings_.option(Settings::ReadTextAtOnceRow) == 1 && engine_.scene().message_was_read;
     if (fast() || m.text.empty() || settings_.text_speed >= 32 || read_at_once) {
         shown_chars_ = static_cast<int>(m.text.size());
+        apply_face_changes(shown_chars_);
         return;
     }
     char_times_ = m.schedule(settings_.text_speed, settings_.option(Settings::PunctuationWaitRow) == 0);
@@ -2575,11 +2590,13 @@ void Game::start_typing() {
     typing_ = true;
     hold_next_ = 0;
     hold_since_ = -1;
+    apply_face_changes(shown_chars_);
 }
 
 void Game::finish_typing() {
     typing_ = false;
     shown_chars_ = static_cast<int>(engine_.scene().message.text.size());
+    apply_face_changes(shown_chars_);
     on_typing_done();
 }
 
@@ -2854,6 +2871,7 @@ void Game::step(int dt_ms) {
         }
         if (hold_since_ >= 0) n = std::min(n, limit);
         shown_chars_ = n;
+        apply_face_changes(shown_chars_);
         if (hold_since_ >= 0) n = -1; // not done while held
         if (n >= static_cast<int>(char_times_.size())) finish_typing();
     }
@@ -5068,6 +5086,7 @@ void Game::draw_message_items(DrawList& list) {
         s.font_size = l.font_height;
         s.row_pitch = l.font_height + l.line_gap;
         s.kinsoku = l.kinsoku, s.hang_indent = l.hang_indent;
+        s.parfait_wrap = profile().generation == Generation::Parfait;
         double bottom = 0;
         for (const auto& run : layout_text(m.text, m.sizes, s)) bottom = std::max(bottom, run.y + run.h);
         int outline_px = std::clamp(settings_.option(144), 0, 2);
@@ -5089,13 +5108,19 @@ void Game::draw_message_items(DrawList& list) {
         }
     }
 
+    bool is_parfait = profile().generation == Generation::Parfait;
+    int pf_deco = settings_.option(144) > 0 ? 1 : settings_.option(147) > 0 ? 0 : 2; // [0xe9aef0]
     TextStyle style;
     style.max_row_width = window ? l.text_width : 760;
     style.char_width = l.font_width + l.font_spacing;
     style.font_size = l.font_height;
     style.row_pitch = l.font_height + l.line_gap;
     style.kinsoku = l.kinsoku, style.hang_indent = l.hang_indent; // message types 1 / 2
-    apply_text_gradient(style, char_font_colour(scene.speaker_char));
+    style.parfait_wrap = is_parfait;
+    style.parfait_shadow = is_parfait;
+    style.parfait_deco = pf_deco;
+    int msg_char = (is_parfait && m.color_override >= 0) ? m.color_override : scene.speaker_char;
+    apply_text_gradient(style, char_font_colour(msg_char));
     if (!m.text.empty() && settings_.option(Settings::UnderlineRow) == 0) {
         // MessageLine (Interface frame 2, column 116) 2 below the row's glyphs, i.e. the cell's
         // bottom + 2 (0x43a242 → 0x46c660, 0x46c81f).
@@ -5127,6 +5152,8 @@ void Game::draw_message_items(DrawList& list) {
             ns.font_size = l.font_height;
             ns.row_pitch = l.font_height;
             ns.max_row_width = l.text_width;
+            ns.parfait_shadow = is_parfait;
+            ns.parfait_deco = pf_deco;
             apply_text_gradient(ns, char_font_colour(scene.speaker_char));
             int bytes = 0;
             for (char32_t ch : utf8_to_utf32(scene.speaker)) bytes += ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F) ? 1 : 2;
@@ -5156,7 +5183,8 @@ void Game::draw_message_items(DrawList& list) {
     }
     int visible = typing_ ? shown_chars_ : static_cast<int>(m.text.size());
     if (!m.hidden) {
-        style.centered = m.centered;
+        // Parfait 0x4267e0:157-159: windowless message sets +0xd0 = 1 (centred per row).
+        style.centered = m.centered || (is_parfait && !window);
         style.center_from = m.center_from;
         if (MessageText::exe_codes()) { // ruby size group, System.dat 448-450
             style.ruby_w = profile().number(448, 10);
@@ -5164,11 +5192,13 @@ void Game::draw_message_items(DrawList& list) {
             style.ruby_gap = profile().number(450, 0);
         }
         if (m.outline_override >= 0) style.outline = m.outline_override;
-        // マジこい！ @fNN: each glyph fades in over NN × 3 / 5 frames from when it shows (CChar state 3,
-        // 0x467380: alpha = count × 256 / frames).
+        // マジこい！ @fNN (0x467380) and Parfait default 6 frames / @fNN (0x4267e0:112 / 0x406150):
+        // each glyph fades in over fade_frames from when it shows.
         std::vector<float> alphas;
-        if (MessageText::exe_codes() && m.fade_override > 1 && typing_) {
-            double fade_ms = m.fade_override * 1000.0 / 60;
+        int fade_frames = is_parfait ? (m.fade_override > 0 ? m.fade_override : 6)
+                                     : (MessageText::exe_codes() ? m.fade_override : 0);
+        if (fade_frames > 1 && typing_) {
+            double fade_ms = fade_frames * 1000.0 / 60;
             alphas.assign(m.text.size(), 1.0f);
             for (size_t i = m.shown_before; i < m.text.size() && i < char_times_.size(); ++i)
                 alphas[i] = static_cast<float>(std::clamp((now_ - type_start_ - char_times_[i]) / fade_ms, 0.0, 1.0));
