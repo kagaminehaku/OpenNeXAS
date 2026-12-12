@@ -1583,7 +1583,13 @@ Parfait's screens (`game_ui_aozora.cpp`, read from `Parfait.exe` 2026-12-12):
 - Backlog (`AozoraBacklogScreen` Parfait path, `CBackLogManager` 0x460998: 0x404c60/0x404e90/0x405050, `CBackLog` 0x4603e0: 0x404250/0x404490/0x404520):
   64 entries (`0x41b050`), 770 wide, `max(text_h + 0x16, face ? 0x7c : 0)` high, `BackLog.ani` frames 0..6, face at x 0x40, voice anim 1 at x 0x20,
   text type 8 (20×30, gap 8) at x 0xb4 width 0x280, scroll bar `total + 600` with 600 shown, keyboard Up/Down (wrap + recentre `0x405110`), Left/Right (±4), Enter/click plays voice + SE 1 or SE 3.
-- Still open for Parfait screens: Extras (`ParfaitExtrasScreen`), in-play control/auto bars, and `CheckWindow` confirmations.
+- Extras (`AozoraExtrasScreen` Parfait path, `CExtraMode` 0x40e1b0/0x40f540/0x40f640, `CCGThumbnail` 0x40fed0/0x40ffd0, `CBGMThumbnail` 0x4103c0/0x410530, `CSoundBar` 0x403c20):
+  3 modes (CG 0x800000, Music 0x1000000, Replay 0x2000000) over `VISUAL_EXTRAMODE.bmp` (Visual row 0x16b);
+  `ExtraModeButton.ani` frames 0-2 at x 426 / 538 / 650 (table `0x472650`), y sliding -22 ↔ +2 by 4 px/frame (`0x40e3d5`);
+  `TitleBar.ani` 0 frames 3/4/5; `SoundBar.bmp` + `-msk.fil` at x 0x208 with 5 buttons (`0x472330`, `ControlBarButton.ani` frames 1,1,1,1,2);
+  CG/Replay 5×4 grid at `(12 + 152*(i%5), 64 + 116*(i/5))` with 1px white + 2px black outlines, 50% unseen `ExtraModeCGThumbnail.bmp`, cyan `0x00ffff` additive hover;
+  Music 2×12 grid at `(20 + 380*(i%2), 60 + 40*(i/2))` with `ExtraModeBGMThumbnail.bmp` + `-msk.fil` (white tint blit 0x20 on hover) and `ExtraModeBGMName.ani` frame `entry` shadow 0x200 + add 0x100.
+- Still open for Parfait screens: in-play control/auto bars, and `CheckWindow` confirmations.
 
 ## Cross-Generation Decompile Audit (2026-12-05: Parfait 2005 / Aozora 2006 / Majikoi 2009)
 

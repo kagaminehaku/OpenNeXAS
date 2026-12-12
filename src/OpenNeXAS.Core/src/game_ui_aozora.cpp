@@ -70,6 +70,7 @@ const AoSystem& ao_system(Game& g) {
         s.parfait = true;
         s.bw = 30;               // 0x1e in CSaveBar / CSaveMenu (0x403af0, 0x422540)
         s.system_bar_x = 0x208;  // CSystemBar (0x403e30)
+        s.sound_bar_x = 0x208;   // CSoundBar (0x403c20)
         s.buttons.resize(50);
         auto set = [&](int row, int x, int y, const char* ani, int step) {
             AoButton& b = s.buttons[row];
@@ -84,6 +85,13 @@ const AoSystem& ao_system(Game& g) {
         for (int k = 0; k < 3; ++k) set(25 + k, 8 + 80 * k, 0, "ControlBarButton.ani", 2);
         for (int k = 0; k < 4; ++k) set(31 + k, 80 * k, 0, "ControlBarButton.ani", 2);
         for (int k = 0; k < 5; ++k) set(35 + k, 80 * k, 0, "ControlBarButton.ani", 2);
+        // CSoundBar rows 0xa3-0xa7 (0x403c20, table 0x472330): ControlBarButton.ani frames 1,1,1,1,2.
+        for (int k = 0; k < 4; ++k) set(40 + k, 8 + 40 * k, 0, "ControlBarButton.ani", 1);
+        set(44, 168, 0, "ControlBarButton.ani", 2);
+        // CExtraMode buttons rows 0xa8-0xaa (0x40e310, table 0x472650): ExtraModeButton.ani frames 0-2.
+        set(45, 426, 0, "ExtraModeButton.ani", 0);
+        set(46, 538, 0, "ExtraModeButton.ani", 1);
+        set(47, 650, 0, "ExtraModeButton.ani", 2);
         s.read = true;
         return s;
     }
@@ -2572,24 +2580,40 @@ public:
     AozoraExtrasScreen(Game& game, int mode, std::function<void(int, int)> play)
         : GameScreen(game), play_(std::move(play)) {
         const AoSystem& s = ao_system(game);
+        parfait_ = s.parfait;
         Engine& e = game.engine();
         cg_ = e.int_table("CGMode.dat");
         for (const auto& r : e.int_table("MusicMode.dat")) music_.push_back(r.empty() ? -1 : r[0]);
+        if (parfait_ && music_.empty()) {
+            // Parfait (0x40f640 / 0x410530): 35 tracks in ExtraModeBGMName.ani matching BGMInfo.dat rows.
+            const SpmFile* ani = e.load_spm("ExtraModeBGMName.ani");
+            int bgm_n = e.bgm_table() ? e.bgm_table()->count() : 0;
+            int n = ani ? std::min(static_cast<int>(ani->frames.size()), bgm_n) : bgm_n;
+            for (int i = 0; i < n; ++i) music_.push_back(i);
+        }
         replay_ = e.int_table("ReplayMode.dat");
-        for (const auto& r : e.int_table("EventMode.dat")) event_.push_back(r.empty() ? -1 : r[0]);
-        auto& flags = e.vm().global().flags;
-        auto f8 = flags.find(8);
-        if ((f8 == flags.end() || f8->second == 0) && event_.size() >= 5) event_.resize(event_.size() - 5); // 0x40cd60
-        mode_bar_y_ = -s.bw;
-        mode_bar_x_ = s.extra_bar_x, sound_bar_x_ = s.sound_bar_x;
+        if (!parfait_) {
+            for (const auto& r : e.int_table("EventMode.dat")) event_.push_back(r.empty() ? -1 : r[0]);
+            auto& flags = e.vm().global().flags;
+            auto f8 = flags.find(8);
+            if ((f8 == flags.end() || f8->second == 0) && event_.size() >= 5) event_.resize(event_.size() - 5); // 0x40cd60
+        }
+        mode_bar_y_ = parfait_ ? -22.0 : -s.bw; // Parfait 0x40e1d9: y = -0x16 -> +2 by +4/frame
+        mode_bar_x_ = parfait_ ? 0.0 : s.extra_bar_x, sound_bar_x_ = s.sound_bar_x;
+        if (parfait_) {
+            for (auto& gl : mode_glow_) gl.parfait();
+            for (auto& gl : sound_glow_) gl.parfait();
+        }
         for (int k = 0; k < 2; ++k) { // the plates' size: the list items' hit area
             int w = 0, h = 0;
-            AssetRef ref = e.find(k == 0 ? "ExtraModeBGMThumbnail.png" : "ExtraModeEventThumbnail.png", {"System"});
+            const char* fn = parfait_ ? (k == 0 ? "ExtraModeBGMThumbnail.bmp" : "")
+                                      : (k == 0 ? "ExtraModeBGMThumbnail.png" : "ExtraModeEventThumbnail.png");
+            AssetRef ref = fn[0] ? e.find(fn, {"System"}) : AssetRef{};
             if (ref.valid() && e.size_of(ref, w, h)) plate_[k][0] = w, plate_[k][1] = h;
         }
         bar_ = make_dock_for(game, [this](int d) { scroll(d); });
         bar_x_ = game.save_bar_left();
-        set_mode(std::clamp(mode, 0, 3));
+        set_mode(std::clamp(mode, 0, parfait_ ? 2 : 3));
     }
 
     bool backdrop() const override { return false; }
@@ -2605,7 +2629,8 @@ public:
         const AoSystem& s = ao_system(game_);
         for (const auto& it : items_)
             if (it.fade > 0) return false;
-        return closing_ && title_.gone() && scroll_bar_.gone() && mode_bar_y_ <= -s.bw && sound_bar_y_ >= H;
+        double mode_hidden = parfait_ ? -22.0 : -s.bw;
+        return closing_ && title_.gone() && scroll_bar_.gone() && mode_bar_y_ <= mode_hidden && sound_bar_y_ >= H;
     }
 
     void draw(DrawList& list) override {
@@ -2613,10 +2638,26 @@ public:
         g_decoration = text_decoration(game_);
         const AoSystem& s = ao_system(game_);
         if (viewer_ >= 0) return draw_viewer(list);
+        if (parfait_) game_.draw_asset(list, "VISUAL_EXTRAMODE.bmp", "", 0, 0, 1.0); // 0x40e263: Visual row 0x16b
         for (int i = 0; i < static_cast<int>(items_.size()); ++i) draw_item(list, s, i);
         if (auto* dock = bar_.get()) dock->draw_docked(list, bar_x_, std::clamp((W - bar_x_) / s.bw, 0.0, 1.0));
         scroll_bar_.draw(game_, list, s, page(), bar_x_);
         title_.draw(game_, list);
+        if (parfait_) { // 0x40e310..0x40e3d5: ExtraModeButton.ani frames 0-2 at x 426 / 538 / 650, y -22 -> +2
+            int ma = static_cast<int>((mode_bar_y_ + 22.0) * 256 / 24.0);
+            if (mode_bar_y_ > -22.0) {
+                double op = std::clamp(ma, 0, 256) / 256.0;
+                static const double bx[3] = {426, 538, 650};
+                for (int k = 0; k < 3; ++k) draw_ani(game_, list, "ExtraModeButton.ani", 0, k, bx[k], mode_bar_y_, op);
+                for (int k = 0; k < 3; ++k) ao_button(game_, list, s, 45 + k, 0, mode_bar_y_, ma, true, mode_glow_[k]);
+            }
+            int sa = static_cast<int>(((H - sound_bar_y_ - s.bw) * 256) / s.bw + 256);
+            if (sound_bar_y_ < H) { // CSoundBar (0x403c20): SoundBar.bmp + -msk.fil at x 0x208
+                game_.draw_asset(list, "SoundBar.bmp", "SoundBar-msk.fil", sound_bar_x_, sound_bar_y_, std::clamp(sa, 0, 256) / 256.0);
+                for (int k = 0; k < 5; ++k) ao_button(game_, list, s, 40 + k, sound_bar_x_, sound_bar_y_, sa, true, sound_glow_[k]);
+            }
+            return;
+        }
         int ma = static_cast<int>((mode_bar_y_ + s.bw) * 256 / s.bw);
         if (mode_bar_y_ > -s.bw) {
             game_.draw_asset(list, "ExtraModeBar.png", "", mode_bar_x_, mode_bar_y_, std::clamp(ma, 0, 256) / 256.0);
@@ -2640,12 +2681,13 @@ public:
                              [this](int v) { scroll(v - page()); }))
             return;
         bool on_bar = static_cast<AozoraSaveScreen*>(bar_.get())->bar_pointer(type, x, y, button);
+        int mode_count = parfait_ ? 3 : 4;
         int mode_row = -1, sound_row = -1;
-        for (int k = 0; k < 4 && !on_bar; ++k)
+        for (int k = 0; k < mode_count && !on_bar; ++k)
             if (ao_button_hit(game_, s, 45 + k, mode_bar_x_, mode_bar_y_, x, y)) mode_row = 45 + k;
         for (int k = 0; k < 5 && !on_bar; ++k)
             if (ao_button_hit(game_, s, 40 + k, sound_bar_x_, sound_bar_y_, x, y)) sound_row = 40 + k;
-        hover_glows(game_, mode_glow_, 45, 4, mode_row);
+        hover_glows(game_, mode_glow_, 45, mode_count, mode_row);
         hover_glows(game_, sound_glow_, 40, 5, sound_row);
         int hit = (on_bar || mode_row >= 0 || sound_row >= 0) ? -1 : item_at(x, y);
         for (int i = 0; i < static_cast<int>(items_.size()); ++i) {
@@ -2709,12 +2751,16 @@ private:
         mode_ = mode;
         static const int titles[4] = {3, 4, 5, 6};
         title_ = AoTitleBar{};
-        title_.anim = titles[mode];
+        if (parfait_) title_.anim = 0, title_.frame = titles[mode];
+        else title_.anim = titles[mode];
         scroll_bar_ = AoScrollBar{};
+        scroll_bar_.parfait = parfait_;
         scroll_bar_.total = total_rows();
         scroll_bar_.shown = std::min(rows(), scroll_bar_.total);
         page() = std::clamp(page(), 0, scroll_bar_.total - scroll_bar_.shown);
         items_.assign(cols() * rows(), Item{});
+        if (parfait_)
+            for (auto& it : items_) it.glow.top = 0x80; // 0x40fed0: +0x20 to 0xc0, pulse 0 <-> 0x80
         fill();
     }
 
@@ -2812,6 +2858,37 @@ private:
         bool in = it.fade >= 256 && !it.closing;
         double a = in ? 1.0 : it.fade / 256.0;
         uint32_t glow = glow_of(s, it.glow.value());
+        if (parfait_) {
+            if (grid()) { // Parfait CCGThumbnail (0x40ffd0): white/black outlines, 50% unseen ExtraModeCGThumbnail.bmp, cyan additive hover
+                outline(list, x - 1, y - 1, x + 0x91, y + 0x6d, 0xffffff, a);
+                outline(list, x - 2, y - 2, x + 0x92, y + 0x6e, 0, a);
+                if (!it.pictures.empty()) {
+                    int v = it.pictures[it.shown % it.pictures.size()];
+                    draw_thumbnail(list, v, x, y, a);
+                } else {
+                    game_.draw_asset(list, "ExtraModeCGThumbnail.bmp", "", x, y, a * 0.5);
+                }
+                if (in && it.glow.hovered && it.glow.value() > 0) {
+                    uint32_t ca = static_cast<uint32_t>(std::clamp(it.glow.value(), 0, 255)) << 24 | 0x00ffffu;
+                    DrawItem& r = list.add(DrawKind::Fill);
+                    r.x = static_cast<float>(x), r.y = static_cast<float>(y), r.w = 0x90, r.h = 0x6c;
+                    r.color = ca, r.aux = 0x100;
+                }
+                return;
+            }
+            // Parfait CBGMThumbnail (0x410530): ExtraModeBGMThumbnail.bmp + -msk.fil (hovered: white fade blit 0x20),
+            // ExtraModeBGMName.ani frame (entry) at (+w/2+1,+h/2+2) shadow 0x200 then (+w/2,+h/2+1) add 0x100.
+            if (in && it.glow.hovered && it.glow.value() > 0)
+                game_.draw_asset(list, "ExtraModeBGMThumbnail.bmp", "ExtraModeBGMThumbnail-msk.fil", x, y, it.glow.value() / 256.0, 0x20);
+            else
+                game_.draw_asset(list, "ExtraModeBGMThumbnail.bmp", "ExtraModeBGMThumbnail-msk.fil", x, y, a);
+            if (it.seen) {
+                double cx = x + plate_[0][0] / 2, cy = y + plate_[0][1] / 2;
+                draw_ani(game_, list, "ExtraModeBGMName.ani", 0, it.entry, cx + 1, cy + 2, a, 0x200);
+                draw_ani(game_, list, "ExtraModeBGMName.ani", 0, it.entry, cx, cy + 1, a, 0x100);
+            }
+            return;
+        }
         if (grid()) {
             outline(list, x - 1, y - 1, x + 0x91, y + 0x6d, 0xffffff, a);
             outline(list, x - 2, y - 2, x + 0x92, y + 0x6e, 0, a);
@@ -2943,7 +3020,11 @@ private:
         }
         panels_.erase(std::remove_if(panels_.begin(), panels_.end(), [](const EventPanel& p) { return p.closing && p.step == 0; }),
                       panels_.end());
-        mode_bar_y_ = closing_ ? std::max<double>(-s.bw, mode_bar_y_ - 5) : std::min(0.0, mode_bar_y_ + 5);
+        if (parfait_) { // 0x40e3d5: y moves -22 <-> +2 by 4/frame
+            mode_bar_y_ = closing_ ? std::max(-22.0, mode_bar_y_ - 4) : std::min(2.0, mode_bar_y_ + 4);
+        } else {
+            mode_bar_y_ = closing_ ? std::max<double>(-s.bw, mode_bar_y_ - 5) : std::min(0.0, mode_bar_y_ + 5);
+        }
         sound_bar_y_ = closing_ ? std::min<double>(H, sound_bar_y_ + 5) : std::max<double>(H - s.bw, sound_bar_y_ - 5);
         double to = closing_ ? W : W - s.bw;
         bar_x_ = bar_x_ < to ? std::min(to, bar_x_ + 5) : std::max(to, bar_x_ - 5);
@@ -2963,6 +3044,7 @@ private:
     }
 
     std::function<void(int, int)> play_;
+    bool parfait_ = false;
     std::vector<std::vector<int>> cg_, replay_;
     std::vector<int> music_, event_;
     int mode_ = 0, current_ = -1;

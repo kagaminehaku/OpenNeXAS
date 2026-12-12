@@ -3898,7 +3898,7 @@ std::unique_ptr<GameScreen> make_config_screen(Game& game) {
 std::unique_ptr<GameScreen> make_aozora_extras_screen(Game& game, int mode, std::function<void(int, int)> play);
 
 std::unique_ptr<GameScreen> make_extras_screen(Game& game, int mode, int allowed, std::function<void(int, int)> play) {
-    if (game.profile().generation == Generation::Aozora) return make_aozora_extras_screen(game, mode, std::move(play));
+    if (game.profile().generation != Generation::Majikoi) return make_aozora_extras_screen(game, mode, std::move(play));
     return std::make_unique<ExtrasScreen>(game, mode, allowed, std::move(play));
 }
 
