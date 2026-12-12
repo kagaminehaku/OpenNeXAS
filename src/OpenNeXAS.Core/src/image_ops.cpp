@@ -201,9 +201,62 @@ void apply_mask(uint8_t* bgra, int width, int height, int stride, const uint8_t*
 
 void apply_effect(uint8_t* bgra, int width, int height, int stride, const ImageEffect& effect) {
     if (!bgra || width <= 0 || height <= 0) return;
+    int kind = effect.kind();
+    if (kind == 12) {
+        // Parfait CVisual_LoadAndBlend_0042a720 case 10: 5 passes of 3x3 blur (0x437560).
+        std::vector<uint8_t> tmp(static_cast<size_t>(height) * stride);
+        for (int pass = 0; pass < 5; ++pass) {
+            for (int y = 0; y < height; ++y) {
+                uint8_t* dst = tmp.data() + static_cast<size_t>(y) * stride;
+                int y0 = std::max(0, y - 1), y1 = std::min(height - 1, y + 1);
+                for (int x = 0; x < width; ++x) {
+                    int x0 = std::max(0, x - 1), x1 = std::min(width - 1, x + 1);
+                    int sb = 0, sg = 0, sr = 0, sa = 0, cnt = 0;
+                    for (int sy = y0; sy <= y1; ++sy) {
+                        const uint8_t* srow = bgra + static_cast<size_t>(sy) * stride;
+                        for (int sx = x0; sx <= x1; ++sx) {
+                            const uint8_t* p = srow + sx * 4;
+                            sb += p[0], sg += p[1], sr += p[2], sa += p[3], ++cnt;
+                        }
+                    }
+                    dst[x * 4 + 0] = static_cast<uint8_t>(sb / cnt);
+                    dst[x * 4 + 1] = static_cast<uint8_t>(sg / cnt);
+                    dst[x * 4 + 2] = static_cast<uint8_t>(sr / cnt);
+                    dst[x * 4 + 3] = static_cast<uint8_t>(sa / cnt);
+                }
+            }
+            std::memcpy(bgra, tmp.data(), tmp.size());
+        }
+    } else if (kind == 13) {
+        // Parfait CVisual_LoadAndBlend_0042a720 case 0xb: grey x colourised dusk vignette:
+        // y 100..499 tinted (0xc8,0xc0,0xc0); y 36..99 & 500..563 fade over 64 rows; outside = black.
+        for (int y = 0; y < height; ++y) {
+            uint8_t* row = bgra + static_cast<size_t>(y) * stride;
+            int cr = 0, cg = 0, cb = 0;
+            if (y >= 100 && y < 500) {
+                cr = 0xc8, cg = 0xc0, cb = 0xc0;
+            } else if (y >= 36 && y < 100) {
+                int k = 99 - y;
+                cr = 0xc8 - (200 * k) / 64;
+                cg = cb = 0xc0 - (192 * k) / 64;
+            } else if (y >= 500 && y < 564) {
+                int k = y - 500;
+                cr = 0xc8 - (200 * k) / 64;
+                cg = cb = 0xc0 - (192 * k) / 64;
+            }
+            for (int x = 0; x < width; ++x, row += 4) {
+                int b = row[0], g = row[1], r = row[2], a = row[3];
+                if (a == 0) continue;
+                int grey = static_cast<int>(0.299 * r + 0.587 * g + 0.114 * b);
+                row[0] = static_cast<uint8_t>(std::clamp(grey * cb / 255, 0, a));
+                row[1] = static_cast<uint8_t>(std::clamp(grey * cg / 255, 0, a));
+                row[2] = static_cast<uint8_t>(std::clamp(grey * cr / 255, 0, a));
+            }
+        }
+    }
     for (int y = 0; y < height; ++y) {
         uint8_t* row = bgra + static_cast<size_t>(y) * stride;
-        recolour_row(row, width, effect);
+        if (kind != 12 && kind != 13) recolour_row(row, width, effect);
         if (effect.flip_x()) {
             auto* px = reinterpret_cast<uint32_t*>(row);
             std::reverse(px, px + width);

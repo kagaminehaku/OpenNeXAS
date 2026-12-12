@@ -174,6 +174,8 @@ void Game::poll_support_check() {
 
 bool Game::open(const std::string& game_dir, const std::string& save_dir, const std::string& settings_path) {
     settings_path_ = settings_path;
+    std::error_code sec;
+    bool had_settings = !settings_path.empty() && std::filesystem::exists(std::filesystem::u8path(settings_path), sec);
     settings_.load(settings_path);
     screen_.reset();
     closing_screens_.clear();
@@ -205,6 +207,14 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
         return false;
     }
     settings_.set_profile_defaults(profile);
+    if (!had_settings && profile.generation == Generation::Parfait) {
+        // Parfait (Parfait.exe.c:3743-3749): DAT_00e9aec0..aed0 default 0x40 (full), no master slider.
+        settings_.master_volume = 1.0f;
+        settings_.bgm_volume = 1.0f;
+        settings_.se_volume = 1.0f;
+        settings_.voice_volume = 1.0f;
+        settings_.system_volume = 1.0f;
+    }
     apply_settings();
     start_support_check(game_dir, save_dir);
     engine_.vm().clock = [this] { return now_; }; // effects the script waits for end on the frame clock
@@ -233,9 +243,11 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
 
 void Game::apply_settings() {
     set_menu_speed(settings_.effect_speed(95));
+    bool pf = engine_.is_open() && profile().generation == Generation::Parfait;
     Json master = Json::object();
     master["Op"] = "master";
-    master["Volume"] = static_cast<double>(settings_.master_volume);
+    // Parfait (0x4055e0 / 0x423910 / 0x42af30): no master volume factor; SE is halved (sar 1).
+    master["Volume"] = pf ? 1.0 : static_cast<double>(settings_.master_volume);
     request(master);
     if (!settings_.font.empty()) {
         Json f = Json::object();
@@ -243,7 +255,8 @@ void Game::apply_settings() {
         f["Name"] = settings_.font;
         request(f);
     }
-    double bgm = engine_.set_volumes(settings_.bgm_volume, settings_.se_volume, settings_.voice_volume);
+    float se_vol = pf ? settings_.se_volume * 0.5f : settings_.se_volume;
+    double bgm = engine_.set_volumes(settings_.bgm_volume, se_vol, settings_.voice_volume);
     Json vol = Json::object();
     vol["Op"] = "setvolume";
     vol["Channel"] = "bgm";
@@ -334,7 +347,8 @@ void Game::draw_cursor(DrawList& list) {
 
 void Game::toggle_panic_mode() {
     panic_mode_ = !panic_mode_;
-    audio_.set_master(panic_mode_ ? 0.0f : settings_.master_volume);
+    bool pf = engine_.is_open() && profile().generation == Generation::Parfait;
+    audio_.set_master(panic_mode_ ? 0.0f : (pf ? 1.0f : settings_.master_volume));
     Json t = Json::object();
     t["Op"] = "title";
     t["Title"] = panic_mode_ ? profile().text(8, "無題 - メモ帳") : "";
@@ -3474,7 +3488,9 @@ void Game::play_system_se(int k) {
     j["Archive"] = ref.archive;
     j["File"] = ref.file;
     j["Channel"] = "sysse" + std::to_string(k);
-    j["Volume"] = settings_.system_volume * 192 / 256.0; // 0x409591: system sounds at 3/4
+    // Parfait (0x419c40): DAT_00e9aecc * 0x100 >> 6 (no 3/4 factor); Majikoi (0x409591): 3/4.
+    j["Volume"] = profile().generation == Generation::Parfait ? static_cast<double>(settings_.system_volume)
+                                                              : settings_.system_volume * 192 / 256.0;
     j["Loop"] = false;
     j["FadeMs"] = 0;
     request(j);

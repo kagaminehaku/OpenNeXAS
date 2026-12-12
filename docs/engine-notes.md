@@ -1612,6 +1612,9 @@ Parfait's screens (`game_ui_aozora.cpp`, read from `Parfait.exe` 2026-12-12):
   types 8/9 (`StaffTitle.ani`/`StaffGiga.ani` fade + shadow), type 10 (`Ending10.ani` `0x40c190`/`0x40c210`/`0x40c290` blit `0x10`),
   type 11 (`TitleSnow.ani` 100 flakes `0x40c2c0`/`0x460720`), type 12 (`YuiPiano.bmp` vertical scroll `0x40c4c0`/`0x40c520`/`0x40c580`);
   `DayWindowVisible` and `ParfaitEffects` persisted in saves (`0x41dbd0`).
+- Background modes 9/10/11 & audio levels (`script_vm_parfait.cpp`, `image_ops.cpp`, `game.cpp`, `P3` #8/#9, `P2` #9):
+  Parfait `0x01e` modes 9 = negative (`0x434e60`), 10 = 5-pass 3×3 blur (`0x437560`), 11 = dusk vignette (`0x42a720`: grey × `0xc8c0c0` on y 100..499, 64-row fade on 36..99 & 500..563, black outside);
+  Parfait audio has no master factor (`master = 1.0`), BGM/SE/Voice/System default `0x40` = 1.0, SE halved (`sar 1` in `0x423910`), SystemSE without 3/4 factor (`0x419c40`).
 
 ## Cross-Generation Decompile Audit (2026-12-05: Parfait 2005 / Aozora 2006 / Majikoi 2009)
 
