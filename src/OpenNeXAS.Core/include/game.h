@@ -489,7 +489,7 @@ private:
     void draw_save_bar(DrawList& list);
     double save_bar_x() const;
     bool save_bar_pointer(int type, double x, double y, int button);
-    void draw_second_pass(DrawList& list);
+    void draw_second_pass(DrawList& list, bool over_message);
     // The exe's draw order (sprite +0x98, smallest first): background 1, image layers by number
     // and flags (0x47fbc0), stands by depth and slot (0x4217b2), the message window 103011.
     static int64_t layer_z(int id, int flags);

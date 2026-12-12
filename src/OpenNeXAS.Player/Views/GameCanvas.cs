@@ -211,7 +211,8 @@ public sealed class GameCanvas : Control
     // projective transform of the unit square (Heckbert), scaled to the rectangle's size.
     private void DrawSpriteQuad(DrawingContext ctx, in DrawItem item)
     {
-        if (item.Opacity <= 0) return;
+        bool opaqueBlit = item.Aux == 1 || item.Aux == 0x10 || item.Aux == 0x20;
+        if (!opaqueBlit && item.Opacity <= 0) return;
         var bitmap = Texture(item.Texture);
         if (bitmap == null) return;
         var size = bitmap.PixelSize;
@@ -235,8 +236,33 @@ public sealed class GameCanvas : Control
                               x0, y0, 1);
         using var clip = PushItemClip(ctx, item);
         using var transform = ctx.PushTransform(Matrix.CreateScale(1 / src.Width, 1 / src.Height) * quad);
+        var dest = new Rect(0, 0, src.Width, src.Height);
+        double v = Math.Min(1.0, item.Opacity);
+        switch (item.Aux)
+        {
+            case 1:
+                ctx.DrawImage(bitmap, src, dest);
+                return;
+            case 0x10:
+            case 0x20:
+                DrawFadeTint(ctx, EnsureWriteable(item.Texture, bitmap), src, dest, item.Aux == 0x20, v);
+                return;
+            case 0x100:
+                DrawPlus(ctx, bitmap, src, dest, v);
+                return;
+            case 0x200:
+                DrawSubtract(ctx, bitmap, src, dest, v);
+                return;
+            case 0x100000:
+                using (ctx.PushOpacity(v)) ctx.DrawImage(bitmap, src, dest);
+                DrawPlus(ctx, bitmap, src, dest, v);
+                return;
+            case 0x2000:
+                DrawAddTinted(ctx, EnsureWriteable(item.Texture, bitmap), src, dest, item.Color);
+                return;
+        }
         using var opacity = item.Opacity < 1 ? ctx.PushOpacity(item.Opacity) : (IDisposable?)null;
-        ctx.DrawImage(bitmap, src, new Rect(0, 0, src.Width, src.Height));
+        ctx.DrawImage(bitmap, src, dest);
     }
 
     // The exe's blit 0x2000 (0x5177c0: SRCBLEND / DESTBLEND ONE, texture × diffuse = the colour):
@@ -448,7 +474,10 @@ public sealed class GameCanvas : Control
         {
             var picture = new RenderTargetBitmap(new PixelSize(ScreenWidth, ScreenHeight));
             using (var pctx = picture.CreateDrawingContext())
+            {
+                pctx.FillRectangle(Brushes.Black, new Rect(0, 0, ScreenWidth, ScreenHeight));
                 DrawItems(pctx, items, strings, worldOnly: false, null);
+            }
             _groups[begin.Texture] = group = new Group { Picture = picture };
         }
         if (begin.Aux == 0 || _game == null)

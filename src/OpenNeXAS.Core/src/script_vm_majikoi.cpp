@@ -458,8 +458,9 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         if (start_effect(Busy::Screen, 0, 0xe, time_ms(I(0)), I(3) != 0, wait)) return true;
         break;
     case builtin::ScreenScroll:
-        scene_.screen.dx = I(1);
-        scene_.screen.dy = I(2);
+        // 0x47e760:3054-3058 subtracts scroll_x / scroll_y from every world object's offset.
+        scene_.screen.dx = -I(1);
+        scene_.screen.dy = -I(2);
         scene_.screen.scroll_ms = time_ms(I(0));
         scene_.screen.scroll_easing = fade_easing(I(0));
         if (start_effect(Busy::Screen, 0, 0x10, time_ms(I(0)), I(3) != 0, wait)) return true;
@@ -481,16 +482,19 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     }
     case builtin::ScreenRoll: {
-        // 0x109 (exe 0x444480): screen roll angle
+        // 0x100 (exe 0x444210 → 0x434ea0, type 0xd): screen roll angle counter (+0x284)
         int ms = time_ms(I(0));
         scene_.screen.roll = I(1);
         scene_.screen.roll_ms = ms;
-        if (start_effect(Busy::Screen, 0, 0x14, ms, n > 0 && I(n - 1) != 0, wait)) return true;
+        if (start_effect(Busy::Screen, 0, 0xd, ms, n > 2 && I(2) != 0, wait)) return true;
         break;
     }
     case builtin::ScreenDarken: {
-        // 0x0f1 (exe 0x443240): screen effect type 1 (blit 0x10 darken to value %)
+        // 0x0f1 (exe 0x443240): screen effect enum +0x14c = 1 (blit 0x10 darken to value %; mutually exclusive with 0x0f2..0x0f4)
         if (scene_.background_row >= 0) scene_.curtain_closed = scene_.screen_covered = false;
+        scene_.screen.white = 0; scene_.screen.white_ms = 0;
+        scene_.screen.mul_r = scene_.screen.mul_g = scene_.screen.mul_b = 255; scene_.screen.mul_ms = 0;
+        scene_.screen.add_r = scene_.screen.add_g = scene_.screen.add_b = 0; scene_.screen.add_ms = 0;
         scene_.screen.darken = I(1) * 256 / 100 / 256.0; // × 256 / 100, not clamped
         scene_.screen.darken_ms = time_ms(I(0));
         scene_.screen.darken_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0;
@@ -498,9 +502,12 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     }
     case builtin::ScreenWhite: {
-        // exe 0x443560: screen effect type 2 at value % (counter +0x150, × 256 / 100); a picture
+        // exe 0x443560: screen effect enum +0x14c = 2 at value % (counter +0x150, × 256 / 100); a picture
         // under the curtain (background row 0x632280 ≥ 0) opens it (0x6311b8 = 0).
         if (scene_.background_row >= 0) scene_.curtain_closed = scene_.screen_covered = false;
+        scene_.screen.darken = 1; scene_.screen.darken_ms = 0;
+        scene_.screen.mul_r = scene_.screen.mul_g = scene_.screen.mul_b = 255; scene_.screen.mul_ms = 0;
+        scene_.screen.add_r = scene_.screen.add_g = scene_.screen.add_b = 0; scene_.screen.add_ms = 0;
         scene_.screen.white = I(1) * 256 / 100 / 256.0; // × 256 / 100, not clamped
         scene_.screen.white_ms = time_ms(I(0));
         scene_.screen.white_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0; // bits (0x4435fe)
@@ -508,8 +515,11 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     }
     case builtin::ScreenMultiply: {
-        // 0x0f3 (exe 0x443890): screen effect type 9 (RGB multiply, 0..255)
+        // 0x0f3 (exe 0x443890): screen effect enum +0x14c = 9 (RGB multiply, 0..255)
         if (scene_.background_row >= 0) scene_.curtain_closed = scene_.screen_covered = false;
+        scene_.screen.darken = 1; scene_.screen.darken_ms = 0;
+        scene_.screen.white = 0; scene_.screen.white_ms = 0;
+        scene_.screen.add_r = scene_.screen.add_g = scene_.screen.add_b = 0; scene_.screen.add_ms = 0;
         scene_.screen.mul_r = std::clamp(I(1), 0, 255);
         scene_.screen.mul_g = std::clamp(I(2), 0, 255);
         scene_.screen.mul_b = std::clamp(I(3), 0, 255);
@@ -519,8 +529,11 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
         break;
     }
     case builtin::ScreenAdd: {
-        // 0x0f4 (exe 0x443c00): screen effect type 10 (RGB additive tint, 0..255)
+        // 0x0f4 (exe 0x443c00): screen effect enum +0x14c = 10 (RGB additive tint, 0..255)
         if (scene_.background_row >= 0) scene_.curtain_closed = scene_.screen_covered = false;
+        scene_.screen.darken = 1; scene_.screen.darken_ms = 0;
+        scene_.screen.white = 0; scene_.screen.white_ms = 0;
+        scene_.screen.mul_r = scene_.screen.mul_g = scene_.screen.mul_b = 255; scene_.screen.mul_ms = 0;
         scene_.screen.add_r = std::clamp(I(1), 0, 255);
         scene_.screen.add_g = std::clamp(I(2), 0, 255);
         scene_.screen.add_b = std::clamp(I(3), 0, 255);
@@ -544,12 +557,12 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     }
     case builtin::ScreenBlur: {
         // exe 0x444100 → 0x4344d0 (time, pattern, strength %, distance px, copies, wait): the
-        // pattern is set at once, the other three are counters (easing: the time's bits).
+        // pattern is set at once, copies clamped >= 1, the other three are counters (easing: the time's bits).
         ScreenView& v = scene_.screen;
         v.blur_pattern = I(1);
         v.blur_strength = I(2);
         v.blur_distance = I(3);
-        v.blur_copies = I(4);
+        v.blur_copies = std::max(1, I(4));
         v.blur_ms = time_ms(I(0));
         v.blur_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0;
         if (start_effect(Busy::Screen, 0, 9, v.blur_ms, n > 0 && I(n - 1) != 0, wait)) return true;

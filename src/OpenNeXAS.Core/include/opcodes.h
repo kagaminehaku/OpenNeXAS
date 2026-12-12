@@ -188,12 +188,12 @@ constexpr uint32_t JumpFwd38 = 59;
     X(ScreenShake0f8, 0x0f8)         /* (easing<<16 | time, amplitude px, frequency, speed, wait) — exe 0x444080 → 0x433cd0: the second row wave, rows taken from source rows moved up / down (surface 0x510700); type 5 */ \
     X(ScreenBlur, 0x0fc)             /* (easing<<16 | time, pattern 0-4, strength %, distance px, copies, wait) — exe 0x444100 → 0x4344d0: copies of the picture shifted along the pattern's directions (0x47cf3f, table 0x57d678); type 9 */            \
     X(ScreenZoom0ff, 0x0ff)          /* (time, sx%, sy%, cx, cy, wait) — exe 0x4441a0 → 0x434ac0, type 0xc */                                                      \
+    X(ScreenRoll, 0x100)             /* (time, angle°, wait) — exe 0x444210 → 0x434ea0, type 0xd (+0x284) */            \
     X(ScreenTurn, 0x101)             /* (time, yaw°, pitch°, wait) — exe 0x444260 → 0x434fa0, type 0xe */                                                          \
     X(ScreenEffect102, 0x102)        /* (time, a, wait) — exe 0x4442d0, type 0xf */                                                                                \
     X(ScreenScroll, 0x105)           /* (time, x, y, wait) — exe 0x4354c0, type 0x10: offset of the whole picture */                                               \
-    X(SpeedLine, 0x107)              /* (args 0-10; 2 and 6 unused, wait 10) - exe 0x444350 -> 0x4357c0 -> CSpeedLineManager (SpeedLine.spm); not drawn, never called in Majikoi */ \
-    X(RadialLine, 0x108)             /* (args 0-12; 7 unused, wait 12) - exe 0x4443f0 -> 0x435900 -> CRadialLineManager (RadialLine.spm); not drawn, never called in Majikoi */ \
-    X(ScreenRoll, 0x109)             /* (time, angle°, ..., wait) — exe 0x444480: screen roll / line effect 0x14 */                                                    \
+    X(SpeedLine, 0x107)              /* (args 0-10; 2 and 6 unused, wait 10) - exe 0x444350 -> 0x4357c0 -> CSpeedLineManager (SpeedLine.spm); group 0x08 */        \
+    X(RadialLine, 0x108)             /* (args 0-12; 7 unused, wait 12) - exe 0x4443f0 -> 0x435900 -> CRadialLineManager (RadialLine.spm); group 0x08 */            \
     X(WaitScreenWhite, 0x10b)        /* () — type 1 (0x0f2) */                                                                                                                                                                             \
     X(WaitScreenWave, 0x10d)         /* () — type 3 (0x0f6) */                                                                                                                                                                                           \
     X(WaitScreenZoom0ff, 0x116)      /* () — type 0xc (0x0ff) */                                                                                                   \

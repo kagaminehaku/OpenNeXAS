@@ -958,9 +958,11 @@ per-channel formulas on 200,000 random pixels.
 
 Every sprite has a draw order (+0x98, smallest drawn first) and a draw group (+0x94). The main
 draw (0x47bf20) draws the groups 0x02 and 0x80 (0x86 with its fifth argument) in order through
-0x47e760, then the other groups over that picture (0x47d95e): 0x10 (the message window 0x468774,
-its lines 0x46857a) moved by the screen shake, 0x20 not moved, 0x08 moved by the camera
-(+0xe4 … +0xf8).
+0x47e760, then the other groups over that picture (0x47d95e): 0x08 (flag 0x40, CSpeedLine 0x1925a,
+CRadialLine 0x1925b) moved by both scroll (+0xe4…+0xf8, disabled by flag 0x08) and world shake
+(masked by +0xfc, disabled by flag 0x10) under the message window (and included in save thumbnails),
+0x10 (the message window 0x468774, its lines 0x46857a, flag 0x02 layers over it) moved by window
+shake (0x57eed0/0x57eecc, disabled by flag 0x10), and 0x20 (flag 0x80, UI bars/menus) not moved.
 
 | Sprite | Order |
 |---|---|
@@ -1131,7 +1133,8 @@ untested by any script.
 - 0x052 / 0x128 (done, 0x447360 / 0x44c0a0): (sprite, time, depth %, queued, wait), the depth
   counter (0x4771e0) moves to depth × 256 / 100; layer wait type 4 (0x200000), stand type 2
   (0x200, stand speed). The queued form (0x478c10) moves at once here.
-- The screen roll counter +0x284: only read (0x47bf20), never written, so always 0. The screen
+- The screen roll counter +0x284: written by 0x434ea0 via 0x444210 for builtin 0x100 (`ScreenRoll`,
+  never called by マジこい！; 0x109 is `ScreenClipRect` 0x444480 → 0x435aa0). The screen
   shake's angle +0x134: written only as 0 (init 0x433xxx) and from saves, so 0 — as the player.
 - 0x108 radial lines (done, `Game::start_radial / step_radial / draw_radial`): arguments (time,
   rate, cx, cy, radius, width, height, alpha %, life, R, G, B, wait), arg 7 passed in eax
@@ -1146,7 +1149,7 @@ untested by any script.
   / B × its alpha counter >> 8, each channel's low byte (the alpha from the alpha target to 0 over
   life frames, then gone); live lines take the current width, height and colour each frame. The
   manager goes when the rate is 0 with no lines, or the alpha / width / height counters reach 0.
-  Drawn at the end of the world (order 0x1925b). Not done: the queued / skip details.
+  Drawn in group 0x08 of the second pass (order 0x1925b, under the message window, after world post-processing). Not done: the queued / skip details.
 - 0x107 speed lines (done, `Game::start_speed / step_speed / draw_speed`): arguments (time, rate,
   angle °, speed, length, thickness, alpha %, R, G, B, wait); args 2 and 6 go in ecx / eax
   (0x43f93f / 0x43f943); the angle becomes degrees × 65536 / 360 (0x444390) and the alpha arg 6 ×
@@ -1161,7 +1164,7 @@ untested by any script.
   bottom else left. Every line moves by (cos, sin)[angle] × speed × 256 (+0x200 >> 10, 1/256 px) a
   frame with the current values and goes once past the screen by more than thickness + length.
   Drawn: SpeedLine.spm stretched (length << 8) / frame width, (thickness << 8) / frame height,
-  turned by the angle, added (0x2000) in R / G / B × alpha >> 8; order 0x1925a.
+  turned by the angle, added (0x2000) in R / G / B × alpha >> 8; group 0x08, order 0x1925a.
 - The second BGM (done): 0x17f now (0x442410), 0x181 with a fade (0x442600), 0x183 stop (0x4093e0,
   wait 0x4000), 0x185 volume (0x41c940 on 0x640938), on the player's Bgm2 channel.
 - CAnime's checker surface (0x529da0): dead code here — +0x78 is set only inside 0x529da0, which
@@ -1177,8 +1180,8 @@ now been read from `まじこい.exe` and matched in OpenNeXAS. Remaining unexer
 Majikoi builtin calls them):
 
 - Sprite depth counter animation (`0x4771e0`, called only by internal helpers `0x4473f0`, `0x44c145`,
-  `0x4754e1`, `0x475f0a`, `0x478c3d`) and screen roll counter (`+0x284`): not driven by any builtin
-  in マジこい！.
+  `0x4754e1`, `0x475f0a`, `0x478c3d`) and screen roll (`0x100`, `+0x284`) / screen clip rect (`0x109`,
+  `+0x554..+0x5a8`): never called by マジこい！ scripts.
 - (Done 2026-12-09) Saves keep the second BGM too (`Bgm2Row` / `Bgm2Volume`, 0x6322cc / 0x6322d0);
   a load starts both again at their script volumes with a fade time of 0x32 (0x451f40 through
   0x4090f0 / 0x409240: 50 units = 30 frames).
@@ -1192,10 +1195,17 @@ Majikoi builtin calls them):
   camera's (zoom << 8) / depth about the eye, + the shake amplitudes, × 3 half-extents when
   turned), used by CStand when a stand changes picture to cut the crossfade's region. The player
   crossfades the two sprites themselves, so it has no counterpart.
-- 0x47bf20 (the world draw) was only spot-checked: the screen-zoom rectangle (cx - cx × z >> 8 + offset
-  … cx + (W - cx) × z >> 8 + offset) and the screen clear (black, the curtain colour [0x57ee6c]
-  while the screen is covered, skipped when the background covers the screen) match; the rest of
-  the function and the second pass's body are not audited.
+- (Audited 2026-12-12, `K_world_draw.md`) `0x47bf20` world draw and the second pass (`0x47d95e`):
+  fixed `ScreenScroll` (`0x105`) sign (`-I(1), -I(2)` per `0x47e760:3054`), moved world shake & scroll
+  before zoom/3D turn per-object respecting creation flags `0x08` (no-scroll) / `0x10` (no-shake) so
+  curtain/darken/white/transitions are never shifted, stretched `0x0f8` vertical wave by `±amp` (`0x510260`),
+  ordered curtain/transitions/darken/white before `screen_blend` (with `blur_copies >= 1` and mutual exclusion
+  of `0x0f1..0x0f4`), split second pass into group `0x08` (before message, included in thumbnails, with
+  `CSpeedLine`/`CRadialLine`) and groups `0x10`/`0x20` (after message, excluded from thumbnails), wired
+  `ScreenRoll` (`0x100`) into `turn_point`, handled `item.Aux` / `opaqueBlit` in `GameCanvas.DrawSpriteQuad`,
+  and cleared `GameCanvas.DrawGroup` offscreen bitmaps to opaque black. Remaining unexercised `0x47bf20`
+  features (0 calls in マジこい！): column waves `0x0f7`/`0x0f9`, jitter `0x0fa`/`0x0fb`, mosaic `0x106`,
+  clip rect `0x109`, custom clear color `0x10a`, and 32×24 trail border (`0x103`/`0x104`).
 - The screen shake's angle +0x134 for flag `0x80` (taken as 0; never passed by マジこい！), and the
   LCG at `0x57a7e0` being shared with other objects (the random directions differ from the exe's).
 - Texture alpha (settled 2026-12-09, see Fade modes): sprites and stands keep their texture's

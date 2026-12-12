@@ -2442,15 +2442,14 @@ void Game::screen_blend(int phase, const uint8_t* pic, uint8_t* dst, int n) {
     int a = static_cast<int>(view_.wave_amp.at(now_)), freq = view_.wave_freq;
     int strip = w + 2 * std::max(0, a);
     int va = static_cast<int>(view_.vwave_amp.at(now_)), vfreq = view_.vwave_freq, vphase = view_.vwave_phase;
+    // 0x47bf20 Stage 2 (1950-1957 → 0x510260): stretches dst vertically by ±va (H + 2*va) so rows never expose black bars.
+    int vstrip = h + 2 * std::max(0, va);
     for (int y = 0; y < h; ++y) {
         int dx = a > 0 ? (T.cos[(phase + 8 * freq * y) & 0xffff] * a + 0x200) >> 10 : 0;
         int x0 = a > 0 ? -dx - a : 0;
-        int sy = va > 0 ? y - ((T.cos[(vphase + 8 * vfreq * y) & 0xffff] * va + 0x200) >> 10) : y;
+        int base_sy = va > 0 ? static_cast<int>(static_cast<int64_t>(y + va) * h / vstrip) : y;
+        int sy = va > 0 ? std::clamp(base_sy - ((T.cos[(vphase + 8 * vfreq * y) & 0xffff] * va + 0x200) >> 10), 0, h - 1) : y;
         uint8_t* out = dst + static_cast<size_t>(y) * w * 4;
-        if (sy < 0 || sy >= h) {
-            for (int x = 0; x < w; ++x) out[x * 4] = out[x * 4 + 1] = out[x * 4 + 2] = 0, out[x * 4 + 3] = 255;
-            continue;
-        }
         const uint8_t* row = src + static_cast<size_t>(sy) * w * 4;
         for (int x = 0; x < w; ++x) {
             int i = x - x0;
@@ -4784,27 +4783,42 @@ static double shake_offset(int64_t now, int64_t start, int ms, int amp, int peri
 
 bool Game::second_pass(int flags) { return (flags & (0x80 | 0x02 | 0x40)) != 0; }
 
-void Game::draw_second_pass(DrawList& list) {
+void Game::draw_second_pass(DrawList& list, bool over_message) {
+    // 0x47bf20:2330-2703: group 0x08 (flag 0x40 + CSpeedLine/CRadialLine) draws before the message window
+    // (and is included in save thumbnails, param_4==0); groups 0x10 (flag 0x02) and 0x20 (flag 0x80) draw
+    // after the message window (excluded from thumbnails).
     std::vector<std::pair<int64_t, const LayerView*>> order;
+    auto want = [&](int sf) {
+        if (!second_pass(sf)) return false;
+        bool is_g08 = !(sf & (0x80 | 0x02)) && (sf & 0x40);
+        return over_message ? !is_g08 : is_g08;
+    };
     for (const auto& [id, v] : dying_layers_)
-        if (second_pass(v.layer.sort_flags())) order.push_back({layer_z(id, v.layer.sort_flags()), &v});
+        if (want(v.layer.sort_flags())) order.push_back({layer_z(id, v.layer.sort_flags()), &v});
     for (const auto& [id, v] : layer_views_)
-        if (second_pass(v.layer.sort_flags())) order.push_back({layer_z(id, v.layer.sort_flags()), &v});
+        if (want(v.layer.sort_flags())) order.push_back({layer_z(id, v.layer.sort_flags()), &v});
     std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    size_t start_idx = list.items.size();
+    double scx = view_.dx.at(now_), scy = view_.dy.at(now_);
     for (const auto& [z, vp] : order) {
         const LayerView& v = *vp;
-        // Group 0x20 (0x80) is never shaken; group 0x10 (0x02) takes 0x57eecc/0x57eed0 (flag
-        // 0x2000); group 0x08 (0x40) takes 0x57eed4/0x57eed8 (flag 0x1000) unless layer flag 0x08
-        // is set (0x427739-0x4277cb, 0x47d95e).
-        bool g10 = !(v.layer.flags & 0x80) && (v.layer.flags & 0x02);
-        bool g08 = !(v.layer.flags & (0x80 | 0x02)) && (v.layer.flags & 0x40);
-        bool old_shaken = (g10 && (shake_flags_ & 0x2000)) || (g08 && (shake_flags_ & 0x1000) && !(v.layer.flags & 0x08));
+        int sf = v.layer.sort_flags();
+        // CActionObject 0x471f70:4604-4611: flag 0x10/0x80 disables shake (+0xfc = 0); flag 0x08/0x80 disables scroll.
+        // Group 0x20 (0x80) is never shaken; group 0x10 (0x02) takes 0x57eecc/0x57eed0 (flag 0x2000) unless 0x10;
+        // group 0x08 (0x40) takes scroll (unless 0x08) and world shake (unless 0x10, 0x47bf20:2491-2495).
+        bool g10 = !(sf & 0x80) && (sf & 0x02);
+        bool g08 = !(sf & (0x80 | 0x02)) && (sf & 0x40);
+        bool allow_shake = !(sf & 0x10);
+        bool allow_scroll = g08 && allow_shake && !(sf & 0x08);
+        bool old_shaken = allow_shake && ((g10 && (shake_flags_ & 0x2000)) || (g08 && (shake_flags_ & 0x1000)));
         double old_x = shake_offset(now_, shake_start_, shake_ms_, shake_ax_, shake_period_, false);
         double old_y = shake_offset(now_, shake_start_, shake_ms_, shake_ay_, shake_period_, false);
-        double ex = g10 ? exe_shake_.win_x : (g08 && !(v.layer.flags & 0x08)) ? exe_shake_.world_x : 0;
-        double ey = g10 ? exe_shake_.win_y : (g08 && !(v.layer.flags & 0x08)) ? exe_shake_.world_y : 0;
-        double sx = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ax, v.shake_period, true) + (old_shaken ? old_x : 0) + ex + v.sshake.ox;
-        double sy = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ay, v.shake_period, true) + (old_shaken ? old_y : 0) + ey + v.sshake.oy;
+        double ex = !allow_shake ? 0 : (g10 ? exe_shake_.win_x : g08 ? exe_shake_.world_x : 0);
+        double ey = !allow_shake ? 0 : (g10 ? exe_shake_.win_y : g08 ? exe_shake_.world_y : 0);
+        double sx = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ax, v.shake_period, true) +
+                    (old_shaken ? old_x : 0) + ex + (allow_scroll ? scx : 0) + v.sshake.ox;
+        double sy = shake_offset(now_, v.shake_start, v.shake_ms, v.shake_ay, v.shake_period, true) +
+                    (old_shaken ? old_y : 0) + ey + (allow_scroll ? scy : 0) + v.sshake.oy;
         double opacity = v.opacity.at(now_) * v.layer.pulse.at(now_ - v.pulse_start);
         bool breathing = v.layer.scale_pulse_x.period_ms > 0; // 0x054
         double zx = v.scale_x.at(now_) * (breathing ? v.layer.scale_pulse_x.at(now_ - v.scale_pulse_start) : 1);
@@ -4812,10 +4826,17 @@ void Game::draw_second_pass(DrawList& list) {
         draw_layer(list, animated(v), v.x.at(now_) + sx + v.moved_x / 256, v.y.at(now_) + sy + v.moved_y / 256, opacity,
                    v.angle.at(now_) + v.turned * 360.0 / 65536.0, zx, zy, false, true, &v, v.yaw.at(now_), v.pitch.at(now_));
     }
-    // Emitters whose sprites are screen-fixed (flag 0x10, as 0x02f / 0x030 map it), after the layers.
-    if (engine_.is_open())
-        for (const auto& [id, set] : engine_.scene().particle_sets)
-            if (second_pass(set.flags | ((set.flags & 0x10) ? 0x40 : 0))) draw_particles(list, id);
+    if (!over_message) {
+        draw_speed(list);  // group 0x08, order 0x1925a (0x4860b0)
+        draw_radial(list); // group 0x08, order 0x1925b (0x484ad0)
+        // Emitters whose sprites are screen-fixed (flag 0x10, as 0x02f / 0x030 map it), after the layers.
+        if (engine_.is_open())
+            for (const auto& [id, set] : engine_.scene().particle_sets)
+                if (second_pass(set.flags | ((set.flags & 0x10) ? 0x40 : 0))) draw_particles(list, id);
+    } else {
+        // Groups 0x10 / 0x20 are excluded from save thumbnails (0x47bf20:2112-2328).
+        for (size_t i = start_idx; i < list.items.size(); ++i) list.items[i].flags &= ~DrawWorld;
+    }
 }
 
 int64_t Game::layer_z(int id, int flags) {
@@ -4846,6 +4867,20 @@ static double shake_offset(int64_t now, int64_t start, int ms, int amp, int peri
 void Game::draw_world(DrawList& list) {
     double wx = shake_offset(now_, shake_start_, shake_ms_, shake_ax_, shake_period_, false) + exe_shake_.world_x;
     double wy = shake_offset(now_, shake_start_, shake_ms_, shake_ay_, shake_period_, false) + exe_shake_.world_y;
+    double dx = view_.dx.at(now_), dy = view_.dy.at(now_);
+    auto shift_items = [&](size_t from, double ox, double oy) {
+        if (ox == 0 && oy == 0) return;
+        for (size_t i = from; i < list.items.size(); ++i) {
+            list.items[i].x += static_cast<float>(ox);
+            list.items[i].y += static_cast<float>(oy);
+            list.items[i].ox += static_cast<float>(ox);
+            list.items[i].oy += static_cast<float>(oy);
+            for (int c = 0; c < 4; ++c) {
+                list.items[i].quad[c * 2] += static_cast<float>(ox);
+                list.items[i].quad[c * 2 + 1] += static_cast<float>(oy);
+            }
+        }
+    };
     size_t first = list.items.size();
 
     if (background_ && background_->image.valid()) {
@@ -4875,6 +4910,9 @@ void Game::draw_world(DrawList& list) {
             it.w = static_cast<float>(it.w * bzx);
             it.h = static_cast<float>(it.h * bzy);
         }
+    // 0x47e760: world scroll and shake apply per-object in the first pass, BEFORE zoom, 3D turn,
+    // darken/white/mul/add, curtain and post-processing (0x47bf20:1747-1922).
+    shift_items(first, dx + wx, dy + wy);
 
     // Stands, the fading ghosts of replaced / removed stands and image layers in the exe's draw
     // order; equal orders keep this order (a ghost over the stand that replaced it).
@@ -4901,14 +4939,17 @@ void Game::draw_world(DrawList& list) {
         }
     std::stable_sort(order.begin(), order.end(), [](const Entry& a, const Entry& b) { return a.z < b.z; });
     for (const Entry& e : order) {
+        size_t obj_first = list.items.size();
         if (e.kind == 5) {
             draw_particles(list, e.key);
+            shift_items(obj_first, dx + wx, dy + wy);
             continue;
         }
         if (e.kind == 1) {
             const Ghost& g = ghosts_[e.key];
             draw_layer(list, g.layer, g.x + g.slide_x.at(now_), g.y + g.slide_y.at(now_), g.opacity.at(now_), g.angle, g.around_center ? g.scale_x.at(now_) : 1,
                        g.around_center ? g.scale_y.at(now_) : 1, false, g.around_center);
+            shift_items(obj_first, dx + wx, dy + wy);
             continue;
         }
         const LayerView& v = e.kind == 3   ? dying_layers_[e.key].second
@@ -4926,10 +4967,11 @@ void Game::draw_world(DrawList& list) {
             else sx += side[std::clamp(f, 0, 20)];
         }
         double opacity = v.opacity.at(now_) * v.layer.pulse.at(now_ - v.pulse_start);
-        if (e.kind == 0 || e.kind == 4)
+        if (e.kind == 0 || e.kind == 4) {
             draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle.at(now_), 1, 1, false,
                        false, &v, v.yaw_at(now_), v.pitch_at(now_));
-        else {
+            shift_items(obj_first, dx + wx, dy + wy);
+        } else {
             bool breathing = v.layer.scale_pulse_x.period_ms > 0; // 0x054
             double zx = v.scale_x.at(now_) * (breathing ? v.layer.scale_pulse_x.at(now_ - v.scale_pulse_start) : 1);
             double zy = v.scale_y.at(now_) * (breathing ? v.layer.scale_pulse_y.at(now_ - v.scale_pulse_start) : 1);
@@ -4940,44 +4982,48 @@ void Game::draw_world(DrawList& list) {
                 double fy = half % 2 ? v.layer.bounce_to_y : v.layer.bounce_from_y, ty = half % 2 ? v.layer.bounce_from_y : v.layer.bounce_to_y;
                 zx = fx + (tx - fx) * k / n, zy = fy + (ty - fy) * k / n;
             }
-            // Aozora 0x03f: the parallax replaces the screen scroll (which draw_world adds to every
-            // world item afterwards as view_.dx / dy = -scroll) on both axes.
-            if (v.layer.par_div_x != 0 || v.layer.par_div_y != 0) {
-                int scx = static_cast<int>(-view_.dx.at(now_)), scy = static_cast<int>(-view_.dy.at(now_));
-                sx += scx, sy += scy;
+            // Aozora 0x03f: the parallax replaces the screen scroll on both axes.
+            bool has_parallax = (v.layer.par_div_x != 0 || v.layer.par_div_y != 0);
+            if (has_parallax) {
+                int scx = static_cast<int>(-dx), scy = static_cast<int>(-dy);
                 if (v.layer.par_div_x != 0) sx += v.layer.par_mul_x * scx / v.layer.par_div_x;
                 else sy += v.layer.par_mul_y * scy / v.layer.par_div_y;
             }
             draw_layer(list, animated(v), v.x.at(now_) + sx + v.moved_x / 256, v.y.at(now_) + sy + v.moved_y / 256, opacity,
                        v.angle.at(now_) + v.turned * 360.0 / 65536.0, zx, zy, false, true, &v, v.yaw.at(now_), v.pitch.at(now_));
+            // 0x471f70:4604-4611: flag 0x08 disables scroll, flag 0x10 disables shake.
+            int sf = v.layer.sort_flags();
+            double ox = ((has_parallax || (sf & 0x08)) ? 0.0 : dx) + ((sf & 0x10) ? 0.0 : wx);
+            double oy = ((has_parallax || (sf & 0x08)) ? 0.0 : dy) + ((sf & 0x10) ? 0.0 : wy);
+            shift_items(obj_first, ox, oy);
         }
     }
 
-    // Scroll first (world surface drawn at +dx/+dy in both Aozora 0x4261b0 and Majikoi 0x47bf20),
-    // then zoom about (cx, cy), before the curtain and transition's frozen picture.
-    double kx = view_.zoom_x.at(now_), ky = view_.zoom_y.at(now_);
-    double dx = view_.dx.at(now_), dy = view_.dy.at(now_);
+    // Zoom about (cx, cy) (0x47bf20 Stage 1, forced neutral while a transition runs, 1503-1509).
+    double kx = transition_ ? 1.0 : view_.zoom_x.at(now_), ky = transition_ ? 1.0 : view_.zoom_y.at(now_);
     double cx = view_.cx.at(now_), cy = view_.cy.at(now_);
-    if (kx != 1 || ky != 1 || dx != 0 || dy != 0) {
+    if (kx != 1 || ky != 1) {
         for (size_t i = first; i < list.items.size(); ++i) {
             DrawItem& it = list.items[i];
-            it.x = static_cast<float>(cx + ((it.x + dx) - cx) * kx);
-            it.y = static_cast<float>(cy + ((it.y + dy) - cy) * ky);
+            it.x = static_cast<float>(cx + (it.x - cx) * kx);
+            it.y = static_cast<float>(cy + (it.y - cy) * ky);
             it.w = static_cast<float>(it.w * kx);
             it.h = static_cast<float>(it.h * ky);
-            it.ox = static_cast<float>(cx + ((it.ox + dx) - cx) * kx);
-            it.oy = static_cast<float>(cy + ((it.oy + dy) - cy) * ky);
+            it.ox = static_cast<float>(cx + (it.ox - cx) * kx);
+            it.oy = static_cast<float>(cy + (it.oy - cy) * ky);
             for (int c = 0; c < 4; ++c) {
-                it.quad[c * 2] = static_cast<float>(cx + ((it.quad[c * 2] + dx) - cx) * kx);
-                it.quad[c * 2 + 1] = static_cast<float>(cy + ((it.quad[c * 2 + 1] + dy) - cy) * ky);
+                it.quad[c * 2] = static_cast<float>(cx + (it.quad[c * 2] - cx) * kx);
+                it.quad[c * 2 + 1] = static_cast<float>(cy + (it.quad[c * 2 + 1] - cy) * ky);
             }
         }
     }
 
-    // 0x101: the picture so far turned in the exe's 3D draw (surface +0x20, 0x47d134) about the
-    // centre of the (zoomed) screen rectangle, yaw +0x2a0 and pitch +0x2bc; every sprite becomes
-    // a quad (a quad's corners map exactly, both being projective).
-    if (double yaw = view_.yaw.at(now_), pitch = view_.pitch.at(now_); yaw != 0 || pitch != 0) {
+    // 0x100 / 0x101: the picture so far turned in the exe's 3D draw (surface +0x20, 0x47d134) about the
+    // centre of the (zoomed) screen rectangle, roll +0x284, yaw +0x2a0 and pitch +0x2bc (neutral during transition).
+    double yaw = transition_ ? 0.0 : view_.yaw.at(now_);
+    double pitch = transition_ ? 0.0 : view_.pitch.at(now_);
+    double roll = transition_ ? 0.0 : view_.roll.at(now_);
+    if (yaw != 0 || pitch != 0 || roll != 0) {
         double sl = cx + (0 - cx) * kx, sr = cx + (ScreenWidth - cx) * kx;
         double st = cy + (0 - cy) * ky, sb = cy + (ScreenHeight - cy) * ky;
         double pcx = (sl + sr) / 2, pcy = (st + sb) / 2, d = 3 * std::max(sr - sl, sb - st) / 2;
@@ -4994,7 +5040,7 @@ void Game::draw_world(DrawList& list) {
             }
             for (int c = 0; c < 4; ++c) {
                 double qx, qy;
-                turn_point(px[c], py[c], pcx, pcy, 0, yaw, pitch, d, qx, qy);
+                turn_point(px[c], py[c], pcx, pcy, roll, yaw, pitch, d, qx, qy);
                 it.quad[c * 2] = static_cast<float>(qx);
                 it.quad[c * 2 + 1] = static_cast<float>(qy);
             }
@@ -5003,28 +5049,30 @@ void Game::draw_world(DrawList& list) {
         }
     }
 
-    draw_speed(list);  // order 0x1925a
-    draw_radial(list); // order 0x1925b
-
-    // 0x0fc / 0x0f6 / 0x102: the picture so far drawn again with shifted copies (0x47cf3f), swaying
-    // rows (0x47d3ff → surface +0xa0, 0x510260) and trail feedback (0x47d728), via screen_blend.
-    bool blurred = view_.blur_pattern <= 4 && static_cast<int>(view_.blur_strength.at(now_)) != 0 &&
-                   static_cast<int>(view_.blur_distance.at(now_)) != 0 && static_cast<int>(view_.blur_copies.at(now_)) > 0;
-    bool trailed = !trail_off_for_skip() && static_cast<int>(view_.trail_alpha.at(now_)) < 256;
-    if (!trailed) trail_frame_.clear();
-    if ((static_cast<int>(view_.wave_amp.at(now_)) > 0 || static_cast<int>(view_.vwave_amp.at(now_)) > 0 || blurred || trailed) &&
-        list.items.size() > first) {
-        DrawItem begin{};
-        begin.kind = static_cast<int32_t>(DrawKind::GroupBegin);
-        begin.texture = 0x3E000000 | static_cast<int32_t>(view_.wave_frame & 0xFFFFFF); // a new picture each frame
-        begin.flags = DrawWorld;
-        begin.aux = ExeBlend | (BlendScreen << 24);
-        begin.aux2 = view_.wave_phase;
-        list.items.insert(list.items.begin() + static_cast<std::ptrdiff_t>(first), begin);
-        list.add(DrawKind::GroupEnd).flags = DrawWorld;
-    }
-    // 0x0f1 (darken), 0x0f2 (white), 0x0f3 (multiply tint), 0x0f4 (add tint), Parfait 0x01c effects.
+    // Curtain (0x47bf20:1726-1732), transition (1718-1725), Parfait 0x01c overlays, and Stage 1
+    // darken/mul/add/white (1875-1896) all precede Stage 2-5 post-processing (blur/wave/trail).
     draw_parfait_effects(list);
+    if (curtain_) fill(list, 0, 0, ScreenWidth, ScreenHeight, 0xFF000000u | curtain_color_, DrawWorld);
+    if (transition_ && transition_->kind == SceneState::TransitionPlain) {
+        double t = static_cast<double>(now_ - transition_->start) / transition_->ms;
+        add_picture(list, transition_->id, transition_->picture, static_cast<float>(1 - t), 0, 0, 0);
+    } else if (transition_) {
+        // The exe draws only the transition until it ends: the frontend computes the frame with
+        // transition_blend from the picture(s).
+        Tween counter;
+        counter.from = 0;
+        counter.to = transition_->kind == SceneState::TransitionCurtain ? ScreenWidth + 256 : 256;
+        counter.start = transition_->start;
+        counter.ms = transition_->ms;
+        counter.easing = transition_->easing;
+        int cut = static_cast<int>(counter.at(now_));
+        int second = 0;
+        if (transition_->kind == SceneState::TransitionCross || transition_->kind == SceneState::TransitionScrollCross) {
+            add_picture(list, transition_->second_id, transition_->second, 0, 0, 0, 0); // cached, not shown
+            second = transition_->second_id;
+        }
+        add_picture(list, transition_->id, transition_->picture, 1, blend_aux(*transition_), cut, second);
+    }
     if (double d = std::clamp(view_.darken.at(now_), 0.0, 1.0); d < 1.0)
         fill(list, 0, 0, ScreenWidth, ScreenHeight, static_cast<uint32_t>((1.0 - d) * 255 + 0.5) << 24, DrawWorld);
     if (double mr = view_.mul_r.at(now_), mg = view_.mul_g.at(now_), mb = view_.mul_b.at(now_);
@@ -5046,40 +5094,24 @@ void Game::draw_world(DrawList& list) {
     }
     if (double w = std::clamp(view_.white.at(now_), 0.0, 1.0); w > 0)
         fill(list, 0, 0, ScreenWidth, ScreenHeight, (static_cast<uint32_t>(w * 255 + 0.5) << 24) | 0xFFFFFFu, DrawWorld);
-    if (curtain_) fill(list, 0, 0, ScreenWidth, ScreenHeight, 0xFF000000u | curtain_color_, DrawWorld);
 
-    if (transition_ && transition_->kind == SceneState::TransitionPlain) {
-        double t = static_cast<double>(now_ - transition_->start) / transition_->ms;
-        add_picture(list, transition_->id, transition_->picture, static_cast<float>(1 - t), 0, 0, 0);
-    } else if (transition_) {
-        // The exe draws only the transition until it ends: the frontend computes the frame with
-        // transition_blend from the picture(s).
-        Tween counter;
-        counter.from = 0;
-        counter.to = transition_->kind == SceneState::TransitionCurtain ? ScreenWidth + 256 : 256;
-        counter.start = transition_->start;
-        counter.ms = transition_->ms;
-        counter.easing = transition_->easing;
-        int cut = static_cast<int>(counter.at(now_));
-        int second = 0;
-        if (transition_->kind == SceneState::TransitionCross || transition_->kind == SceneState::TransitionScrollCross) {
-            add_picture(list, transition_->second_id, transition_->second, 0, 0, 0, 0); // cached, not shown
-            second = transition_->second_id;
-        }
-        add_picture(list, transition_->id, transition_->picture, 1, blend_aux(*transition_), cut, second);
+    // 0x0fc / 0x0f6 / 0x0f8 / 0x102: the picture so far drawn again with shifted copies (0x47cf3f), swaying
+    // rows (0x47d3ff → surface +0xa0, 0x510260) and trail feedback (0x47d728), via screen_blend.
+    bool blurred = view_.blur_pattern <= 4 && static_cast<int>(view_.blur_strength.at(now_)) != 0 &&
+                   static_cast<int>(view_.blur_distance.at(now_)) != 0 && static_cast<int>(view_.blur_copies.at(now_)) > 0;
+    bool trailed = !trail_off_for_skip() && static_cast<int>(view_.trail_alpha.at(now_)) < 256;
+    if (!trailed) trail_frame_.clear();
+    if ((static_cast<int>(view_.wave_amp.at(now_)) > 0 || static_cast<int>(view_.vwave_amp.at(now_)) > 0 || blurred || trailed) &&
+        list.items.size() > first) {
+        DrawItem begin{};
+        begin.kind = static_cast<int32_t>(DrawKind::GroupBegin);
+        begin.texture = 0x3E000000 | static_cast<int32_t>(view_.wave_frame & 0xFFFFFF); // a new picture each frame
+        begin.flags = DrawWorld;
+        begin.aux = ExeBlend | (BlendScreen << 24);
+        begin.aux2 = view_.wave_phase;
+        list.items.insert(list.items.begin() + static_cast<std::ptrdiff_t>(first), begin);
+        list.add(DrawKind::GroupEnd).flags = DrawWorld;
     }
-
-    if (wx != 0 || wy != 0)
-        for (size_t i = first; i < list.items.size(); ++i) {
-            list.items[i].x += static_cast<float>(wx);
-            list.items[i].y += static_cast<float>(wy);
-            list.items[i].ox += static_cast<float>(wx);
-            list.items[i].oy += static_cast<float>(wy);
-            for (int c = 0; c < 4; ++c) {
-                list.items[i].quad[c * 2] += static_cast<float>(wx);
-                list.items[i].quad[c * 2 + 1] += static_cast<float>(wy);
-            }
-        }
 }
 
 // The message window and its name are group 0x10 objects (CNameWindow +0x94 = 0x10, 0x45f140),
@@ -5795,8 +5827,9 @@ const DrawList& Game::draw() {
         return list_;
     }
     draw_world(list_);
-    draw_second_pass(list_);
+    draw_second_pass(list_, false);
     draw_message(list_);
+    draw_second_pass(list_, true);
     draw_notice_box(list_);
     if (profile().generation == Generation::Aozora && engine_.scene().aozora_event_chip >= 0)
         aozora_draw_event_chip(*this, list_, engine_.scene().aozora_event_chip, engine_.scene().aozora_event_chip_x,
