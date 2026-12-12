@@ -35,7 +35,10 @@ if ($Version) { New-Item -ItemType Directory -Force $ReleaseOut | Out-Null }
 if (-not $VsDir) {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     if (Test-Path $vswhere) {
-        $VsDir = (& $vswhere -latest -products * -property installationPath 2>$null | Select-Object -First 1)
+        $VsDir = (& $vswhere -latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.CMake.Project -property installationPath 2>$null | Select-Object -First 1)
+        if (-not $VsDir) {
+            $VsDir = (& $vswhere -latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null | Select-Object -First 1)
+        }
     }
     if (-not $VsDir -and (Test-Path "C:\Program Files\Microsoft Visual Studio\18\Community")) {
         $VsDir = "C:\Program Files\Microsoft Visual Studio\18\Community"
@@ -48,9 +51,9 @@ if (-not $CMake) {
     else { throw "cmake not found; pass -CMake or install Visual Studio CMake tools" }
 }
 if (-not $VcpkgToolchain) {
-    foreach ($root in @($env:VCPKG_ROOT, $env:VCPKG_INSTALLATION_ROOT, "C:\vcpkg")) {
-        if ($root -and (Test-Path "$root\scripts\buildsystems\vcpkg.cmake")) {
-            $VcpkgToolchain = "$root\scripts\buildsystems\vcpkg.cmake"
+    foreach ($vcpkgDir in @($env:VCPKG_ROOT, $env:VCPKG_INSTALLATION_ROOT, "C:\vcpkg")) {
+        if ($vcpkgDir -and (Test-Path "$vcpkgDir\scripts\buildsystems\vcpkg.cmake")) {
+            $VcpkgToolchain = "$vcpkgDir\scripts\buildsystems\vcpkg.cmake"
             break
         }
     }
