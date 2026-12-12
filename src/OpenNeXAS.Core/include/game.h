@@ -431,6 +431,7 @@ private:
     void step_bgm_toast();
     void draw_bgm_toast(DrawList& list);
     void draw_day_window(DrawList& list);
+    void step_parfait_effects();
     void draw_parfait_effects(DrawList& list);
     void step_cursor();
     void draw_cursor(DrawList& list);
@@ -787,6 +788,20 @@ private:
     bool pointer_seen_ = false;
     int info_message_serial_ = 0;
     int cursor_alpha_ = 256;
+    // Parfait (2005) 0x01c effect runtime views (fade/slide/scroll/snow state machine, 0x40c190..0x40cdc0).
+    struct ParfaitEffectView {
+        SceneState::ParfaitEffect fx;
+        int state = 0;       // 0 opening, 1 active, 2 closing (-4/frame)
+        int alpha = 0;       // 0..256 (+4 / -4 per frame)
+        int tick = 0;        // animation / frame counter
+        double x = 0, y = 0;
+        int y_fixed = 0, vy_fixed = 0;
+        int start_y = 0, bgm_start_ms = 0, staff_anim = 0, staff_frame = 0;
+        struct Flake { double x, y, vx, vy; int frame; };
+        std::vector<Flake> flakes;
+    };
+    std::map<int, ParfaitEffectView> parfait_fx_views_;
+    int pf_staff_cursor_ = 600; // DAT_00e99508: accumulated height of Staff.ani roll (0x40ccb0)
     int64_t cursor_ticks_ = 0;
     int64_t cursor_frame_ = -1;
     int64_t last_pointer_move_ = 0;

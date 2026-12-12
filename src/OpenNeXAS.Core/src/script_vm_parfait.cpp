@@ -161,10 +161,12 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     }
     case 0x01c: { // CreateEffect(slot, type, a, b, c, d, ...) (Parfait.exe 0x41bd90)
         int slot = I(0);
+        if (scene_.parfait_effects.count(slot)) break; // 0x41bd90: makes an effect only for an empty slot
         SceneState::ParfaitEffect fx;
         fx.slot = slot;
         fx.type = I(1);
         for (int k = 0; k < 8; ++k) fx.args[k] = (k + 2 < n) ? I(k + 2) : -1;
+        fx.serial = ++scene_.parfait_effect_serial;
         scene_.parfait_effects[slot] = fx;
         break;
     }

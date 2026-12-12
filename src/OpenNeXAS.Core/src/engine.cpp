@@ -1962,6 +1962,20 @@ Json Engine::capture(bool at_choice) {
     sc["DateMonth"] = scene_.date_month;
     sc["DateDay"] = scene_.date_day;
     sc["DateWeekday"] = scene_.date_weekday;
+    sc["DayWindowVisible"] = scene_.day_window_visible; // Parfait CMain_ReadSaveSlot 0x41dbd0:390
+    if (!scene_.parfait_effects.empty()) {
+        Json pfx = Json::array();
+        for (const auto& [slot, fx] : scene_.parfait_effects) {
+            Json e = Json::object();
+            e["Slot"] = fx.slot;
+            e["Type"] = fx.type;
+            Json a = Json::array();
+            for (int k = 0; k < 8; ++k) a.push_back(fx.args[k]);
+            e["Args"] = std::move(a);
+            pfx.push_back(std::move(e));
+        }
+        sc["ParfaitEffects"] = std::move(pfx);
+    }
 
     Json save = Json::object();
     save["Version"] = 1;
@@ -2103,6 +2117,21 @@ bool Engine::restore(const Json& save) {
     scene_.date_month = sc["DateMonth"].as_int();
     scene_.date_day = sc["DateDay"].as_int();
     scene_.date_weekday = sc["DateWeekday"].as_int();
+    scene_.day_window_visible = sc["DayWindowVisible"].as_bool();
+    scene_.parfait_effects.clear();
+    if (const Json& pfx = sc["ParfaitEffects"]; pfx.is_array()) {
+        for (const auto& e : pfx.items()) {
+            SceneState::ParfaitEffect fx;
+            fx.slot = e["Slot"].as_int();
+            fx.type = e["Type"].as_int();
+            if (e["Args"].is_array()) {
+                const auto& a = e["Args"].items();
+                for (size_t k = 0; k < 8 && k < a.size(); ++k) fx.args[k] = a[k].as_int(-1);
+            }
+            fx.serial = ++scene_.parfait_effect_serial;
+            scene_.parfait_effects[fx.slot] = fx;
+        }
+    }
 
     // Both BGMs again at their script volumes (0x6322bc-0x6322d8), each with a fade time of 0x32
     // (0x451f40: 50 units = 30 frames, through 0x4090f0 / 0x409240), and the looping sounds.

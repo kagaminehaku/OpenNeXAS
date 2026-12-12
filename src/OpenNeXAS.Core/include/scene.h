@@ -597,13 +597,15 @@ public:
     int particle_serial = 0;
 
     // Parfait (2005) 0x01c / 0x01d effect objects (Staff.ani, Cast.ani, StaffTitle.ani, StaffGiga.ani,
-    // Ending10.ani, Visual/Stand overlays).
+    // Ending10.ani, TitleSnow.ani, YuiPiano.bmp).
     struct ParfaitEffect {
         int slot = 0;
         int type = 0;
         int args[8] = {};
+        int serial = 0;
     };
     std::map<int, ParfaitEffect> parfait_effects;
+    int parfait_effect_serial = 0;
 
     void clear_message();
     void reset();

@@ -2750,6 +2750,8 @@ void Game::step(int dt_ms) {
         if (profile().generation == Generation::Aozora) {
             step_aozora_shake();
             if (!engine_.scene().sprites_paused) step_particles();
+        } else if (profile().generation == Generation::Parfait) {
+            step_parfait_effects();
         }
         step_hold();
         for (auto& [id, v] : stand_views_) {
