@@ -48,6 +48,11 @@ struct GameProfile {
         // added to the width, gap added to the height. A row is height + gap below the last
         // (0x46b916); a full-width glyph advances width + spacing, a half-width one half of it.
         int font_width = 22, font_height = 30, font_spacing = 0, line_gap = 8;
+        int name_font_width = 22, name_font_height = 30, name_font_spacing = 0; // Aozora System.dat group 7 (+0x5e8)
+        int ruby_width = 10, ruby_height = 10, ruby_gap = 0; // Aozora System.dat group 6 (+0x5d8)
+        int aozora_size_groups[16][4] = {};  // Aozora System.dat +0x578 (16 × 4 int32: w, h, spacing, gap)
+        uint32_t underline_color = 0xFF58ACFA;  // Aozora System.dat +0x554..+0x55c (CMessageLine 0x424490)
+        uint32_t underline_shadow = 0xFF285078; // Aozora System.dat +0x560..+0x568
         int choice_char_width = 22;          // 456: a choice item's width per character (0x463d02)
         std::string name_open = "【", name_close = "】"; // 36, 37: around the name in a backlog entry (0x4456a5)
         int notice_box_x = 200, notice_box_y = 260; // Aozora System.dat +0x504 / +0x508: CMessageBox (0x424360)

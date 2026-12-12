@@ -520,25 +520,8 @@ bool ScriptVm::show_message(int char_id, int face_row, const std::string& name, 
     scene_.speaker_char = char_id;
     scene_.face_row = face_row;
     scene_.face_file = message.face;
-    // Aozora (0x430560): @h<SUFFIX> swaps matching speaker's stand & face.
-    // Parfait (0x427080:571-619): deferred per segment in Game::apply_face_changes (only apply at==0 here if no hold).
-    if (generation == Generation::Aozora && !message.face_suffix.empty() && stand_by_suffix) {
-        int ch = (face_row >= 0 && stand_char_id) ? stand_char_id(face_row) : char_id;
-        int matched = stand_by_suffix(ch, message.face_suffix);
-        if (matched >= 0) {
-            scene_.face_row = matched;
-            scene_.face_file.clear();
-            int mch = stand_char_id ? stand_char_id(matched) : ch;
-            if (mch >= 0) {
-                for (auto& [slot, st] : scene_.stands) {
-                    if (st.row != matched && stand_char_id && stand_char_id(st.row) == mch) {
-                        st.row = matched;
-                        st.fade_ms = 200;
-                    }
-                }
-            }
-        }
-    }
+    // Aozora (0x430560) & Parfait (0x427080:571-619): @h<SUFFIX> runs incrementally per segment in
+    // Game::apply_face_changes (so @tNNNN@h... fires when the voice reaches NNNN * 10 ms).
     scene_.add_history({name, utf32_to_utf8(message.text), message.voice, message.sizes});
     scene_.message = std::move(message);
     ++scene_.message_serial;
@@ -554,23 +537,6 @@ bool ScriptVm::append_message(const std::string& text, VmWait& wait) {
         scene_.pending_audio.push_back({AudioKind::Voice, 0, true, message.voice, message.voice_volume, false, 0});
 
     scene_.face_file = message.face;
-    if (generation == Generation::Aozora && !message.face_suffix.empty() && stand_by_suffix) {
-        int ch = (scene_.face_row >= 0 && stand_char_id) ? stand_char_id(scene_.face_row) : scene_.speaker_char;
-        int matched = stand_by_suffix(ch, message.face_suffix);
-        if (matched >= 0) {
-            scene_.face_row = matched;
-            scene_.face_file.clear();
-            int mch = stand_char_id ? stand_char_id(matched) : ch;
-            if (mch >= 0) {
-                for (auto& [slot, st] : scene_.stands) {
-                    if (st.row != matched && stand_char_id && stand_char_id(st.row) == mch) {
-                        st.row = matched;
-                        st.fade_ms = 200;
-                    }
-                }
-            }
-        }
-    }
     std::string all = utf32_to_utf8(message.text);
     if (!scene_.history.empty()) {
         auto& last = scene_.history.back();

@@ -51,14 +51,18 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
     MessageText m;
     const bool is_majikoi = dialect() == Dialect::Majikoi;
     const bool is_parfait = dialect() == Dialect::Parfait;
+    const bool is_aozora = dialect() == Dialect::Aozora;
+    const bool is_legacy = is_aozora || is_parfait;
     m.source = utf8;
     const std::u32string s = utf8_to_utf32(utf8);
     m.text.reserve(s.size());
     m.pause.reserve(s.size());
     bool has_sizes = false;
     bool has_speeds = false;
+    bool has_colors = false;
     CharSize size;
     int speed_ov = -1;
+    int color_ov = -1;
     int pending_pause = 0;
 
     auto add = [&](char32_t c) {
@@ -67,6 +71,7 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
         pending_pause = 0;
         if (has_sizes) m.sizes.push_back(size);
         if (has_speeds) m.speed_overrides.push_back(speed_ov);
+        if (has_colors) m.color_overrides.push_back(color_ov);
     };
 
     for (size_t i = 0; i < s.size(); ++i) {
@@ -122,21 +127,24 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
             break;
         case U'w':
         case U't':
-            if (s[i + 1] == U't' && (is_majikoi || is_parfait) && digits(s, i + 2, 4)) {
-                // Majikoi 0x469ca0 / Parfait 0x427080:731-753: voice-synced hold (or click wait if no voice).
+            if (s[i + 1] == U't' && digits(s, i + 2, 4)) {
+                // Majikoi 0x469ca0 / Aozora 0x430560 / Parfait 0x427080: voice-synced hold (or click wait if unvoiced).
                 m.holds.push_back({static_cast<int>(m.text.size()), number(s, i + 2, 4) * 10});
                 i += 5;
             } else if (digits(s, i + 2, 4)) {
-                // @w: 1/100 s pause (N * 24 / 5 glyph units); @t: Aozora timed pause in ms synced to voice.
+                // @w: 1/100 s pause (N * 24 / 5 glyph units).
                 int val = number(s, i + 2, 4);
-                pending_pause += (s[i + 1] == U't') ? (val * 24 / 50) : (val * 24 / 5);
+                pending_pause += val * 24 / 5;
                 i += 5;
+            } else if (is_legacy) {
+                ++i;
             } else {
                 add(c);
             }
             break;
         case U'h':
         case U'H': {
+            if (is_aozora && s[i + 1] == U'H') { ++i; break; } // Aozora 0x430560 has lowercase @h only
             size_t start = i + 2, stop = start;
             while (stop < s.size() && (ascii_alnum(s[stop]) || s[stop] == U'_')) ++stop;
             if (stop > start) {
@@ -153,28 +161,23 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
         case U'a': m.end = MessageEnd::Auto; ++i; break;
         case U'e': m.end = MessageEnd::AfterVoice; ++i; break;
         case U'c':
-            if (is_majikoi || is_parfait) {
-                if (m.center_from < 0) m.center_from = static_cast<int>(m.text.size());
-            } else {
-                m.centered = true;
-            }
+            if (m.center_from < 0) m.center_from = static_cast<int>(m.text.size());
             ++i;
             break;
         case U'l':
-            if (is_majikoi) m.voice_no_char = true;
-            else if (!is_parfait) m.centered = false; // Parfait 0x427080 has no @l (dropped)
+            if (is_majikoi) m.voice_no_char = true; // Aozora 0x430560 / Parfait 0x427080 have no @l (dropped)
             ++i;
             break;
         case U'd':
-            if (!is_parfait) m.hidden = true; // Parfait 0x427080 has no @d (dropped)
+            if (is_majikoi) m.hidden = true; // Aozora 0x430560 / Parfait 0x427080 have no @d (dropped)
             ++i;
             break;
         case U'o':
             if (digits(s, i + 2, 3)) {
-                if (is_parfait) m.voice_volume = number(s, i + 2, 3); // Parfait 0x427080:633-644: voice volume %
+                if (is_legacy) m.voice_volume = number(s, i + 2, 3); // Aozora 0x430560 / Parfait 0x427080: voice volume %
                 else m.outline_override = number(s, i + 2, 3);
                 i += 4;
-            } else if (is_parfait) {
+            } else if (is_legacy) {
                 ++i;
             } else {
                 add(c);
@@ -182,13 +185,13 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
             break;
         case U'f':
             if (digits(s, i + 2, 2)) {
-                // Parfait 0x427080:530-536: (units)*3/5 + (tens)*10; Majikoi 0x469ee0: NN*3/5.
-                if (is_parfait)
+                // Aozora 0x430560 / Parfait 0x427080: (units)*3/5 + (tens)*10; Majikoi 0x469ee0: NN*3/5.
+                if (is_legacy)
                     m.fade_override = std::max(1, static_cast<int>(s[i + 3] - U'0') * 3 / 5 + static_cast<int>(s[i + 2] - U'0') * 10);
                 else
                     m.fade_override = std::max(1, number(s, i + 2, 2) * 3 / 5);
                 i += 3;
-            } else if (is_parfait) {
+            } else if (is_legacy) {
                 ++i;
             } else {
                 add(c);
@@ -203,7 +206,7 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
                 }
                 speed_ov = std::clamp(number(s, i + 2, 2), 0, 32);
                 i += 3;
-            } else if (is_parfait) {
+            } else if (is_legacy) {
                 ++i;
             } else {
                 add(c);
@@ -212,8 +215,13 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
         case U'i':
             if (digits(s, i + 2, 2)) {
                 int idx = number(s, i + 2, 2);
-                if (is_parfait) {
-                    // Parfait 0x427080:621-627: @iNN sets glyph colour from [0xe9a6f8 + NN*4], prints nothing.
+                if (is_legacy) {
+                    // Aozora 0x430560:2373 / Parfait 0x427080:621: @iNN sets glyph colour from char/group NN, prints nothing.
+                    if (!has_colors) {
+                        m.color_overrides.assign(m.text.size(), -1);
+                        has_colors = true;
+                    }
+                    color_ov = idx;
                     m.color_override = idx;
                 } else {
                     // 0x469f00: integer variable interpolation (@iNN)
@@ -225,15 +233,15 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
                     for (char ch : std::to_string(val)) add(static_cast<char32_t>(ch));
                 }
                 i += 3;
-            } else if (is_parfait) {
+            } else if (is_legacy) {
                 ++i;
             } else {
                 add(c);
             }
             break;
         case U'g':
-            if (is_parfait) {
-                // Parfait 0x427080:537-541: @g followed by a single 2-byte gaiji char (e.g. @g－).
+            if (is_legacy) {
+                // Aozora 0x430560:2251 / Parfait 0x427080:537: @g followed by a single gaiji char (e.g. @g－).
                 if (i + 2 < s.size()) {
                     add(s[i + 2]);
                     i += 2;
@@ -259,23 +267,24 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
                 if (base_len > 0 && end > mid + 1)
                     m.rubies.push_back({base_start, base_len, s.substr(mid + 1, end - (mid + 1))});
                 i = end;
+            } else if (is_aozora) {
+                ++i;
             } else {
                 add(c);
             }
             break;
         }
         case U'p':
-            // Majikoi 0x469ca0 & Parfait 0x427080:697-712: click wait inside the message (wait flag 8).
-            if (is_majikoi || is_parfait) m.holds.push_back({static_cast<int>(m.text.size()), -1});
-            else pending_pause += 24 * 5;
+            // Majikoi 0x469ca0 / Aozora 0x430560 / Parfait 0x427080: click wait inside the message (wait flag 8).
+            m.holds.push_back({static_cast<int>(m.text.size()), -1});
             ++i;
             break;
         case U'@':
-            if (!is_parfait) add(U'@'); // Parfait 0x427080 has no @@ case (drops 2 chars)
+            if (is_majikoi) add(U'@'); // Aozora 0x430560 / Parfait 0x427080 have no @@ case (drops 2 chars)
             ++i;
             break;
         default:
-            if (is_parfait) ++i; // Parfait 0x427080 drops unknown @x (2 chars)
+            if (is_legacy) ++i; // Aozora / Parfait drop unknown @x (2 chars)
             else add(c);
             break;
         }
@@ -403,6 +412,7 @@ void SceneState::reset() {
     day_window_visible = false;
     info_message.clear();
     info_box.clear();
+    aozora_event_chip = -1;
     info_message_color = 0;
     object_groups.clear();
     particle_sets.clear();

@@ -97,9 +97,10 @@ public:
     };
     std::vector<FaceChange> face_changes;
     bool hidden = false;       // @d
-    int outline_override = -1; // @oNNN (-1 = default; Majikoi/Aozora)
-    int voice_volume = 100;    // Parfait @oNNN (0x427080:633-644): voice volume percent
-    int color_override = -1;   // Parfait @iNN (0x427080:621-627): colour group index ([0xe9a6f8 + NN*4])
+    int outline_override = -1; // @oNNN (-1 = default; Majikoi)
+    int voice_volume = 100;    // Aozora 0x430560 / Parfait 0x427080 @oNNN: voice volume percent
+    int color_override = -1;   // Aozora 0x430560 / Parfait 0x427080 @iNN: colour group index
+    std::vector<int> color_overrides; // per-character @iNN (-1 = speaker default; empty when unused)
     int fade_override = -1;    // @fNN (-1 = default)
     int shown_before = 0;
 };
@@ -571,6 +572,9 @@ public:
     // Aozora 0x015 (CMessageBox, 0x41f500): a notice box (MessageBox.png at System.dat +0x504 /
     // +0x508) with this text; the script waits (state 0x800000) until a click closes it.
     std::string info_box;
+    // Aozora 0x061 / 0x062 (CHelpChip / CEventInfo 0x481f9c, init 0x40acf0): event summary panel.
+    int aozora_event_chip = -1;
+    int aozora_event_chip_x = 0, aozora_event_chip_y = 0;
     std::map<int, std::vector<int>> object_groups; // 0x090 / 0x091: CScriptObjectGroup -> layer ids
 
     // Aozora CScriptObjectSet (0x04e makes, 0x04f removes; vtable 0x4821dc, init 0x42a6b0,

@@ -254,6 +254,10 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
             groups = {{0, 0}, {16, 24}, {18, 27}, {20, 30}, {24, 36}, {28, 42}, {32, 48}};
             MessageText::set_dialect(MessageText::Dialect::Parfait);
         } else {
+            // Aozora 0x430560 case 's': 1-based into System.dat +0x578 (HH=1..6 -> group HH-1).
+            groups.push_back(CharSize{0, 0});
+            for (int g = 0; g < 6; ++g)
+                groups.push_back(CharSize{profile_.layout.aozora_size_groups[g][0], profile_.layout.aozora_size_groups[g][1]});
             MessageText::set_dialect(MessageText::Dialect::Aozora);
         }
         MessageText::set_size_groups(std::move(groups));

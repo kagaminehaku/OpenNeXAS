@@ -427,7 +427,14 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         scene_.button_cancel = I(1) != 0;
         wait = {WaitKind::Button, 0};
         return true;
-    case 0x061: case 0x062: break; // Show/HideHelpChip
+    case 0x061: // ShowHelpChip(event_id, x, y) — Aozora.exe 0x41c9c0 -> CMain_0041a580 (CEventInfo 0x481f9c)
+        scene_.aozora_event_chip = I(0);
+        scene_.aozora_event_chip_x = I(1);
+        scene_.aozora_event_chip_y = I(2);
+        break;
+    case 0x062: // HideHelpChip() — Aozora.exe 0x419fb0
+        scene_.aozora_event_chip = -1;
+        break;
 
     // --- Background & transitions (0x063..0x09a) ---
     case 0x063: { // Background(row, effect, v1, v2, v3) — Aozora.exe CMain_0041cc90 resets scroll & overlays

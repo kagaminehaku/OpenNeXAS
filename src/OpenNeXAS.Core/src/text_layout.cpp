@@ -13,25 +13,28 @@ static bool half_width(char32_t c) {
     return c < 0x80 || (c >= 0xFF61 && c <= 0xFF9F) || c == 0xA5 || c == 0x203E;
 }
 
-// 0x46bab0 (Majikoi) / 0x479204 (Parfait): 1 = may not begin a row, 2 = may not end one.
-static int kinsoku_class(char32_t c, bool parfait = false) {
+// 0x46bab0 (Majikoi) / 0x42f9e0 (Aozora) / 0x479204 (Parfait): 1 = may not begin a row, 2 = may not end one.
+static int kinsoku_class(char32_t c, bool with_ellipsis = false) {
     static const std::u32string no_head = U"・：；！？゛゜‐’”）〕］｝〉》」』】、。，．";
-    static const std::u32string pf_no_head = U"」、。…．，】』》〉｝］〕）”’‐゜゛？！；：・";
+    static const std::u32string legacy_no_head = U"」、。…．，】』》〉｝］〕）”’‐゜゛？！；：・";
     static const std::u32string no_tail = U"‘“（〔［｛〈《「『【";
-    const auto& nh = parfait ? pf_no_head : no_head;
+    const auto& nh = with_ellipsis ? legacy_no_head : no_head;
     if (nh.find(c) != std::u32string::npos) return 1;
     if (no_tail.find(c) != std::u32string::npos) return 2;
     return 0;
 }
 
-std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<CharSize>& sizes, const TextStyle& style) {
+std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<CharSize>& sizes, const TextStyle& style,
+                                 const std::vector<RubySpan>* rubies) {
     std::vector<TextRun> runs;
     double spacing = style.row_pitch - style.font_size;
     double w = style.char_width, h = style.font_size, x = 0, y = 0;
     bool line_start = true;
+    bool just_wrapped = false; // Aozora 0x4301c0 (+0xf4): @n right after an auto-wrap is skipped
     int row = 0;
     // +0x1d8 (0x46aa3d): an opening bracket first on a row adds 999 (「) / 1 (『) / 100 (（), its
     // closing one anywhere takes it off; a new row starts one cell in while it is >= 1 (0x46b8d0).
+    // Aozora 0x4301c0 (+0xec): 「 and 『 add 1, 」 and 』 subtract 1.
     int brackets = 0;
     TextRun current;
     current.x = 0;
@@ -48,15 +51,16 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
         current.start = next;
         current.x = x;
     };
-    auto new_line = [&](int next) {
+    auto new_line = [&](int next, bool auto_wrap = false) {
         flush(next);
         x = style.hang_indent && brackets >= 1 ? style.char_width : 0;
         y += h + spacing;
         ++row;
         line_start = true;
+        just_wrapped = auto_wrap;
         current.x = x;
     };
-    // 0x46b940: the glyphs of the row so far moved to x × width / (where the row got to).
+    // 0x46b940 (Majikoi) / 0x42f960 (Aozora): the glyphs of the row so far moved to x × width / (where the row got to).
     auto stretch_row = [&](int next) {
         flush(next);
         if (x <= 0) return;
@@ -77,6 +81,7 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
         runs.swap(out);
     };
 
+    size_t ruby_idx = 0;
     for (int i = 0; i < static_cast<int>(text.size()); ++i) {
         CharSize size = i < static_cast<int>(sizes.size()) ? sizes[i] : CharSize{};
         double cw = size.is_default() ? style.char_width : size.width;
@@ -89,9 +94,48 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
         }
         char32_t c = text[i];
         if (c == U'\n') {
-            // Parfait 0x427080:628: @n at the start of a row is ignored.
-            if (!style.parfait_wrap || !line_start) new_line(i + 1);
+            // Parfait 0x427080:628: @n at row start ignored; Aozora 0x430560:2391: @n ignored right after auto-wrap.
+            if (style.parfait_wrap) {
+                if (!line_start) new_line(i + 1, false);
+            } else if (style.aozora_wrap) {
+                if (!just_wrapped) new_line(i + 1, false);
+                just_wrapped = false;
+            } else {
+                new_line(i + 1, false);
+            }
             continue;
+        }
+        // Aozora 0x430560 case 'r': atomic ruby span, stretched wrap if it overflows, widened to max(base_w, read_w).
+        if (style.aozora_wrap && rubies && style.ruby_w > 0) {
+            while (ruby_idx < rubies->size() && (*rubies)[ruby_idx].start < i) ++ruby_idx;
+            if (ruby_idx < rubies->size() && (*rubies)[ruby_idx].start == i && (*rubies)[ruby_idx].length > 0) {
+                const auto& rb = (*rubies)[ruby_idx++];
+                double base_w = 0;
+                for (int k = 0; k < rb.length && i + k < static_cast<int>(text.size()); ++k)
+                    base_w += half_width(text[i + k]) ? w / 2 : w;
+                double read_w = 0;
+                for (char32_t rc : rb.reading)
+                    read_w += (half_width(rc) ? style.ruby_w / 2 : style.ruby_w) + style.ruby_gap;
+                if (!rb.reading.empty()) read_w -= style.ruby_gap;
+                double span_w = std::max(base_w, read_w);
+                if (x > 0 && x + span_w > style.max_row_width) {
+                    stretch_row(i);
+                    new_line(i, true);
+                }
+                double pad = std::max(0.0, (span_w - base_w) * 0.5);
+                if (pad > 0) { flush(i); x += pad; current.x = x; }
+                for (int k = 0; k < rb.length && i + k < static_cast<int>(text.size()); ++k) {
+                    char32_t bc = text[i + k];
+                    if (current.text.empty()) { current.start = i + k; current.x = x; }
+                    current.text += bc;
+                    x += half_width(bc) ? w / 2 : w;
+                }
+                if (pad > 0) { flush(i + rb.length); x += span_w - base_w - pad; current.x = x; }
+                line_start = false;
+                just_wrapped = false;
+                i += rb.length - 1;
+                continue;
+            }
         }
         double advance = half_width(c) ? w / 2 : w;
         if (style.parfait_wrap) {
@@ -113,16 +157,16 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
                         kinsoku_class(text[i + 3], true) == 1)
                         brk = true;
                 }
-                if (brk) new_line(i + 1);
+                if (brk) new_line(i + 1, true);
             }
             continue;
         }
         if (x + advance > style.max_row_width && x > 0) {
-            new_line(i);
+            new_line(i, true);
         } else if (style.kinsoku && x > 0) {
-            // 0x46b7f0: with fewer than 4 cells left after this glyph and more text after them,
-            // when this glyph and the n after it are all of the line-break classes, the row ends
-            // here, stretched to the full width.
+            // 0x46b7f0 (Majikoi) / 0x4301c0:2085 (Aozora): with fewer than 4 cells left after this glyph
+            // and more text after them, when this glyph and the n after it are all of the line-break classes,
+            // the row ends here, stretched to the full width.
             int n = static_cast<int>((style.max_row_width - (x + advance)) / style.char_width);
             if (n < 4) {
                 int bytes = 0;
@@ -131,24 +175,31 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
                     bool all = true;
                     for (int k = 0; k <= n && all; ++k) {
                         size_t at = static_cast<size_t>(i + k);
-                        if (at >= text.size() || text[at] == U'\n' || kinsoku_class(text[at]) == 0) all = false;
+                        if (at >= text.size() || text[at] == U'\n' || kinsoku_class(text[at], style.aozora_wrap) == 0)
+                            all = false;
                     }
                     if (all) {
                         stretch_row(i);
-                        new_line(i);
+                        new_line(i, true);
                     }
                 }
             }
         }
         if (style.hang_indent) {
-            if (x == 0) {
-                if (c == U'「') brackets += 999;
-                else if (c == U'『') brackets += 1;
-                else if (c == U'（') brackets += 100;
+            if (style.aozora_wrap) {
+                // Aozora 0x4301c0:1986-2004: 「 and 『 at row start increment +0xec, 」 and 』 decrement it.
+                if (x == 0 && (c == U'「' || c == U'『')) ++brackets;
+                if ((c == U'」' || c == U'』') && brackets > 0) --brackets;
+            } else {
+                if (x == 0) {
+                    if (c == U'「') brackets += 999;
+                    else if (c == U'『') brackets += 1;
+                    else if (c == U'（') brackets += 100;
+                }
+                if (c == U'」') brackets -= 999;
+                else if (c == U'』') brackets -= 1;
+                else if (c == U'）') brackets -= 100;
             }
-            if (c == U'」') brackets -= 999;
-            else if (c == U'』') brackets -= 1;
-            else if (c == U'）') brackets -= 100;
         }
         if (current.text.empty()) {
             current.start = i;
@@ -157,8 +208,10 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
         current.text += c;
         x += advance;
         line_start = false;
+        just_wrapped = false;
     }
     flush(static_cast<int>(text.size()));
+    bool legacy_center = style.parfait_wrap || style.aozora_wrap;
     if (style.center_from >= 0 && !runs.empty()) {
         int from_row = runs.back().row;
         for (const auto& r : runs)
@@ -174,7 +227,7 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
                 }
             }
             if (last < first) continue;
-            double shift = style.parfait_wrap
+            double shift = legacy_center
                                ? std::trunc(((style.max_row_width - last) + 0x10 + first) / 2.0 - style.char_width)
                                : std::trunc((style.max_row_width - style.char_width - last + first) / 2);
             for (auto& r : runs)
@@ -184,7 +237,7 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
     if (style.centered && !runs.empty()) {
         int max_row = runs.back().row;
         for (int r = 0; r <= max_row; ++r) {
-            if (style.parfait_wrap) { // Parfait 0x428130: ((limit - last) + 0x10 + first)/2 - w
+            if (legacy_center) { // Parfait 0x428130 / Aozora 0x42fd90: ((limit - last) + 0x10 + first)/2 - w
                 double first = 1e18, last = -1e18;
                 for (const auto& run : runs) {
                     if (run.row != r) continue;
@@ -232,10 +285,10 @@ double text_width(const std::u32string& text, const TextStyle& style) {
 
 void draw_text(DrawList& list, const std::u32string& text, const std::vector<CharSize>& sizes, const TextStyle& style,
                double x, double y, int visible, double opacity, int32_t flags, const std::vector<RubySpan>* rubies,
-               const std::vector<float>* glyph_alpha) {
+               const std::vector<float>* glyph_alpha, const std::vector<GlyphColor>* glyph_colors) {
     if (text.empty() || visible <= 0) return;
-    auto runs = layout_text(text, sizes, style);
-    if (glyph_alpha) { // one item a glyph, each at its own alpha (the @f fade, CChar 0x4674c0)
+    auto runs = layout_text(text, sizes, style, rubies);
+    if (glyph_alpha || glyph_colors) { // split per glyph for per-glyph fade (@f) or per-glyph colour (@iNN)
         std::vector<TextRun> single;
         for (const auto& run : runs) {
             double gx = run.x;
@@ -250,6 +303,27 @@ void draw_text(DrawList& list, const std::u32string& text, const std::vector<Cha
         }
         runs = std::move(single);
     }
+    bool legacy_shadow = style.parfait_shadow || style.aozora_shadow;
+    auto emit_legacy_deco = [&](int32_t tex, int32_t len, double gx, double gy, double gw, double gh, double alpha) {
+        auto emit_sh = [&](double dx, double dy) {
+            DrawItem& sh = list.add(DrawKind::Text);
+            sh.texture = tex, sh.length = len;
+            sh.flags = flags | (style.bold ? DrawBold : 0) | DrawNoOutline;
+            sh.sx = static_cast<float>(gw), sh.sy = static_cast<float>(gh);
+            sh.x = static_cast<float>(gx + dx), sh.y = static_cast<float>(gy + dy);
+            sh.opacity = static_cast<float>(alpha * 0.75);
+            sh.color = sh.color2 = 0xFF000000u;
+            sh.outline = 0;
+        };
+        if (style.parfait_deco == 0) {
+            emit_sh(2, 2);
+        } else if (style.parfait_deco == 1) {
+            // Parfait 0x4061a0: 4 diagonal offsets; Aozora 0x403580: 8-way 1 px offsets, all 75% alpha.
+            static constexpr int kOff[8][2] = {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            int count = style.aozora_shadow ? 8 : 4;
+            for (int k = 0; k < count; ++k) emit_sh(kOff[k][0], kOff[k][1]);
+        }
+    };
     for (const auto& run : runs) {
         if (run.start >= visible) break;
         int count = std::min(static_cast<int>(run.text.size()), visible - run.start);
@@ -259,42 +333,26 @@ void draw_text(DrawList& list, const std::u32string& text, const std::vector<Cha
         std::string utf8 = utf32_to_utf8(run.text.substr(0, count));
         int32_t tex = list.add_string(utf8);
         int32_t len = static_cast<int32_t>(utf8.size());
-        if (style.parfait_shadow) {
-            // Parfait 0x4061a0: mode [0xe9aef0] == 1 draws 4 diagonal shadows (±1,±1) at 75% alpha;
-            // mode 0 draws one shadow at (+2,+2) at 75% alpha; mode 2 draws none.
-            auto emit_shadow = [&](double dx, double dy) {
-                DrawItem& sh = list.add(DrawKind::Text);
-                sh.texture = tex, sh.length = len;
-                sh.flags = flags | (style.bold ? DrawBold : 0) | DrawNoOutline;
-                sh.sx = static_cast<float>(run.w), sh.sy = static_cast<float>(run.h);
-                sh.x = static_cast<float>(x + run.x + dx), sh.y = static_cast<float>(y + run.y + dy);
-                sh.opacity = static_cast<float>(opacity * a * 0.75);
-                sh.color = sh.color2 = 0xFF000000u;
-                sh.outline = 0;
-            };
-            if (style.parfait_deco == 0) {
-                emit_shadow(2, 2);
-            } else if (style.parfait_deco == 1) {
-                emit_shadow(-1, -1);
-                emit_shadow(1, -1);
-                emit_shadow(-1, 1);
-                emit_shadow(1, 1);
-            }
-        }
+        if (legacy_shadow) emit_legacy_deco(tex, len, x + run.x, y + run.y, run.w, run.h, opacity * a);
         DrawItem& item = list.add(DrawKind::Text);
         item.texture = tex;
         item.length = len;
         item.flags = flags | (style.bold ? DrawBold : 0) | (style.gradient ? DrawGradient : 0) |
-                     ((style.outline > 0 && !style.parfait_shadow) ? 0 : DrawNoOutline);
+                     ((style.outline > 0 && !legacy_shadow) ? 0 : DrawNoOutline);
         item.sx = static_cast<float>(run.w);
         item.sy = static_cast<float>(run.h);
         item.x = static_cast<float>(x + run.x);
         item.y = static_cast<float>(y + run.y);
         item.opacity = static_cast<float>(opacity * a);
-        item.color = style.top;
-        item.color2 = style.bottom;
+        if (glyph_colors && run.start < static_cast<int>(glyph_colors->size())) {
+            item.color = (*glyph_colors)[run.start].top;
+            item.color2 = (*glyph_colors)[run.start].bottom;
+        } else {
+            item.color = style.top;
+            item.color2 = style.bottom;
+        }
         item.color3 = style.outline_color;
-        item.outline = style.parfait_shadow ? 0.0f : static_cast<float>(style.outline);
+        item.outline = legacy_shadow ? 0.0f : static_cast<float>(style.outline);
     }
     if (rubies && !rubies->empty() && style.ruby_w > 0) {
         for (const auto& rb : *rubies) {
@@ -316,22 +374,33 @@ void draw_text(DrawList& list, const std::u32string& text, const std::vector<Cha
             double read_w = -style.ruby_gap;
             for (char32_t rc : rb.reading) read_w += (half_width(rc) ? style.ruby_w / 2 : style.ruby_w) + style.ruby_gap;
             double rx = x + std::trunc((x0 + x1 - read_w) / 2);
+            double ry = y + top - style.ruby_h - (style.aozora_wrap ? 1.0 : 0.0); // Aozora 0x430560: row_y - ruby_h - 1
+            float ra = glyph_alpha && rb.start < static_cast<int>(glyph_alpha->size()) ? (*glyph_alpha)[rb.start] : 1.0f;
+            if (ra <= 0) continue;
+            uint32_t c_top = style.top, c_bot = style.bottom;
+            if (glyph_colors && rb.start < static_cast<int>(glyph_colors->size())) {
+                c_top = (*glyph_colors)[rb.start].top;
+                c_bot = (*glyph_colors)[rb.start].bottom;
+            }
             for (char32_t rc : rb.reading) {
                 std::string utf8 = utf32_to_utf8(std::u32string(1, rc));
+                int32_t tex = list.add_string(utf8);
+                int32_t len = static_cast<int32_t>(utf8.size());
+                if (legacy_shadow) emit_legacy_deco(tex, len, rx, ry, style.ruby_w, style.ruby_h, opacity * ra);
                 DrawItem& item = list.add(DrawKind::Text);
-                item.texture = list.add_string(utf8);
-                item.length = static_cast<int32_t>(utf8.size());
+                item.texture = tex;
+                item.length = len;
                 item.flags = flags | (style.bold ? DrawBold : 0) | (style.gradient ? DrawGradient : 0) |
-                             (style.outline > 0 ? 0 : DrawNoOutline);
+                             ((style.outline > 0 && !legacy_shadow) ? 0 : DrawNoOutline);
                 item.sx = static_cast<float>(style.ruby_w);
                 item.sy = static_cast<float>(style.ruby_h);
                 item.x = static_cast<float>(rx);
-                item.y = static_cast<float>(y + top - style.ruby_h);
-                item.opacity = static_cast<float>(opacity);
-                item.color = style.top;
-                item.color2 = style.bottom;
+                item.y = static_cast<float>(ry);
+                item.opacity = static_cast<float>(opacity * ra);
+                item.color = c_top;
+                item.color2 = c_bot;
                 item.color3 = style.outline_color;
-                item.outline = static_cast<float>(style.outline);
+                item.outline = legacy_shadow ? 0.0f : static_cast<float>(style.outline);
                 rx += (half_width(rc) ? style.ruby_w / 2 : style.ruby_w) + style.ruby_gap;
             }
         }

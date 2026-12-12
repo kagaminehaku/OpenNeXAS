@@ -34,9 +34,18 @@ struct TextStyle {
     bool kinsoku = false, hang_indent = false;
     // Parfait (0x427910 / 0x428130 / 0x4061a0): post-glyph wrap/kinsoku without stretch,
     // centring shift ((limit - last) + 0x10 + first)/2 - w, and 4-diagonal / (+2,+2) 75% shadow.
+    // Aozora (0x4301c0 / 0x42fd90 / 0x403580): kinsoku + stretch with …, hanging indent on 「/『,
+    // @n ignored after auto-wrap, atomic @r spans at y - ruby_h - 1, and 8-way / (+2,+2) 75% shadow.
     bool parfait_wrap = false;
+    bool aozora_wrap = false;
     bool parfait_shadow = false;
-    int parfait_deco = 1; // [0xe9aef0]: 0 shadow (+2,+2), 1 4-diagonal (±1,±1), 2 none
+    bool aozora_shadow = false;
+    int parfait_deco = 1; // [0xe9aef0] / [0xa8692c]: 0 shadow (+2,+2), 1 4-diag (Parfait) / 8-way (Aozora), 2 none
+};
+
+struct GlyphColor {
+    uint32_t top = 0xFFFFFFFFu;
+    uint32_t bottom = 0xFFFFFFFFu;
 };
 
 // A run of characters on one row with one box size; start indexes the text.
@@ -51,7 +60,8 @@ struct TextRun {
 // moves down by the box height plus the line spacing; a size change in mid-row moves the row by the
 // height difference so the characters share their bottom edge; a character that would pass
 // max_row_width starts a new row. Half-width characters take half a box.
-std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<CharSize>& sizes, const TextStyle& style);
+std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<CharSize>& sizes, const TextStyle& style,
+                                 const std::vector<RubySpan>* rubies = nullptr);
 
 int text_rows(const std::u32string& text, const std::vector<CharSize>& sizes, const TextStyle& style);
 double text_width(const std::u32string& text, const TextStyle& style);
@@ -59,7 +69,8 @@ double text_width(const std::u32string& text, const TextStyle& style);
 // Adds the first `visible` characters of the text at (x, y).
 void draw_text(DrawList& list, const std::u32string& text, const std::vector<CharSize>& sizes, const TextStyle& style,
                double x, double y, int visible = 1 << 30, double opacity = 1, int32_t flags = 0,
-               const std::vector<RubySpan>* rubies = nullptr, const std::vector<float>* glyph_alpha = nullptr);
+               const std::vector<RubySpan>* rubies = nullptr, const std::vector<float>* glyph_alpha = nullptr,
+               const std::vector<GlyphColor>* glyph_colors = nullptr);
 void draw_text(DrawList& list, const std::string& utf8, const TextStyle& style, double x, double y,
                double opacity = 1, int32_t flags = 0);
 

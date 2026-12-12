@@ -117,12 +117,35 @@ static void read_aozora_system_dat(GameProfile& p, const std::vector<uint8_t>& d
     l.system_bar_x = le32_at(d, 0x534, 505);
     l.mode_bar_x = le32_at(d, 0x538, 430);
     l.skip_bar_x = le32_at(d, 0x53c, 448);
-    // Font size group 2 (message text, +0x578 + 2*16 = +0x598) and group 8 (choices, +0x5f8).
+    // Font size groups at +0x578 (16 groups × 16 bytes: w, h, spacing, line_gap; Aozora 0x430560 / 0x4313e0).
+    for (int g = 0; g < 16; ++g)
+        for (int k = 0; k < 4; ++k)
+            l.aozora_size_groups[g][k] = le32_at(d, 0x578 + g * 16 + k * 4, 0);
+    // Group 2 (message text, +0x598), group 6 (ruby, +0x5d8), group 7 (name, +0x5e8), group 8 (choices, +0x5f8).
     l.font_width = le32_at(d, 0x598, 22);
     l.font_height = le32_at(d, 0x59c, 30);
     l.font_spacing = le32_at(d, 0x5a0, 0);
     l.line_gap = le32_at(d, 0x5a4, 14);
+    l.ruby_width = le32_at(d, 0x5d8, 10);
+    l.ruby_height = le32_at(d, 0x5dc, 10);
+    l.ruby_gap = le32_at(d, 0x5e0, 0);
+    l.name_font_width = le32_at(d, 0x5e8, l.font_width);
+    l.name_font_height = le32_at(d, 0x5ec, l.font_height);
+    l.name_font_spacing = le32_at(d, 0x5f0, l.font_spacing);
     l.choice_char_width = le32_at(d, 0x5f8, 22);
+    // CString 0x4301c0 enables kinsoku and hanging indent unconditionally for message/backlog types (1, 2, 0x10).
+    l.kinsoku = true;
+    l.hang_indent = true;
+    // CMessageLine (0x424490): System.dat +0x554..+0x55c main RGB, +0x560..+0x568 shadow RGB.
+    auto rgb_at = [&](size_t off, uint32_t fb) {
+        if (off + 12 > d.size()) return fb;
+        uint32_t r = static_cast<uint32_t>(std::clamp(le32_at(d, off, 0), 0, 255));
+        uint32_t g = static_cast<uint32_t>(std::clamp(le32_at(d, off + 4, 0), 0, 255));
+        uint32_t b = static_cast<uint32_t>(std::clamp(le32_at(d, off + 8, 0), 0, 255));
+        return 0xFF000000u | (r << 16) | (g << 8) | b;
+    };
+    l.underline_color = rgb_at(0x554, 0xFF58ACFAu);
+    l.underline_shadow = rgb_at(0x560, 0xFF285078u);
 
     p.result_sys_var = le32_at(d, 0x8cc, 34);
     for (int i = 0; i < 8; ++i) p.call_arg_sys_vars[i] = le32_at(d, 0x8d0 + i * 4, 35 + i);

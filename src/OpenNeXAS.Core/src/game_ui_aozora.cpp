@@ -209,6 +209,7 @@ TextStyle ao_style(const AoSystem& s, int type, uint32_t rgb, double max_width) 
 
 int ao_var(Game& g, int var);
 int g_decoration = 1; // [0xa8692c] (文字装飾, config rows 106-108): 0 shadow, 1 outline (its start), 2 none
+bool g_aozora_gradient = true; // [0xa86884] (グラデーション, CChar 0x4038d0: +0x40 top / -0x40 bottom)
 
 // Parfait's CString sizes (0x4267e0, +0x90 / +0x94 / +0xa0): 1 / 2 / 4 / 8 20 × 30 (8 between
 // rows), 0x10 12 × 18, 0x20 14 × 21, 0x40 20 × 30, 0x80 16 × 24, 0x100 14 × 21 (6), 0x200 14 × 21,
@@ -250,7 +251,19 @@ void ao_text(DrawList& list, const std::string& utf8, const TextStyle& st, doubl
             draw_text(list, u, {}, shadow, x + d[0], y + d[1] + Game::GlyphTop, 1 << 30, opacity * 0.75);
         }
     }
-    draw_text(list, u, {}, st, x, y + Game::GlyphTop, 1 << 30, opacity);
+    TextStyle body = st;
+    if (g_aozora_gradient && !g_parfait_text) {
+        auto shift = [](uint32_t c, int d) {
+            int r = std::clamp(static_cast<int>((c >> 16) & 0xff) + d, 0, 255);
+            int g = std::clamp(static_cast<int>((c >> 8) & 0xff) + d, 0, 255);
+            int b = std::clamp(static_cast<int>(c & 0xff) + d, 0, 255);
+            return 0xFF000000u | (static_cast<uint32_t>(r) << 16) | (static_cast<uint32_t>(g) << 8) | static_cast<uint32_t>(b);
+        };
+        body.top = shift(st.top, 0x40);
+        body.bottom = shift(st.top, -0x40);
+        body.gradient = true;
+    }
+    draw_text(list, u, {}, body, x, y + Game::GlyphTop, 1 << 30, opacity);
 }
 
 int cp932_bytes(const std::string& utf8) {
@@ -1267,6 +1280,7 @@ int ao_var(Game& g, int var) {
     case 0x904: return static_cast<int>(std::lround(st.system_volume * 64));
     case 0x850: return st.option(158) != 0;
     case 0x854: return st.option(159) != 0;
+    case 0x87c: return st.option(160) != 0; // CMain 0x41a070:1788 stop voice on click (row 122)
     case 0x930: return fn(Settings::RightClickRow);
     case 0x934: return fn(Settings::WheelRow);
     case 0x938: return fn(Settings::BButtonRow);
@@ -1274,7 +1288,7 @@ int ao_var(Game& g, int var) {
     case 0x940: return fn(Settings::CtrlRow);
     case 0x944: return fn(Settings::ShiftRow);
     case 0x908: return stored(0x40);
-    case 0x848: case 0x864: case 0x87c: case 0x898: case 0x89c: case 0x8a0: case 0x8a4: case 0x8a8: case 0x8ac:
+    case 0x848: case 0x864: case 0x898: case 0x89c: case 0x8a0: case 0x8a4: case 0x8a8: case 0x8ac:
     case 0x8b0: case 0x8b4: return stored(1);
     default: return stored(0);
     }
@@ -1312,6 +1326,7 @@ void set_ao_var(Game& g, int var, int v) {
     case 0x904: st.system_volume = v / 64.0f; break;
     case 0x850: st.options[158] = v; break;
     case 0x854: st.options[159] = v; break;
+    case 0x87c: st.options[160] = v ? 1 : 0; break;
     case 0x930: fn(Settings::RightClickRow); break;
     case 0x934: fn(Settings::WheelRow); break;
     case 0x938: fn(Settings::BButtonRow); break;
@@ -1325,7 +1340,9 @@ void set_ao_var(Game& g, int var, int v) {
 int pf_var(Game& g, int var);
 // The text decoration (0 shadow, 1 outline, 2 none): Aozora's [0xa8692c], Parfait's [0xe9aef0].
 int text_decoration(Game& g) {
-    return g.profile().generation == Generation::Parfait ? pf_var(g, 0xaef0) : ao_var(g, 0x92c);
+    bool is_pf = g.profile().generation == Generation::Parfait;
+    g_aozora_gradient = !is_pf && ao_var(g, 0x884) != 0;
+    return is_pf ? pf_var(g, 0xaef0) : ao_var(g, 0x92c);
 }
 
 class AozoraConfigScreen : public GameScreen {
@@ -2718,6 +2735,7 @@ public:
             if (on && !items_[i].glow.hovered) game_.play_system_se(0);
             items_[i].glow.hover(on);
         }
+        if (hit >= 0 && items_[hit].valid) selected_ = hit;
         event_panel_follow(hit);
         if (type == 0) {
             int row = mode_row >= 0 ? mode_row : sound_row;
@@ -2742,6 +2760,55 @@ public:
     void wheel(double dy) override {
         if (closing_ || viewer_ >= 0) return;
         scroll(dy > 0 ? -1 : 1); // 0x412bb0 / 0x412ec0: a row
+    }
+
+    // Keyboard / pad navigation (Aozora 0x40d630 / Parfait 0x40e2b0): arrows move selection across
+    // the 5x4 grid or 2x12 list (auto-scrolling), A/Enter opens/plays, B/Escape closes.
+    bool key(const std::string& name) override {
+        if (closing_) return false;
+        bool back = name == "Escape" || name == "Back" || name == "Backspace" || name == game_.settings().key(Settings::KeyB);
+        bool ok = name == "Return" || name == "Enter" || name == "Space" || name == game_.settings().key(Settings::KeyA);
+        if (viewer_ >= 0) {
+            if (back) { viewer_pointer(1, 1); return true; }
+            if (ok || name == "Right" || name == "Down") { viewer_pointer(1, 0); return true; }
+            if ((name == "Left" || name == "Up") && viewer_ > 0) {
+                --viewer_, viewer_fade_ = 0, pan_x_ = pan_y_ = 0;
+                game_.play_system_se(1);
+                return true;
+            }
+            return true;
+        }
+        if (back) {
+            game_.play_system_se(2);
+            close();
+            return true;
+        }
+        if (ok) {
+            if (selected_ >= 0 && selected_ < static_cast<int>(items_.size()) && items_[selected_].valid) click(items_[selected_]);
+            return true;
+        }
+        int c = cols(), r = rows(), total = count();
+        if (total <= 0) return false;
+        int cur = selected_ >= 0 ? page() * c + selected_ : page() * c;
+        int next = cur;
+        if (name == "Left") next = (cur % c > 0) ? cur - 1 : cur;
+        else if (name == "Right") next = (cur % c + 1 < c && cur + 1 < total) ? cur + 1 : cur;
+        else if (name == "Up") next = std::max(0, cur - c);
+        else if (name == "Down") next = std::min(total - 1, cur + c);
+        else if (name == "PageUp") next = std::max(0, cur - c * r);
+        else if (name == "PageDown") next = std::min(total - 1, cur + c * r);
+        else return false;
+        int target_row = next / c;
+        if (target_row < page()) scroll(target_row - page());
+        else if (target_row >= page() + r) scroll(target_row - (page() + r - 1));
+        int local = next - page() * c;
+        if (local >= 0 && local < static_cast<int>(items_.size()) && items_[local].valid) {
+            if (local != selected_) game_.play_system_se(0);
+            selected_ = local;
+            for (int i = 0; i < static_cast<int>(items_.size()); ++i) items_[i].glow.hover(i == selected_);
+            event_panel_follow(selected_);
+        }
+        return true;
     }
 
 private:
@@ -3168,6 +3235,7 @@ private:
     }
 
     double mx_ = 0, my_ = 0;
+    int selected_ = -1;
     int64_t frame_ = -1;
 };
 
@@ -3276,6 +3344,50 @@ int aozora_bar_speed_at(Game& g, double c, double px) {
     double sx = aozora_bar_x(g, 2) + b.x;
     int w = std::max(1, b.anim[2]); // 0x42e040: ((width / range) / 2 + x - the track's x) × range / width
     return std::clamp((w / 32 / 2 + static_cast<int>(px - sx)) * 32 / w, 0, 32);
+}
+
+// Aozora 0x061 / 0x062 (CMain_0041c9c0 -> CMain_0041a580 -> CEventInfo 0x40acf0):
+// Draws the same HelpChip.ani event panel used in Extras at (cx, cy).
+void aozora_draw_event_chip(Game& g, DrawList& list, int event_id, double cx, double cy) {
+    if (event_id < 0) return;
+    static const char* const kinds[7] = {"通常イベント", "重要イベント", "強制イベント", "条件付き強制イベント",
+                                          "キャラルートイベント", "エピローグ", "特別イベント"};
+    static const uint32_t colours[7] = {0xffffff, 0xff2020, 0x00ff00, 0x4040ff, 0xff6000, 0xff6000, 0xff6000};
+    const AoSystem& s = ao_system(g);
+    g_decoration = text_decoration(g);
+    Json info = g.engine().event_info(event_id);
+    std::string title = info["Name"].as_string();
+    int kind_id = info["Kind"].as_int(-1);
+    std::string kind = (kind_id >= 0 && kind_id < 7 ? kinds[kind_id] : "") + info["Type"].as_string();
+    uint32_t kind_rgb = kind_id >= 0 && kind_id < 7 ? colours[kind_id] : 0xffffff;
+    std::string text1 = info["Text"].as_string(), text2 = info["Text2"].as_string();
+    double w = 340, h = 60, h1 = 0, h2 = 0;
+    TextStyle st = ao_style(s, 0x400, 0xffffff, w);
+    auto th = [&](const std::string& t) {
+        double bottom = 0;
+        for (const auto& run : layout_text(utf8_to_utf32(t), {}, st)) bottom = std::max(bottom, run.y + run.h);
+        return bottom;
+    };
+    if (!text1.empty()) h1 = th(text1), h += h1 + 5;
+    if (!text2.empty()) h2 = th(text2), h += h2 + 5;
+    bool below = cy < 0x118;
+    double x0 = std::clamp(cx - 0xaa, 10.0, W - 10 - w);
+    double y0 = std::clamp(below ? cy + 20 : cy - 20 - h, 10.0, H - 10 - h);
+    info_chip(g, list, static_cast<int>(x0 + w / 2), static_cast<int>(y0 + h / 2), static_cast<int>(w), static_cast<int>(h), 0x100, 1.0);
+    auto line = [&](double ly) { g.fill(list, x0 + 8, y0 + ly, w - 16, 1, 0xFFFFFFFFu); };
+    ao_text(list, title, ao_style(s, 0x400, 0xffff00, w), x0, y0 + 7, 1.0);
+    line(0x1e);
+    ao_text(list, kind, ao_style(s, 0x400, kind_rgb, w), x0, y0 + 0x22, 1.0);
+    double y2 = 0x38;
+    if (!text1.empty()) {
+        line(0x3a);
+        ao_text(list, text1, ao_style(s, 0x400, 0x00ffff, w), x0, y0 + 0x3d, 1.0);
+        y2 = h1 + 0x3d;
+    }
+    if (!text2.empty()) {
+        line(y2 + 2);
+        ao_text(list, text2, ao_style(s, 0x400, 0xffffff, w), x0, y0 + y2 + 5, 1.0);
+    }
 }
 
 } // namespace nexas

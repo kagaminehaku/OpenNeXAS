@@ -1415,9 +1415,10 @@ The last open ids (2026-12-10):
   (20, 4000, …) in 凛奈09.bin).
 - 0x092 matches: its rows are stretched over -dx - a … W - dx + a as Majikoi 0x0f6.
 
-Not done: 0x061 / 0x062 (CHelpChip 0x481f9c, init 0x40acf0: an event panel composed of the
-event table's title, text and character names, only System.bin #0's 3 calls); 0x07b's turns
-(no script calls it).
+- 0x061 / 0x062 (`CHelpChip` / `CEventInfo` 0x481f9c, init 0x40acf0, `aozora_draw_event_chip`): draws the
+  event panel (title, kind, character names, summaries) at `(x, y)` until 0x062 clears it (`SceneState::help_chip_event`).
+
+Not done: 0x07b's turns (no script calls it).
 
 Found, not changed: Aozora 0x02d / 0x02e are a backlog flag (unused); 0x030 / 0x02f (like マジこい！'s
 0x044 / 0x045) rewrite the record but make a sprite only for an empty slot, so a script showing on a
@@ -1440,7 +1441,7 @@ tools/re/ghidra/DecompileAt.java decompiles the slots Ghidra's export missed):
 | Backlog | CBackLogManager 0x480de4 (init 0x402000, update 0x402260, close 0x401e60), CBackLog 0x480404 per line (init 0x401570, draw 0x401820) | `AozoraBacklogScreen` | done; see below |
 | Extras | CExtraMode 0x4820bc (init 0x40b930, update 0x40d630, page 0x40cf10), CExtraModeBar 0x4817ac, thumbnails 0x48098c / 0x480a4c / 0x480aac | `AozoraExtrasScreen` | done; see below |
 | Bars | CControlBar 0x48168c, CSystemBar 0x4816ec, CAutoModeBar 0x48174c, CSoundBar 0x48180c, CTabBar 0x4818cc, CTitleBar 0x4809ec | `aozora_draw_bar` + the screens' parts | done; see below |
-| Message / name window | CMessageWindow 0x481e1c (done: fade), CNameWindow 0x481e7c | shared draw_message_items | partly read |
+| Message / name window | CMessageWindow 0x481e1c, CNameWindow 0x481e7c, CMessageLine 0x424490, CModeIcon 0x424c30, CString 0x430560 | shared draw_message_items + Aozora dialect | done (`A1_text_message`, 2026-12-12) |
 
 The save bar and save / load list (`game_ui_aozora.cpp`, written from Aozora.exe 2026-12-11):
 - Button.dat in Aozora is 180-byte records (the exe keeps each after a 0x14-byte header, 200 apart
@@ -1563,12 +1564,28 @@ below it (items above y 0x118) or 20 above, kept 10 px inside; 60 high plus each
 the title at (0, 7) in 0xffff00, white lines at 30 and 58, the kind ([0x4965e8]: 通常 / 重要 / 強制 /
 条件付き強制 / キャラルート イベント, エピローグ, 特別イベント) with 「（name，name）」 at (0, 34) in its
 colour ([0x480928]), the summaries at 61 (0x00ffff) and below (white), all type 0x400; fading like
-CSaveInfo. Not done: the pad navigation.
+CSaveInfo. Keyboard/pad navigation (`AozoraExtrasScreen::key`): arrows move selection / flip pages,
+Enter opens/plays, Escape closes.
 
 The bars in play: CControlBar (ControlBar.png at +0x530, rows 1-11, row 1 the pin), CSystemBar
 and CAutoModeBar (AutoModeBar.png at +0x538, rows 28 pin / 29 auto off / 30 the speed slider,
 0-32 over 175 px) all at y H - bw × c, c over 6 frames (5 px a frame); the control bar shows for
 the pointer in the strip x ≥ its x, y ≥ H - bw (0x409b50); the auto bar only in auto mode.
+
+Aozora text, message window & input (`A1_text_message`, 2026-12-12, `Aozora.exe` `0x430560`/`0x4301c0`/`0x403580`/`0x4108d0`):
+- `@` codes (`MessageText::Dialect::Aozora`): `@tNNNN` voice-synced hold (`NNNN * 10` ms, or click wait if unvoiced),
+  `@p` click-wait, `@h<SUFFIX>` deferred per segment in `Game::apply_face_changes` (12-frame / 200 ms crossfade `0x42f5d0`),
+  `@oNNN` voice volume %, `@s00HH` 1-based from System.dat `+0x578` groups 0..5 (`18×24..32×48`),
+  `@iNN` per-glyph character colour (including across `@k` + `0x0a5` `append_message`), `@fNN` `(units)*3/5 + (tens)*10` + default 6-frame glyph fade (`0x4313e0`),
+  `@g<char>` gaiji glyph, `@r` ruby using System.dat group 6 (`10×10`, gap `0`, atomic wrap, `y - ruby_h - 1`), unknown `@x` dropped.
+- Layout & decoration: kinsoku (with `…`, `0x42f9e0`) + hanging indent (`「`/`『`, `0x4301c0`) unconditionally on,
+  `@n` ignored immediately after auto-wrap, windowless text centred (`0x42fd90`), `[0xa8692c]` 8-way 1 px outline / `(+2,+2)` shadow at 75% alpha on messages, names, and ruby (`0x403580`),
+  `[0xa86884]` `+0x40/-0x40` gradient on `ao_text` UI text, `CMessageLine` two-line underline (`+0x554`/`+0x560`),
+  `MessageIcon.ani` anim 3 read mark & anim 2 `@p`/unvoiced-`@t` pulse, `CFace` 1 px black border (`0x40eca0`),
+  `CNameWindow` group 7 font hidden whenever `window_plain != 0`.
+- Auto-wait & input: auto-wait counts from last glyph (`0x41a070`), typing waits for stand fades/slides (`0x403f90`),
+  right-click hides window (or exits auto mode, `0x410f90:736`), middle-click/C/Ctrl/Shift skip hold-only (`0x4108d0`),
+  no F2 toggle-skip or 61-frame left-click hold, `[0xa8687c]` wired to stop-voice-on-click (`options[160]`).
 
 Parfait's screens (`game_ui_aozora.cpp`, read from `Parfait.exe` 2026-12-12):
 - Save bar, save/load list (`CSaveBar` 0x403770/0x403af0, `CSaveMenu` 0x41e320/0x422540/0x422870, `CSaveInfo` 0x4219b2-0x421f8b):
