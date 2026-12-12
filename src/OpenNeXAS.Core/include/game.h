@@ -267,7 +267,7 @@ public:
     // The bars' counters in frames (0x481d87 / 0x4840b7 / 0x481857: mode 0, max(1, (32 - [0x632ac8])
     // × 8 / 16) = 8 frames), moved once a frame toward open (state 2) or closed (state 5).
     // Aozora's bars move 5 px a frame over their 30 (CControlBar 0x409b50, CAutoModeBar 0x401110).
-    int BarFrames() const { return profile().generation == Generation::Aozora ? 6 : menu_frames(8, 16); }
+    int BarFrames() const { return profile().generation != Generation::Majikoi ? 6 : menu_frames(8, 16); } // Parfait 0x403634: 5 px/frame over 30 px
     int aozora_mode_hover_ = -1; // the auto bar's row under the pointer (28-30)
     int control_slide_ = 0, system_slide_ = 0, mode_slide_ = 0;
     int64_t bar_frame_ = -1;

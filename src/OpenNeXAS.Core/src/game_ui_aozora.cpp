@@ -69,13 +69,19 @@ const AoSystem& ao_system(Game& g) {
     if (g.profile().generation == Generation::Parfait) {
         s.parfait = true;
         s.bw = 30;               // 0x1e in CSaveBar / CSaveMenu (0x403af0, 0x422540)
+        s.control_bar_x = 0xd8;  // CControlBar (0x4033c0)
         s.system_bar_x = 0x208;  // CSystemBar (0x403e30)
+        s.auto_bar_x = 0x1c8;    // CAutoModeBar (0x402e90)
         s.sound_bar_x = 0x208;   // CSoundBar (0x403c20)
         s.buttons.resize(50);
         auto set = [&](int row, int x, int y, const char* ani, int step) {
             AoButton& b = s.buttons[row];
             b.x = x, b.y = y, b.ani = ani, b.anim[0] = 0, b.step = step, b.glow_only = true;
         };
+        // CControlBar rows 1-10 (0x4033c0, table 0x46bdf0): ControlBarButton.ani frames 0 / 1 / 2.
+        static const int ctrl_x[10] = {0, 32, 72, 112, 152, 192, 232, 312, 392, 472};
+        static const int ctrl_f[10] = {0, 1, 1, 1, 1, 1, 2, 2, 2, 2};
+        for (int k = 0; k < 10; ++k) set(1 + k, ctrl_x[k], 0, "ControlBarButton.ani", ctrl_f[k]);
         // The save bar's rows 0xb / 0x16 / 0x17 (0x403770): SaveBarButton.ani frames 0-2.
         set(12, 0, 1, "SaveBarButton.ani", 0);
         set(23, 0, 0x219, "SaveBarButton.ani", 1);
@@ -83,6 +89,12 @@ const AoSystem& ao_system(Game& g) {
         // CSystemBar rows 0x18-0x1a, CTabBar rows 0x96-0x99 (config) / 0x9a-0x9e (save):
         // ControlBarButton.ani frame 2 (80 wide) at the table's x.
         for (int k = 0; k < 3; ++k) set(25 + k, 8 + 80 * k, 0, "ControlBarButton.ani", 2);
+        // CAutoModeBar (0x402e90): pin 0x1d (rel x 0, frame 0), off 0x1b (rel x 32, frame 1),
+        // speed slider 0x1c at (0x23a - 0x1c8 = 114, 0x267 - 600 = 15), width 0x9c (156), range 0x20.
+        set(28, 0, 0, "ControlBarButton.ani", 0);
+        set(29, 32, 0, "ControlBarButton.ani", 1);
+        s.buttons[30].x = 0x23a - 0x1c8, s.buttons[30].y = 0x267 - 600;
+        s.buttons[30].ani = "Slider.ani", s.buttons[30].anim[0] = 0, s.buttons[30].anim[2] = 0x9c;
         for (int k = 0; k < 4; ++k) set(31 + k, 80 * k, 0, "ControlBarButton.ani", 2);
         for (int k = 0; k < 5; ++k) set(35 + k, 80 * k, 0, "ControlBarButton.ani", 2);
         // CSoundBar rows 0xa3-0xa7 (0x403c20, table 0x472330): ControlBarButton.ani frames 1,1,1,1,2.
@@ -1845,8 +1857,13 @@ int pf_var(Game& g, int var) {
     case 0xaed0: return stored(0x40);
     case 0xaed4: return std::clamp(st.text_speed, 0, 32);
     case 0xaed8: return std::clamp(st.auto_speed, 0, 32);
-    case 0xa6b8: case 0xa684: case 0xa6a4: case 0xa6d4: case 0xa6d8: case 0xa6dc: case 0xa6e0: case 0xa6e4:
-    case 0xa6e8: return stored(1);
+    case 0xa6d4: return st.option(96) == 0;  // CheckWindow (0x406b8e): save confirm in list
+    case 0xa6d8: return st.option(98) == 0;  // load confirm in list
+    case 0xa6dc: return st.option(100) == 0; // save confirm from bar
+    case 0xa6e0: return st.option(102) == 0; // load confirm from bar
+    case 0xa6e4: return st.option(114) == 0; // title confirm
+    case 0xa6e8: return st.option(116) == 0; // quit confirm
+    case 0xa6b8: case 0xa684: case 0xa6a4: return stored(1);
     default: return stored(0);
     }
 }
@@ -1884,6 +1901,12 @@ void set_pf_var(Game& g, int var, int v) {
     case 0xaec4: st.se_volume = v / 64.0f; break;
     case 0xaec8: st.voice_volume = v / 64.0f; break;
     case 0xaecc: st.system_volume = v / 64.0f; break;
+    case 0xa6d4: st.options[96] = v ? 0 : 1; break;
+    case 0xa6d8: st.options[98] = v ? 0 : 1; break;
+    case 0xa6dc: st.options[100] = v ? 0 : 1; break;
+    case 0xa6e0: st.options[102] = v ? 0 : 1; break;
+    case 0xa6e4: st.options[114] = v ? 0 : 1; break;
+    case 0xa6e8: st.options[116] = v ? 0 : 1; break;
     case 0xaed4: st.text_speed = v; break;
     case 0xaed8: st.auto_speed = v; break;
     default: st.options[0x40000 + var] = v; break;
@@ -3181,21 +3204,45 @@ double aozora_bar_x(Game& g, int kind) {
 
 std::string aozora_button_help(Game& g, int row) { return ao_system(g).row(row).help; }
 
-void aozora_bar_step(std::initializer_list<int> hovered) {
-    for (int kind = 0; kind < 3; ++kind)
-        for (int r = kBarFirst[kind]; r <= (kind == 2 ? 30 : kBarLast[kind]); ++r) {
+void aozora_bar_step(Game& g, std::initializer_list<int> hovered) {
+    const AoSystem& s = ao_system(g);
+    for (int kind = 0; kind < 3; ++kind) {
+        int last = (kind == 0 && s.parfait) ? 10 : (kind == 2 ? 30 : kBarLast[kind]);
+        for (int r = kBarFirst[kind]; r <= last; ++r) {
             AoGlow& gl = g_bar_glows[r];
             if (r == 30) gl.top = 0x80;
+            else if (s.parfait) gl.parfait();
             gl.hover(std::find(hovered.begin(), hovered.end(), r) != hovered.end());
             gl.step();
         }
+    }
 }
 
 void aozora_draw_bar(Game& g, DrawList& list, int kind, double c, bool pinned, int speed) {
     const AoSystem& s = ao_system(g);
     double x = aozora_bar_x(g, kind), y = H - s.bw * c;
     int a = static_cast<int>(256 * c);
-    g.draw_asset(list, kBarImages[kind], "", x, y, std::clamp(c, 0.0, 1.0));
+    double op = std::clamp(c, 0.0, 1.0);
+    if (s.parfait) {
+        // Parfait CControlBar (0x4033c0), CSystemBar (0x403e30), CAutoModeBar (0x402e90):
+        // .bmp + -msk.fil, LockButton.ani anim 0 frame pinned?1:0 stamped at (0,0) on control/auto bars,
+        // CButton hover glow added (0x100), and Slider.ani frame 0 + glow on the auto speed track.
+        static const char* const pf_bmp[3] = {"ControlBar.bmp", "SystemBar.bmp", "AutoModeBar.bmp"};
+        static const char* const pf_msk[3] = {"ControlBar-msk.fil", "SystemBar-msk.fil", "AutoModeBar-msk.fil"};
+        g.draw_asset(list, pf_bmp[kind], pf_msk[kind], x, y, op);
+        if (kind == 0 || kind == 2) draw_ani(g, list, "LockButton.ani", 0, pinned ? 1 : 0, x, y, op);
+        int last = kind == 0 ? 10 : kBarLast[kind];
+        for (int r = kBarFirst[kind]; r <= last; ++r) ao_button(g, list, s, r, x, y, a, true, g_bar_glows[r]);
+        if (kind == 2) { // CSlider 0x424f40 (id 0x1c): Slider.ani 0 at x + 156*speed/32, then added at glow
+            const AoButton& b = s.row(30);
+            double kx = x + b.x + b.anim[2] * std::clamp(speed, 0, 32) / 32, ky = y + b.y;
+            draw_ani(g, list, b.ani, 0, 0, kx, ky, op);
+            if (a >= 256 && g_bar_glows[30].value() > 0)
+                draw_ani(g, list, b.ani, 0, 0, kx, ky, g_bar_glows[30].value() / 256.0, 0x100);
+        }
+        return;
+    }
+    g.draw_asset(list, kBarImages[kind], "", x, y, op);
     for (int r = kBarFirst[kind]; r <= kBarLast[kind]; ++r) {
         bool selected = (kind == 0 && r == 1) || (kind == 2 && r == 28) ? pinned : true;
         ao_button(g, list, s, r, x, y, a, selected, g_bar_glows[r]);
@@ -3211,7 +3258,8 @@ void aozora_draw_bar(Game& g, DrawList& list, int kind, double c, bool pinned, i
 int aozora_bar_row_at(Game& g, int kind, double c, double px, double py) {
     const AoSystem& s = ao_system(g);
     double x = aozora_bar_x(g, kind), y = H - s.bw * c;
-    for (int r = kBarFirst[kind]; r <= kBarLast[kind]; ++r)
+    int last = (kind == 0 && s.parfait) ? 10 : kBarLast[kind];
+    for (int r = kBarFirst[kind]; r <= last; ++r)
         if (ao_button_hit(g, s, r, x, y, px, py)) return r;
     if (kind == 2) { // 0x42db30: 6 px either side of the track, 12 above and below its line
         const AoButton& b = s.row(30);

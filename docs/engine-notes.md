@@ -1589,7 +1589,11 @@ Parfait's screens (`game_ui_aozora.cpp`, read from `Parfait.exe` 2026-12-12):
   `TitleBar.ani` 0 frames 3/4/5; `SoundBar.bmp` + `-msk.fil` at x 0x208 with 5 buttons (`0x472330`, `ControlBarButton.ani` frames 1,1,1,1,2);
   CG/Replay 5×4 grid at `(12 + 152*(i%5), 64 + 116*(i/5))` with 1px white + 2px black outlines, 50% unseen `ExtraModeCGThumbnail.bmp`, cyan `0x00ffff` additive hover;
   Music 2×12 grid at `(20 + 380*(i%2), 60 + 40*(i/2))` with `ExtraModeBGMThumbnail.bmp` + `-msk.fil` (white tint blit 0x20 on hover) and `ExtraModeBGMName.ani` frame `entry` shadow 0x200 + add 0x100.
-- Still open for Parfait screens: in-play control/auto bars, and `CheckWindow` confirmations.
+- In-play bars & confirmations (`game_ui_aozora.cpp`, `game.cpp`, `game_ui.cpp`):
+  `CControlBar` (0x4033c0/0x4035b5: x 0xd8, strip 570..600, 5 px/frame = 6 frames, `ControlBar.bmp` + `-msk.fil`, `LockButton.ani` 0 at (0,0), 10 buttons `0x46bdf0`),
+  `CAutoModeBar` (0x402e90/0x403150: x 0x1c8, auto mode only, `AutoModeBar.bmp` + `-msk.fil`, `LockButton.ani` 0, pin/off + speed slider 0x1c at rel (114, 15) width 156 `Slider.ani`),
+  `CheckWindow` (0x406b60..0x40730d: `CheckWindow1..4.bmp` for save/load/title/quit linked to `[0xe9a6d4..e8]`, centered at (400,300) anchor (w/2-5, h/2-5),
+  6-frame decelerating fade 1.25→1.0 / 1.0→0.875, `CheckButton.ani` at (+0x36,+0x5e), `YesNoButton.ani` 0/1/2 at (0x12d,0x12a)/(0x195,0x12a)/(0x11f,0x147) with additive `0x100` glow).
 
 ## Cross-Generation Decompile Audit (2026-12-05: Parfait 2005 / Aozora 2006 / Majikoi 2009)
 

@@ -17,7 +17,7 @@ namespace nexas {
 // game_ui_aozora.cpp: Aozora's bars in play.
 double aozora_bar_x(Game& g, int kind);
 std::string aozora_button_help(Game& g, int row);
-void aozora_bar_step(std::initializer_list<int> hovered);
+void aozora_bar_step(Game& g, std::initializer_list<int> hovered);
 void aozora_draw_bar(Game& g, DrawList& list, int kind, double c, bool pinned, int speed);
 int aozora_bar_row_at(Game& g, int kind, double c, double px, double py);
 int aozora_bar_speed_at(Game& g, double c, double px);
@@ -2796,8 +2796,8 @@ void Game::step(int dt_ms) {
         if (mouse_used_ && ++mouse_idle_ >= 0x80) mouse_used_ = false;
         step_mode_bar_state();
         mode_slide_ = std::clamp(mode_slide_ + (mode_bar_shown_ ? 1 : -1), 0, BarFrames());
-        if (profile().generation == Generation::Aozora)
-            aozora_bar_step({bar_hover_ >= 0 ? bar_hover_ + 1 : -1, system_hover_ >= 0 ? 25 + system_hover_ : -1, aozora_mode_hover_});
+        if (profile().generation != Generation::Majikoi)
+            aozora_bar_step(*this, {bar_hover_ >= 0 ? bar_hover_ + 1 : -1, system_hover_ >= 0 ? 25 + system_hover_ : -1, aozora_mode_hover_});
         // The save bar opens while the pointer is in the screen's right column 42 (30) px and
         // closes otherwise unless pinned; it is closed while a system screen is open (0x482760).
         bool save_bar = save_bar_allowed() && (save_bar_pinned_ || pointer_x_ >= ScreenWidth - profile().number(42, 30));
@@ -3500,7 +3500,7 @@ static const char* bar_short_label(Game::BarAction action) {
 
 void Game::draw_bar(DrawList& list, double x, int background, const std::vector<BarButton>& buttons, int hover,
                     double c) {
-    if (profile().generation == Generation::Aozora && (background == 52 || background == 54)) {
+    if (profile().generation != Generation::Majikoi && (background == 52 || background == 54)) {
         aozora_draw_bar(*this, list, background == 52 ? 0 : 1, c, bar_pinned_, 0);
         return;
     }
@@ -3593,12 +3593,9 @@ void Game::draw_bar(DrawList& list, double x, int background, const std::vector<
 
 // Shows the control bar while the pointer is over the message window (or when pinned).
 void Game::update_control_bar(double x, double y) {
-    // マジこい！ (CControlBar 0x481f40): the pointer in the strip x >= the bar's x (column 187),
-    // 600 - the bar's height <= y < 600. (The older generations keep the message box's corner.)
-    // Aozora's (0x409b50) is the same strip at System.dat +0x530.
-    bool over = profile().generation != Generation::Parfait
-                    ? x >= control_bar_x() && y >= ScreenHeight - bar_height() && y < ScreenHeight
-                    : x >= 19 && y >= 426;
+    // マジこい！ (CControlBar 0x481f40), Aozora (0x409b50) and Parfait (0x4035b5):
+    // pointer in the strip x >= bar x, 600 - bar height <= y < 600.
+    bool over = x >= control_bar_x() && y >= ScreenHeight - bar_height() && y < ScreenHeight;
     bool show = engine_.scene().window_visible && !window_hidden_ && !auto_ && !skip_ && !system_bar_ &&
                 (over || bar_pinned_) && in_story();
     const auto& btns = active_control_buttons();
@@ -3772,7 +3769,7 @@ void Game::frame_size(int frame, double& width, double& height) {
 Game::ModeBar Game::mode_bar() {
     const GameProfile::Layout& l = layout();
     ModeBar b;
-    if (profile().generation == Generation::Aozora) { // CAutoModeBar: AutoModeBar.png, rows 28-30
+    if (profile().generation != Generation::Majikoi) { // CAutoModeBar: Aozora (0x4012d0) / Parfait (0x402e90)
         b.frame = -1;
         b.height = bar_height();
         b.x = aozora_bar_x(*this, 2);
@@ -3809,12 +3806,12 @@ void Game::step_mode_bar_state() {
     }
     if (pinned) mode_bar_shown_ = true;
     if (!(auto_ || skip_)) mode_bar_shown_ = false;
-    if (profile().generation == Generation::Aozora && (!auto_ || skip_)) mode_bar_shown_ = false; // only in auto (0x10000)
+    if (profile().generation != Generation::Majikoi && (!auto_ || skip_)) mode_bar_shown_ = false; // only in auto (0x10000: Aozora 0x401110, Parfait 0x403207)
 }
 
 bool Game::handle_mode_bar_click(double px, double py) {
     if (!(auto_ || skip_) || mode_slide_ <= 0) return false; // hidden: its buttons are below the screen
-    if (profile().generation == Generation::Aozora) {
+    if (profile().generation != Generation::Majikoi) {
         double c = static_cast<double>(mode_slide_) / BarFrames();
         if (px < aozora_bar_x(*this, 2) || py < ScreenHeight - bar_height() * c) return false;
         int row = aozora_bar_row_at(*this, 2, c, px, py);
@@ -4027,11 +4024,11 @@ void Game::pointer(int type, double x, double y, int button) {
         if (waiting_ == WaitKind::Button) hover_button(engine_.hit_button(x, y));
         else if (waiting_ == WaitKind::Choice) hover_choice(x, y);
         update_control_bar(x, y);
-        if (profile().generation == Generation::Aozora) {
+        if (profile().generation != Generation::Majikoi) {
             int row = auto_ && mode_slide_ > 0 ? aozora_bar_row_at(*this, 2, static_cast<double>(mode_slide_) / BarFrames(), x, y) : -1;
             if (row >= 0 && row != aozora_mode_hover_) play_system_se(0);
             aozora_mode_hover_ = row;
-            if (row >= 0) show_help(aozora_button_help(*this, row), x, y);
+            if (row >= 0 && profile().generation == Generation::Aozora) show_help(aozora_button_help(*this, row), x, y);
         }
         if ((auto_ || skip_) && profile().generation == Generation::Majikoi) {
             ModeBar b = mode_bar();
@@ -5205,9 +5202,9 @@ void Game::draw_message_items(DrawList& list) {
         skip_ = was_skip;
         double c = static_cast<double>(mode_slide_) / BarFrames();
         b.y += b.height * (1 - c);
-        if (profile().generation == Generation::Aozora) aozora_draw_bar(*this, list, 2, c, mode_bar_pinned_[0], settings_.auto_speed);
+        if (profile().generation != Generation::Majikoi) aozora_draw_bar(*this, list, 2, c, mode_bar_pinned_[0], settings_.auto_speed);
     }
-    if (mode_slide_ > 0 && profile().generation != Generation::Aozora) {
+    if (mode_slide_ > 0 && profile().generation == Generation::Majikoi) {
         bool was_skip = skip_;
         skip_ = mode_bar_skip_;
         ModeBar b = mode_bar();
@@ -5349,7 +5346,8 @@ int Game::resolve_legacy_interface(int anim, int64_t ticks) {
     for (int t = 0; t < 9; ++t) {
         if (anim == p.number(154 + t, 9 + t)) {
             if (profile().generation == Generation::Parfait) {
-                int idx = (t == 0) ? 1 : (t == 1) ? 2 : (t <= 3) ? 3 : 4;
+                // Parfait CheckWindow (0x406b75..0x406c58): 0=save (1), 1=load (2), 7=title (3), 8=quit (4).
+                int idx = (t == 0) ? 1 : (t == 1) ? 2 : (t == 7) ? 3 : 4;
                 char bmp[32], msk[32];
                 snprintf(bmp, sizeof(bmp), "CheckWindow%d.bmp", idx);
                 snprintf(msk, sizeof(msk), "CheckWindow%d-msk.fil", idx);

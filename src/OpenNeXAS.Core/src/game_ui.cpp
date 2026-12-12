@@ -3362,6 +3362,26 @@ public:
 
     // The 1/60 s frame (0x45a090): fading in (state 3), shown (2), fading out (6) and then gone.
     void step() {
+        if (game_.profile().generation == Generation::Parfait) {
+            // Parfait CheckWindow (0x406f00): 6-frame decelerating counter (steps 6..1 -> 21 = 0x15)
+            // opening (state 3) and closing (state 6); CButton glow 0x405b00 (+0x20 to 0x80, pulse 0<->0x60 by 2).
+            if (state_ == 3 || state_ == 6) {
+                if (pf_step_ > 0) pf_c_ += pf_step_--;
+                if (pf_step_ == 0) state_ = state_ == 3 ? 2 : 0;
+            }
+            for (int k = 0; k < 3; ++k) {
+                bool h = state_ == 2 && hovered_ == k;
+                if (h != pf_hov_[k]) pf_pulse_[k] = 0, pf_dir_[k] = 2, pf_hov_[k] = h;
+                if (h) {
+                    if (pf_on_[k] >= 0x80) {
+                        pf_pulse_[k] += pf_dir_[k];
+                        if (pf_pulse_[k] == 0 || pf_pulse_[k] == 0x60) pf_dir_[k] = -pf_dir_[k];
+                    } else pf_on_[k] += 0x20;
+                } else if (pf_on_[k] >= 1) pf_on_[k] -= 0x20;
+            }
+            alpha_ = state_ == 2 ? 256 : state_ == 3 ? (pf_c_ << 8) / 21 : state_ == 6 ? 256 - (pf_c_ << 8) / 21 : 0;
+            return;
+        }
         if (state_ == 2) {
             for (auto& b : buttons_) b.step();
         } else if (state_ == 3 || state_ == 6) {
@@ -3384,12 +3404,36 @@ public:
         const GameProfile& p = game_.profile();
         double a = std::min(alpha_, 256) / 256.0;
         if (p.generation == Generation::Parfait) {
-            double x = 252.0, y = 228.0; // 296x144 centered in 800x600
-            if (alpha_ > 0) game_.draw_frame(list, game_.interface_frame(p.number(154 + type_, 9 + type_)), x, y, a);
-            if (hovered_ == 0) game_.draw_spm(list, "YesNoButton.ani", 0, x + 45, y + 65, a, 0x2000, 0x404040u);
-            if (hovered_ == 1) game_.draw_spm(list, "YesNoButton.ani", 1, x + 150, y + 65, a, 0x2000, 0x404040u);
-            if (!asks()) game_.draw_spm(list, "CheckButton.ani", 1, x + 55, y + 95, a);
-            else if (hovered_ == 2) game_.draw_spm(list, "CheckButton.ani", 0, x + 55, y + 95, a, 0x2000, 0x404040u);
+            // Parfait CheckWindow (0x406cd4..0x40730d): CheckWindow1..4.bmp (296x144) anchored at
+            // (w/2 - 5, h/2 - 5) = (143, 67) around (400, 300), scale 1.25->1.0 opening / 1.0->0.875 closing.
+            // CheckButton.ani frame !asks()?1:0 stamped at (+0x36, +0x5e); YesNoButton.ani frames 0/1/2
+            // at (0x12d, 0x12a) / (0x195, 0x12a) / (0x11f, 0x147) added (blit 0x100) at CButton glow.
+            if (alpha_ <= 0) return;
+            double scale = state_ == 2 ? 1.0 : state_ == 3 ? (0x140 - (pf_c_ << 6) / 21) / 256.0 : (0x100 - (pf_c_ << 5) / 21) / 256.0;
+            int idx = (type_ == 0) ? 1 : (type_ == 1) ? 2 : (type_ == 7) ? 3 : 4;
+            char bmp[32], msk[32];
+            snprintf(bmp, sizeof(bmp), "CheckWindow%d.bmp", idx);
+            snprintf(msk, sizeof(msk), "CheckWindow%d-msk.fil", idx);
+            int w = 296, h = 144;
+            AssetRef ref = game_.engine().find(bmp, {"System"});
+            if (ref.valid()) game_.engine().size_of(ref, w, h);
+            double ax = w / 2 - 5, ay = h / 2 - 5;
+            double x = 400.0 - ax * scale, y = 300.0 - ay * scale;
+            DrawItem& it = list.add(DrawKind::Sprite);
+            it.texture = game_.texture({ref.archive, ref.file, false, {}, "", msk});
+            it.sx = 0, it.sy = 0, it.sw = static_cast<float>(w), it.sh = static_cast<float>(h);
+            it.x = static_cast<float>(x), it.y = static_cast<float>(y);
+            it.w = static_cast<float>(w * scale), it.h = static_cast<float>(h * scale);
+            it.opacity = static_cast<float>(a);
+            game_.draw_spm(list, "CheckButton.ani", !asks() ? 1 : 0, x + 0x36 * scale, y + 0x5e * scale, a);
+            if (state_ == 2) {
+                static const double bx[3] = {0x12d, 0x195, 0x11f};
+                static const double by[3] = {0x12a, 0x12a, 0x147};
+                for (int k = 0; k < 3; ++k) {
+                    int gl = pf_on_[k] - pf_pulse_[k];
+                    if (gl > 0) game_.draw_spm(list, "YesNoButton.ani", k, bx[k], by[k], gl / 256.0, 0x100);
+                }
+            }
             return;
         }
         if (p.generation == Generation::Aozora) {
@@ -3460,11 +3504,10 @@ private:
     }
     int button_at(double px, double py) {
         const GameProfile& p = game_.profile();
-        if (p.generation == Generation::Parfait) {
-            double x = 252.0, y = 228.0;
-            if (px >= x + 45 && px < x + 141 && py >= y + 65 && py < y + 87) return 0;
-            if (px >= x + 150 && px < x + 245 && py >= y + 65 && py < y + 87) return 1;
-            if (px >= x + 50 && px < x + 245 && py >= y + 92 && py < y + 118) return 2;
+        if (p.generation == Generation::Parfait) { // 0x406d3d..0x406e19: YesNoButton.ani frames 0 (96x22), 1 (95x22), 2 (228x20)
+            if (px >= 0x12d && px < 0x12d + 96 && py >= 0x12a && py < 0x12a + 22) return 0;
+            if (px >= 0x195 && px < 0x195 + 95 && py >= 0x12a && py < 0x12a + 22) return 1;
+            if (px >= 0x11f && px < 0x11f + 228 && py >= 0x147 && py < 0x147 + 20) return 2;
             return -1;
         }
         if (p.generation == Generation::Aozora) {
@@ -3487,6 +3530,7 @@ private:
         answer_ = yes;
         state_ = 6;
         fade_.start();
+        pf_c_ = 0, pf_step_ = 6;
         if (hovered_ >= 0) buttons_[hovered_].hovered = false;
         hovered_ = -1;
     }
@@ -3498,6 +3542,9 @@ private:
     ExeButton buttons_[3];
     Mode2Counter fade_;
     int state_ = 3, alpha_ = 0, hovered_ = -1;
+    int pf_c_ = 0, pf_step_ = 6;
+    int pf_on_[3] = {}, pf_pulse_[3] = {}, pf_dir_[3] = {2, 2, 2};
+    bool pf_hov_[3] = {};
     bool answer_ = false;
 };
 
