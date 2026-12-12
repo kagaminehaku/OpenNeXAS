@@ -13,7 +13,13 @@ param(
     # A release's version (0.2.0): stamped into the players (AppVersion, so they look for newer
     # releases) and their packages written to build\release as the updater expects them:
     # OpenNeXAS-<version>-windows-x64.zip, -linux-x64.tar.gz (a folder OpenNeXAS/), -android.apk.
-    [string]$Version = ""
+    [string]$Version = "",
+    # Optional overrides for CI or custom tool locations (auto-detected when omitted).
+    [string]$VsDir = "",
+    [string]$CMake = "",
+    [string]$Generator = "",
+    [string]$VcpkgToolchain = "",
+    [string]$Ndk = ""
 )
 
 # Native tools write warnings to stderr; in Windows PowerShell 5.1 "Stop" would
@@ -25,9 +31,30 @@ if ($Version) { $VersionArgs = @("-p:Version=$Version") }
 $ReleaseOut = "$Root\build\release"
 if ($Version) { New-Item -ItemType Directory -Force $ReleaseOut | Out-Null }
 
-# --- Paths ---
-$VsDir = "C:\Program Files\Microsoft Visual Studio\18\Community"
-$CMake = "$VsDir\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+# --- Paths (auto-detected, overridable for CI) ---
+if (-not $VsDir) {
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (Test-Path $vswhere) {
+        $VsDir = (& $vswhere -latest -products * -property installationPath 2>$null | Select-Object -First 1)
+    }
+    if (-not $VsDir -and (Test-Path "C:\Program Files\Microsoft Visual Studio\18\Community")) {
+        $VsDir = "C:\Program Files\Microsoft Visual Studio\18\Community"
+    }
+}
+if (-not $CMake) {
+    $vsCMake = if ($VsDir) { "$VsDir\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" } else { "" }
+    if ($vsCMake -and (Test-Path $vsCMake)) { $CMake = $vsCMake }
+    elseif (Get-Command cmake -ErrorAction SilentlyContinue) { $CMake = (Get-Command cmake).Source }
+    else { throw "cmake not found; pass -CMake or install Visual Studio CMake tools" }
+}
+if (-not $VcpkgToolchain) {
+    foreach ($root in @($env:VCPKG_ROOT, $env:VCPKG_INSTALLATION_ROOT, "C:\vcpkg")) {
+        if ($root -and (Test-Path "$root\scripts\buildsystems\vcpkg.cmake")) {
+            $VcpkgToolchain = "$root\scripts\buildsystems\vcpkg.cmake"
+            break
+        }
+    }
+}
 $CppSrc = "$Root\src\OpenNeXAS.Core"
 $CppBuild = "$Root\build\cpp-$Configuration"
 $DotnetOut = "$Root\build\dotnet-$Configuration"
@@ -39,8 +66,13 @@ if (-not (Test-Path $CppBuild)) {
     New-Item -ItemType Directory -Force $CppBuild | Out-Null
 }
 
-$VcpkgToolchain = "C:\vcpkg\scripts\buildsystems\vcpkg.cmake"
-& $CMake -S $CppSrc -B $CppBuild -G "Visual Studio 18 2026" -A x64 "-DCMAKE_TOOLCHAIN_FILE=$VcpkgToolchain" "-DVCPKG_TARGET_TRIPLET=x64-windows"
+$cmakeArgs = @("-S", $CppSrc, "-B", $CppBuild)
+if ($Generator) { $cmakeArgs += @("-G", $Generator, "-A", "x64") }
+elseif (-not (Test-Path "$CppBuild\CMakeCache.txt")) { $cmakeArgs += @("-A", "x64") }
+if ($VcpkgToolchain) {
+    $cmakeArgs += @("-DCMAKE_TOOLCHAIN_FILE=$VcpkgToolchain", "-DVCPKG_TARGET_TRIPLET=x64-windows")
+}
+& $CMake @cmakeArgs
 if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
 
 & $CMake --build $CppBuild --config $Configuration
@@ -106,8 +138,21 @@ if ($SingleFile -or $Configuration -eq "Release") {
 # --- 4. Android: native core per ABI + APK ---
 if ($Android) {
     Write-Host "=== Building Android ===" -ForegroundColor Cyan
-    $Ndk = "C:\Program Files (x86)\Android\android-sdk\ndk-bundle"
-    $Ninja = "$VsDir\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe"
+    if (-not $Ndk) {
+        foreach ($cand in @($env:ANDROID_NDK_HOME, $env:ANDROID_NDK_ROOT,
+                            $(if ($env:ANDROID_HOME) { "$env:ANDROID_HOME\ndk-bundle" }),
+                            "C:\Program Files (x86)\Android\android-sdk\ndk-bundle")) {
+            if ($cand -and (Test-Path "$cand\build\cmake\android.toolchain.cmake")) { $Ndk = $cand; break }
+        }
+    }
+    if (-not $Ndk) { throw "Android NDK not found; pass -Ndk or set ANDROID_NDK_HOME" }
+    $Ninja = if ($VsDir -and (Test-Path "$VsDir\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe")) {
+        "$VsDir\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe"
+    } elseif (Get-Command ninja -ErrorAction SilentlyContinue) {
+        (Get-Command ninja).Source
+    } else {
+        throw "ninja not found"
+    }
     foreach ($abi in @("arm64-v8a", "x86_64")) {
         $out = "$Root\build\android-$abi"
         & $CMake -S $CppSrc -B $out -G Ninja "-DCMAKE_MAKE_PROGRAM=$Ninja" `
@@ -136,10 +181,10 @@ if ($Linux) {
     $LinuxOut = "$Root\build\linux-x64"
     dotnet publish "$Root\src\OpenNeXAS.Player.Desktop" -c $Configuration -r linux-x64 --self-contained -o $LinuxOut @VersionArgs
     if ($LASTEXITCODE -ne 0) { throw "linux-x64 publish failed" }
-    # Needs g++ and zlib1g-dev inside the default WSL distro.
+    # Needs cmake, g++ and zlib1g-dev inside the default WSL distro.
     $WslRoot = (wsl wslpath -a ($Root -replace '\\', '/')).Trim()
-    wsl --cd $WslRoot -- sh -c "g++ -std=c++17 -O2 -fPIC -shared -fvisibility=hidden -DNEXAS_BUILD_DLL -DHAS_ZLIB -Isrc/OpenNeXAS.Core/include -Isrc/OpenNeXAS.Core/third_party src/OpenNeXAS.Core/src/*.cpp -lz -pthread -o build/linux-x64/libnexas_core.so"
-    if ($LASTEXITCODE -ne 0) { throw "WSL g++ build failed" }
+    wsl --cd $WslRoot -- sh -c "cmake -S src/OpenNeXAS.Core -B build/linux-cpp -DCMAKE_BUILD_TYPE=Release && cmake --build build/linux-cpp --target nexas_core -j && cp build/linux-cpp/libnexas_core.so build/linux-x64/libnexas_core.so"
+    if ($LASTEXITCODE -ne 0) { throw "WSL native build failed" }
     Write-Host "Linux: build\linux-x64\OpenNeXAS (needs libpulse-simple0 for sound)" -ForegroundColor Green
     if ($Version) {
         # The tar.gz holds a folder OpenNeXAS/ with the program's files (AppUpdater copies them in place)

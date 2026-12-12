@@ -105,8 +105,8 @@ std::string support_check_key(const std::string& game_dir) {
     std::error_code ec;
     for (const auto& e : fs::directory_iterator(u8(game_dir), ec)) {
         if (!e.is_regular_file(ec) || lower(utf8(e.path().extension())) != ".pac") continue;
-        auto size = e.file_size(ec);
-        auto time = e.last_write_time(ec).time_since_epoch().count();
+        auto size = static_cast<unsigned long long>(e.file_size(ec));
+        auto time = static_cast<long long>(e.last_write_time(ec).time_since_epoch().count());
         pacs.push_back(lower(utf8(e.path().filename())) + ":" + std::to_string(size) + ":" + std::to_string(time));
     }
     std::sort(pacs.begin(), pacs.end());

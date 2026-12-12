@@ -6,6 +6,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 find_package(ZLIB REQUIRED)
+if(UNIX AND NOT ANDROID)
+    find_package(Threads REQUIRED)
+endif()
 
 # The movie decoders (MPEG-1 video, minimp3) and the sound mixer (stb_vorbis) are built optimised in
 # Debug as well: unoptimised, opening the 91 s opening takes 7.5 s. /RTC (Debug default) cannot go with /O2, so it is taken
@@ -84,6 +87,9 @@ endif()
 add_library(nexas_core SHARED $<TARGET_OBJECTS:nexas_core_obj> $<TARGET_OBJECTS:nexas_codecs_obj>)
 target_include_directories(nexas_core PUBLIC include)
 target_link_libraries(nexas_core PRIVATE ZLIB::ZLIB)
+if(UNIX AND NOT ANDROID)
+    target_link_libraries(nexas_core PRIVATE Threads::Threads)
+endif()
 
 # Headless VM runner (desktop only): nexas_run <game folder> [file] [function] [max waits]
 if(NOT ANDROID)
