@@ -8,8 +8,10 @@ measured from screenshots. Details for each item, with the exe addresses it was 
 
 Struck-through items are done; the others are still planned.
 
-Status (1 Dec 2026): 210 / 210 scenes played end to end, 112,661 message lines, 140 choices,
-56,929 audio files decoded.
+Status (12 Dec 2026): all three generations play end to end with full exe audits —
+Majikoi 210 / 210 scenes (112,661 lines, 140 choices, 56,929 audio files),
+Aozora 175 / 175 scenes (45,008 lines),
+Parfait Re-order 181 / 181 scenes (81,726 lines).
 
 ## Foundation and file formats
 
@@ -102,7 +104,7 @@ Status (1 Dec 2026): 210 / 210 scenes played end to end, 112,661 message lines, 
 ## Platforms and other games
 
 - ~~Windows desktop player~~
-- Linux with a GUI (only tested headless in WSL so far)
-- Android APK on a real device or emulator
-- Aozora generation (.ani sprites, 0x80-byte System.dat) — after Majikoi
-- Parfait generation (Table.pac, *Info.dat records) — after Majikoi
+- Linux with a GUI (CI builds self-contained `linux-x64` via CMake; only tested headless in WSL so far)
+- Android APK on a real device or emulator (signed APK with `arm64-v8a` + `x86_64` builds cleanly; runtime test pending)
+- ~~Aozora generation (.ani sprites, 0x80-byte System.dat — native UI screens, `CHelpChip`, `@` codes, layout & input from `Aozora.exe`)~~
+- ~~Parfait generation (Table.pac, *Info.dat records — native UI screens, `0x01c` effects, `@` codes, 20×30 font/wrap/shadow, bg modes 9–11, audio & input from `Parfait.exe`)~~
