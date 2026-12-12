@@ -1600,6 +1600,11 @@ Parfait's screens (`game_ui_aozora.cpp`, read from `Parfait.exe` 2026-12-12):
   `@n` ignored at row start (`0x427080:628`), `@g<char>` emits gaiji char, `@oNNN` voice volume %, unknown `@x` dropped;
   20×30 font with 8 px row gap (`0x4267e0` kinds 1/2/4/8), post-glyph kinsoku wrap without stretch (`0x427910`, no-head `0x479204`), centring `((limit - last) + 0x10 + first)/2 - w` (`0x428130`, on for windowless text),
   and 75% 4-diagonal `(±1,±1)` / `(+2,+2)` shadow controlled by `[0xe9aef0]` (`0x4061a0`).
+- Auto-wait, input & small Parfait items (`game.cpp`, `engine.cpp`, `script_vm.cpp`, `P1` #15–#17, `P2` #11, `P3` #4/#10/#11):
+  auto-wait starts when the last glyph appears (`0x41a2b0`), typing waits for stand fades/slides (`0x406010`), right-click hides window (`0x411c90`),
+  middle-click/C/Ctrl skip hold-only (`0x412b30`), wheel-down no-op in story (`0x414190`), keys limited to arrows + A/B/C + F1 panic (`0x409470`),
+  stand y + 8 (`0x425db0`), plain `(time * 3) / 5` frames without effect-speed scaling, forward-only `jump_local` with `label | 0xffff` (`0x40b5b0`),
+  and `0x008`/`0x009` cursor autohide (`0x420700`) wired in `Game::step_cursor`.
 
 ## Cross-Generation Decompile Audit (2026-12-05: Parfait 2005 / Aozora 2006 / Majikoi 2009)
 

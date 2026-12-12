@@ -771,7 +771,8 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
             }
             const SpmFile* ani = !spm.empty() ? load_spm(spm) : nullptr;
             int frame_h = (ani && !ani->frames.empty()) ? (ani->frames[0].bottom - ani->frames[0].top) : 0;
-            y = ScreenHeight - frame_h;
+            // Parfait CStand (0x425db0:443-449): +8 px offset on top of 600 - frame_h.
+            y = ScreenHeight - frame_h + (profile_.generation == Generation::Parfait ? 8 : 0);
             if (ani) {
                 layer.file = spm;
                 layer.frame = 0;

@@ -293,8 +293,9 @@ void Game::step_cursor() {
     ++cursor_ticks_;
     bool hidden = engine_.scene().cursor_hidden || panic_mode_;
     bool in_bounds = pointer_seen_ && pointer_x_ >= 0 && pointer_y_ >= 0 && pointer_x_ < ScreenWidth && pointer_y_ < ScreenHeight;
-    bool auto_hide = settings_.option(Settings::CursorAutoHideRow) == 0 && in_story() && !screen_ && !backlog_open_ &&
-                     !confirm_ && (now_ - last_pointer_move_ > 3000);
+    bool auto_hide = (settings_.option(Settings::CursorAutoHideRow) == 0 && in_story() && !screen_ && !backlog_open_ &&
+                      !confirm_ && (now_ - last_pointer_move_ > 3000)) ||
+                     (profile().generation == Generation::Parfait && engine_.scene().cursor_autohide && mouse_used_); // 0x420700
     bool show = !hidden && in_bounds && !auto_hide;
     cursor_alpha_ = std::clamp(cursor_alpha_ + (show ? 32 : -32), 0, 256);
     if (!cursor_canvas_ && !hidden && settings_.option(Settings::CursorAutoHideRow) == 0) {
@@ -2608,9 +2609,13 @@ void Game::on_typing_done() {
     set_click_wait(scene.window_visible && end == MessageEnd::Click);
     if (fast()) schedule(skip_interval_ms());
     else if (end == MessageEnd::AfterVoice) schedule(1); // the timer waits for the voice
-    else if (auto_ || end == MessageEnd::Auto)
-        // The counter runs from the message's start, or from when auto mode was turned on.
-        schedule(auto_wait_ms() - static_cast<int>(now_ - std::max(message_start_, auto_ ? auto_since_ : 0)));
+    else if (auto_ || end == MessageEnd::Auto) {
+        if (profile().generation == Generation::Parfait)
+            schedule(auto_wait_ms()); // Parfait 0x41a2b0: counter starts when last glyph appears
+        else
+            // The counter runs from the message's start, or from when auto mode was turned on.
+            schedule(auto_wait_ms() - static_cast<int>(now_ - std::max(message_start_, auto_ ? auto_since_ : 0)));
+    }
 }
 
 // 0x43a2e4: in auto mode (or a message that goes on by itself) a counter goes up once a frame
@@ -2852,6 +2857,16 @@ void Game::step(int dt_ms) {
     update_movie();
 
     if (typing_) {
+        // Parfait 0x406010 case 0 (CButton_Sub_004063c0): glyphs wait while any stand is fading/moving.
+        if (profile().generation == Generation::Parfait && shown_chars_ == engine_.scene().message.shown_before && !fast()) {
+            bool stand_busy = !ghosts_.empty();
+            for (const auto& [id, v] : stand_views_)
+                if (!v.opacity.done(now_) || !v.x.done(now_) || !v.y.done(now_)) { stand_busy = true; break; }
+            if (stand_busy) {
+                type_start_ += std::max(0, dt_ms);
+                goto typing_done_check;
+            }
+        }
         // マジこい！ @p / @t (MessageText::holds): the text stops before the hold's character until
         // a click (advance) or, for @t with a voice playing, until the voice reaches its time; the
         // characters after it keep their spacing from there.
@@ -2875,6 +2890,7 @@ void Game::step(int dt_ms) {
         if (hold_since_ >= 0) n = -1; // not done while held
         if (n >= static_cast<int>(char_times_.size())) finish_typing();
     }
+typing_done_check:
     if (timer_at_ >= 0 && now_ >= timer_at_ && !screen_) {
         timer_at_ = -1;
         if (waiting_ == WaitKind::Click && waits_for_voice() && !fast() && audio_.is_playing("voice")) schedule(250);
@@ -2953,10 +2969,13 @@ void Game::hover_button(int id) {
 
 void Game::run_input_function(int row, bool released) {
     auto function = settings_.function(row);
-    bool hold = row == Settings::CtrlRow || row == Settings::ShiftRow;
+    bool pf = profile().generation == Generation::Parfait;
+    // Parfait 0x412b30: skip action 4 (middle click, C, Ctrl, Shift) is hold-only.
+    bool hold = row == Settings::CtrlRow || row == Settings::ShiftRow ||
+                (pf && (row == Settings::WheelRow || row == Settings::CButtonRow));
     bool skip_fn = function == Settings::InputFunction::ReadSkip || function == Settings::InputFunction::AllSkip;
     if (released) {
-        if (hold && skip_fn && skip_) { // CTRL / SHIFT skip only while held
+        if (hold && skip_fn && skip_) { // skip only while held
             skip_all_ = false;
             toggle_skip();
         }
@@ -2964,7 +2983,7 @@ void Game::run_input_function(int row, bool released) {
     }
     switch (function) {
     case Settings::InputFunction::CloseWindow:
-        if (row == Settings::RightClickRow) {
+        if (row == Settings::RightClickRow && !pf) { // Parfait 0x411c90: action 1 hides window
             system_bar_ = !system_bar_;
             if (system_bar_) control_bar_ = false;
         } else {
@@ -4014,6 +4033,7 @@ void Game::backlog_pointer(int type, double x, double y, int button) {
 
 void Game::pointer(int type, double x, double y, int button) {
     if (button == 0 && (type == 1 || type == 2)) left_held_ = type == 1; // for the hold (0x43a090)
+    if (button == 2 && type == 2 && profile().generation == Generation::Parfait) run_input_function(Settings::WheelRow, true);
     pointer_x_ = x;
     pointer_y_ = y;
     pointer_seen_ = true;
@@ -4136,7 +4156,8 @@ void Game::wheel(double dy) {
     }
     if (!backlog_open_) {
         if (dy > 0 && in_story()) open_backlog();
-        else if (dy < 0 && in_story() && waiting_ == WaitKind::Click) advance(); // 0x43a3b4
+        else if (dy < 0 && in_story() && waiting_ == WaitKind::Click && profile().generation != Generation::Parfait)
+            advance(); // Majikoi 0x43a3b4; Parfait 0x414190 wheel-down does nothing in story
         return;
     }
     // 0x4287ca → 0x42ec60 / 0x42edd0: the wheel only scrolls the backlog (does not close it).
@@ -4147,9 +4168,10 @@ bool Game::handle_bound_key(const std::string& name) {
     const int rows[] = {Settings::KeyA, Settings::KeyB, Settings::KeyC, Settings::KeyPanic, Settings::KeyFast,
                         Settings::KeyScreenshot, Settings::KeyScreenMode, Settings::KeySave, Settings::KeyLoad,
                         Settings::KeyConfig};
+    int limit = profile().generation == Generation::Parfait ? 4 : 10; // Parfait (0x409470 / 0x411810): A/B/C + F1 panic only
     int row = -1;
-    for (int r : rows)
-        if (settings_.key(r) == name) { row = r; break; }
+    for (int i = 0; i < limit; ++i)
+        if (settings_.key(rows[i]) == name) { row = rows[i]; break; }
     if (row < 0) return false;
     switch (row) {
     case Settings::KeyA: advance(); break;
@@ -4223,6 +4245,8 @@ void Game::key(const std::string& name, bool down) {
         } else if (shift && held_["shift"]) {
             held_["shift"] = false;
             run_input_function(Settings::ShiftRow, true);
+        } else if (profile().generation == Generation::Parfait && name == settings_.key(Settings::KeyC)) {
+            run_input_function(Settings::CButtonRow, true);
         }
         return;
     }

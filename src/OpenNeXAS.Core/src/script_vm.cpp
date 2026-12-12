@@ -19,8 +19,14 @@ int time_ms(int value) { return frames_of(value) * 1000 / 60; }
 static int scaled_ms(int value, int speed) {
     return frames_of(value) * (32 - std::clamp(speed, 0, 32)) / 16 * 1000 / 60; // frames, then × (32 - speed) / 16
 }
-int ScriptVm::screen_ms(int value) const { return scaled_ms(value, screen_effect_speed); }
-int ScriptVm::stand_ms(int value) const { return scaled_ms(value, stand_effect_speed); }
+int ScriptVm::screen_ms(int value) const {
+    if (generation == Generation::Parfait) return (value * 3 / 5) * 1000 / 60; // Parfait: plain (t*3)/5, no speed scale
+    return scaled_ms(value, screen_effect_speed);
+}
+int ScriptVm::stand_ms(int value) const {
+    if (generation == Generation::Parfait) return (value * 3 / 5) * 1000 / 60; // Parfait 0x45/0x46/0x47
+    return scaled_ms(value, stand_effect_speed);
+}
 
 // 0x454c70 = 1: マジこい！'s stands change at once (no fade, slide or glide) when there is no
 // background object ([0x64110c], set by 0x436110) or it has not run its update yet (+0x660,
@@ -339,20 +345,29 @@ void ScriptVm::jump_local(const ScriptProgram& prog, int pc, uint32_t label) {
         target = -1;
         uint32_t block_start = label & 0xffff0000u;
         int n = static_cast<int>(prog.ops.size());
-        for (int i = pc - 1; i >= 0; --i) {
-            if (prog.ops[i] != op::Label) continue;
-            if (prog.operands[i] == label) { target = i; break; }
-            if (prog.operands[i] == block_start) break;
-        }
-        if (target < 0)
+        if (generation == Generation::Parfait) {
+            // Parfait CDecode_JumpToBlock_0040b5b0: forward-only from pc + 1, matching label or (label | 0xffff).
             for (int i = pc + 1; i < n; ++i)
-                if (prog.ops[i] == op::Label && prog.operands[i] == label) { target = i; break; }
-        if (target < 0) {
-            // The compiler sometimes skips a label id (System.bin 0x60013); the next label
-            // of the same block is where that else-branch would have landed.
-            for (int i = pc + 1; i < n; ++i)
-                if (prog.ops[i] == op::Label && (prog.operands[i] & 0xffff0000u) == block_start &&
-                    prog.operands[i] >= label) { target = i; break; }
+                if (prog.ops[i] == op::Label && (prog.operands[i] == label || prog.operands[i] == (label | 0xffffu))) {
+                    target = i;
+                    break;
+                }
+        } else {
+            for (int i = pc - 1; i >= 0; --i) {
+                if (prog.ops[i] != op::Label) continue;
+                if (prog.operands[i] == label) { target = i; break; }
+                if (prog.operands[i] == block_start) break;
+            }
+            if (target < 0)
+                for (int i = pc + 1; i < n; ++i)
+                    if (prog.ops[i] == op::Label && prog.operands[i] == label) { target = i; break; }
+            if (target < 0) {
+                // The compiler sometimes skips a label id (System.bin 0x60013); the next label
+                // of the same block is where that else-branch would have landed.
+                for (int i = pc + 1; i < n; ++i)
+                    if (prog.ops[i] == op::Label && (prog.operands[i] & 0xffff0000u) == block_start &&
+                        prog.operands[i] >= label) { target = i; break; }
+            }
         }
         jump_cache_[key] = target;
     }
