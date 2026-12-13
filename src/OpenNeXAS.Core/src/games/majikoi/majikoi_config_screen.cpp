@@ -1,0 +1,778 @@
+// Majikoi config screen (CConfigMenu 0x45a600).
+#include "game.h"
+#include "ui/ui_shared.h"
+#include "opcodes.h"
+#include "text.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <map>
+#include <optional>
+
+namespace nexas {
+
+using namespace screen_ui;
+
+namespace {
+
+// --- Config (CConfigMenu 0x45a600; docs/engine-notes.md, "Config menu") ---
+//
+// The four pages (System.dat columns 233-236: animations 68-71, SYSTEM 690, MESSAGE 970, SOUND
+// 427, KEY 607 high) are one column, scrolled inside y 35-535 from y 35 - the scroll position
+// ([0x63282c], kept between openings); it slides in from x -48 at alpha 0 over 8 frames (0x45aa50).
+// Each Button.dat row is a control centred at (X, Y) on its page (the exe makes a CButton or a
+// CSlider per row, 0x45a7df). The title bar (column 239: CONFIG MENU) and the tab bar (column 202,
+// rows 44-48 on it) slide in like the save list's; the scroll bar (ScrollBar above) is made for the
+// column's height, 600 - column 42 - 70 = 500 px shown, 40 px a step (0x439721). Not from the exe
+// yet: how a row's kind and page are chosen (the 0x14-byte head of the exe's Button entries), the
+// radio / check / key-box behaviour and the setting each slider maps to (the auto speed, the
+// window opacity).
+
+class ConfigScreen : public GameScreen {
+public:
+    explicit ConfigScreen(Game& game)
+        : GameScreen(game), opened_frame_(game.now() * 60 / 1000), scroll_(game.settings().config_scroll),
+          bar_(game, &scroll_, static_cast<int>(page_top(4)), static_cast<int>(H) - game.profile().number(42, 30) - 70, 40) {
+        config_strings_ = game_.engine().int_table("ConfigString.dat");
+        font_colors_ = game_.engine().font_colors();
+        sample_color_group_ = game_.engine().char_color_group(game_.profile().number(497, 476));
+        build();
+    }
+    bool backdrop() const override { return true; }
+
+    void draw(DrawList& list) override;
+    void pointer(int type, double x, double y, int button) override;
+    void wheel(double dy) override { bar_.wheel(dy); }
+    bool key(const std::string& name) override;
+
+private:
+    enum class Kind { Slider, Radio, Check, Key, Button };
+    struct Control {
+        int row;
+        Json def;
+        Kind kind;
+        int group;
+        int index;
+        double top; // the page's top in the column
+        ExeButton button;
+        double x() const { return def["X"].as_double(); }
+        double y() const { return top + def["Y"].as_double(); }
+        double width() const { return def["Width"].as_double(); }
+        int on() const { return def["On"].as_int(-1); }
+        int off() const { return def["Off"].as_int(-1); }
+        int extra() const { return def["Extra"].as_int(-1); }
+        std::string help() const { return def["Help"].as_string(); }
+    };
+
+    static constexpr double PageTop = 35, PageBottom = 535, TabY = 535;
+    static constexpr double ScrollX = 770;
+
+    void build();
+    void scroll_to(double v) { bar_.set(static_cast<int>(v)); }
+    Control* control_at(double px, double py); // page coordinates
+    int slider_steps(const Control& c) const;  // the slider's value as the exe keeps it, 0..maximum
+    void step_controls();
+    void hover(ExeButton* b);
+    int tab_at(double x, double y); // the tab bar's button (rows 44-48) under the point, or -1
+    double slider_value(int row) const;
+    void set_slider(int row, double v);
+    // 0x465320: value = (x - the track's x + width / maximum / 2) × maximum / width, kept in 0..maximum.
+    void drag_slider(const Control& c, double x);
+    void press_button(int row);
+    void close_config() {
+        capturing_ = -1;
+        game_.settings().config_scroll = scroll_;
+        game_.save_settings();
+        close();
+    }
+    double page_top(int page);   // a page's top in the column
+    // The bars' and the column's counter, 0 → 1 over 8 frames; after closing it counts back to 0
+    // (0x45aa64, state 6) and the menu goes.
+    double slide() const {
+        int64_t now = game_.now() * 60 / 1000;
+        int n = menu_frames(8, 16);
+        int64_t open = std::min<int64_t>(n, (closing_ < 0 ? now : closing_) - opened_frame_);
+        if (closing_ >= 0) open = std::max<int64_t>(0, open - (now - closing_));
+        return static_cast<double>(open) / n;
+    }
+    void begin_close() override {
+        if (closing_ < 0) closing_ = game_.now() * 60 / 1000;
+        hover(nullptr);
+    }
+    bool closed() const override { return closing_ >= 0 && slide() <= 0; }
+    int64_t closing_ = -1;
+
+    int64_t opened_frame_;
+    int scroll_;
+    ScrollBar bar_;
+    std::vector<Control> controls_;
+    int capturing_ = -1;
+    Control* dragging_ = nullptr;
+    int focus_ = -1;                // focused control index (keyboard nav / slider grab)
+    bool grabbed_ = false;          // CSlider keyboard-grabbed state ([[0x632ce8]+0xec] == 2)
+    int system_hover_ = -1;
+    int64_t frame_ = -1;            // the 1/60 s frames the controls have been stepped to
+    ExeButton* hovered_ = nullptr;
+    std::array<ExeButton, 5> tabs_;  // the tab bar's CButtons, Button.dat rows 44-48
+
+    // サンプルメッセージ (CConfigString type 0, update 0x45b7e0): while row 129's switch is on, the
+    // strings of System.dat columns 27-31 (the empty ones skipped, in turn) are typed one at a time
+    // as a text of type 0x2000 at ConfigString.dat row 0 (40, 219) of its page, at the text speed;
+    // once typed, each stays the auto mode's wait ((2 × glyphs + 100) × (32 - auto speed) / 20 + 1
+    // frames, 0x45ba0a) and fades out over 6 frames (0x469b40) while the next one starts.
+    struct Sample {
+        MessageText text;
+        std::vector<int> times;
+        int64_t start = 0, typed = -1, out = -1;
+    };
+    std::optional<Sample> sample_;
+    std::vector<Sample> samples_out_;
+    int sample_next_ = 0;
+    std::vector<std::vector<int>> config_strings_;
+    std::vector<Engine::FontColorEntry> font_colors_;
+    int sample_color_group_ = -1;
+    uint32_t font_color_rgb(int group) const;
+    void draw_config_strings(DrawList& list, double left, double top, double c_open);
+    void step_sample(int64_t frame);
+    void draw_sample(DrawList& list, double x, double y, int64_t frame);
+};
+
+uint32_t ConfigScreen::font_color_rgb(int group) const {
+    if (group < 0 || group >= static_cast<int>(font_colors_.size())) return 0xFFFFFFu;
+    int base = 200 + 4 * group;
+    auto ch = [&](int k) {
+        int v = static_cast<int>(std::lround(slider_value(base + k) * 16));
+        return static_cast<uint32_t>(std::clamp(v * 16, 0, 255));
+    };
+    uint32_t rgb = ch(0) << 16 | ch(1) << 8 | ch(2);
+    return rgb == 0 ? 1 : rgb; // 0x408cd0: an all-zero colour gets blue 1
+}
+
+void ConfigScreen::step_sample(int64_t frame) {
+    const Settings& s = game_.settings();
+    const GameProfile& prof = game_.profile();
+    samples_out_.erase(std::remove_if(samples_out_.begin(), samples_out_.end(),
+                                      [&](const Sample& o) { return frame - o.out >= 6; }),
+                       samples_out_.end());
+    // Row 129 (0x42c167) flips [0x632954] and calls CConfigString::refresh (0x45bb90), which frees
+    // the sample CString and resets its index and wait counter.
+    if (s.option(129) == 0) {
+        sample_.reset();
+        samples_out_.clear();
+        sample_next_ = 0;
+        return;
+    }
+    if (sample_) {
+        Sample& cur = *sample_;
+        int elapsed = static_cast<int>((frame - cur.start) * 1000 / 60);
+        if (cur.typed < 0 && (cur.times.empty() || elapsed >= cur.times.back())) cur.typed = frame;
+        if (cur.typed >= 0) {
+            int glyphs = cur.text.new_glyphs();
+            int wait = (2 * glyphs + 100) * (32 - std::clamp(s.auto_speed, 0, 32)) / 20 + 1;
+            if (frame - cur.typed >= wait) {
+                cur.out = frame;
+                samples_out_.push_back(std::move(cur));
+                sample_.reset();
+            }
+        }
+        return;
+    }
+    auto text_of = [&](int i) { return prof.text(27 + i, ""); };
+    if (text_of(sample_next_).empty()) return; // 0x45b885
+    Sample next;
+    next.text = MessageText::parse(text_of(sample_next_));
+    next.times = next.text.schedule(s.text_speed, s.option(Settings::PunctuationWaitRow) == 0);
+    next.start = frame;
+    sample_ = std::move(next);
+    for (int k = 0; k < 5; ++k) { // the next non-empty one (0x45b960)
+        sample_next_ = (sample_next_ + 1) % 5;
+        if (!text_of(sample_next_).empty()) break;
+    }
+}
+
+// The sample message (type 0x2000 → size group 1, columns 428-431: 20 × 27, gap 14; width =
+// System.dat column 11 = 800, colour = character System.dat column 497's FontColor, 0x45b8af).
+void ConfigScreen::draw_sample(DrawList& list, double x, double y, int64_t frame) {
+    const GameProfile& prof = game_.profile();
+    TextStyle st;
+    st.char_width = prof.number(428, 20) + prof.number(430, 0);
+    st.font_size = prof.number(429, 27);
+    st.row_pitch = st.font_size + prof.number(431, 14);
+    st.max_row_width = prof.width;
+    uint32_t rgb = font_color_rgb(sample_color_group_);
+    st.top = st.bottom = 0xFF000000u | rgb;
+    st.gradient = false;
+    auto draw_one = [&](const Sample& smp, double alpha) {
+        int elapsed = static_cast<int>((frame - smp.start) * 1000 / 60), visible = 0;
+        while (visible < static_cast<int>(smp.times.size()) && smp.times[visible] <= elapsed) ++visible;
+        draw_text(list, smp.text.text, smp.text.sizes, st, x, y + Game::GlyphTop, visible, alpha);
+    };
+    for (const auto& o : samples_out_) draw_one(o, static_cast<double>(256 * (6 - (frame - o.out)) / 6) / 256);
+    if (sample_) draw_one(*sample_, 1);
+}
+
+// How まじこい.exe treats each config row. The heads of Button.dat rows 0-199 are filled by the
+// system init (0x4026a0, copied at 0x40776b; tools/re/btnheads.py): +0 the kind (12 CButton, 13
+// CSlider), +0xc the setting's variable, +0x10 a button's value or a slider's maximum; rows 200 on
+// are added at 0x4077fb-0x407cf9: per character 4 text-colour rows from row 200 (R / G / B
+// sliders, maximum 16, and a default button), then one voice switch each (from row 200 + 4 × the
+// colour characters = 244). A button acts by its row in the button switch (0x42958f): the rows
+// sharing a variable are a radio group, each setting it to its value (0x42ba91); a check toggles
+// its variable between 0 and 1 (0x42c2e9); rows 161-175 take a key (0x42bbae); 89, 129, 135, 136
+// and the colour defaults have their own handlers. The config menu makes a control for every
+// kind-12 / 13 row with a picture (column 3 or 5, 0x45a7ad), on the page whose height the system
+// init added to its Y (0x407d19-0x407f12: rows 120-151 and the colour rows below SYSTEM, 152-160
+// and the voice rows below MESSAGE, 161-199 below SOUND).
+namespace config_rows {
+constexpr int ColourFirst = 200, ColourCharacters = 11, VoiceFirst = ColourFirst + 4 * ColourCharacters, VoiceLast = 272;
+
+int slider_max(int row) {
+    if (row >= ColourFirst && row < VoiceFirst) return (row - ColourFirst) % 4 < 3 ? 16 : 0;
+    switch (row) {
+    case 86: case 87: case 88: return 16;  // the backdrop's colour (0x632acc-0x632ad4)
+    case 90: case 91: case 92: case 93: case 94: case 95:
+    case 120: case 130: case 150: case 152: case 153: case 154: case 155: case 156: case 157: return 32;
+    case 133: return 8;                     // skip speed (0x632984)
+    default: return 0;
+    }
+}
+
+bool check(int row) {
+    switch (row) {
+    case 84: case 85: case 127: case 128: case 131: case 132: case 134: case 151: case 158: case 159: case 160: return true;
+    default: return row >= VoiceFirst && row <= VoiceLast;
+    }
+}
+
+// The radio groups' rows, in row order (each group shares one variable).
+const std::vector<std::vector<int>>& radio_groups() {
+    static const std::vector<std::vector<int>> g = [] {
+        std::vector<std::vector<int>> v = {{68, 69, 70}, {71, 72, 73}, {121, 122}, {123, 124}, {125, 126},
+                                           {137, 138, 139, 140}, {141, 142, 143}, {144, 145, 146}, {147, 148, 149}};
+        for (int r = 74; r <= 118; r += 2)
+            if (r < 84 || r > 95) v.push_back({r, r + 1}); // 74-83 and 96-119 in pairs
+        for (int r = 176; r <= 196; r += 4) v.push_back({r, r + 1, r + 2, r + 3});
+        return v;
+    }();
+    return g;
+}
+
+int page(int row) {
+    if (row >= 68 && row <= 119) return 0;
+    if ((row >= 120 && row <= 151) || (row >= ColourFirst && row < VoiceFirst)) return 1;
+    if ((row >= 152 && row <= 160) || (row >= VoiceFirst && row <= VoiceLast)) return 2;
+    if (row >= 161 && row <= 199) return 3;
+    return -1;
+}
+} // namespace config_rows
+
+void ConfigScreen::build() {
+    using namespace config_rows;
+    controls_.clear();
+    for (int row = 68; row <= VoiceLast; ++row) {
+        int pg = page(row);
+        if (pg < 0) continue;
+        Json d = game_.button_def(row);
+        if (d.is_null() || (d["On"].as_int(-1) < 0 && d["Extra"].as_int(-1) < 0)) continue;
+        double top = page_top(pg);
+        size_t before = controls_.size();
+        if (slider_max(row) > 0) {
+            controls_.push_back({row, d, Kind::Slider, row, 0, top});
+        } else if (check(row)) {
+            controls_.push_back({row, d, Kind::Check, row, 0, top});
+        } else if (row >= 161 && row <= 175) {
+            controls_.push_back({row, d, Kind::Key, row, 0, top});
+        } else {
+            Kind kind = Kind::Button;
+            int first = row, index = 0;
+            for (const auto& g : radio_groups()) {
+                auto it = std::find(g.begin(), g.end(), row);
+                if (it == g.end()) continue;
+                kind = Kind::Radio;
+                first = g.front();
+                index = static_cast<int>(it - g.begin());
+            }
+            controls_.push_back({row, d, kind, first, index, top});
+        }
+        if (controls_.size() > before) controls_.back().button = ExeButton::of(d);
+    }
+    for (int k = 0; k < 5; ++k) tabs_[k] = ExeButton::of(game_.button_def(44 + k));
+    hovered_ = nullptr;
+}
+
+// The pages' heights from their frames (System.dat columns 233-236); the column is all four.
+double ConfigScreen::page_top(int page) {
+    double top = 0;
+    for (int k = 0; k < page; ++k) {
+        const auto& p = game_.frame_pieces(game_.interface_frame(game_.profile().number(233 + k, 68 + k)));
+        if (!p.empty()) top += p[0].dh;
+    }
+    return top;
+}
+
+double ConfigScreen::slider_value(int row) const {
+    const Settings& s = game_.settings();
+    switch (row) {
+    case 120: return std::clamp(s.text_speed / 32.0, 0.0, 1.0);
+    case 130: return std::clamp(s.auto_speed / 32.0, 0.0, 1.0);
+    case 133: return std::clamp(s.skip_speed / 8.0, 0.0, 1.0);
+    case 150: return s.window_opacity;
+    case 152: return s.master_volume;
+    case 153: return s.bgm_volume;
+    case 154: return s.se_volume;
+    case 155: return s.voice_volume;
+    case 156: return s.system_volume;
+    default:
+        if (row >= 200 && row <= 243) { // FontColor.dat defaults (0x408b80)
+            auto it = s.sliders.find(row);
+            if (it != s.sliders.end()) return it->second;
+            int idx = (row - 200) / 4, ch = (row - 200) % 4;
+            if (idx < static_cast<int>(font_colors_.size()) && ch < 3) {
+                int v = ch == 0 ? font_colors_[idx].r : ch == 1 ? font_colors_[idx].g : font_colors_[idx].b;
+                return std::clamp(v, 0, 16) / 16.0;
+            }
+            return 1;
+        }
+        return s.slider(row);
+    }
+}
+
+void ConfigScreen::set_slider(int row, double v) {
+    Settings& s = game_.settings();
+    // The exe keeps a slider's value as a whole number from 0 to its maximum (the row's head).
+    if (int m = config_rows::slider_max(row); m > 0) v = std::round(std::clamp(v, 0.0, 1.0) * m) / m;
+    switch (row) {
+    case 120: s.text_speed = static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * 32)); break;
+    case 130: s.auto_speed = static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * 32)); break;
+    case 133: s.skip_speed = static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * 8)); break;
+    case 150: s.window_opacity = v; break;
+    case 152: s.master_volume = static_cast<float>(v); break;
+    case 153: s.bgm_volume = static_cast<float>(v); break;
+    case 154: s.se_volume = static_cast<float>(v); break;
+    case 155: s.voice_volume = static_cast<float>(v); break;
+    case 156: s.system_volume = static_cast<float>(v); break;
+    default: s.sliders[row] = v; break;
+    }
+    game_.apply_settings();
+}
+
+void ConfigScreen::drag_slider(const Control& c, double x) {
+    int m = config_rows::slider_max(c.row), w = static_cast<int>(c.width());
+    if (m <= 0 || w <= 0) return;
+    int v = (static_cast<int>(std::floor(x)) - static_cast<int>(c.x()) + w / m / 2) * m / w;
+    set_slider(c.row, std::clamp(v, 0, m) / static_cast<double>(m));
+}
+
+void ConfigScreen::press_button(int row) {
+    // Row 89 (0x42c18a): restore backdrop colour from System.dat columns 19-21.
+    if (row == 89)
+        for (int r = 86; r <= 88; ++r) game_.settings().sliders.erase(r);
+    // サンプルメッセージ (row 129, 0x42c167): flips [0x632954] and calls CConfigString::refresh(0)
+    // (0x45ae80 → 0x45bb90), which deletes the active sample and resets the index.
+    if (row == 129) {
+        game_.settings().options[129] = game_.settings().option(129) ? 0 : 1;
+        sample_.reset();
+        samples_out_.clear();
+        sample_next_ = 0;
+    }
+    // 文字のフォントタイプ (rows 135 / 136, 0x42bfb9 / 0x42bdd2).
+    if (row == 135 || row == 136) game_.cycle_font(row == 135 ? -1 : 1);
+    // デフォルト after each character's R/G/B sliders (0x408b80).
+    if (row >= 203 && row <= 243 && (row - 203) % 4 == 0)
+        for (int r = row - 3; r < row; ++r) game_.settings().sliders.erase(r);
+}
+
+// The control under a point of the column: a slider from 6 left of its track to 6 past its end,
+// 12 above and below its line (0x465200); a button inside its picture (ExeButton::hit).
+ConfigScreen::Control* ConfigScreen::control_at(double px, double py) {
+    for (auto& c : controls_) {
+        bool hit = c.kind == Kind::Slider
+                       ? px >= c.x() - 6 && px < c.x() + c.width() + 6 && py >= c.y() - 12 && py < c.y() + 12
+                       : c.button.hit(game_, c.x(), c.y(), px, py);
+        if (hit) return &c;
+    }
+    return nullptr;
+}
+
+int ConfigScreen::slider_steps(const Control& c) const {
+    int m = config_rows::slider_max(c.row);
+    return static_cast<int>(std::lround(std::clamp(slider_value(c.row), 0.0, 1.0) * m));
+}
+
+// Once a frame, as the menu's buttons and sliders do (0x459110).
+void ConfigScreen::step_controls() {
+    int64_t now = game_.now() * 60 / 1000;
+    if (frame_ < 0) frame_ = now;
+    for (; frame_ < now; ++frame_) {
+        for (auto& c : controls_) c.button.step();
+        for (auto& t : tabs_) t.step();
+    }
+}
+
+// The pointer entering a control (0x42d982): it takes the hover (+0x15c, the old one lets go),
+// SystemSE_Cursor plays and its help shows.
+void ConfigScreen::hover(ExeButton* b) {
+    if (b == hovered_) return;
+    if (hovered_) hovered_->hovered = false;
+    hovered_ = b;
+    if (!b) return;
+    b->hovered = true;
+    game_.play_system_se(0);
+}
+
+// The tab bar (CTabBar 0x484510, column 202) at (30 × c - 30, 535); its buttons at their X on it.
+int ConfigScreen::tab_at(double x, double y) {
+    double tab_x = 30 * slide() - 30;
+    for (int k = 0; k < 5; ++k) {
+        Json d = game_.button_def(44 + k);
+        if (!d.is_null() && tabs_[k].hit(game_, tab_x + d["X"].as_double(), TabY, x, y)) return k;
+    }
+    return -1;
+}
+
+// Key names as まじこい.exe's table 0x57a8a0 displays them (full-width letters, digits, F-keys).
+static std::string key_label(const std::string& key) {
+    if (key.empty()) return "";
+    if (key.size() == 1 && key[0] >= 'A' && key[0] <= 'Z') {
+        char32_t ch = 0xFF21 + (key[0] - 'A');
+        return utf32_to_utf8(std::u32string(1, ch));
+    }
+    if (key.size() == 2 && key[0] == 'D' && key[1] >= '0' && key[1] <= '9') {
+        char32_t ch = 0xFF10 + (key[1] - '0');
+        return utf32_to_utf8(std::u32string(1, ch));
+    }
+    if (key.size() >= 2 && key[0] == 'F' && std::isdigit(static_cast<unsigned char>(key[1]))) {
+        std::u32string u(1, 0xFF26);
+        for (size_t i = 1; i < key.size(); ++i)
+            u.push_back(std::isdigit(static_cast<unsigned char>(key[i])) ? 0xFF10 + (key[i] - '0') : static_cast<char32_t>(key[i]));
+        return utf32_to_utf8(u);
+    }
+    if (key.rfind("NumPad", 0) == 0 && key.size() == 7 && key[6] >= '0' && key[6] <= '9') {
+        char32_t ch = 0xFF10 + (key[6] - '0');
+        return utf32_to_utf8(std::u32string(1, ch)) + "（テンキー）";
+    }
+    if (key == "OemMinus") return "－";
+    if (key == "OemPlus") return "＝";
+    if (key == "OemOpenBrackets") return "［";
+    if (key == "OemCloseBrackets") return "］";
+    if (key == "OemSemicolon") return "；";
+    if (key == "OemComma") return "，";
+    if (key == "OemPeriod") return "．";
+    if (key == "OemQuestion") return "／";
+    if (key == "OemBackslash" || key == "OemPipe") return "バックスラッシュ";
+    if (key == "Return" || key == "Enter") return "Enter";
+    if (key == "Escape") return "Esc";
+    return key;
+}
+
+// CConfigString rows 1..27 (ctor 0x45b6e0, refresh 0x45bb90, draw 0x45ba90): type 0x800 → size
+// group 11 (System.dat columns 468-471: 14 × 17, spacing 0, gap 0), centred on each row's (x, y)
+// in ConfigString.dat (page 1 added to rows 0, 1 and 17+, page 3 to rows 2-16; 0x407d96-0x407f46).
+void ConfigScreen::draw_config_strings(DrawList& list, double left, double top, double c_open) {
+    const Settings& s = game_.settings();
+    const GameProfile& prof = game_.profile();
+    int cw = prof.number(468, 14), ch = prof.number(469, 17), sp = prof.number(470, 0), gap = prof.number(471, 0);
+    double msg_top = page_top(1), key_top = page_top(3);
+    for (size_t row = 1; row < config_strings_.size(); ++row) {
+        if (config_strings_[row].size() < 2 || config_strings_[row][0] < 0) continue;
+        double cx = left + config_strings_[row][0];
+        double cy = top + config_strings_[row][1] + (row >= 2 && row <= 16 ? key_top : msg_top);
+        std::string text;
+        uint32_t rgb = 0xFFFFFFu;
+        if (row == 1) {
+            text = s.font.empty() ? prof.text(13, "ＭＳ ゴシック") : s.font;
+        } else if (row >= 2 && row <= 5) {
+            int btn = 159 + static_cast<int>(row); // Button.dat 161-164 (A-D)
+            text = capturing_ == btn ? "キーを押してください" : key_label(s.key(btn));
+        } else if (row >= 6 && row <= 9) {
+            // 0x45bc78: [0x632884 + i] + 1. The init sets [0x632884 + i] = i (0x4082c0); only a
+            // pad button pressed on the row changes it (0x428c53), and the player has no pad.
+            text = "BUTTON" + std::to_string(row - 5);
+        } else if (row >= 10 && row <= 16) {
+            int btn = 159 + static_cast<int>(row); // Button.dat 169-175 (shortcuts)
+            text = capturing_ == btn ? "キーを押してください" : key_label(s.key(btn));
+        } else {
+            int idx = static_cast<int>(row) - 17;
+            if (idx < 0 || idx >= static_cast<int>(font_colors_.size())) continue;
+            text = font_colors_[idx].name;
+            rgb = font_color_rgb(idx);
+        }
+        if (text.empty()) continue;
+        TextStyle st;
+        st.char_width = cw + sp;
+        st.font_size = ch;
+        st.row_pitch = ch + gap;
+        st.max_row_width = W;
+        st.top = st.bottom = 0xFF000000u | rgb;
+        st.gradient = false;
+        int bytes = 0;
+        for (char32_t u : utf8_to_utf32(text)) bytes += u < 0x80 || (u >= 0xFF61 && u <= 0xFF9F) ? 1 : 2;
+        double tw = ((cw + sp) * bytes) / 2.0; // 0x45be21
+        // Full opacity here: ConfigScreen::draw scales every text by the slide once (0x45ba90:
+        // alpha = 256 + x · 256 / 48 with x = -48 + 48 · c_open, i.e. 256 · c_open).
+        (void)tw; // the earlier cell-width estimate (0x45be21 is only the texture's width)
+        // Centred on its ink box by the frontend (DrawInkCentre; CConfigString 0x45bf17-0x45bf71).
+        draw_text(list, text, st, cx, cy, 1.0, DrawInkCentre);
+    }
+}
+
+void ConfigScreen::draw(DrawList& list) {
+    Settings& s = game_.settings();
+    const GameProfile& prof = game_.profile();
+    double c_open = slide();
+    step_controls();
+    int a = static_cast<int>(256 * c_open); // the menu's alpha (CConfigMenu +0x90)
+
+    // The column (0x45aae0): the four pages one below the other, clipped to y 35-535, at x -48 + 48
+    // × the counter and its alpha.
+    size_t first = list.items.size();
+    double top = PageTop - scroll_, left = -48 + 48 * c_open;
+    for (int page = 0; page < 4; ++page)
+        game_.draw_frame(list, game_.interface_frame(prof.number(233 + page, 68 + page)), left, top + page_top(page), c_open);
+    for (size_t ci = 0; ci < controls_.size(); ++ci) {
+        const auto& c = controls_[ci];
+        double x = left + c.x(), y = top + c.y();
+        switch (c.kind) {
+        case Kind::Slider: {
+            // CSlider (0x464ec0): the knob (column 3) at the track's x + value × width / maximum;
+            // shown, drawn and then added in the glow colour, else at the menu's alpha. When grabbed
+            // by keyboard (0x465019), draws Button.dat cols 4 / 5 at kx ∓ (24 + pulse 0..16).
+            int m = config_rows::slider_max(c.row);
+            double kx = x + (m > 0 ? slider_steps(c) * static_cast<int>(c.width()) / m : 0);
+            if (a < 256) {
+                game_.draw_frame(list, c.on(), kx, y, a / 256.0);
+            } else {
+                game_.draw_frame(list, c.on(), kx, y);
+                uint32_t glow = glow_colour(prof, c.button.hover_value(), c.button.pulse);
+                if (glow) game_.draw_frame_blit(list, c.on(), kx, y, 0x2000, glow);
+                if (grabbed_ && static_cast<int>(ci) == focus_) {
+                    double d = 24 + counter_cos(c.button.pulse, 64, 0, 16);
+                    double alpha = c.button.hover_value() / 256.0;
+                    if (c.off() >= 0) game_.draw_frame(list, c.off(), kx - d, y, alpha);
+                    if (c.extra() >= 0) game_.draw_frame(list, c.extra(), kx + d, y, alpha);
+                }
+            }
+            break;
+        }
+        case Kind::Radio: c.button.draw(game_, list, x, y, s.option(c.group) == c.index, a); break;
+        case Kind::Check: c.button.draw(game_, list, x, y, s.option(c.row) != 0, a); break;
+        case Kind::Button: c.button.draw(game_, list, x, y, true, a); break;
+        case Kind::Key:
+            c.button.draw(game_, list, x, y, true, a);
+            break;
+        }
+    }
+    draw_config_strings(list, left, top, c_open);
+    int64_t now_frame = game_.now() * 60 / 1000;
+    step_sample(now_frame);
+    if (!config_strings_.empty() && config_strings_[0].size() >= 2 && config_strings_[0][0] >= 0)
+        draw_sample(list, left + config_strings_[0][0], top + page_top(1) + config_strings_[0][1], now_frame);
+    else
+        draw_sample(list, left + 40, top + page_top(1) + 219, now_frame);
+    for (size_t i = first; i < list.items.size(); ++i) {
+        if (list.items[i].kind == static_cast<int32_t>(DrawKind::Text)) list.items[i].opacity *= static_cast<float>(c_open);
+        list.items[i].clip_x = 0;
+        list.items[i].clip_y = static_cast<float>(PageTop);
+        list.items[i].clip_w = static_cast<float>(W); // the device clip (0, 35)-(800, 535) at 0x45ab35
+        list.items[i].clip_h = static_cast<float>(PageBottom - PageTop);
+    }
+
+    // The scroll bar (made for the column at 0x43973e).
+    bar_.draw(list, c_open, game_.now() * 60 / 1000 - opened_frame_);
+
+    // The tab bar (CTabBar 0x484510, column 202) at (30 × c - 30, 535) with rows 44-48 on it: the
+    // pages' tabs and デフォルトに戻す; the system bar; the title bar (column 237 + 2) at
+    // (0, 35 × c - 35).
+    double tab_x = 30 * c_open - 30;
+    game_.draw_frame(list, game_.interface_frame(prof.number(202, 38)), tab_x, TabY, c_open);
+    for (int row = 44; row <= 48; ++row) {
+        Json d = game_.button_def(row);
+        if (!d.is_null()) tabs_[row - 44].draw(game_, list, tab_x + d["X"].as_double(), TabY, true, a);
+    }
+    game_.draw_bar(list, game_.system_bar_x(), 54, Game::system_buttons(), system_hover_);
+    game_.draw_frame(list, game_.interface_frame(prof.number(239, 74)), 0, 35 * c_open - 35, c_open);
+}
+
+void ConfigScreen::pointer(int type, double x, double y, int button) {
+    if (closing_ >= 0) return;
+    double py = y - PageTop + scroll_; // page coordinates
+    // A control of the column takes the pointer between y column 42 and 600 - column 42 - 35
+    // (0x459a6e, 0x465244).
+    double edge = game_.profile().number(42, 30);
+    bool in_page = y >= edge && y < H - edge - 35 && x >= 0 && x < W;
+    if (type == 2) {
+        dragging_ = nullptr;
+        bar_.release();
+        return;
+    }
+    if (type == 0) {
+        if (dragging_) {
+            drag_slider(*dragging_, x);
+            return;
+        }
+        if (bar_.drag(y)) return;
+        system_hover_ = game_.bar_button_at(x, y, game_.system_bar_x(), Game::system_buttons());
+        std::string help;
+        Control* over = in_page ? control_at(x, py) : nullptr;
+        int tab = over ? -1 : tab_at(x, y);
+        if (over) {
+            int idx = static_cast<int>(over - controls_.data());
+            if (grabbed_ && idx != focus_) grabbed_ = false;
+            focus_ = idx;
+        } else if (grabbed_ && tab >= 0) {
+            grabbed_ = false;
+        }
+        hover(over ? &over->button : tab >= 0 ? &tabs_[tab] : nullptr);
+        if (over) {
+            help = over->help();
+        } else if (tab >= 0) {
+            help = game_.button_def(44 + tab)["Help"].as_string();
+        } else if (system_hover_ >= 0) {
+            help = game_.button_def(Game::system_buttons()[system_hover_].help_row)["Help"].as_string();
+        } else {
+            help = bar_.help(x, y, slide());
+        }
+        game_.show_help(help, x, y);
+        return;
+    }
+
+    if (button == 1) {
+        close_config();
+        return;
+    }
+    if (button != 0) return;
+
+    if (Control* c = in_page ? control_at(x, py) : nullptr) {
+        capturing_ = -1;
+        grabbed_ = false;
+        focus_ = static_cast<int>(c - controls_.data());
+        Settings& s = game_.settings();
+        // Gamepad buttons (rows 165-168, 0x42bbae): with no gamepad connected, refuse (SE 3) and
+        // show 「ジョイパッドが無効になっています」 in the warning colour.
+        if (c->kind == Kind::Key && c->row >= 165 && c->row <= 168) {
+            game_.info("ジョイパッドが無効になっています", false, true);
+            game_.play_system_se(3);
+            return;
+        }
+        // Every row's handler leaves the button switch through 0x42bd3c, which plays the system
+        // sound [esp + 0x14]: 1 (SystemSE_Select) unless the handler set 3 (refused).
+        game_.play_system_se(1);
+        switch (c->kind) {
+        case Kind::Slider:
+            dragging_ = c;
+            drag_slider(*c, x);
+            break;
+        case Kind::Radio:
+            s.options[c->group] = c->index;
+            game_.apply_settings();
+            break;
+        case Kind::Check: s.options[c->row] = s.option(c->row) != 0 ? 0 : 1; break;
+        case Kind::Button: press_button(c->row); break;
+        case Kind::Key: capturing_ = c->row; break;
+        }
+        return;
+    }
+
+    // The tabs and デフォルトに戻す.
+    if (int tab = tab_at(x, y); tab >= 0) {
+        game_.play_system_se(1); // 0x42bd3c
+        if (tab == 4) { // after confirmation 4 (0x42ac6b)
+            Game& game = game_;
+            game_.confirm(4, [&game] {
+                game.settings().reset_to_defaults();
+                game.apply_settings();
+            });
+        } else {
+            scroll_to(page_top(tab)); // a tab scrolls the column to its page
+        }
+        return;
+    }
+
+    int b = game_.bar_button_at(x, y, game_.system_bar_x(), Game::system_buttons());
+    if (b >= 0) {
+        auto action = Game::system_buttons()[b].action;
+        Game& game = game_;
+        close_config(); // destroys this screen
+        if (action != Game::BarAction::CloseMenu) game.run_bar_action(action);
+        return;
+    }
+
+    bar_.press(x, y, slide());
+}
+
+bool ConfigScreen::key(const std::string& name) {
+    if (capturing_ >= 0) {
+        Settings& s = game_.settings();
+        if (name == "Back" || name == "Delete") s.keys.erase(capturing_);
+        else if (name != "Escape") s.keys[capturing_] = name;
+        capturing_ = -1;
+        return true;
+    }
+    if (grabbed_ && focus_ >= 0 && focus_ < static_cast<int>(controls_.size())) {
+        const Control& c = controls_[focus_];
+        if (name == "Left" || name == "Right") {
+            int m = config_rows::slider_max(c.row);
+            if (m > 0) {
+                int v = std::clamp(slider_steps(c) + (name == "Right" ? 1 : -1), 0, m);
+                set_slider(c.row, v / static_cast<double>(m));
+                game_.play_system_se(0);
+            }
+            return true;
+        }
+        if (name == "Return" || name == "Enter" || name == "Space" || name == "Escape") {
+            grabbed_ = false;
+            game_.play_system_se(name == "Escape" ? 2 : 1);
+            return true;
+        }
+        return false;
+    }
+    if (name == "Up" || name == "Down") {
+        if (controls_.empty()) return false;
+        int n = static_cast<int>(controls_.size());
+        focus_ = focus_ < 0 ? 0 : (focus_ + (name == "Down" ? 1 : -1) + n) % n;
+        Control& c = controls_[focus_];
+        hover(&c.button);
+        if (c.y() < scroll_ + 20) scroll_to(std::max(0.0, c.y() - 40));
+        else if (c.y() > scroll_ + (PageBottom - PageTop) - 20) scroll_to(c.y() - (PageBottom - PageTop) + 40);
+        return true;
+    }
+    if ((name == "Return" || name == "Enter" || name == "Space") && focus_ >= 0 && focus_ < static_cast<int>(controls_.size())) {
+        Control& c = controls_[focus_];
+        if (c.kind == Kind::Slider) {
+            grabbed_ = true;
+            hover(&c.button);
+            game_.play_system_se(1);
+            return true;
+        }
+        if (c.kind == Kind::Key && c.row >= 165 && c.row <= 168) {
+            game_.info("ジョイパッドが無効になっています", false, true);
+            game_.play_system_se(3);
+            return true;
+        }
+        game_.play_system_se(1);
+        Settings& s = game_.settings();
+        switch (c.kind) {
+        case Kind::Radio: s.options[c.group] = c.index; game_.apply_settings(); break;
+        case Kind::Check: s.options[c.row] = s.option(c.row) != 0 ? 0 : 1; break;
+        case Kind::Button: press_button(c.row); break;
+        case Kind::Key: capturing_ = c.row; break;
+        case Kind::Slider: break;
+        }
+        return true;
+    }
+    if (name == "Escape") {
+        close_config();
+        return true;
+    }
+    return false;
+}
+
+} // namespace
+
+std::unique_ptr<GameScreen> make_majikoi_config_screen(Game& game) {
+    return std::make_unique<ConfigScreen>(game);
+}
+
+} // namespace nexas

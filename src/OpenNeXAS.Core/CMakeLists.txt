@@ -83,8 +83,12 @@ add_library(nexas_core_obj OBJECT
     src/game/game_draw_ui.cpp
     src/game/game_movie.cpp
     src/ui/game_ui.cpp
+    src/ui/confirm_window.cpp
     src/game_ui_aozora.cpp
     src/games/majikoi/script_vm_majikoi.cpp
+    src/games/majikoi/majikoi_save_screen.cpp
+    src/games/majikoi/majikoi_extras_screen.cpp
+    src/games/majikoi/majikoi_config_screen.cpp
     src/games/aozora/script_vm_aozora.cpp
     src/games/aozora/game_aozora.cpp
     src/games/parfait/script_vm_parfait.cpp
