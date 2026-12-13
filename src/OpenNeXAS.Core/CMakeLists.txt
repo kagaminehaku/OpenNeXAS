@@ -62,6 +62,11 @@ add_library(nexas_core_obj OBJECT
     src/engine/profile.cpp
     src/engine/scene.cpp
     src/engine/engine.cpp
+    src/engine/engine_json.cpp
+    src/engine/engine_assets.cpp
+    src/engine/engine_extras.cpp
+    src/engine/engine_audio.cpp
+    src/engine/engine_saves.cpp
     src/engine/settings.cpp
     src/engine/nexas_api.cpp
     src/engine/support_check.cpp
