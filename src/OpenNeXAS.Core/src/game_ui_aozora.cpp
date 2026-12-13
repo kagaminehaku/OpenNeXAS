@@ -762,6 +762,21 @@ public:
         scroll(dy > 0 ? -2 : 2);
     }
 
+    // Keyboard navigation (Aozora 0x4122a0 / 0x4123c0 / 0x4142e0): PageUp/PageDown +-10, Up/Down +-2, Esc/B closes.
+    bool key(const std::string& name) override {
+        if (closing_ || docked_) return false;
+        if (name == "Escape" || name == "Back" || name == "Backspace" || name == game_.settings().key(Settings::KeyB)) {
+            game_.play_system_se(2);
+            close();
+            return true;
+        }
+        if (name == "PageUp") { scroll(-10); return true; }
+        if (name == "PageDown") { scroll(10); return true; }
+        if (name == "Up") { scroll(-2); return true; }
+        if (name == "Down") { scroll(2); return true; }
+        return false;
+    }
+
     // The menus' pointer: the bar's buttons only.
     bool bar_pointer(int type, double x, double y, int button) {
         int hit = button_at(ao_system(game_), x, y);
@@ -1305,8 +1320,16 @@ int ao_var(Game& g, int var) {
     case 0x944: return fn(Settings::ShiftRow);
     case 0x908: return stored(0x40);
     case 0x978: return stored(-1); // Aozora.exe 0x408680:957: SystemVoice char defaults to -1 (OFF)
-    case 0x848: case 0x864: case 0x898: case 0x89c: case 0x8a0: case 0x8a4: case 0x8a8: case 0x8ac:
-    case 0x8b0: case 0x8b4: return stored(1);
+    // Aozora 0x4130f0:2380-2453: 8 confirm toggles mapped to ConfirmWindow::setting_row (inverted: 1=ask <-> option==0).
+    case 0x898: return st.option(96) == 0 ? 1 : 0;
+    case 0x89c: return st.option(98) == 0 ? 1 : 0;
+    case 0x8a0: return st.option(100) == 0 ? 1 : 0;
+    case 0x8a4: return st.option(102) == 0 ? 1 : 0;
+    case 0x8a8: return st.option(110) == 0 ? 1 : 0;
+    case 0x8ac: return st.option(112) == 0 ? 1 : 0;
+    case 0x8b0: return st.option(114) == 0 ? 1 : 0;
+    case 0x8b4: return st.option(116) == 0 ? 1 : 0;
+    case 0x848: case 0x864: return stored(1);
     default: return stored(0);
     }
 }
@@ -1350,6 +1373,14 @@ void set_ao_var(Game& g, int var, int v) {
     case 0x93c: fn(Settings::CButtonRow); break;
     case 0x940: fn(Settings::CtrlRow); break;
     case 0x944: fn(Settings::ShiftRow); break;
+    case 0x898: st.options[96] = v ? 0 : 1; break;
+    case 0x89c: st.options[98] = v ? 0 : 1; break;
+    case 0x8a0: st.options[100] = v ? 0 : 1; break;
+    case 0x8a4: st.options[102] = v ? 0 : 1; break;
+    case 0x8a8: st.options[110] = v ? 0 : 1; break;
+    case 0x8ac: st.options[112] = v ? 0 : 1; break;
+    case 0x8b0: st.options[114] = v ? 0 : 1; break;
+    case 0x8b4: st.options[116] = v ? 0 : 1; break;
     default: st.options[0x10000 + var] = v; break;
     }
 }
@@ -1440,7 +1471,19 @@ public:
     // take the key pressed, the row that had it before taking this one's old key (0x415740), SE 1.
     // The pad rows wait for a pad button, which the player has none of: only cancelling ends them.
     bool key(const std::string& name) override {
-        if (capture_ < 0) return false;
+        if (capture_ < 0) {
+            if (state_ != 2) return false;
+            if (name == "Escape" || name == "Back" || name == "Backspace" || name == game_.settings().key(Settings::KeyB)) {
+                game_.play_system_se(2);
+                close();
+                return true;
+            }
+            if (name == "PageUp") { scroll() = std::max(0, scroll() - 400); return true; }
+            if (name == "PageDown") { scroll() = std::min(std::max(0, total_ - shown_), scroll() + shown_); return true; }
+            if (name == "Up") { move(-1); return true; }
+            if (name == "Down") { move(1); return true; }
+            return false;
+        }
         if (name == "Escape") {
             cancel_capture();
             return true;
@@ -2030,7 +2073,19 @@ public:
 
     // A key being set (rows 0xf6-0xfb, CKeyConfig vtable 0x4609ec): as Aozora's.
     bool key(const std::string& name) override {
-        if (capture_ < 0) return false;
+        if (capture_ < 0) {
+            if (state_ != 2) return false;
+            if (name == "Escape" || name == "Back" || name == "Backspace" || name == game_.settings().key(Settings::KeyB)) {
+                game_.play_system_se(2);
+                close();
+                return true;
+            }
+            if (name == "PageUp") { scroll() = std::max(0, scroll() - 400); return true; }
+            if (name == "PageDown") { scroll() = std::min(std::max(0, total_ - Shown), scroll() + Shown); return true; }
+            if (name == "Up") { move(-1); return true; }
+            if (name == "Down") { move(1); return true; }
+            return false;
+        }
         if (name == "Escape") {
             cancel_capture();
             return true;

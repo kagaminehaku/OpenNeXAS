@@ -227,6 +227,7 @@ public:
     // else to the frontend's events.
     void request(Json event);
     void close_screen();
+    void run_next_choice_jump();
     void start_script(const std::string& file, int function);
     void return_to_title();
     void save_slot(int slot);
@@ -256,9 +257,15 @@ public:
     static constexpr double BarY = 570, BarHeight = 30;
     const GameProfile::Layout& layout() const { return engine_.profile().layout; }
     const GameProfile& profile() const { return engine_.profile(); }
-    // Skipping that fast-forwards: the skip mode, unless the script blocks it (0x029 / 0x027,
-    // exe 0x4272ef clears the frame's fast-forward 0x57eee0).
-    bool fast() const { return skip_ && !engine_.scene().no_fast_forward && !engine_.scene().skip_jump; }
+    // Skipping that fast-forwards: toggle skip, hold-to-skip (Aozora/Parfait), or Aozora click-fast (0x10870).
+    // Blocked by no_fast_forward / skip_jump, and hold-to-skip / click-fast respect unread-skip setting.
+    bool fast() const {
+        if (engine_.scene().no_fast_forward || engine_.scene().skip_jump) return false;
+        if (skip_) return true;
+        if (hold_skip_) return skip_all_ || settings_.skip_unread() || engine_.scene().message_was_read;
+        if (click_fast_) return engine_.scene().message_was_read;
+        return false;
+    }
     // [0x57eee0] == 9: skipping at skip speed 8, when the 0x102 trail is not drawn (0x47c550).
     bool trail_off_for_skip() const { return fast() && settings_.skip_speed + 1 == 9; }
     double control_bar_x() const { return layout().control_bar_x; }
@@ -533,6 +540,9 @@ private:
     int bgm_wait_target_ = -1; // WaitKind::BgmPos target ms (0 = wait for BGM to end)
     int64_t timer_at_ = -1;
     bool auto_ = false, skip_ = false, skip_all_ = false;
+    bool hold_skip_ = false; // Aozora 0x410a20: hold-to-skip separate from toggle skip so Auto Mode survives
+    bool click_fast_ = false; // Aozora 0x41a070 / 0x410a20 (0x10870): click fast-forward read effects
+    bool cursor_key_hidden_ = false; // Aozora 0x410800: keyboard press hides cursor immediately until pointer moves
     bool window_hidden_ = false, bar_pinned_ = false, system_bar_ = false, control_bar_ = false;
     int bar_hover_ = -1, system_hover_ = -1;
     bool playing_extra_ = false;
@@ -825,8 +835,10 @@ private:
     void step_mode_bar_state();
     double pointer_x_ = 0, pointer_y_ = 0;
 
-    // Panic mode (boss key F1: PanicMode.bmp fullscreen + window title col 8 + mute).
+    // Panic mode (boss key F1: PanicMode.bmp / Fake.bmp fullscreen + window title col 8 + mute/pause).
     bool panic_mode_ = false;
+    int panic_blink_ = 0;       // Aozora 0x410750: 0..63 (caret drawn when < 32)
+    int64_t panic_blink_ms_ = 0;
 
     // CBGMName (0x458450 / 0x458750): top-right BGM track title toast with bouncing '♪' for 160 frames.
     struct BgmToast {
