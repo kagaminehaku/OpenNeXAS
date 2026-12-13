@@ -1,6 +1,6 @@
 // Parfait (2005) screens read from Parfait.exe: the title (CTitle), the map / route select and the day effect.
 #include "game.h"
-#include "game_ui_shared.h"
+#include "ui/ui_shared.h"
 #include "opcodes.h"
 #include "text.h"
 #include <algorithm>

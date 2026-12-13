@@ -3,7 +3,7 @@
 // its whole run: docked in the save bar in play (state 0), sliding out to the open list when the
 // save or load screen opens (0x423000) and back when it closes.
 #include "game.h"
-#include "game_ui_shared.h"
+#include "ui/ui_shared.h"
 #include "text.h"
 
 #include <algorithm>

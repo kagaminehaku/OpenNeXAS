@@ -82,7 +82,7 @@ add_library(nexas_core_obj OBJECT
     src/game/game_draw_world.cpp
     src/game/game_draw_ui.cpp
     src/game/game_movie.cpp
-    src/game_ui.cpp
+    src/ui/game_ui.cpp
     src/game_ui_aozora.cpp
     src/games/majikoi/script_vm_majikoi.cpp
     src/games/aozora/script_vm_aozora.cpp

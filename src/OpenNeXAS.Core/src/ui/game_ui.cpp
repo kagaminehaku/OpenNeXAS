@@ -1,7 +1,7 @@
 // The engine's own screens (まじこい.exe draws these natively): save / load, config, the extras
 // lists and the CG gallery. Each screen rebuilds its clickable areas while drawing.
 #include "game.h"
-#include "game_ui_shared.h"
+#include "ui/ui_shared.h"
 #include "opcodes.h"
 #include "text.h"
 
