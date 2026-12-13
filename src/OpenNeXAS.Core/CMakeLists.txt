@@ -85,15 +85,22 @@ add_library(nexas_core_obj OBJECT
     src/ui/game_ui.cpp
     src/ui/confirm_window.cpp
     src/ui/classic/classic_kit.cpp
+    src/ui/classic/save_screen.cpp
+    src/ui/classic/backlog_screen.cpp
+    src/ui/classic/extras_screen.cpp
     src/games/majikoi/script_vm_majikoi.cpp
     src/games/majikoi/majikoi_save_screen.cpp
     src/games/majikoi/majikoi_extras_screen.cpp
     src/games/majikoi/majikoi_config_screen.cpp
     src/games/aozora/script_vm_aozora.cpp
     src/games/aozora/game_aozora.cpp
+    src/games/aozora/aozora_config_screen.cpp
+    src/games/aozora/aozora_event_chart.cpp
     src/games/parfait/script_vm_parfait.cpp
     src/games/parfait/game_parfait.cpp
     src/games/parfait/game_ui_parfait.cpp
+    src/games/parfait/parfait_config_screen.cpp
+    src/games/parfait/parfait_event_sheet.cpp
     ${NEXAS_VM_CASES}
 )
 target_include_directories(nexas_core_obj PUBLIC include PRIVATE src ${CMAKE_CURRENT_BINARY_DIR}/generated)
