@@ -838,15 +838,40 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     case 0x0be: // FadeSeVolume(ch, fade, vol)
         scene_.pending_audio.push_back({AudioKind::SeVolume, I(0), true, "", I(2), false, I(1) > 0 ? time_ms(I(1)) : 0});
         break;
-    case 0x0bf: { // StopSeNow(ch)
-        scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 0, false, 0});
-        // CMain_0041e9d0: -1 closes only the sounds with no channel (+0x1c < 0), as Parfait's 0x065.
+    case 0x0bf: { // StopSeNow(ch) — Aozora.exe CMain_0041e9d0: -1 closes only channel-less SEs (+0x1c < 0)
+        int ch = I(0);
+        scene_.pending_audio.push_back({AudioKind::Se, ch, false, "", 0, false, 0});
         scene_.pending_audio.back().auto_only = true;
         VmWait ignore;
-        wait_effects(Busy::Se, I(0), -1, true, ignore);
+        if (ch < 0) {
+            for (int t = 1000; t < 1008; ++t) wait_effects(Busy::Se, t, -1, true, ignore);
+        } else {
+            wait_effects(Busy::Se, ch, -1, true, ignore);
+        }
         break;
     }
-    case 0x0c0: return wait_effects(Busy::Se, I(0), -1, false, wait);
+    case 0x0c0: { // WaitSe(ch) — Aozora.exe CMain_0041ea60: -1 waits only for channel-less SEs (never looping 0..15)
+        int ch = I(0);
+        if (ch < 0) {
+            int64_t until = 0;
+            for (auto it = busy_.begin(); it != busy_.end();) {
+                const auto& [k, t, ty] = it->first;
+                if (k == static_cast<int>(Busy::Se) && t >= 1000) {
+                    until = std::max(until, it->second);
+                    it = busy_.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            int64_t left = until - now();
+            if (left > 0) {
+                wait = {WaitKind::Time, static_cast<int>(left)};
+                return true;
+            }
+            break;
+        }
+        return wait_effects(Busy::Se, ch, -1, false, wait);
+    }
 
     // --- BGM (0x0c1..0x0cd) ---
     case 0x0c1:
@@ -892,12 +917,20 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     case 0x0ca: // StopBgm2Now (Aozora.exe CMain_0041ee50)
         scene_.pending_audio.push_back({AudioKind::Bgm2, 0, false, "", 0, false, 0});
         break;
-    case 0x0cb: // PauseBgm
-        scene_.pending_audio.push_back({AudioKind::BgmPause, 0, false, "", 0, false, 0});
+    case 0x0cb: { // RestartBgm1 — Aozora.exe CChar_00404f30 -> CWaveStream_VFunc05_00434880
+        AudioRequest r{AudioKind::Bgm, 0, true, "", 100, true, 0};
+        r.restart = true;
+        scene_.pending_audio.push_back(r);
+        bgm_started_ = now();
+        bgm_wait_position_ = 0;
         break;
-    case 0x0cc: // ResumeBgm
-        scene_.pending_audio.push_back({AudioKind::BgmResume, 0, false, "", 0, false, 0});
+    }
+    case 0x0cc: { // RestartBgm2 — Aozora.exe CChar_00404f40 -> CWaveStream_VFunc05_00434880
+        AudioRequest r{AudioKind::Bgm2, 0, true, "", 100, true, 0};
+        r.restart = true;
+        scene_.pending_audio.push_back(r);
         break;
+    }
     // WaitBgm(position, absolute): CMain_0041ee80, state 0x1000 (0x41ffb0). ≤ 0 waits until the
     // BGM is gone (its fade-out ended, +0x54 = -1); else arg 1 = 0 adds the position to the one
     // waited for last (0x0c3 resets it to 0), non-zero sets it; done once the BGM has played that
