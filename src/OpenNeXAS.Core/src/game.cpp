@@ -1310,6 +1310,13 @@ void Game::open_system_menu(int id) {
     case builtin::OpenMusicMode:
     case builtin::OpenReplayMode:
     case builtin::OpenEventMode: {
+        if (profile().generation == Generation::Aozora && id == builtin::OpenEventMode && engine_.scene().menu_arg >= 0) {
+            // Aozora 0x004 -> CMain_0041af40 -> CEventChart (0x40b750): in-game EventSheet01/02.png chart.
+            play_system_voice(9);
+            screen_ = make_aozora_event_chart_screen(*this, engine_.scene().menu_arg);
+            screen_->on_close = [this] { continue_vm(); };
+            return;
+        }
         int mode = static_cast<int>(static_cast<uint32_t>(id) - builtin::OpenCgMode);
         // 回想 / event: the next entry of the play list runs at once (0x44f0e3 → 0x48e980).
         if (mode >= 2) {
@@ -1333,10 +1340,7 @@ void Game::open_system_menu(int id) {
         return;
     }
     case builtin::Quit: {
-        engine_.save_global();
-        Json q = Json::object();
-        q["Op"] = "quit";
-        request(q);
+        begin_exit();
         return;
     }
     default:
@@ -3268,6 +3272,15 @@ void Game::step_hold() {
 }
 
 void Game::step(int dt_ms) {
+    if (exiting_) {
+        now_ += std::max(0, dt_ms);
+        if (exit_frame_ < 0) exit_frame_ = now_ * 60 / 1000;
+        for (int64_t f = now_ * 60 / 1000; exit_frame_ < f; ++exit_frame_) {
+            if (exit_step_ > 0) exit_c_ += exit_step_--;
+        }
+        if (exit_step_ <= 0 && !audio_.is_playing("sysvoice")) finish_exit();
+        return;
+    }
     if (panic_mode_ && engine_.is_open() && profile().generation != Generation::Majikoi) {
         // Aozora 0x411e00:1098 / Parfait 0x411810:360: Panic Mode freezes the entire game loop and only steps the 64-frame caret blink.
         panic_blink_ms_ += std::max(0, dt_ms);
@@ -4715,6 +4728,7 @@ void Game::run_bar_action(BarAction action) {
         if (legacy) play_system_se(1);
         if (legacy) play_system_voice(9);
         if (pf) screen_ = make_parfait_event_sheet_screen(*this);
+        else if (ao) screen_ = make_aozora_event_chart_screen(*this, 0);
         else info("Event Sheet");
         break;
     case BarAction::Config:
@@ -4729,13 +4743,7 @@ void Game::run_bar_action(BarAction action) {
         break;
     case BarAction::Exit:                          // 0x42a6f0
         if (legacy) play_system_se(1);
-        confirm(8, [this] {
-            if (profile().generation == Generation::Aozora) play_system_voice(15);       // Aozora.exe 0x411c40
-            else if (profile().generation == Generation::Parfait) play_system_voice(14); // Parfait.exe 0x4125fa
-            Json q = Json::object();
-            q["Op"] = "quit";
-            request(q);
-        });
+        confirm(8, [this] { begin_exit(); });
         break;
     case BarAction::CloseMenu:
         if (legacy) play_system_se(1);
@@ -5012,6 +5020,10 @@ void Game::backlog_pointer(int type, double x, double y, int button) {
 // --- Input ---
 
 void Game::pointer(int type, double x, double y, int button) {
+    if (exiting_) {
+        if (type == 1) finish_exit();
+        return;
+    }
     if (button == 0 && (type == 1 || type == 2)) left_held_ = type == 1; // for the hold (0x43a090)
     if (button == 0 && type == 2 && mode_bar_dragging_) {
         mode_bar_dragging_ = false;
@@ -5314,6 +5326,10 @@ bool Game::handle_bound_key(const std::string& name) {
 }
 
 void Game::key(const std::string& name, bool down) {
+    if (exiting_) {
+        if (down) finish_exit();
+        return;
+    }
     if (down && waiting_ == WaitKind::Choice && choices_ready() && !screen_ && !confirm_) {
         // 0x42dc80 / 0x463fb0: up / down move (nothing hovered yet: the current slot), A picks the
         // hovered item, B cancels when RunChoice allows it (R0 = -1, SystemSE_Cancel).
@@ -7242,8 +7258,64 @@ const DrawList& Game::draw() {
     if (screen_) screen_->draw(list_);
     draw_confirm(list_);
     draw_overlay(list_);
-    draw_cursor(list_);
+    if (exiting_) draw_exit(list_);
+    else draw_cursor(list_);
     return list_;
+}
+
+void Game::begin_exit() {
+    engine_.save_global();
+    save_settings();
+    if (profile().generation == Generation::Majikoi || !engine_.is_open()) {
+        finish_exit();
+        return;
+    }
+    if (exiting_) return;
+    exiting_ = true;
+    exit_sent_ = false;
+    exit_c_ = 0;
+    exit_step_ = 64; // Aozora 0x40b890 / Parfait 0x40e030: 64-frame decelerating counter (total 0x820 = 2080)
+    exit_frame_ = -1;
+    hide_help();
+    audio_.stop("voice", 0);
+    int fade_ms = profile().generation == Generation::Parfait ? 2000 : 1500;
+    audio_.stop("bgm", fade_ms);
+    audio_.stop("bgm2", fade_ms);
+    if (profile().generation == Generation::Aozora) play_system_voice(15);       // Aozora.exe 0x411c40 / 0x41f3f0
+    else if (profile().generation == Generation::Parfait) play_system_voice(14); // Parfait.exe 0x4125fa / 0x428977
+}
+
+void Game::finish_exit() {
+    if (exit_sent_) return;
+    exit_sent_ = true;
+    Json q = Json::object();
+    q["Op"] = "quit";
+    request(q);
+}
+
+void Game::draw_exit(DrawList& list) {
+    double frac = std::clamp(exit_c_ / 2080.0, 0.0, 1.0);
+    fill(list, 0, 0, ScreenWidth, ScreenHeight, static_cast<uint32_t>(std::lround(frac * 255.0)) << 24);
+    if (profile().generation == Generation::Aozora) {
+        // Aozora CExit::Draw (0x40b8e0): Exit.png at (W - w * c / 2080 - 6, H - h - 6), alpha c / 2080.
+        AssetRef ref = engine_.find("Exit.png", {"System"});
+        int w = 0, h = 0;
+        if (ref.valid() && engine_.size_of(ref, w, h)) {
+            double x = ScreenWidth - w * frac - 6.0;
+            double y = ScreenHeight - h - 6.0;
+            draw_asset(list, "Exit.png", "", x, y, frac, 0x80);
+        }
+    } else if (profile().generation == Generation::Parfait) {
+        // Parfait CExit::Draw (0x40e0f0): Exit.bmp at (0x318 - w * t / 2080, 0x250 - h), shadow (+2,+2) 0x200 + main 0x100.
+        AssetRef ref = engine_.find("Exit.bmp", {"System"});
+        int w = 0, h = 0;
+        if (ref.valid() && engine_.size_of(ref, w, h)) {
+            double x = 0x318 - w * frac;
+            double y = 0x250 - h;
+            draw_asset(list, "Exit.bmp", "", x + 2.0, y + 2.0, frac, 0x200, 0, true);
+            draw_asset(list, "Exit.bmp", "", x, y, frac, 0x100, 0, true);
+        }
+    }
 }
 
 void Game::request(Json event) {

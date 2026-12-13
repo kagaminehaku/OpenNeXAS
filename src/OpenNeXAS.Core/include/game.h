@@ -174,6 +174,7 @@ public:
     // Aozora CChar_00405010(event_id) / Parfait CConfig_PlaySystemVoice_004085f0(event_id):
     // plays SystemVoice<char%02d><event_id+1%02d>.ogg at the configured SystemVoice volume.
     void play_system_voice(int event_id);
+    void begin_exit(); // Aozora CExit (0x40b890) / Parfait CExit (0x40e030) 64-frame slide-in + voice wait -> quit
     void draw_texture(DrawList& list, const TextureKey& key, double x, double y, double w, double h,
                       double opacity = 1, int32_t flags = 0);
     void fill(DrawList& list, double x, double y, double w, double h, uint32_t argb, int32_t flags = 0);
@@ -871,6 +872,14 @@ private:
     int panic_blink_ = 0;       // Aozora 0x410750: 0..63 (caret drawn when < 32)
     int64_t panic_blink_ms_ = 0;
 
+    // CExit (Aozora 0x40b890 Exit.png / Parfait 0x40e030 Exit.bmp): 64-frame decel (total 2080) + exit voice wait.
+    bool exiting_ = false;
+    bool exit_sent_ = false;
+    int exit_c_ = 0, exit_step_ = 0;
+    int64_t exit_frame_ = -1;
+    void finish_exit();
+    void draw_exit(DrawList& list);
+
     // CBGMName (0x458450 / 0x458750): top-right BGM track title toast with bouncing '♪' for 160 frames.
     struct BgmToast {
         std::string title;
@@ -1004,6 +1013,7 @@ std::unique_ptr<GameScreen> make_parfait_select_map_screen(Game& game, const std
                                                            std::function<void(int)> pick);
 std::unique_ptr<GameScreen> make_parfait_day_effect_screen(Game& game);
 std::unique_ptr<GameScreen> make_parfait_event_sheet_screen(Game& game);
+std::unique_ptr<GameScreen> make_aozora_event_chart_screen(Game& game, int focus_row);
 // The play list's next entry after the one played last in that mode (-1: none; 0x48e980).
 int extras_next_listed(int mode);
 

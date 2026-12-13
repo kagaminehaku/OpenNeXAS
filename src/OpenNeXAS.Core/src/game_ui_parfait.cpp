@@ -396,13 +396,7 @@ private:
             break;
         case 7: // EXIT
             game_.play_system_se(1);
-            game_.confirm(8, [g = &game_] {
-                g->play_system_voice(14); // Parfait.exe 0x428977
-                g->engine().save_global();
-                Json q = Json::object();
-                q["Op"] = "quit";
-                g->request(q);
-            });
+            game_.confirm(8, [g = &game_] { g->begin_exit(); });
             break;
         }
     }
