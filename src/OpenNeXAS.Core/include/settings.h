@@ -82,6 +82,7 @@ public:
 private:
     std::map<int, int> profile_options_;
     std::map<int, double> profile_sliders_;
+    float default_volume_ = 0.5f; // Parfait / Aozora: 1.0f (0x40/0x40), Majikoi: 0.5f (16/32)
 };
 
 } // namespace nexas

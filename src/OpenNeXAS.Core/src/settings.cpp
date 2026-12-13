@@ -35,6 +35,7 @@ static const std::map<int, int>& default_options() {
 void Settings::set_profile_defaults(const GameProfile& p) {
     profile_options_.clear();
     profile_sliders_.clear();
+    default_volume_ = (p.generation == Generation::Majikoi || p.generation == Generation::Unknown) ? 0.5f : 1.0f;
     // 0x40802c-0x408228: System.dat columns 14-26 copied into settings variables.
     profile_options_[CursorRow] = std::clamp(p.number(14, 0), 0, 2); // 0x632978
     profile_options_[74] = p.number(15, 1) != 0 ? 0 : 1;             // 0x6328d8 (74=1 ON, 75=0 OFF)
@@ -93,9 +94,12 @@ int Settings::effect_speed(int row) const { return std::clamp(static_cast<int>(s
 void Settings::reset_to_defaults() {
     auto po = std::move(profile_options_);
     auto ps = std::move(profile_sliders_);
+    float dv = default_volume_;
     *this = Settings{};
     profile_options_ = std::move(po);
     profile_sliders_ = std::move(ps);
+    default_volume_ = dv;
+    master_volume = bgm_volume = se_volume = voice_volume = system_volume = dv;
 }
 
 static std::filesystem::path u8path_of(const std::string& s) {

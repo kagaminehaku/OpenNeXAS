@@ -420,9 +420,14 @@ std::optional<std::vector<uint8_t>> Engine::read_file(const std::string& archive
 
 std::optional<std::vector<uint8_t>> Engine::read_any(const std::string& name) const {
     std::string key = lower_ascii(name);
-    // Descending Update5..Update priority (Aozora 0x418830: Update4 -> Update3 -> Update2 -> Update -> base).
-    for (const char* o : {"update5", "update4", "update3", "update2", "update", "reorder2", "reorder", "classic"}) {
-        auto it = archives_.find(o);
+    // Parfait.exe 0x418820: Update -> Classic -> Reorder -> Reorder2; Aozora 0x418830: Update5..Update.
+    static const char* const kParfaitOverlays[] = {"update", "classic", "reorder", "reorder2"};
+    static const char* const kDefaultOverlays[] = {"update5", "update4", "update3", "update2", "update", "classic", "reorder", "reorder2"};
+    const bool pf = profile_.generation == Generation::Parfait || archives_.count("table") > 0;
+    const char* const* list = pf ? kParfaitOverlays : kDefaultOverlays;
+    size_t count = pf ? 4 : 8;
+    for (size_t i = 0; i < count; ++i) {
+        auto it = archives_.find(list[i]);
         if (it != archives_.end()) {
             if (auto e = it->second.by_name.find(key); e != it->second.by_name.end() && it->second.pac)
                 return it->second.pac->read_entry(*e->second);
@@ -449,10 +454,15 @@ AssetRef Engine::find(const std::string& name, std::initializer_list<const char*
     if (name.empty()) return {};
     std::string key = lower_ascii(name);
     auto has_key = [&](const Archive& a) { return a.by_name.count(key) || a.loose_files.count(key); };
-    // Patch/expansion overlays take priority over base archives (descending Update5..Update, Aozora 0x418830).
-    for (const char* o : {"Update5", "Update4", "Update3", "Update2", "Update", "Reorder2", "Reorder", "Classic"}) {
-        auto arc = archives_.find(lower_ascii(o));
-        if (arc != archives_.end() && has_key(arc->second)) return {o, name};
+    // Parfait.exe 0x418820: Update -> Classic -> Reorder -> Reorder2; Aozora 0x418830: Update5..Update.
+    static const char* const kParfaitOverlays[] = {"Update", "Classic", "Reorder", "Reorder2"};
+    static const char* const kDefaultOverlays[] = {"Update5", "Update4", "Update3", "Update2", "Update", "Classic", "Reorder", "Reorder2"};
+    const bool pf = profile_.generation == Generation::Parfait || archives_.count("table") > 0;
+    const char* const* list = pf ? kParfaitOverlays : kDefaultOverlays;
+    size_t count = pf ? 4 : 8;
+    for (size_t i = 0; i < count; ++i) {
+        auto arc = archives_.find(lower_ascii(list[i]));
+        if (arc != archives_.end() && has_key(arc->second)) return {list[i], name};
     }
     for (const char* a : archives) {
         auto arc = archives_.find(lower_ascii(a));
@@ -1280,15 +1290,19 @@ const std::vector<uint8_t>& Engine::rule_mask(int rule) {
     std::vector<uint8_t> mask;
     const size_t n = static_cast<size_t>(ScreenWidth) * ScreenHeight;
     // RuleNN.fil (Majikoi): u32 width, u32 height, one threshold byte per pixel (800x600).
-    if (auto data = read_file("System", name)) {
-        auto u32 = [&](size_t o) { return (*data)[o] | ((*data)[o + 1] << 8) | ((*data)[o + 2] << 16) | ((*data)[o + 3] << 24); };
-        if (data->size() >= 8 + n && u32(0) == ScreenWidth && u32(4) == ScreenHeight)
-            mask.assign(data->begin() + 8, data->begin() + 8 + n);
+    if (AssetRef rref = find(name, {"System"}); rref.valid()) {
+        if (auto data = read_file(rref.archive, rref.file)) {
+            auto u32 = [&](size_t o) { return (*data)[o] | ((*data)[o + 1] << 8) | ((*data)[o + 2] << 16) | ((*data)[o + 3] << 24); };
+            if (data->size() >= 8 + n && u32(0) == ScreenWidth && u32(4) == ScreenHeight)
+                mask.assign(data->begin() + 8, data->begin() + 8 + n);
+        }
     } else {
-        // FadeFilterNN.fil (Aozora): raw 800x600 bytes, no header.
+        // FadeFilterNN.fil (Aozora/Parfait): raw 800x600 bytes, no header.
         snprintf(name, sizeof(name), "FadeFilter%02d.fil", rule);
-        if (auto fdata = read_file("System", name); fdata && fdata->size() >= n)
-            mask.assign(fdata->begin(), fdata->begin() + n);
+        if (AssetRef fref = find(name, {"System"}); fref.valid()) {
+            if (auto fdata = read_file(fref.archive, fref.file); fdata && fdata->size() >= n)
+                mask.assign(fdata->begin(), fdata->begin() + n);
+        }
     }
     return rules_[rule] = mask;
 }
@@ -1297,7 +1311,8 @@ const std::vector<uint8_t>& Engine::curtain_tile() {
     if (curtain_tile_) return *curtain_tile_;
     std::vector<uint8_t> tile;
     // A 24-bit 20x20 BMP (bottom-up unless the height is negative).
-    if (auto data = read_file("System", "CurtainFade.bmp")) {
+    AssetRef cref = find("CurtainFade.bmp", {"System"});
+    if (auto data = cref.valid() ? read_file(cref.archive, cref.file) : std::nullopt) {
         const auto& d = *data;
         auto u32 = [&](size_t o) { return d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (static_cast<uint32_t>(d[o + 3]) << 24); };
         if (d.size() >= 54 && d[0] == 'B' && d[1] == 'M' && (d[28] | (d[29] << 8)) == 24) {
@@ -1346,8 +1361,20 @@ Json Engine::cg_entries() {
 // MusicMode.dat rows → Bgm.dat rows, titled from Bgm.dat column 1.
 Json Engine::music_entries() {
     Json out = Json::array();
+    if (!bgm_) return out;
+    if (profile_.generation == Generation::Parfait) {
+        // Parfait 0x4084f0: no MusicMode.dat; Extra Music lists rows 0..34 of BGMInfo.dat directly.
+        int n = std::min(35, bgm_->count());
+        for (int r = 0; r < n; ++r) {
+            Json e = Json::object();
+            e["Title"] = bgm_->get_str(r, 1);
+            e["BgmRow"] = r;
+            out.push_back(e);
+        }
+        return out;
+    }
     auto table = load_table("MusicMode.dat");
-    if (!table || !bgm_) return out;
+    if (!table) return out;
     for (int r = 0; r < table->count(); ++r) {
         int row = table->get_int(r, 0);
         if (row < 0 || row >= bgm_->count()) continue;
@@ -1365,7 +1392,19 @@ Json Engine::event_entries(bool replay) {
     Json out = Json::array();
     auto table = load_table(replay ? "Scene.dat" : "EventMode.dat");
     if (!table && replay) table = load_table("ReplayMode.dat");
-    if (!table || !event_table_) return out;
+    if (!table) return out;
+    if (replay && profile_.generation == Generation::Parfait) {
+        // Parfait SceneInfo.dat (0x419760): 18 rows of VisualInfo IDs, each launching Replay.bin fn r.
+        for (int r = 0; r < table->count(); ++r) {
+            Json j = Json::object();
+            j["Title"] = "Scene " + std::to_string(r + 1);
+            j["File"] = "Replay.bin";
+            j["Function"] = r;
+            out.push_back(j);
+        }
+        return out;
+    }
+    if (!event_table_) return out;
     for (int r = 0; r < table->count(); ++r) {
         int e = table->get_int(r, 0);
         if (e < 0 || e >= event_table_->count() || event_table_->get_str(e, 4).empty()) continue;
@@ -1405,7 +1444,7 @@ Json Engine::events() const {
 Json Engine::script_names() const {
     Json out = Json::array();
     std::set<std::string> seen;
-    for (const char* arc_key : {"update5", "update4", "update3", "update2", "update", "reorder2", "reorder", "classic", "script"}) {
+    for (const char* arc_key : {"update5", "update4", "update3", "update2", "update", "classic", "reorder", "reorder2", "script"}) {
         auto arc = archives_.find(arc_key);
         if (arc == archives_.end()) continue;
         if (arc->second.pac) {
@@ -1574,8 +1613,11 @@ void Engine::set_unlock_all(bool on) {
 }
 
 int Engine::event_character(int event_row) const {
-    if (!event_table_ || event_row < 0 || event_row >= event_table_->count() || event_table_->columns() <= 7) return -1;
-    return event_table_->get_int(event_row, 7);
+    if (!event_table_ || event_row < 0 || event_row >= event_table_->count()) return -1;
+    // Parfait EventInfo.dat: col 8 = char0 (col 7 is day); Majikoi/Aozora Event.dat: col 7 = char0.
+    int col = profile_.generation == Generation::Parfait ? 8 : 7;
+    if (event_table_->columns() <= col) return -1;
+    return event_table_->get_int(event_row, col);
 }
 
 Json Engine::event_info(int event_row) const {
@@ -1588,6 +1630,23 @@ Json Engine::event_info(int event_row) const {
     j["Kind"] = num(0);
     j["Text"] = str(2);
     j["Text2"] = str(3);
+    if (profile_.generation == Generation::Parfait) {
+        // Parfait EventInfo.dat (0x419760): char0 = col 8, char1 = col 9; hardcoded character/type tables (0x46b9c8).
+        static const char* const kPfChars[] = {"仁", "由飛", "玲愛", "明日香", "かすり", "恵麻", "里伽子", "絣", "涼子", "美里", "その他"};
+        static const char* const kPfTypes[] = {"通常イベント", "ヒロインイベント", "サブイベント", "エンディング"};
+        int kind = num(0);
+        std::string type = (kind >= 0 && kind < 4) ? kPfTypes[kind] : "";
+        int c0 = num(8), c1 = num(9);
+        if (c0 >= 0) {
+            type += "（";
+            if (c0 < 11) type += kPfChars[c0];
+            if (c1 >= 0 && c1 < 11) { type += "，"; type += kPfChars[c1]; }
+            type += "）";
+        }
+        j["Type"] = type;
+        j["TypeColour"] = 0xffffff;
+        return j;
+    }
     // The type line (0x45c683-0x45c869): the EventType.dat row of column 0 ([0x64b69c], 0x28-byte
     // rows: name, R, G, B), then when column 7 is set "（", the Char.dat names ([0x64b534]) of
     // columns 7-14 that are set, "，" before each but the first column, and "）".
@@ -2074,8 +2133,11 @@ Json Engine::capture(bool at_choice) {
     std::u32string text;
     if (scene_.window_visible && !scene_.message.text.empty()) {
         for (char32_t c : scene_.message.text) text += c == U'\n' ? U' ' : c;
+    } else if (profile_.generation == Generation::Parfait && scene_.in_select_map) {
+        text = U"【行き先選択】"; // Parfait 0x41d730:98
     } else if (!scene_.choices.empty()) {
-        for (const auto& c : scene_.choices) text += U"【" + utf8_to_utf32(c.text) + U"】";
+        if (profile_.generation == Generation::Parfait) text = U"【選択肢】"; // Parfait 0x41d730:86
+        else for (const auto& c : scene_.choices) text += U"【" + utf8_to_utf32(c.text) + U"】";
     } else {
         text = utf8_to_utf32(scene_.save_caption);
     }
@@ -2323,11 +2385,18 @@ Json Engine::capture(bool at_choice) {
     save["Time"] = now_iso();
     save["Summary"] = utf32_to_utf8(text);
     // Majikoi: scene_.save_char (0x016). Aozora (0x422860:7984): speaker_char when window open else System.dat +0x8c8 (13).
+    // Parfait (0x41d730:60-113): speaker_char when window open else 0xb (11 = white).
     int font_col = scene_.save_char;
     if (profile_.generation == Generation::Aozora)
         font_col = (scene_.window_visible && !scene_.message.text.empty()) ? scene_.speaker_char : profile_.default_save_font_color;
+    else if (profile_.generation == Generation::Parfait)
+        font_col = (scene_.window_visible && !scene_.message.text.empty()) ? scene_.speaker_char : 0xb;
     save["FontColor"] = font_col;
     save["EventId"] = scene_.event_id;
+    if (profile_.generation == Generation::Parfait) {
+        auto rit = s.sys_vars.find(19); // Parfait DAT_00e994fc = sys_vars[19] (route id, 0x41d730:74)
+        save["RouteId"] = rit != s.sys_vars.end() ? rit->second : 0;
+    }
     save["AtChoice"] = at_choice;
     save["BgmRow"] = bgm_row_;
     save["BgmVolume"] = static_cast<int>(bgm_request_volume_ * 100 + 0.5);
@@ -2363,7 +2432,8 @@ bool Engine::restore(const Json& save) {
     scene_.background_row = sc["BackgroundRow"].as_int(-1);
     if (sc.has("BackgroundEffect")) scene_.background_effect = effect_from_json(sc["BackgroundEffect"]);
     for (const auto& st : sc["Stands"].items()) {
-        StandState state{st["Row"].as_int(), st["Slot"].as_int(), st["FadeMs"].as_int(), st["Opacity"].as_double(1),
+        // Parfait 0x41dbd0:358 / Aozora / Majikoi: restored stands appear immediately (fade_ms = 0, not replayed).
+        StandState state{st["Row"].as_int(), st["Slot"].as_int(), 0, st["Opacity"].as_double(1),
                          st.has("Effect") ? effect_from_json(st["Effect"]) : ImageEffect{}};
         if (st.has("Pulse")) state.pulse = pulse_from_json(st["Pulse"]);
         state.depth = st["Depth"].as_int(100);
@@ -2583,6 +2653,7 @@ Json Engine::save_info(int slot) const {
     int ev_id = save.has("EventId") ? save["EventId"].as_int(-1)
               : (save["Scene"].is_object() ? save["Scene"]["EventId"].as_int(-1) : -1);
     info["EventId"] = ev_id;
+    if (save.has("RouteId")) info["RouteId"] = save["RouteId"];
     if (ev_id >= 0 && event_table_ && ev_id < event_table_->count() && event_table_->columns() > 1)
         info["EventTitle"] = event_table_->get_str(ev_id, 1);
     info["FontColor"] = save["FontColor"];

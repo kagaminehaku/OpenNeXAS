@@ -562,6 +562,7 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     case 0x055: global_.lists[0x166][I(0)] = 1; break; // UnlockReplay
     case 0x056: // SetCurrentEvent(id)
         sys_vars_[-1] = I(0);
+        scene_.event_id = I(0);
         set_event_date(I(0));
         break;
     case 0x057: r_[0] = sys_vars_[-1]; break; // GetCurrentEvent
@@ -600,6 +601,7 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     case 0x05e: { // JumpEvent(ev) (0x41c78d)
         int ev = I(0);
         sys_vars_[-1] = ev;
+        scene_.event_id = ev;
         set_event_date(ev);
         sys_vars_[-1000 - ev] = 1;
         if (global_.lists[0x168][ev] != 3) global_.lists[0x168][ev] = 2;
@@ -633,23 +635,29 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         break;
     }
     case 0x061: { // PlaySeChannel(ch, name, vol)
-        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), n > 2 ? I(2) : 100, true, 0});
+        int vol = n > 2 ? I(2) : 100;
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), vol, true, 0});
         scene_.pending_audio.back().if_idle = true; // only on an empty channel, as 0x062
+        if (!scene_.looping_se.count(I(0))) scene_.looping_se[I(0)] = {S(1), vol}; // Parfait 0x41d730:238
         play_se(I(0), S(1), true);
         break;
     }
     case 0x062: { // PlaySeChannelFade(ch, name, fade, vol, start_vol)
-        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), n > 3 ? I(3) : 100, true, I(2) > 0 ? time_ms(I(2)) : 0});
+        int vol = n > 3 ? I(3) : 100;
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), vol, true, I(2) > 0 ? time_ms(I(2)) : 0});
         // Parfait.exe dispatcher 0x062: the channel's object is made only when it has none
         // ([0xe9b6c8 + 4 ch]), as Aozora's 0x0bc; arg4 is fade start volume (0x4235c3).
         scene_.pending_audio.back().if_idle = true;
         scene_.pending_audio.back().start_volume = n > 4 ? I(4) : 0;
+        if (!scene_.looping_se.count(I(0))) scene_.looping_se[I(0)] = {S(1), vol};
         play_se(I(0), S(1), true);
         break;
     }
     case 0x063: { // StopSe(ch, fade, wait) — Parfait.exe 0x41b980:1388: empty channel does not wait
         int fade = I(1) > 0 ? time_ms(I(1)) : 0;
         scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 0, false, fade});
+        if (I(0) < 0) scene_.looping_se.clear();
+        else scene_.looping_se.erase(I(0));
         VmWait probe;
         bool active = wait_effects(Busy::Se, I(0), -1, false, probe);
         if (!active) break;
@@ -657,12 +665,14 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     }
     case 0x064: // FadeSeVolume(ch, fade, vol)
         scene_.pending_audio.push_back({AudioKind::SeVolume, I(0), true, "", I(2), false, I(1) > 0 ? time_ms(I(1)) : 0});
+        if (auto it = scene_.looping_se.find(I(0)); it != scene_.looping_se.end()) it->second.second = I(2);
         break;
     case 0x065: { // StopSeNow(ch)
         scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 0, false, 0});
         // Parfait.exe dispatcher 0x065: -1 closes the sounds that have no channel (+0x1c < 0)
         // only; the numbered channels go on.
         scene_.pending_audio.back().auto_only = true;
+        if (I(0) >= 0) scene_.looping_se.erase(I(0));
         VmWait ignore;
         wait_effects(Busy::Se, I(0), -1, true, ignore);
         break;

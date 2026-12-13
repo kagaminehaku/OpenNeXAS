@@ -277,7 +277,8 @@ GameProfile GameProfile::detect(const std::string& game_dir,
         p.boot_script = "System.bin";
         p.boot_function = 0; // Parfait.exe 0x418099 (logo + OP -> System.bin #1 title)
         p.title = !exes.empty() && lower(exes.front()) == "parfait.exe"
-                      ? "パルフェ ～ショコラ second brew～"
+                      ? (has_archive("reorder") ? "パルフェ ～ショコラ　second brew～ Re-order"
+                                                : "パルフェ ～ショコラ　second brew～")
                       : (!exes.empty() ? exes.front().substr(0, exes.front().size() - 4) : "Parfait");
         // Verified against Parfait.exe CMessageWindow (0x41a44f, 0x419f58), CFace (0x410711), CNameWindow (0x41a514).
         GameProfile::Layout& l = p.layout;
