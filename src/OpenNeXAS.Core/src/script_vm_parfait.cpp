@@ -202,18 +202,25 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         scene_.screen.bg_blit = 0;
         scene_.screen.bg_value = 1;
         scene_.screen.bg_value_ms = 0;
+        scene_.screen.legacy_brightness = 100.0;
+        scene_.screen.legacy_brightness_ms = 0;
         break;
     }
     case 0x01f: // ClearBackground
         scene_.background_row = -1;
         scene_.background_effect = ImageEffect{};
+        scene_.screen.legacy_brightness = 100.0;
+        scene_.screen.legacy_brightness_ms = 0;
         break;
-    case 0x02c: { // BackgroundDarken(time, brightness, noWait)
+    case 0x02c: { // ScreenBrightness(time, brightness 0..200, noWait) — Parfait.exe 0x416db0 (CVisual 0x42ab20 + CStand 0x4265d0)
         int ms = I(0) > 0 ? screen_ms(I(0)) : 0;
-        scene_.screen.bg_blit = 0x10;
-        scene_.screen.bg_value = std::clamp(I(1), 0, 100) / 100.0;
-        scene_.screen.bg_value_ms = ms;
-        scene_.screen.bg_value_easing = fade_easing(I(0));
+        scene_.screen.legacy_brightness = std::clamp(I(1), 0, 200);
+        scene_.screen.legacy_brightness_ms = ms;
+        scene_.screen.legacy_brightness_easing = fade_easing(I(0));
+        if (scene_.screen_covered) {
+            scene_.screen_covered = false;
+            scene_.curtain_closed = false;
+        }
         return start_effect(Busy::Screen, 0, 0, ms, I(2) == 0, wait);
     }
     case 0x020: case 0x021: case 0x022: case 0x023:

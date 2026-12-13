@@ -1211,6 +1211,7 @@ void Game::present() {
         if (fast() || sv.bg_value_ms <= 0) view_.bg_value.set(sv.bg_value);
         else view_.bg_value.go(sv.bg_value, now_, sv.bg_value_ms, sv.bg_value_easing);
     }
+    follow_eased(view_.legacy_brightness, sv.legacy_brightness, sv.legacy_brightness_ms, sv.legacy_brightness_easing);
     follow_eased(view_.wave_amp, sv.wave_amp, sv.wave_ms, sv.wave_easing);
     follow_eased(view_.wave_speed, sv.wave_speed, sv.wave_ms, sv.wave_easing);
     view_.wave_freq = sv.wave_freq;
@@ -5103,6 +5104,18 @@ void Game::draw_world(DrawList& list) {
         }
     }
 
+    // Aozora 0x06c (0x416600) & Parfait 0x02c (0x416db0): brightness 0..200 darkens (<100, blit 0x10)
+    // or whitens (>100, blit 0x20) both background and stands before curtain/transitions/message window.
+    if (profile().generation != Generation::Majikoi) {
+        double b = std::clamp(view_.legacy_brightness.at(now_), 0.0, 200.0);
+        if (b < 99.5) {
+            uint32_t a = static_cast<uint32_t>(std::clamp((100.0 - b) * 255.0 / 100.0 + 0.5, 0.0, 255.0));
+            fill(list, 0, 0, ScreenWidth, ScreenHeight, a << 24, DrawWorld);
+        } else if (b > 100.5) {
+            uint32_t a = static_cast<uint32_t>(std::clamp((b - 100.0) * 255.0 / 100.0 + 0.5, 0.0, 255.0));
+            fill(list, 0, 0, ScreenWidth, ScreenHeight, (a << 24) | 0xFFFFFFu, DrawWorld);
+        }
+    }
     // Curtain (0x47bf20:1726-1732), transition (1718-1725), Parfait 0x01c overlays, and Stage 1
     // darken/mul/add/white (1875-1896) all precede Stage 2-5 post-processing (blur/wave/trail).
     draw_parfait_effects(list);

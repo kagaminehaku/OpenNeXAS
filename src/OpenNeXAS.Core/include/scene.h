@@ -413,6 +413,10 @@ struct ScreenView {
     int bg_blit = 0;
     double bg_value = 1;
     int bg_value_ms = 0, bg_value_easing = 0;
+    // Aozora 0x06c (0x416600) & Parfait 0x02c (0x416db0): continuous brightness 0..200 (100 = normal,
+    // <100 darken rgb * b/100, >100 whiten lerp(rgb, 255, (b-100)/100)) affecting BG and stands.
+    double legacy_brightness = 100.0;
+    int legacy_brightness_ms = 0, legacy_brightness_easing = 0;
     // 0x0f6: rows of the picture swaying sideways (0x4338d0: counters +0x370 amplitude px and
     // +0x38c speed, +0x3a8 frequency at once), over its time and easing.
     int wave_amp = 0, wave_freq = 0, wave_speed = 0;

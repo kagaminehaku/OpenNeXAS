@@ -453,6 +453,8 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         scene_.screen.bg_blit = 0;
         scene_.screen.bg_value = 1;
         scene_.screen.bg_value_ms = 0;
+        scene_.screen.legacy_brightness = 100.0;
+        scene_.screen.legacy_brightness_ms = 0;
         scene_.screen.dx = 0;
         scene_.screen.dy = 0;
         scene_.screen.scroll_ms = 0;
@@ -466,6 +468,8 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         scene_.screen.bg_blit = 0;
         scene_.screen.bg_value = 1;
         scene_.screen.bg_value_ms = 0;
+        scene_.screen.legacy_brightness = 100.0;
+        scene_.screen.legacy_brightness_ms = 0;
         scene_.images.erase(999);
         break;
     case 0x065: { // (file, x, y): CMain_0041cda0 → CVisual 0x432030, part of the background picture
@@ -480,12 +484,13 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         }
         break;
     }
-    case 0x06c: { // BackgroundDarken(ms, brightness_pct, noWait)
+    case 0x06c: { // ScreenBrightness(time, brightness 0..200, noWait) — Aozora.exe 0x416600 (CVisual 0x431f70 + CStand 0x42e680)
         int ms = I(0) > 0 ? screen_ms(I(0)) : 0;
-        scene_.screen.bg_blit = 0x10;
-        scene_.screen.bg_value = std::clamp(I(1), 0, 100) / 100.0;
-        scene_.screen.bg_value_ms = ms;
-        scene_.screen.bg_value_easing = fade_easing(I(0));
+        scene_.screen.legacy_brightness = std::clamp(I(1), 0, 200);
+        scene_.screen.legacy_brightness_ms = ms;
+        scene_.screen.legacy_brightness_easing = fade_easing(I(0));
+        if (scene_.screen_covered) scene_.curtain_closed = false;
+        if (scene_.background_row >= 0) scene_.screen_covered = false;
         return start_effect(Busy::Screen, 0, 0, ms, I(2) == 0, wait);
     }
     case 0x066: case 0x067: case 0x068: case 0x069: case 0x06a: case 0x06b: case 0x06d:

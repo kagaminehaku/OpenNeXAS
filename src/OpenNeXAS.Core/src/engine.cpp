@@ -1909,6 +1909,7 @@ Json Engine::capture(bool at_choice) {
         scr["darken"] = s.darken;
         scr["roll"] = s.roll;
         scr["bg_value"] = s.bg_value;
+        scr["legacy_brightness"] = s.legacy_brightness;
         scr["mul_r"] = s.mul_r;
         scr["mul_g"] = s.mul_g;
         scr["mul_b"] = s.mul_b;
@@ -2082,6 +2083,7 @@ bool Engine::restore(const Json& save) {
         s.darken = scr["darken"].as_double(s.darken);
         s.roll = scr["roll"].as_double(s.roll);
         s.bg_value = scr["bg_value"].as_double(s.bg_value);
+        s.legacy_brightness = scr["legacy_brightness"].as_double(s.legacy_brightness);
         s.mul_r = scr["mul_r"].as_int(s.mul_r);
         s.mul_g = scr["mul_g"].as_int(s.mul_g);
         s.mul_b = scr["mul_b"].as_int(s.mul_b);

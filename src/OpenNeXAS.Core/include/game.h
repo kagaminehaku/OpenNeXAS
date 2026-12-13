@@ -684,7 +684,7 @@ private:
     void step_shake();
     // The whole picture (SceneState::screen): zoom around (cx, cy), 3D turn, offset.
     struct ScreenTweens {
-        Tween zoom_x, zoom_y, cx, cy, yaw, pitch, dx, dy, bg_zoom_x, bg_zoom_y, white, darken, bg_value, wave_amp, wave_speed;
+        Tween zoom_x, zoom_y, cx, cy, yaw, pitch, dx, dy, bg_zoom_x, bg_zoom_y, white, darken, bg_value, legacy_brightness, wave_amp, wave_speed;
         Tween vwave_amp, vwave_speed;       // 0x0f8: +0x3f0, +0x40c
         int vwave_freq = 0, vwave_phase = 0; // 0x0f8: +0x428, +0x42c
         Tween mul_r, mul_g, mul_b, add_r, add_g, add_b, roll; // 0x0f3 / 0x0f4 / 0x109
@@ -698,7 +698,7 @@ private:
         double bg_cx = 400, bg_cy = 300;
         ScreenTweens() {
             zoom_x.set(1); zoom_y.set(1); cx.set(400); cy.set(300);
-            bg_zoom_x.set(1); bg_zoom_y.set(1); bg_value.set(1);
+            bg_zoom_x.set(1); bg_zoom_y.set(1); bg_value.set(1); legacy_brightness.set(100);
             darken.set(1); mul_r.set(255); mul_g.set(255); mul_b.set(255); trail_alpha.set(256);
         }
     } view_;
