@@ -25,8 +25,8 @@ void Game::draw_message_items(DrawList& list) {
     // Parfait CMessageWindow (0x41ff40): arg0 != 0 unconditionally uses simple frame 1 at alpha 0xc0 (75%)
     // without window_opacity; normal frame 0 and NameWindow draw at 100% alpha.
     bool is_parfait = profile().generation == Generation::Parfait;
-    bool is_aozora_only = profile().generation == Generation::Aozora;
-    bool is_aozora = is_aozora_only || is_parfait;
+    bool is_aozora = profile().generation == Generation::Aozora;
+    bool is_classic = is_aozora || is_parfait;
     bool simple = is_parfait ? scene.window_plain : (settings_.option(Settings::SimpleCgWindowRow) == 1 && scene.window_plain);
     const GameProfile::Layout& l = layout();
     double wx = l.window_x, wy = l.window_y;
@@ -37,7 +37,7 @@ void Game::draw_message_items(DrawList& list) {
     double name_frame_alpha = is_parfait ? window_fade_.at(now_) : frame_alpha;
     bool window = scene.window_visible;
     auto draw_msg_frame = [&](double alpha) {
-        if (!is_aozora) {
+        if (!is_classic) {
             // Drawn with blit 0x80 of its own, so CAnime 0x52a330 ignores the part's alpha (0
             // for both window frames in Interface.spm); only a caller blit of 0 takes the part's.
             draw_frame_blit(list, simple ? 1 : 0, wx, wy, 0x80, 0, alpha);
@@ -67,8 +67,8 @@ void Game::draw_message_items(DrawList& list) {
         s.row_pitch = l.font_height + l.line_gap;
         s.kinsoku = l.kinsoku, s.hang_indent = l.hang_indent;
         s.parfait_wrap = is_parfait;
-        s.aozora_wrap = is_aozora_only;
-        if (is_aozora_only) { s.ruby_w = l.ruby_width; s.ruby_h = l.ruby_height; s.ruby_gap = l.ruby_gap; }
+        s.aozora_wrap = is_aozora;
+        if (is_aozora) { s.ruby_w = l.ruby_width; s.ruby_h = l.ruby_height; s.ruby_gap = l.ruby_gap; }
         double bottom = 0;
         for (const auto& run : layout_text(m.text, m.sizes, s, m.rubies.empty() ? nullptr : &m.rubies))
             bottom = std::max(bottom, run.y + run.h);
@@ -88,7 +88,7 @@ void Game::draw_message_items(DrawList& list) {
         if (face.valid() && engine_.size_of(face, fw, fh)) {
             has_face = true;
             double f_alpha = is_parfait ? (face_alpha_ / 256.0) * window_fade_.at(now_) : 1.0;
-            if (is_aozora_only || is_parfait) {
+            if (is_classic) {
                 // Aozora CFace (0x40eca0) & Parfait CFace (0x410940): 1 px black border around the face box.
                 DrawItem& border = list.add(DrawKind::Fill);
                 border.x = static_cast<float>(wx + l.face_x - 1), border.y = static_cast<float>(wy + l.face_y - 1);
@@ -108,25 +108,25 @@ void Game::draw_message_items(DrawList& list) {
     style.row_pitch = l.font_height + l.line_gap;
     style.kinsoku = l.kinsoku, style.hang_indent = l.hang_indent; // message types 1 / 2
     style.parfait_wrap = is_parfait;
-    style.aozora_wrap = is_aozora_only;
+    style.aozora_wrap = is_aozora;
     style.parfait_shadow = is_parfait;
-    style.aozora_shadow = is_aozora_only;
+    style.aozora_shadow = is_aozora;
     style.parfait_deco = pf_deco;
     if (is_parfait) {
         // Parfait.exe DAT_00e9a6bc (Config 0xc5/0xc6): Bold defaults OFF (0).
         auto bit = settings_.options.find(0x40000 + 0xa6bc);
         style.bold = (bit != settings_.options.end() && bit->second != 0);
-    } else if (is_aozora_only) {
+    } else if (is_aozora) {
         // Aozora.exe DAT_00a86880 (Config rows 111/112): Bold defaults OFF (0).
         auto bit = settings_.options.find(0x10880);
         style.bold = (bit != settings_.options.end() && bit->second != 0);
     }
-    if (is_aozora_only) {
+    if (is_aozora) {
         style.ruby_w = l.ruby_width;
         style.ruby_h = l.ruby_height;
         style.ruby_gap = l.ruby_gap;
     }
-    int msg_char = ((is_parfait || is_aozora_only) && m.color_override >= 0) ? m.color_override : scene.speaker_char;
+    int msg_char = (is_classic && m.color_override >= 0) ? m.color_override : scene.speaker_char;
     apply_text_gradient(style, char_font_colour(msg_char));
     int visible = typing_ ? shown_chars_ : static_cast<int>(m.text.size());
     if (!m.text.empty() && (is_parfait ? window : settings_.option(Settings::UnderlineRow) == 0)) {
@@ -146,7 +146,7 @@ void Game::draw_message_items(DrawList& list) {
                     break;
                 }
         }
-        if (is_aozora_only) {
+        if (is_aozora) {
             for (const auto& [r, y] : line_y) {
                 DrawItem& sh = list.add(DrawKind::Fill);
                 sh.x = static_cast<float>(text_x + 1), sh.y = static_cast<float>(row_top + y + 2);
@@ -175,22 +175,22 @@ void Game::draw_message_items(DrawList& list) {
     }
     // Speaker name (CNameWindow 0x45f140 / 0x45f270 / 0x43a864-0x43aa6f; Aozora 0x41a910:2267 & Parfait 0x41a530:1762
     // hide CNameWindow whenever window_plain != 0 regardless of SimpleCgWindowRow).
-    bool show_name = window && !scene.speaker.empty() && ((is_aozora_only || is_parfait) ? !scene.window_plain : !simple);
+    bool show_name = window && !scene.speaker.empty() && (is_classic ? !scene.window_plain : !simple);
     if (show_name) {
         const GameProfile& p = profile();
-        if (is_aozora) {
+        if (is_classic) {
             int nf = spm_frame("NameWindow.ani", 0);
             if (nf >= 0) draw_spm(list, "NameWindow.ani", nf, l.name_x, l.name_y, name_frame_alpha);
             TextStyle ns;
-            int nw = is_aozora_only ? l.name_font_width : l.font_width;
-            int nh = is_aozora_only ? l.name_font_height : l.font_height;
-            int nsp = is_aozora_only ? l.name_font_spacing : l.font_spacing;
+            int nw = is_aozora ? l.name_font_width : l.font_width;
+            int nh = is_aozora ? l.name_font_height : l.font_height;
+            int nsp = is_aozora ? l.name_font_spacing : l.font_spacing;
             ns.char_width = nw + nsp;
             ns.font_size = nh;
             ns.row_pitch = nh;
             ns.max_row_width = l.text_width;
             ns.parfait_shadow = is_parfait;
-            ns.aozora_shadow = is_aozora_only;
+            ns.aozora_shadow = is_aozora;
             ns.parfait_deco = pf_deco;
             ns.bold = style.bold;
             apply_text_gradient(ns, char_font_colour(scene.speaker_char));
@@ -222,7 +222,7 @@ void Game::draw_message_items(DrawList& list) {
     }
     if (!m.hidden) {
         // Parfait 0x4267e0:157-159 / Aozora 0x4313e0:2947: windowless message sets centring on.
-        style.centered = m.centered || ((is_parfait || is_aozora_only) && !window);
+        style.centered = m.centered || (is_classic && !window);
         style.center_from = m.center_from;
         if (MessageText::exe_codes()) { // ruby size group, System.dat 448-450
             style.ruby_w = profile().number(448, 10);
@@ -233,11 +233,11 @@ void Game::draw_message_items(DrawList& list) {
         // マジこい！ @fNN (0x467380) and Aozora/Parfait default 6 frames / per-glyph @fNN (0x4313e0 / 0x4267e0):
         // each glyph fades in over its own fade_frames from when it shows; do not snap final glyphs when typing ends naturally.
         std::vector<float> alphas;
-        bool want_fade = (is_parfait || is_aozora_only)
+        bool want_fade = is_classic
             ? (!typing_forced_done_ && !typing_read_at_once_ && !fast() && !char_times_.empty())
             : (MessageText::exe_codes() && m.fade_override > 1 && typing_);
         if (want_fade) {
-            int def_fade = (is_parfait || is_aozora_only) ? 6 : m.fade_override;
+            int def_fade = is_classic ? 6 : m.fade_override;
             bool any_fading = false;
             alphas.assign(m.text.size(), 1.0f);
             for (size_t i = m.shown_before; i < m.text.size() && i < char_times_.size(); ++i) {
@@ -252,7 +252,7 @@ void Game::draw_message_items(DrawList& list) {
         }
         // Per-glyph @iNN colour overrides (Aozora 0x430560:2373 / Parfait 0x427080:621, including @k + append_message).
         std::vector<GlyphColor> gcolors;
-        if ((is_aozora_only || is_parfait) && !m.color_overrides.empty()) {
+        if (is_classic && !m.color_overrides.empty()) {
             gcolors.resize(m.text.size());
             for (size_t i = 0; i < m.text.size(); ++i) {
                 int cid = (i < m.color_overrides.size() && m.color_overrides[i] >= 0) ? m.color_overrides[i]
@@ -271,8 +271,8 @@ void Game::draw_message_items(DrawList& list) {
     // mark on a line read before at the window + 129 / 130 with the window's opacity (+0x90).
     // Aozora CModeIcon (0x424c30): MessageIcon.ani anim 0/1 click-wait, anim 2 @p/unvoiced-@t mark, anim 3 read mark.
     bool read = scene.message_was_read;
-    if (wait_icon_.alpha > 0 && !((is_aozora_only || is_parfait) && auto_)) {
-        if (is_aozora) {
+    if (wait_icon_.alpha > 0 && !(is_classic && auto_)) {
+        if (is_classic) {
             int wf = spm_frame("MessageIcon.ani", read ? 1 : 0, wait_icon_.ticks[read ? 1 : 0]);
             if (wf >= 0) draw_spm(list, "MessageIcon.ani", wf, wx + l.wait_anim_x, wy + l.wait_anim_y, wait_icon_.alpha / 256.0);
         } else {
@@ -280,7 +280,7 @@ void Game::draw_message_items(DrawList& list) {
                                 wx + l.wait_anim_x, wy + l.wait_anim_y, wait_icon_.alpha / 256.0);
         }
     }
-    if ((is_aozora_only || is_parfait) && !auto_ && typing_ && hold_since_ >= 0 && !hold_voice_ && visible > 0) {
+    if (is_classic && !auto_ && typing_ && hold_since_ >= 0 && !hold_voice_ && visible > 0) {
         // Aozora CModeIcon (0x424c30) & Parfait (0x42041d/0x420552): MessageIcon.ani anim 2 pulsing 0<->256 by +-8/frame.
         int64_t f = (now_ - hold_since_) * 60 / 1000;
         int phase = static_cast<int>((f * 8) % 512);
@@ -309,7 +309,7 @@ void Game::draw_message_items(DrawList& list) {
             if (rf >= 0) draw_spm(list, "ModeIcon.ani", rf, wx + 710, wy, read_mark_alpha_ / 256.0);
         }
     } else if (read) {
-        if (is_aozora_only) {
+        if (is_aozora) {
             int rf = spm_frame("MessageIcon.ani", 3, 0);
             if (rf >= 0) draw_spm(list, "MessageIcon.ani", rf, wx + l.wait_icon_x, wy + l.wait_icon_y, frame_alpha);
         } else {
