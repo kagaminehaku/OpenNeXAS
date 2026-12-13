@@ -1069,13 +1069,29 @@ void Game::continue_vm(std::optional<int> result) {
     }
 
     // An event played from an extras list is over once it hands control back to the system
-    // scripts: return to the title instead of continuing the story.
+    // scripts: Aozora (0x40d682) returns to ExtraMode at the same mode; Majikoi/Parfait return to title.
     std::string file = engine_.vm().program() ? engine_.vm().program()->name : "";
     std::string lower = file;
     std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (playing_extra_ && (wait.kind == WaitKind::Ended || lower == "system.bin" || lower == "charselect.bin")) {
+        int prev_mode = extra_mode_;
         playing_extra_ = false;
         extra_mode_ = 0;
+        if (profile().generation == Generation::Aozora && (prev_mode == 2 || prev_mode == 3)) {
+            screen_ = make_extras_screen(*this, prev_mode, 0xf, [this](int m, int entry) { extra_pick_ = {m, entry}; });
+            if (screen_) {
+                screen_->on_close = [this] {
+                    if (extra_pick_.first >= 0) {
+                        auto [m, entry] = extra_pick_;
+                        extra_pick_ = {-1, -1};
+                        start_extra(m, entry);
+                    } else {
+                        return_to_title();
+                    }
+                };
+            }
+            return;
+        }
         return_to_title();
         return;
     }
@@ -1239,6 +1255,7 @@ void Game::start_extra(int mode, int entry) {
     }
     playing_extra_ = true;
     extra_mode_ = mode;
+    last_extra_entry_ = entry;
     if (mode == 2 && p.generation != Generation::Majikoi) {
         start_script(p.generation == Generation::Parfait ? "Replay.bin" : "ReplayMode.bin", entry);
         return;
@@ -3537,8 +3554,8 @@ void Game::hover_button(int id) {
     if (id == hovered_button_) return;
     int old = hovered_button_;
     hovered_button_ = id;
-    // CSelectButtonManager (0x4625b7): the pointer on another button plays SystemSE_Cursor.
-    if (id >= 0 && profile().generation == Generation::Majikoi) play_system_se(0);
+    // CSelectButtonManager (Majikoi 0x4625b7 / Aozora 0x42ca10): pointer on another button plays SystemSE_Cursor (0).
+    if (id >= 0 && profile().generation != Generation::Parfait) play_system_se(0);
     if (old >= 0) button_callback(1, old);
     if (id >= 0) button_callback(0, id);
 }
@@ -3620,6 +3637,10 @@ void Game::save_slot(int slot) {
         if (profile().generation != Generation::Majikoi && slot > 0) {
             play_system_se(5); // Parfait 0x411c90:858 / Aozora: SystemSE_Save
             info(std::to_string(slot) + "番にセーブしました");
+            if (profile().generation == Generation::Aozora && slot <= 99) {
+                settings_.options[0x10918] = slot - 1; // Aozora DAT_00a86918 (0x410f90:903): last manual save slot
+                save_settings();
+            }
         }
     }
     status(ok ? (slot == 0 ? "Quick saved" : "Saved to slot " + std::to_string(slot)) : "Save failed");
@@ -3885,9 +3906,9 @@ void Game::show_choices() {
         width = std::max(width, std::floor(bytes * l.choice_char_width / 2) + 20);
     }
     double centre = ScreenHeight * 180 / 600;
-    if (profile().generation == Generation::Parfait) {
-        // CSelectMenu_Init 0x424820: (cp932 bytes + 2) x 10 wide, at least 300, x = (800 - w) / 2;
-        // centred on y 260 (0x104), 100 higher while the message window exists.
+    if (profile().generation != Generation::Majikoi) {
+        // Parfait 0x424820 & Aozora 0x42d620: (cp932 bytes + 2) x 10 wide, at least 300, x = (800 - w) / 2;
+        // centred on y 260 (0x104), 100 higher (160) while the message window exists.
         width = 300;
         for (const auto& c : choices) {
             int bytes = 0;
@@ -3899,6 +3920,8 @@ void Game::show_choices() {
     double left = std::floor((ScreenWidth - width) / 2);
     double span = 50.0 * (static_cast<double>(choices.size()) - 1);
     double top = centre - std::trunc(span / 2);
+    bool ao = profile().generation == Generation::Aozora;
+    bool ao_fast = ao && settings_.effect_speed(95) >= 32; // Aozora DAT_00a86894: fast menu
     for (size_t i = 0; i < choices.size(); ++i) {
         ChoiceView c;
         c.slot = choices[i].value;
@@ -3907,10 +3930,25 @@ void Game::show_choices() {
         c.w = width;
         c.text = choices[i].text;
         c.chosen_before = engine_.choice_chosen(c.slot); // 0x463e2f
-        // Each item first waits (32 - [0x632ac8]) × slot × 2 / 16 frames, at least 1 (0x462fd0):
-        // counter +0x74 from 0 to that.
-        int wait = std::max(1, (32 - menu_speed()) * c.slot * 2 / 16);
-        c.start(0, wait, wait);
+        if (ao) {
+            // Aozora CSelectMenu::Init (0x42ce40): delay = slot * 2 (0 when DAT_00a86894 != 0).
+            if (ao_fast) {
+                c.state = 2, c.ao_c = 136, c.ao_step = 0;
+                c.text_made = true, c.text_state = 2, c.text_fade = 6;
+            } else {
+                int wait = c.slot * 2;
+                c.start(0, wait, std::max(1, wait));
+                if (wait == 0) {
+                    c.state = 3, c.ao_c = 0, c.ao_step = 16;
+                    c.text_made = true, c.text_state = 3, c.text_fade = 0;
+                }
+            }
+        } else {
+            // Each item first waits (32 - [0x632ac8]) × slot × 2 / 16 frames, at least 1 (0x462fd0):
+            // counter +0x74 from 0 to that.
+            int wait = std::max(1, (32 - menu_speed()) * c.slot * 2 / 16);
+            c.start(0, wait, wait);
+        }
         choices_.push_back(std::move(c));
     }
 }
@@ -3922,18 +3960,22 @@ bool Game::choices_ready() const {
 }
 
 // The first shown item whose glow texture covers the point (0x464260, hit test 0x47b4c0: the
-// item's place and its texture +0x3c's size).
+// item's place and its texture +0x3c's size). Aozora 0x42d830 tests Surface A (w x h[0], i.e. w x 40).
 int Game::choice_at(double x, double y) {
     auto f = choice_frames(*this);
-    double w82, h82, w83, h83, w85, h85;
+    double w80, h80, w82, h82, w83, h83, w85, h85;
+    frame_size(f[0], w80, h80);
     frame_size(f[2], w82, h82);
     frame_size(f[3], w83, h83);
     frame_size(f[5], w85, h85);
+    bool ao = profile().generation == Generation::Aozora;
     if (h83 <= 0) { w82 = w85 = 0; h83 = 40; }
+    if (h80 <= 0) h80 = 40;
     for (size_t i = 0; i < choices_.size(); ++i) {
         const auto& c = choices_[i];
-        double w = c.w + w85 - w82;
-        if (c.state == 2 && x >= c.x && x < c.x + w && y >= c.y && y < c.y + h83) return static_cast<int>(i);
+        double w = ao ? c.w : (c.w + w85 - w82);
+        double h = ao ? h80 : h83;
+        if (c.state == 2 && x >= c.x && x < c.x + w && y >= c.y && y < c.y + h) return static_cast<int>(i);
     }
     return -1;
 }
@@ -3982,20 +4024,24 @@ void Game::pick_choice(double x, double y) {
 // 0x464370: every item fades out (0x463910: its counter from where it is to 0 over (32 -
 // [0x632ac8]) frames; its text object hides, 0x469b40) on its own, and the menu lets go of them.
 void Game::close_choices() {
+    bool ao = profile().generation == Generation::Aozora;
+    bool ao_fast = ao && settings_.effect_speed(95) >= 32;
     for (auto& c : choices_) {
-        c.state = 6;
+        c.state = ao_fast ? 0 : 6;
         c.start(c.value(), 0, 32 - menu_speed());
+        c.ao_c = ao_fast ? 0 : 136;
+        c.ao_step = ao_fast ? 0 : 16;
         c.hovered = false;
-        if (c.text_made) c.text_state = 6, c.text_fade = 6;
-        closing_choices_.push_back(std::move(c));
+        if (c.text_made) c.text_state = 6, c.text_fade = ao_fast ? 0 : 6;
+        if (!ao_fast) closing_choices_.push_back(std::move(c));
     }
     choices_.clear();
     hovered_choice_ = -1;
 }
 
-// The keys (0x4644f0, from 0x42dc80: up = 2, down = 4): 0 takes the current slot (+0x1cc, RunChoice
-// arg 1 at first, the hovered one after a pointer hover); 2 / 4 the previous / next shown slot,
-// no wrap. The slot gets the hover and SystemSE_Cursor.
+// The keys (0x4644f0 / Aozora 0x42d4d0: up = 2, down = 4, left = 6 first, right = 8 last):
+// 0 takes the current slot (+0x1cc, RunChoice arg 1 at first, the hovered one after a pointer hover);
+// 2 / 4 the previous / next shown slot, no wrap; 6 / 8 first / last shown slot.
 void Game::select_choice(int dir) {
     if (!choices_ready()) return;
     auto index_of = [&](int slot) {
@@ -4006,6 +4052,10 @@ void Game::select_choice(int dir) {
     int target = -1;
     if (dir == 0) {
         target = index_of(choice_cursor_);
+    } else if (dir == 6) {
+        target = choices_.empty() ? -1 : 0;
+    } else if (dir == 8) {
+        target = choices_.empty() ? -1 : static_cast<int>(choices_.size()) - 1;
     } else {
         int d = dir == 2 ? -1 : 1;
         for (int s = choice_cursor_ + d; s >= 0 && s < 16 && target < 0; s += d) target = index_of(s);
@@ -4038,12 +4088,14 @@ void Game::step_choice(ChoiceView& c) {
         if (c.text_state == 3 && ++c.text_fade >= 6) c.text_state = 2;
         else if (c.text_state == 6 && --c.text_fade <= 0) c.text_made = false;
     }
+    bool ao = profile().generation == Generation::Aozora;
     switch (c.state) {
-    case 1: // waiting; then 0x4639c0: fade in from the wait counter's value to 256 over 32 - speed
+    case 1: // waiting; then fade in
         if (c.time < c.frames) ++c.time;
         if (c.time >= c.frames) {
             c.state = 3;
             c.start(c.value(), 256, 32 - menu_speed());
+            c.ao_c = 0, c.ao_step = 16; // Aozora 0x42d090: 16-frame triangular fade (total 136)
             // its text: type 8 shows at once (speed 32, table 0x57d288) and fades in (0x469109)
             c.text_made = true;
             c.text_state = 3;
@@ -4051,41 +4103,58 @@ void Game::step_choice(ChoiceView& c) {
         }
         break;
     case 3:
-        if (c.time < c.frames) ++c.time;
-        if (c.time >= c.frames) c.state = 2;
+        if (ao) {
+            if (c.ao_step > 0) c.ao_c += c.ao_step--;
+            if (c.ao_step <= 0) c.state = 2, c.ao_c = 136;
+        } else {
+            if (c.time < c.frames) ++c.time;
+            if (c.time >= c.frames) c.state = 2;
+        }
         break;
     case 2: // the glow counter up under the pointer, else down; the pulse always on
-        c.hover = std::clamp(c.hover + (c.hovered ? 1 : -1), 0, 8);
-        c.pulse = (c.pulse + 1) % 64;
+        if (ao) {
+            // Aozora CSelectMenu::Tick (0x42d1be): AoGlow (on 0..0xc0 ±0x20, pulse 0..0xc0 ±4).
+            if (c.hovered != c.ao_hov) c.ao_pulse = 0, c.ao_dir = 4, c.ao_hov = c.hovered;
+            if (c.hovered) {
+                if (c.ao_on >= 0xc0) {
+                    c.ao_pulse += c.ao_dir;
+                    if (c.ao_pulse == 0 || c.ao_pulse == 0xc0) c.ao_dir = -c.ao_dir;
+                } else c.ao_on += 0x20;
+            } else if (c.ao_on >= 1) c.ao_on -= 0x20;
+        } else {
+            c.hover = std::clamp(c.hover + (c.hovered ? 1 : -1), 0, 8);
+            c.pulse = (c.pulse + 1) % 64;
+        }
         break;
     case 6:
-        if (c.time < c.frames) ++c.time;
-        if (c.time >= c.frames) c.state = 0;
+        if (ao) {
+            if (c.ao_step > 0) c.ao_c = std::max(0, c.ao_c - c.ao_step--);
+            if (c.ao_step <= 0) c.state = 0, c.ao_c = 0;
+        } else {
+            if (c.time < c.frames) ++c.time;
+            if (c.time >= c.frames) c.state = 0;
+        }
         break;
     default: break;
     }
 }
 
-// Draws an item as 0x463850 does. Its two textures are built in the ctor (0x463072-0x463540):
-// A (+0x100), the item's width × frame 80's height: frame 81 repeated from x = frame 83's width
-// while x < B's width - frame 85's width, a frame 84's width apart, then 80 at 0 and 82 at B's
-// width - 85's width; B (+0x3c, the glow), width + 85's width - 82's width × 83's height: 84 at the
-// same places, 83 at 0, 85 at its width - 85's width. Shown, A is drawn as it is and B added in
-// the glow colour (blit 0x2000); fading in or out, A alone at the counter's alpha (0x80). The text
-// (type 8, size group 8: columns 456-459) is at x + 10 and centred on B's height (0x463aa5), in
-// interface colour 1 when picked before here, else 2 (0x463a74), at its own fade × 256 / 6.
 void Game::draw_choice(DrawList& list, const ChoiceView& c) {
+    bool ao = profile().generation == Generation::Aozora;
+    double cx = c.x + (ao ? exe_shake_.world_x : 0.0); // Aozora 0x42cbe0: +DAT_004a79a0 / +DAT_004a799c
+    double cy = c.y + (ao ? exe_shake_.world_y : 0.0);
     auto f = choice_frames(*this);
     double w[6], h[6];
     for (int k = 0; k < 6; ++k) frame_size(f[k], w[k], h[k]);
     bool has_interface = h[0] > 0 && h[3] > 0;
+    double ao_alpha = ao ? ((std::clamp(c.ao_c, 0, 136) << 8) / 136) / 256.0 : (c.value() / 256.0);
     if (!has_interface) {
-        double alpha = c.state == 2 ? 1.0 : (c.state == 3 || c.state == 6 ? c.value() / 256.0 : 0.0);
+        double alpha = c.state == 2 ? 1.0 : (c.state == 3 || c.state == 6 ? ao_alpha : 0.0);
         if (alpha > 0) {
             uint32_t bg = c.hovered ? 0xD8285090u : 0xC8102038u;
-            fill(list, c.x, c.y, c.w, 40, bg);
-            fill(list, c.x, c.y, c.w, 2, 0xCCFFFFFFu);
-            fill(list, c.x, c.y + 38, c.w, 2, 0xCCFFFFFFu);
+            fill(list, cx, cy, c.w, 40, bg);
+            fill(list, cx, cy, c.w, 2, 0xCCFFFFFFu);
+            fill(list, cx, cy + 38, c.w, 2, 0xCCFFFFFFu);
         }
         h[3] = 40;
     } else {
@@ -4093,16 +4162,29 @@ void Game::draw_choice(DrawList& list, const ChoiceView& c) {
     auto texture = [&](int left, int middle, int right, double tw, double th, int32_t blit, uint32_t colour,
                        double opacity) {
         size_t first = list.items.size();
-        for (double x = w[3]; w[4] > 0 && x < bw - w[5]; x += w[4]) draw_frame_blit(list, middle, c.x + x, c.y, blit, colour, opacity);
-        draw_frame_blit(list, left, c.x, c.y, blit, colour, opacity);
-        draw_frame_blit(list, right, c.x + bw - w[5], c.y, blit, colour, opacity);
+        for (double x = w[3]; w[4] > 0 && x < bw - w[5]; x += w[4]) draw_frame_blit(list, middle, cx + x, cy, blit, colour, opacity);
+        draw_frame_blit(list, left, cx, cy, blit, colour, opacity);
+        draw_frame_blit(list, right, cx + bw - w[5], cy, blit, colour, opacity);
         for (size_t i = first; i < list.items.size(); ++i) { // the texture's own edges
             DrawItem& item = list.items[i];
-            item.clip_x = static_cast<float>(c.x), item.clip_y = static_cast<float>(c.y);
+            item.clip_x = static_cast<float>(cx), item.clip_y = static_cast<float>(cy);
             item.clip_w = static_cast<float>(tw), item.clip_h = static_cast<float>(th);
         }
     };
-    if (c.state == 2) {
+    if (ao) {
+        // Aozora CSelectMenu::Show (0x42cbe0): Surface B (frames 3..5, with drop shadow) is drawn in ALL states.
+        if (c.state == 2) {
+            texture(f[3], f[4], f[5], bw, h[3], 0, 0, 1);
+            int gv = std::max(0, c.ao_on - c.ao_pulse);
+            if (gv > 0) {
+                uint32_t glow = (static_cast<uint32_t>((gv * 192 / 255) & 0xff) << 16) |
+                                (static_cast<uint32_t>((gv * 128 / 255) & 0xff) << 8);
+                texture(f[3], f[4], f[5], bw, h[3], 0x2000, glow, 1);
+            }
+        } else if (c.state == 3 || c.state == 6) {
+            texture(f[3], f[4], f[5], bw, h[3], 0x80, 0, ao_alpha);
+        }
+    } else if (c.state == 2) {
         texture(f[0], f[1], f[2], c.w, h[0], 0, 0, 1);
         uint32_t glow = glow_colour(profile(), 256 * c.hover / 8, c.pulse);
         if (glow != 0) texture(f[3], f[4], f[5], bw, h[3], 0x2000, glow, 1);
@@ -4113,15 +4195,26 @@ void Game::draw_choice(DrawList& list, const ChoiceView& c) {
     if (c.text_made && c.text_fade > 0) {
         const GameProfile& p = profile();
         TextStyle s;
-        s.char_width = p.number(456, 22);
-        s.font_size = p.number(457, 30);
+        s.char_width = ao ? (p.layout.aozora_size_groups[8][0] > 0 ? p.layout.aozora_size_groups[8][0] : 22) : p.number(456, 22);
+        s.font_size = ao ? (p.layout.aozora_size_groups[8][1] > 0 ? p.layout.aozora_size_groups[8][1] : 30) : p.number(457, 30);
         s.row_pitch = s.font_size + p.number(459, 0);
         s.max_row_width = ScreenWidth;
-        s.top = s.bottom = 0xFF000000u | ui_colour(p, c.chosen_before ? 1 : 2);
-        s.gradient = false;
-        s.outline = 0;
-        double ty = c.y + std::trunc((h[3] - s.font_size) / 2);
-        draw_text(list, c.text, s, c.x + 10, ty + GlyphTop, c.text_fade / 6.0);
+        if (ao) {
+            // Aozora 0x42d0cf: unread = 0xffff00 (yellow), chosen_before = 0xffffff (white); ty = y + 6.
+            uint32_t rgb = c.chosen_before ? 0xFFFFFFu : 0xFFFF00u;
+            s.aozora_shadow = true;
+            s.parfait_deco = settings_.option(144) > 0 ? 1 : settings_.option(147) > 0 ? 0 : 2;
+            auto bit = settings_.options.find(0x10880);
+            s.bold = (bit != settings_.options.end() && bit->second != 0);
+            apply_text_gradient(s, rgb);
+            draw_text(list, c.text, s, cx + 10, cy + 6 + GlyphTop, c.text_fade / 6.0);
+        } else {
+            s.top = s.bottom = 0xFF000000u | ui_colour(p, c.chosen_before ? 1 : 2);
+            s.gradient = false;
+            s.outline = 0;
+            double ty = cy + std::trunc((h[3] - s.font_size) / 2);
+            draw_text(list, c.text, s, cx + 10, ty + GlyphTop, c.text_fade / 6.0);
+        }
     }
 }
 
@@ -4980,8 +5073,8 @@ void Game::pointer(int type, double x, double y, int button) {
             continue_vm(-1);
             return;
         }
-        if (waiting_ == WaitKind::Button && engine_.scene().button_cancel) { // 0x4623bc
-            if (profile().generation == Generation::Majikoi) play_system_se(2); // SystemSE_Cancel (0x46241c)
+        if (waiting_ == WaitKind::Button && engine_.scene().button_cancel) { // 0x4623bc / Aozora 0x42ca10
+            if (profile().generation != Generation::Parfait) play_system_se(2); // SystemSE_Cancel
             button_callback(3, 0);
             hovered_button_ = -1;
             continue_vm(-1);
@@ -5006,7 +5099,7 @@ void Game::pointer(int type, double x, double y, int button) {
                 play_system_se(3);
                 return;
             }
-            if (profile().generation == Generation::Majikoi) play_system_se(1); // SystemSE_Select (0x462394)
+            if (profile().generation != Generation::Parfait) play_system_se(1); // SystemSE_Select (0x462394 / Aozora 0x42ca10)
             button_callback(2, id); // 0x462355
             hovered_button_ = -1;
             continue_vm(id);
@@ -5146,6 +5239,10 @@ void Game::key(const std::string& name, bool down) {
         // hovered item, B cancels when RunChoice allows it (R0 = -1, SystemSE_Cancel).
         if (name == "Up" || name == "Down") {
             select_choice(hovered_choice_ < 0 ? 0 : name == "Up" ? 2 : 4);
+            return;
+        }
+        if (name == "Left" || name == "Right") { // Aozora 0x42d4d0: Left=first (6), Right=last (8)
+            select_choice(name == "Left" ? 6 : 8);
             return;
         }
         if (name == settings_.key(Settings::KeyA) || name == "Return" || name == "Enter" || name == "Space") {
@@ -6365,6 +6462,10 @@ void Game::draw_message_items(DrawList& list) {
     if (is_parfait) {
         // Parfait.exe DAT_00e9a6bc (Config 0xc5/0xc6): Bold defaults OFF (0).
         auto bit = settings_.options.find(0x40000 + 0xa6bc);
+        style.bold = (bit != settings_.options.end() && bit->second != 0);
+    } else if (is_aozora_only) {
+        // Aozora.exe DAT_00a86880 (Config rows 111/112): Bold defaults OFF (0).
+        auto bit = settings_.options.find(0x10880);
         style.bold = (bit != settings_.options.end() && bit->second != 0);
     }
     if (is_aozora_only) {

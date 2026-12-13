@@ -624,13 +624,28 @@ public:
         page() = std::clamp(page(), 0, Rows - Shown);
         bar_x_ = game.save_bar_left();
         title_.anim = save ? 0 : 1;
-        // [0xa86918], the last slot saved (kept in the exe's config): here the newest save's slot.
-        std::string best;
-        for (int k = 0; k < Rows; ++k) {
-            Json info = game.engine().save_info(k + 1);
-            if (info.is_null()) continue;
-            std::string t = info["Time"].as_string();
-            if (t > best) best = t, newest_ = k;
+        // [0xa86918], the last manual slot saved (kept in Settings 0x10918; fallback newest in 0..98, never AUTO).
+        if (!s.parfait) {
+            auto it = game.settings().options.find(0x10918);
+            if (it != game.settings().options.end() && it->second >= 0 && it->second < SlotRows) {
+                newest_ = it->second;
+            } else {
+                std::string best;
+                for (int k = 0; k < SlotRows; ++k) {
+                    Json info = game.engine().save_info(k + 1);
+                    if (info.is_null()) continue;
+                    std::string t = info["Time"].as_string();
+                    if (t > best) best = t, newest_ = k;
+                }
+            }
+        } else {
+            std::string best;
+            for (int k = 0; k < Rows; ++k) {
+                Json info = game.engine().save_info(k + 1);
+                if (info.is_null()) continue;
+                std::string t = info["Time"].as_string();
+                if (t > best) best = t, newest_ = k;
+            }
         }
         scroll_.total = Rows, scroll_.shown = Shown;
         tabs_.anim = 1, tabs_.first = 35, tabs_.last = 39, tabs_.x = -s.bw;
@@ -642,11 +657,13 @@ public:
             for (auto& gl : tabs_.glow) gl.parfait();
             for (auto& gl : sys_.glow) gl.parfait();
         }
+        bool instant = !s.parfait && game.settings().effect_speed(95) >= 32; // Aozora 0x427e70: DAT_00a86894
+        if (!docked && !s.parfait) game.play_system_se(4); // Aozora 0x427b10: SystemSE_Menu (4)
         for (int i = 0; i < Shown; ++i) {
-            items_[i].x = docked ? W : bar_x_;
-            if (!docked) { // 0x427e70: state 1, waiting its index frames
-                items_[i].state = 1;
-                items_[i].p = i;
+            items_[i].x = docked ? W : (instant ? 0.0 : bar_x_);
+            if (!docked) { // 0x427e70: state 1, waiting its index frames (or state 3 immediately if instant)
+                items_[i].state = instant ? 3 : 1;
+                items_[i].p = instant ? 78 : i;
             }
         }
     }
@@ -662,10 +679,13 @@ public:
         closing_ = true;
         panel_close();
         game_.hide_help();
+        const AoSystem& s = ao_system(game_);
+        bool instant = !s.parfait && game_.settings().effect_speed(95) >= 32;
         for (auto& it : items_) { // 0x427ad0: state 4, 12 frames back to the bar
-            it.state = 4;
-            it.step = 12;
-            it.p = 78;
+            it.state = instant ? 0 : 4;
+            it.step = instant ? 0 : 12;
+            it.p = instant ? 0 : 78;
+            if (instant) it.x = bar_x_;
         }
         title_.close();
         scroll_.close();
@@ -746,6 +766,7 @@ public:
             if (on && !items_[i].hovered) { // 0x427b40
                 items_[i].pulse = 0;
                 items_[i].dir = 4;
+                game_.play_system_se(0); // Aozora / Parfait: SystemSE_Cursor (0) on slot hover
             } else if (!on && items_[i].hovered) {
                 items_[i].pulse = 0; // 0x427b60
             }
@@ -818,6 +839,11 @@ public:
         if (name == "PageDown") { scroll(10); return true; }
         if (name == "Up") { scroll(-2); return true; }
         if (name == "Down") { scroll(2); return true; }
+        if (name == "Return" || name == "Enter" || name == "Space" || name == game_.settings().key(Settings::KeyA)) {
+            int idx = panel_item_ >= 0 ? panel_item_ : 0;
+            click_item(page() + idx);
+            return true;
+        }
         return false;
     }
 
@@ -1176,6 +1202,8 @@ private:
             if (title.empty()) title = info["Caption"].as_string();
             st = ao_style(s, 0x20, 0xffff00, w);
             ao_text(list, title.empty() ? "－" : title, st, left + 10, top + 6, a);
+            // Aozora CSaveInfo::Init (0x427121): white horizontal divider line at y = top + 30 (left+8 .. right-8).
+            game_.fill(list, left + 8, top + 0x1e, w - 16, 1, (static_cast<uint32_t>(a * 255) << 24) | 0xFFFFFFu);
             uint32_t cc = game_.char_font_colour(info["FontColor"].as_int(-1), 0xFFFFFF);
             st = ao_style(s, 0x20, cc & 0xFFFFFF, 0xb4);
             ao_text(list, info["Summary"].as_string(), st, left + 0x98, top + 0x2e, a);
@@ -1499,6 +1527,7 @@ public:
             if (!s.row(r).ani.empty() && (r != 218 || flag6_)) rows_.push_back(r);
         for (int r : rows_)
             if (is_slider(r)) glows_[r].top = 0x80;
+        game.play_system_se(4); // Aozora CConfigMenu::Open (0x409440:1345): SystemSE_Menu (4)
     }
 
     bool backdrop() const override { return true; }
@@ -1888,17 +1917,20 @@ private:
             return;
         }
         if (row == 104 || row == 105) {
+            game_.play_system_se(1);
             game_.cycle_font(row == 104 ? -1 : 1);
             game_.apply_settings();
             return;
         }
         if (row >= 147 && row <= 198) { // (row - 147) % 4 == 3
+            game_.play_system_se(1);
             int g = (row - 147) / 4;
             for (int k = 0; k < 3; ++k) game_.settings().sliders.erase(200 + 4 * g + k);
             game_.apply_settings();
             return;
         }
         if (row >= 123 && row <= 128) { // 0x413b3x: the CMessageBox prompt, then the key (0x4156b0)
+            game_.play_system_se(1);
             static const char* const prompts[6] = {
                 "Ａボタンに割り当てるキーを押してください@n（右クリック、ＥＳＣキーでキャンセル）",
                 "Ｂボタンに割り当てるキーを押してください@n（右クリック、ＥＳＣキーでキャンセル）",
@@ -1924,9 +1956,15 @@ private:
             }
             return;
         }
-        if (row >= 199 || toggles(row)) return set_value(row, value_of(row) == 0); // *var = *var == 0
+        if (row >= 199 || toggles(row)) {
+            game_.play_system_se(1);
+            return set_value(row, value_of(row) == 0); // *var = *var == 0
+        }
         const AoBinding* b = binding_of(row);
-        if (b && value_of(row) != b->value) set_value(row, b->value);
+        if (b && value_of(row) != b->value) {
+            game_.play_system_se(1);
+            set_value(row, b->value);
+        }
     }
 
     std::string pages_[4];
@@ -2604,6 +2642,15 @@ public:
         closing_ = true; // 0x401e60: the lines fade out, the scroll bar goes, 16 frames
         scroll_bar_.close();
         game_.hide_help();
+        if (replayed_) {
+            // Aozora CBackLogManager::Close (0x401e60:400) / Parfait (0x405050): fade out replayed voice (20f = 333ms).
+            Json st = Json::object();
+            st["Op"] = "stop";
+            st["Channel"] = "voice";
+            st["FadeMs"] = 333;
+            game_.request(st);
+            replayed_ = false;
+        }
     }
     bool closed() const override { return closing_ && out_ >= 16 && scroll_bar_.gone(); }
 
@@ -2635,9 +2682,11 @@ public:
             draw_ani(game_, list, "BackLog.ani", 0, 0, 0, y, a);
             draw_ani(game_, list, "BackLog.ani", 2, 0, 0, y + line.h - bottom_h, a);
             if (line.hover > 0 && !closing_) {
+                // Aozora CBackLog::Show (0x401820:252-262): two white hover frames drawn with additive blit 0x100.
                 frame(list, inset_[0] + 1, y + inset_[1] + 1, lw - inset_[2] - 1, y + line.h - inset_[3] - 1, 0xffffff,
-                      line.hover / 2 / 256.0);
-                frame(list, inset_[0], y + inset_[1], lw - inset_[2], y + line.h - inset_[3], 0xffffff, line.hover / 256.0);
+                      line.hover / 2 / 256.0, 0x100);
+                frame(list, inset_[0], y + inset_[1], lw - inset_[2], y + line.h - inset_[3], 0xffffff,
+                      line.hover / 256.0, 0x100);
             }
             if (line.face.valid() && face_x_ >= 0) {
                 double fx = face_x_ - line.face_w / 2, fy = face_y_ < 0 ? y + std::trunc((line.h - line.face_h) / 2) : y + face_y_;
@@ -2674,7 +2723,7 @@ public:
         if (!on_bar && x < W - s.bw)
             for (size_t i = 0; i < lines_.size(); ++i) // CBackLog's hit (0x4014a0): its rectangle
                 if (y >= lines_[i].y + off && y < lines_[i].y + off + lines_[i].h) hit = static_cast<int>(i);
-        if (parfait_ && hit >= 0 && !lines_[hit].hovered) game_.play_system_se(0); // 0x404e90
+        if (hit >= 0 && !lines_[hit].hovered) game_.play_system_se(0); // Aozora 0x402260 / Parfait 0x404e90
         for (size_t i = 0; i < lines_.size(); ++i) lines_[i].hovered = static_cast<int>(i) == hit;
         selected_ = hit;
         if (type != 1 || on_bar) return;
@@ -2697,7 +2746,7 @@ public:
             double off = H / 2.0 - (lines_[idx].y + lines_[idx].h / 2.0);
             pos_ = std::clamp(static_cast<int>(std::lround(scroll_bar_.total - scroll_bar_.shown - off)), 0,
                               scroll_bar_.total - scroll_bar_.shown);
-            if (parfait_) game_.play_system_se(0);
+            game_.play_system_se(0); // Aozora 0x401f30:463 / Parfait 0x405110
         };
         if (name == "Up") {
             int next = selected_ < 0 ? 0 : (selected_ + 1 == n ? 0 : selected_ + 1);
@@ -2744,7 +2793,8 @@ private:
             game_.play_system_se(3);
         } else {
             game_.play_voice(lines_[hit].voice);
-            if (parfait_) game_.play_system_se(1);
+            replayed_ = true;
+            game_.play_system_se(1);
         }
     }
 
@@ -2796,12 +2846,16 @@ private:
     }
 
     // A rectangle's outline (the exe's 0x5c draw: CBackLog's pointer frames and its face's frame).
-    void frame(DrawList& list, double l, double t, double r, double b, uint32_t rgb, double a) {
+    void frame(DrawList& list, double l, double t, double r, double b, uint32_t rgb, double a, int32_t blit = 0) {
         uint32_t c = (static_cast<uint32_t>(std::clamp(a, 0.0, 1.0) * 255) << 24) | rgb;
-        game_.fill(list, l, t, r - l, 1, c);
-        game_.fill(list, l, b - 1, r - l, 1, c);
-        game_.fill(list, l, t + 1, 1, b - t - 2, c);
-        game_.fill(list, r - 1, t + 1, 1, b - t - 2, c);
+        auto edge = [&](double x, double y, double w, double h) {
+            game_.fill(list, x, y, w, h, c);
+            if (blit != 0) list.items.back().aux = blit;
+        };
+        edge(l, t, r - l, 1);
+        edge(l, b - 1, r - l, 1);
+        edge(l, t + 1, 1, b - t - 2);
+        edge(r - 1, t + 1, 1, b - t - 2);
     }
 
     void tick() {
@@ -2826,7 +2880,7 @@ private:
     bool parfait_ = false;
     int text_w_ = 616, inset_[4] = {6, 6, 6, 6}, voice_x_ = 20, voice_y_ = -1, face_x_ = 88, face_y_ = -1, text_x_ = 144;
     int total_ = 0, pos_ = 0, out_ = 0, selected_ = -1;
-    bool closing_ = false;
+    bool closing_ = false, replayed_ = false;
     AoScrollBar scroll_bar_;
     std::unique_ptr<GameScreen> bar_;
     double bar_x_ = W;
@@ -2869,9 +2923,7 @@ public:
         replay_ = e.int_table("ReplayMode.dat");
         if (!parfait_) {
             for (const auto& r : e.int_table("EventMode.dat")) event_.push_back(r.empty() ? -1 : r[0]);
-            auto& flags = e.vm().global().flags;
-            auto f8 = flags.find(8);
-            if ((f8 == flags.end() || f8->second == 0) && event_.size() >= 5) event_.resize(event_.size() - 5); // 0x40cd60
+            if (e.vm().read_global_flag(8) == 0 && event_.size() >= 5) event_.resize(event_.size() - 5); // 0x40cd60 (respects unlock_flags)
         }
         mode_bar_y_ = parfait_ ? -22.0 : -s.bw; // Parfait 0x40e1d9: y = -0x16 -> +2 by +4/frame
         mode_bar_x_ = parfait_ ? 0.0 : s.extra_bar_x, sound_bar_x_ = s.sound_bar_x;
@@ -2894,11 +2946,13 @@ public:
     bool backdrop() const override { return false; }
     void begin_close() override {
         if (closing_) return;
-        closing_ = true; // 0x40bb00: the items fade out, the bars go
+        closing_ = true; // 0x40bb00: the items fade out, the bars go, BGM fades out 50f (833 ms)
         for (auto& it : items_) it.closing = true;
         title_.close();
         scroll_bar_.close();
         game_.hide_help();
+        game_.stop_bgm(833);
+        current_ = -1;
     }
     bool closed() const override {
         const AoSystem& s = ao_system(game_);
@@ -3020,10 +3074,15 @@ public:
         bool ok = name == "Return" || name == "Enter" || name == "Space" || name == game_.settings().key(Settings::KeyA);
         if (viewer_ >= 0) {
             if (back) { viewer_pointer(1, 1); return true; }
-            if (ok || name == "Right" || name == "Down") { viewer_pointer(1, 0); return true; }
-            if ((name == "Left" || name == "Up") && viewer_ > 0) {
-                --viewer_, viewer_fade_ = 0, pan_x_ = pan_y_ = 0;
-                game_.play_system_se(1);
+            if (ok) { viewer_pointer(1, 0); return true; }
+            bool can_pan_x = view_w_ > static_cast<int>(W);
+            bool can_pan_y = view_h_ > static_cast<int>(H);
+            if (can_pan_x && (name == "Left" || name == "Right")) {
+                pan_x_ = std::clamp(pan_x_ + (name == "Right" ? 24 : -24), 0, view_w_ - static_cast<int>(W));
+                return true;
+            }
+            if (can_pan_y && (name == "Up" || name == "Down")) {
+                pan_y_ = std::clamp(pan_y_ + (name == "Down" ? 24 : -24), 0, view_h_ - static_cast<int>(H));
                 return true;
             }
             return true;
@@ -3173,7 +3232,7 @@ private:
         AssetRef ref{t["Archive"].as_string(), t["File"].as_string()};
         game_.engine().size_of(ref, w, h);
         item.sx = 0, item.sy = 0, item.sw = static_cast<float>(w), item.sh = static_cast<float>(h);
-        item.x = static_cast<float>(x), item.y = static_cast<float>(y), item.w = item.sw, item.h = item.sh;
+        item.x = static_cast<float>(x), item.y = static_cast<float>(y), item.w = 144.0f, item.h = 108.0f;
         item.opacity = static_cast<float>(a);
         item.aux = blit;
         item.color = colour;
@@ -3269,11 +3328,13 @@ private:
         if (mode_ == 0) {
             viewer_pictures_ = it.pictures;
             viewer_ = 0;
+            viewer_prev_ = -1;
             viewer_fade_ = 0;
-            pan_x_ = pan_y_ = vx_ = vy_ = 0;
+            pan_x_ = pan_y_ = prev_pan_x_ = prev_pan_y_ = vx_ = vy_ = 0;
             return;
         }
         if (mode_ == 1) {
+            current_ = it.entry; // Aozora 0x40d8d9 / Parfait 0x40f640: record active track for Play/Prev/Next
             game_.play_bgm_row(it.bgm);
             return;
         }
@@ -3291,8 +3352,12 @@ private:
         int n = static_cast<int>(music_.size());
         if (n == 0) return;
         if (row == 41) {
-            if (current_ >= 0) game_.play_bgm_row(music_[current_]);
-            return;
+            if (current_ >= 0 && current_ < n && music_[current_] >= 0) {
+                game_.play_bgm_row(music_[current_]);
+                return;
+            }
+            // Aozora 0x4130f0:2269: when no track selected (current_ < 0), Play falls through to Next (first unlocked track).
+            row = 42;
         }
         for (int k = 0; k < n; ++k) { // the next / previous track heard
             current_ = ((current_ < 0 ? (row == 42 ? -1 : 0) : current_) + (row == 42 ? 1 : -1) + n) % n;
@@ -3314,6 +3379,8 @@ private:
             return;
         }
         if (button == 0) {
+            viewer_prev_ = viewer_pictures_[viewer_];
+            prev_pan_x_ = pan_x_, prev_pan_y_ = pan_y_;
             ++viewer_;
             viewer_fade_ = 0;
             pan_x_ = pan_y_ = 0;
@@ -3329,6 +3396,20 @@ private:
         game_.engine().size_of(bg.image, w, h);
         view_w_ = w, view_h_ = h;
         game_.fill(list, 0, 0, W, H, 0xFF000000u);
+        // Aozora 0x40e953 -> CMain_004166e0(0x10): crossfade 16 frames from previous CG variant without black flash.
+        if (viewer_prev_ >= 0 && viewer_fade_ < 16) {
+            auto pbg = game_.engine().background(viewer_prev_, ImageEffect{});
+            if (pbg.image.valid()) {
+                int pw = static_cast<int>(W), ph = static_cast<int>(H);
+                game_.engine().size_of(pbg.image, pw, ph);
+                DrawItem& prev = list.add(DrawKind::Sprite);
+                prev.texture = game_.texture({pbg.image.archive, pbg.image.file, false, {}});
+                prev.sx = 0, prev.sy = 0, prev.sw = static_cast<float>(pw), prev.sh = static_cast<float>(ph);
+                prev.x = static_cast<float>(-prev_pan_x_), prev.y = static_cast<float>(-prev_pan_y_);
+                prev.w = prev.sw, prev.h = prev.sh;
+                prev.opacity = 1.0f;
+            }
+        }
         DrawItem& item = list.add(DrawKind::Sprite);
         item.texture = game_.texture({bg.image.archive, bg.image.file, false, {}});
         item.sx = 0, item.sy = 0, item.sw = static_cast<float>(w), item.sh = static_cast<float>(h);
@@ -3407,7 +3488,7 @@ private:
     bool closing_ = false;
     std::unique_ptr<GameScreen> bar_;
     double bar_x_ = W;
-    int viewer_ = -1, viewer_fade_ = 0, pan_x_ = 0, pan_y_ = 0, vx_ = 0, vy_ = 0, view_w_ = 800, view_h_ = 600;
+    int viewer_ = -1, viewer_prev_ = -1, viewer_fade_ = 0, pan_x_ = 0, pan_y_ = 0, prev_pan_x_ = 0, prev_pan_y_ = 0, vx_ = 0, vy_ = 0, view_w_ = 800, view_h_ = 600;
     std::vector<int> viewer_pictures_;
     // CEventInfo (vtable 0x481f9c; init 0x40acf0, update 0x40fac0, draw 0x40ac60, close 0x40acd0), made
     // by a seen event's item under the pointer (0x40cd60 → 0x41a580): 340 wide about the plate's middle,

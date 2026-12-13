@@ -368,6 +368,10 @@ private:
         bool hovered = false;       // +0x168
         int hover = 0;              // counter +0x130: 0..8 frames, 0 → 256
         int pulse = 0;              // counter +0x14c (mode 4): 0..63
+        // Aozora CSelectMenu (0x42d090 / 0x42d1be): 16-frame triangular fade (total 136) + AoGlow (0..0xc0 ±0x20, pulse 0..0xc0 ±4).
+        int ao_c = 0, ao_step = 16;
+        int ao_on = 0, ao_pulse = 0, ao_dir = 4;
+        bool ao_hov = false;
         bool text_made = false;     // its text object (+0x108, a CString of type 8)
         int text_state = 0;         // the CString's +0x90: 3 fading in, 2 shown, 6 fading out
         int text_fade = 0;          // the CString's +0xd4: 0..6
@@ -549,6 +553,7 @@ private:
     int bar_hover_ = -1, system_hover_ = -1;
     bool playing_extra_ = false;
     int extra_mode_ = 0; // 2 = ReplayMode, 3 = EventMode (Aozora 0x02b vs 0x02c)
+    int last_extra_entry_ = -1; // Aozora 0x40d682: restore cursor in ExtraMode on return
     std::pair<int, int> extra_pick_{-1, -1};
     std::function<void(bool, const std::string&)> edit_done_;
     std::vector<std::string> fonts_;
