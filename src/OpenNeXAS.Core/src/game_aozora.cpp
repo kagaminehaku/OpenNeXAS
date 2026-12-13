@@ -27,7 +27,9 @@ void Game::step_aozora_shake() {
         a = s.left * s.amp / s.total;
         if (--s.left <= 0 || fast()) s = AozoraShake{};
     }
-    ao_shake_phase_ = (ao_shake_phase_ + 0x2000) & 0xffff;
+    // Aozora 0x410af0 advances 0x2000/0x10000 (45 deg/frame); Parfait 0x412b90 advances 40/360 deg/frame.
+    int phase_step = profile().generation == Generation::Parfait ? 7282 : 0x2000;
+    ao_shake_phase_ = (ao_shake_phase_ + phase_step) & 0xffff;
     int c = static_cast<int>(std::cos(ao_shake_phase_ * 1.52587890625e-05 * 6.28318) * 65536.0);
     int wave = static_cast<int>((static_cast<int64_t>(c) * a) >> 16);
     int x = 0, y = 0;

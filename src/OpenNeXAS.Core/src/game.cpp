@@ -837,6 +837,7 @@ void Game::return_to_title() {
     trail_frame_.clear();
     transition_.reset();
     exe_shake_ = ExeShake{};
+    ao_shake_ = AozoraShake{};
     bgm_toast_.reset();
     infos_.clear();
     auto_ = skip_ = false;
@@ -2806,6 +2807,7 @@ void Game::step(int dt_ms) {
             step_aozora_shake();
             if (!engine_.scene().sprites_paused) step_particles();
         } else if (profile().generation == Generation::Parfait) {
+            step_aozora_shake(); // Parfait.exe CMain_Sub_00412b90 (0x040..0x042)
             step_parfait_effects();
         }
         step_hold();
@@ -3223,6 +3225,7 @@ void Game::show_restored(bool at_choice) {
     // 0x452068: a load starts the saved shake again, endless at its saved amplitude (0 for a shake
     // that was dying away, which then shows nothing).
     exe_shake_ = ExeShake{};
+    ao_shake_ = AozoraShake{};
     {
         const SceneState& sc = engine_.scene();
         if (sc.shake_flags != 0) start_exe_shake(sc.shake_flags, 0, sc.shake_amp, sc.shake_period);
