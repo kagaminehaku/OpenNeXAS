@@ -838,20 +838,26 @@ private:
     bool pointer_seen_ = false;
     int info_message_serial_ = 0;
     int cursor_alpha_ = 256;
-    // Parfait (2005) 0x01c effect runtime views (fade/slide/scroll/snow state machine, 0x40c190..0x40cdc0).
+    // Parfait (2005) 0x01c effect runtime views (fade/slide/scroll/snow state machine, 0x40be40..0x40cdc0).
     struct ParfaitEffectView {
         SceneState::ParfaitEffect fx;
-        int state = 0;       // 0 opening, 1 active, 2 closing (-4/frame)
-        int alpha = 0;       // 0..256 (+4 / -4 per frame)
+        int state = 0;       // 0 opening, 1 active, 2 closing
+        int alpha = 0;       // 0..256
         int tick = 0;        // animation / frame counter
+        int decel_c = 0, decel_step = 0, decel_max = 1; // decelerating counter (type 5: 32f/528, type 9: 16f/136)
         double x = 0, y = 0;
-        int y_fixed = 0, vy_fixed = 0;
+        int x_fixed = 0, y_fixed = 0, vx_fixed = 0, vy_fixed = 0; // 1/256 px fixed-point (types 8, 12)
         int start_y = 0, bgm_start_ms = 0, staff_anim = 0, staff_frame = 0;
-        struct Flake { double x, y, vx, vy; int frame; };
+        struct Glyph { int delay = 0, state = 0, c = 0, step = 0; }; // type 3 per-glyph state (0x40c7c0)
+        std::vector<Glyph> glyphs;
+        struct Flake { double x = 0, y = 0; int speed = 0x80, alpha = 0; }; // type 11 snow (0x429640)
         std::vector<Flake> flakes;
+        uint32_t rng_seed = 0x13579bdfu;
+        int spawn_tick = 0;
     };
     std::map<int, ParfaitEffectView> parfait_fx_views_;
     int pf_staff_cursor_ = 600; // DAT_00e99508: accumulated height of Staff.ani roll (0x40ccb0)
+    int pf_bgm_anchor_ms_ = 0;  // CMain+0x48: shared BGM sync timestamp for Type 6 Staff.ani roll (0x40cd79)
     int64_t cursor_ticks_ = 0;
     int64_t cursor_frame_ = -1;
     int64_t last_pointer_move_ = 0;

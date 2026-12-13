@@ -1127,6 +1127,7 @@ void Game::continue_vm(std::optional<int> result) {
         break;
     case WaitKind::BgmPos:
         bgm_wait_target_ = wait.ms;
+        if (profile().generation == Generation::Parfait) pf_bgm_anchor_ms_ = std::max(0, wait.ms); // CMain+0x48
         if (fast() || !audio_.is_playing("bgm") || (bgm_wait_target_ > 0 && audio_.position_ms("bgm") >= bgm_wait_target_))
             schedule(1);
         else
