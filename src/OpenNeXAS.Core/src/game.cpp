@@ -1091,7 +1091,8 @@ void Game::present() {
         s.zoom2_x = scene.transition_zoom2_x, s.zoom2_y = scene.transition_zoom2_y;
         s.cx2 = scene.transition_cx2, s.cy2 = scene.transition_cy2;
         s.angle = scene.transition_angle;
-        scene.transition_angle = 0;
+        s.angle2 = scene.transition_angle2;
+        scene.transition_angle = scene.transition_angle2 = 0;
         scene.transition_zoom2_x = scene.transition_zoom2_y = 256;
         s.easing = scene.transition_easing;
         s.closes = scene.transition_closes;
@@ -1656,6 +1657,7 @@ void Game::begin_transition(const TransitionStart& s, Picture old) {
     t.cy = s.cy;
     t.zoom2_x = s.zoom2_x, t.zoom2_y = s.zoom2_y, t.cx2 = s.cx2, t.cy2 = s.cy2;
     t.angle = s.angle;
+    t.angle2 = s.angle2;
     t.easing = s.easing;
     t.closes = s.closes;
     if (s.kind == SceneState::TransitionRule || s.kind == SceneState::TransitionRuleCross) {
@@ -1763,7 +1765,7 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
         std::copy(pic, pic + static_cast<size_t>(n) * 4, dst);
         return;
     }
-    int kind = (aux >> 24) & 0xf, mode = (aux >> 20) & 3, dir = (aux >> 16) & 0xf;
+    int kind = (aux >> 24) & 0xf, mode = (aux >> 20) & 0xf, dir = (aux >> 16) & 0xf;
     auto put = [&](int i, int b, int g, int r) {
         dst[i * 4] = static_cast<uint8_t>(b);
         dst[i * 4 + 1] = static_cast<uint8_t>(g);
@@ -1776,20 +1778,19 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
     }
     switch (kind) {
     case SceneState::TransitionFade: {
-        // CFade (draw 0x495b60): mode 0 flag 0x10 at the counter, 1 flag 0x20 at 256 - counter,
-        // 2 flag 0x10 at 256 - counter, 3 flag 0x20 at the counter. With a zoom (0x0c3 / 0x0c4,
-        // 0x495c91) the size goes from the zoom to 256 (modes 0, 1) or 256 to the zoom (2, 3); the
-        // picture is stretched into the rectangle cx - cx·s, … cx + (w - cx)·s (>> 8) — the
-        // screen cleared to black first when the size is below 256.
-        int v = mode == 0 || mode == 3 ? cut : 256 - cut;
-        bool white = mode & 1;
+        // CFade (draw 0x495b60 / Aozora 0x40f000): mode 0 flag 0x10 at cut, 1 flag 0x20 at 256 - cut,
+        // 2 flag 0x10 at 256 - cut, 3 flag 0x20 at cut, 4/5 Aozora additive whiteout (0x100) at 256 - cut / cut.
+        bool additive = (mode == 4 || mode == 5);
+        bool opening = (mode <= 1 || mode == 4);
+        int v = (mode == 0 || mode == 3 || mode == 5) ? cut : 256 - cut;
+        bool white = (mode == 1 || mode == 3);
         int zx = transition_ ? transition_->zoom_x : 256, zy = transition_ ? transition_->zoom_y : 256;
         int cx = transition_ ? transition_->cx : 0, cy = transition_ ? transition_->cy : 0;
-        int sx = mode <= 1 ? zx + (256 - zx) * cut / 256 : 256 + (zx - 256) * cut / 256;
-        int sy = mode <= 1 ? zy + (256 - zy) * cut / 256 : 256 + (zy - 256) * cut / 256;
+        int sx = opening ? zx + (256 - zx) * cut / 256 : 256 + (zx - 256) * cut / 256;
+        int sy = opening ? zy + (256 - zy) * cut / 256 : 256 + (zy - 256) * cut / 256;
         // Aozora's CFade turns too (0x40f000): angle × (256 - counter) >> 8 opening, × counter
         // closing, in 1/65536 of a turn about the centre, the screen cleared to black first.
-        int turn = transition_ ? (transition_->angle * (mode <= 1 ? 256 - cut : cut)) / 256 : 0;
+        int turn = transition_ ? (transition_->angle * (opening ? 256 - cut : cut)) / 256 : 0;
         double tc = std::cos(-turn * 6.28318 / 65536.0), ts = std::sin(-turn * 6.28318 / 65536.0);
         bool zoomed = zx != 256 || zy != 256 || turn != 0;
         int left = cx - ((cx * sx) >> 8), right = cx + (((w - cx) * sx) >> 8);
@@ -1812,28 +1813,33 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
                 if (px >= w || py >= h) { put(i, 0, 0, 0); continue; }
             }
             const uint8_t* s = pic + (py * w + px) * 4;
-            if (white) put(i, blit_white(s[0], v), blit_white(s[1], v), blit_white(s[2], v));
+            if (additive) put(i, std::min(255, s[0] + v), std::min(255, s[1] + v), std::min(255, s[2] + v));
+            else if (white) put(i, blit_white(s[0], v), blit_white(s[1], v), blit_white(s[2], v));
             else put(i, blit_black(s[0], v), blit_black(s[1], v), blit_black(s[2], v));
         }
         break;
     }
     case SceneState::TransitionCross: {
-        // CCrossFade (draw 0x4949b0): with no turn and a zoom of at least 100% (0x0c0 passes 100%
-        // / centre) the old picture is copied as it is (0x494b24: blit, alpha 256, no flag), and
-        // the new one drawn over it with flag 0x80 at the counter. (Only a smaller zoom clears
-        // the screen and draws the old one with 0x10 at 256 - counter, 0x494b6b; not used.)
+        // CCrossFade (draw 0x4949b0 / Aozora 0x409d50): supports zoom & rotation (0x074 / 0x07b).
         if (transition_ && (transition_->zoom_x != 256 || transition_->zoom_y != 256 ||
-                            transition_->zoom2_x != 256 || transition_->zoom2_y != 256)) {
-            // Aozora's zooming CCrossFade (0x409d50), p the counter: the old picture zoomed from
-            // 256 to set 2 about centre 2 — copied when its size stays at least 256, else on black
-            // with flag 0x10 at 256 - p — then the new one zoomed from set 1 to 256 about centre 1
-            // over it at alpha p. Each is stretched into cx - cx·s … cx + (w - cx)·s (>> 8).
+                            transition_->zoom2_x != 256 || transition_->zoom2_y != 256 ||
+                            transition_->angle != 0 || transition_->angle2 != 0)) {
             const Transition& t = *transition_;
             auto ramp = [](int z, int k) { return 256 + (z - 256) * k / 256; };
             int ox = ramp(t.zoom2_x, cut), oy = ramp(t.zoom2_y, cut);
             int nx = ramp(t.zoom_x, 256 - cut), ny = ramp(t.zoom_y, 256 - cut);
-            bool old_plain = ox >= 256 && oy >= 256;
-            auto sample = [&](int x, int y, int s_x, int s_y, int cx, int cy, int& px, int& py) {
+            int old_ang = (t.angle2 * cut) >> 8;
+            int new_ang = (t.angle * (256 - cut)) >> 8;
+            double oc = std::cos(-old_ang * 6.28318 / 65536.0), os = std::sin(-old_ang * 6.28318 / 65536.0);
+            double nc = std::cos(-new_ang * 6.28318 / 65536.0), ns = std::sin(-new_ang * 6.28318 / 65536.0);
+            bool old_plain = old_ang == 0 && ox >= 256 && oy >= 256;
+            auto sample = [&](int x, int y, int s_x, int s_y, int cx, int cy, int ang, double tc, double ts, int& px, int& py) {
+                if (ang != 0) {
+                    double rx = cx + (x - cx) * tc - (y - cy) * ts;
+                    double ry = cy + (x - cx) * ts + (y - cy) * tc;
+                    x = static_cast<int>(std::floor(rx));
+                    y = static_cast<int>(std::floor(ry));
+                }
                 int left = cx - ((cx * s_x) >> 8), right = cx + (((w - cx) * s_x) >> 8);
                 int top = cy - ((cy * s_y) >> 8), bottom = cy + (((h - cy) * s_y) >> 8);
                 if (x < left || x >= right || y < top || y >= bottom) return false;
@@ -1844,11 +1850,11 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
             for (int i = 0; i < n; ++i) {
                 int x = i % w, y = i / w, px, py;
                 int d[3] = {0, 0, 0};
-                if (old && sample(x, y, ox, oy, t.cx2, t.cy2, px, py)) {
+                if (old && sample(x, y, ox, oy, t.cx2, t.cy2, old_ang, oc, os, px, py)) {
                     const uint8_t* o = old + (py * w + px) * 4;
                     for (int c = 0; c < 3; ++c) d[c] = old_plain ? o[c] : blit_black(o[c], 256 - cut);
                 }
-                if (sample(x, y, nx, ny, t.cx, t.cy, px, py)) {
+                if (sample(x, y, nx, ny, t.cx, t.cy, new_ang, nc, ns, px, py)) {
                     const uint8_t* s = pic + (py * w + px) * 4;
                     for (int c = 0; c < 3; ++c) d[c] = blit_blend(d[c], s[c], cut);
                 }
@@ -1900,21 +1906,25 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
         break;
     }
     case SceneState::TransitionScroll: {
-        // CScrollFade (draw 0x4978a0): the screen cleared to black, the picture drawn with flag
-        // 0x10, moved by direction × screen size: mode 0 from the full offset to 0 at the counter,
-        // mode 2 from 0 to the full offset at 256 - counter.
+        // CScrollFade (Majikoi 0x4978a0 / Aozora 0x42bd20 / Parfait 0x402937):
+        // modes 0/1 scroll in (full offset -> 0), modes 2/3 scroll out (0 -> full offset);
+        // modes 0/2 fade black (0x10 at cut / 256-cut), modes 1/3 fade white (0x20 at 256-cut / cut).
         static const int DirX[9] = {0, 1, 1, 0, -1, -1, -1, 0, 1}; // 0x4977c8: 1 = right, clockwise
         static const int DirY[9] = {0, 0, 1, 1, 1, 0, -1, -1, -1};
         int d = dir <= 8 ? dir : 0;
         int fx = DirX[d] * w, fy = DirY[d] * h;
-        int ox = mode == 0 ? fx - fx * cut / 256 : fx * cut / 256;
-        int oy = mode == 0 ? fy - fy * cut / 256 : fy * cut / 256;
-        int v = mode == 0 ? cut : 256 - cut;
+        bool opening = mode <= 1;
+        bool white = (mode & 1) != 0;
+        int ox = opening ? fx - fx * cut / 256 : fx * cut / 256;
+        int oy = opening ? fy - fy * cut / 256 : fy * cut / 256;
+        int v = (mode == 0 || mode == 3) ? cut : 256 - cut;
+        int bgc = (white && profile().generation == Generation::Parfait) ? 255 : 0;
         for (int i = 0; i < n; ++i) {
             int sx = i % w - ox, sy = i / w - oy;
-            if (sx < 0 || sy < 0 || sx >= w || sy >= h) { put(i, 0, 0, 0); continue; }
+            if (sx < 0 || sy < 0 || sx >= w || sy >= h) { put(i, bgc, bgc, bgc); continue; }
             const uint8_t* s = pic + (sy * w + sx) * 4;
-            put(i, blit_black(s[0], v), blit_black(s[1], v), blit_black(s[2], v));
+            if (white) put(i, blit_white(s[0], v), blit_white(s[1], v), blit_white(s[2], v));
+            else put(i, blit_black(s[0], v), blit_black(s[1], v), blit_black(s[2], v));
         }
         break;
     }
@@ -1946,19 +1956,20 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
         wave_blend(mode, cut, dir, (aux >> 8) & 0xf, pic, dst, n);
         break;
     case SceneState::TransitionMosaic: {
-        // CMosaicFade (ctor 0x496300, draw 0x496690): k = 65 - P/4 (modes 0, 1) or P/4 + 1 (2, 3);
-        // the picture is stretched into a surface of (w / k) x (h / k) with flag 0x10 at P (mode 0)
-        // or 256 - P (mode 2), and that is stretched back over the screen. The stretch blit
-        // (0x51e320) takes for destination pixel i the source pixel i × source / destination.
+        // CMosaicFade (Majikoi 0x496690 / Aozora 0x424f00 / Parfait 0x42d920):
+        // k = 65 - cut/4 (modes 0, 1) or cut/4 + 1 (2, 3);
+        // modes 0/2 black (0x10 at cut / 256-cut), modes 1/3 white (0x20 at 256-cut / cut).
         int k = mode <= 1 ? 65 - cut / 4 : cut / 4 + 1;
         int sw = std::max(1, w / k), sh = std::max(1, h / k);
-        int v = mode == 0 ? cut : 256 - cut;
+        bool white = (mode & 1) != 0;
+        int v = (mode == 0 || mode == 3) ? cut : 256 - cut;
         for (int i = 0; i < n; ++i) {
             int x = i % w, y = i / w;
             int tx = x * sw / w, ty = y * sh / h;          // screen ← small surface
             int px = tx * w / sw, py = ty * h / sh;        // small surface ← picture
             const uint8_t* s = pic + (py * w + px) * 4;
-            put(i, blit_black(s[0], v), blit_black(s[1], v), blit_black(s[2], v));
+            if (white) put(i, blit_white(s[0], v), blit_white(s[1], v), blit_white(s[2], v));
+            else put(i, blit_black(s[0], v), blit_black(s[1], v), blit_black(s[2], v));
         }
         break;
     }
@@ -2604,6 +2615,39 @@ void Game::screen_blend(int phase, const uint8_t* pic, uint8_t* dst, int n) {
 void Game::wave_blend(int mode, int cut, int amp_arg, int freq, const uint8_t* pic, uint8_t* dst, int n) {
     const ExeTrig& T = exe_trig();
     const int w = ScreenWidth, h = ScreenHeight;
+    if (profile().generation == Generation::Aozora) {
+        // Aozora CWaveFade_Show_00432b10 (0x432b10): padded (w+64)x(h+64) black-bordered surface,
+        // concentric radial ripple from (w/2, h/2) with black (modes 0/2) or white (modes 1/3) fade.
+        bool white = (mode & 1) != 0;
+        int s = (mode == 0 || mode == 3) ? cut : 256 - cut;
+        int scale = (mode == 0 || mode == 2) ? (256 - s) : s;
+        for (int y = 0; y < h; ++y) {
+            double dy = y - h * 0.5;
+            for (int x = 0; x < w; ++x) {
+                int idx = y * w + x;
+                if (idx >= n) break;
+                double dx = x - w * 0.5;
+                int dist = static_cast<int>(std::sqrt(dx * dx + dy * dy));
+                int ang = static_cast<int>(std::atan2(-dy, dx) * 10430.380520449504 + 65536.0) & 0xffff;
+                int phase = ((dist * 16) - s * 16) & 0x3ff;
+                int disp = (T.sin[(phase << 6) & 0xffff] * scale) >> 8; // ±1024
+                int ox = (T.cos[ang] * disp) >> 15;                    // ±32 px
+                int oy = (T.sin[ang] * disp) >> 15;
+                int sx = x + ox, sy = y - oy;
+                uint8_t* out = dst + static_cast<size_t>(idx) * 4;
+                if (sx < 0 || sy < 0 || sx >= w || sy >= h) {
+                    int c = white ? s : 0;
+                    out[0] = out[1] = out[2] = static_cast<uint8_t>(c);
+                } else {
+                    const uint8_t* src = pic + (static_cast<size_t>(sy) * w + sx) * 4;
+                    for (int c = 0; c < 3; ++c)
+                        out[c] = static_cast<uint8_t>(white ? blit_white(src[c], s) : blit_black(src[c], s));
+                }
+                out[3] = 255;
+            }
+        }
+        return;
+    }
     int id = transition_ ? transition_->id : 0;
     if (wave_for_ != id || static_cast<int>(wave_frame_.size()) != w * h * 4) {
         wave_for_ = id;

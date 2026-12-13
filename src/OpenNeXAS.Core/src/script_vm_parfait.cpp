@@ -306,13 +306,15 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         bool white = (id == 0x022 || id == 0x023 || id == 0x026 || id == 0x027 ||
                       id == 0x02a || id == 0x02b || id == 0x031 || id == 0x032 ||
                       id == 0x038 || id == 0x039 || id == 0x03d || id == 0x03e);
-        // Parfait.exe 0x4171a0..0x417c30:
+        // Parfait.exe 0x416a70..0x417c30:
+        //   0x028..0x02b = CFade modes 4..7 (mosaic flag 0x40000000 -> CSurface_Sub_0042d920)
         //   0x02f..0x032 = CScrollFade (dir 0..7 -> 1..8), 0x033 = CScrollCrossFade (dir 0..7 -> 1..8)
         //   0x034..0x035 = CCurtainFade
         //   0x036..0x039 = CFilterFade/CRuleFade (FadeFilter%02d.fil), 0x03a = CFilterCrossFade/CRuleCrossFade
         //   0x03b..0x03e = CWaveFade
         bool cross = (id == 0x02d || id == 0x02e || id == 0x033 || id == 0x03a);
-        int kind = (id >= 0x02f && id <= 0x032) ? SceneState::TransitionScroll
+        int kind = (id >= 0x028 && id <= 0x02b) ? SceneState::TransitionMosaic
+                 : (id >= 0x02f && id <= 0x032) ? SceneState::TransitionScroll
                  : (id == 0x033) ? SceneState::TransitionScrollCross
                  : (id == 0x034 || id == 0x035) ? SceneState::TransitionCurtain
                  : (id >= 0x036 && id <= 0x039) ? SceneState::TransitionRule

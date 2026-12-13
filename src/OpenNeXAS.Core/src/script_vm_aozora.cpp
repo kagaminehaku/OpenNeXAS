@@ -460,6 +460,7 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         int row = I(0);
         scene_.background_row = row;
         scene_.background_drawn = false; // Aozora.exe CVisual +0x68 = 0 until first draw/open
+        scene_.curtain_closed = false;   // Aozora.exe CMain_0041cc90:4278 clears DAT_00a862f0
         if (row >= 0) {
             global_.seen_visuals.insert(row);
             global_.lists[0x162][row] = 1;
@@ -486,6 +487,7 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     case 0x064: // ClearBackground (CMain_0041cd70)
         scene_.background_row = -1;
         scene_.background_drawn = false;
+        scene_.curtain_closed = false; // Aozora.exe CMain_0041cd70:4316 clears DAT_00a862f0
         scene_.background_effect = ImageEffect{};
         scene_.background_spot = 0;
         scene_.screen.bg_blit = 0;
@@ -530,8 +532,10 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
                       id == 0x077 || id == 0x078 || id == 0x079 || id == 0x07a ||
                       id == 0x07e || id == 0x07f || id == 0x082 || id == 0x083 ||
                       id == 0x089 || id == 0x08a || id == 0x08e || id == 0x08f);
+        bool additive = (id == 0x06a || id == 0x06b || id == 0x072 || id == 0x073 || id == 0x079 || id == 0x07a);
         bool cross = (id == 0x06d || id == 0x074 || id == 0x07b || id == 0x084 || id == 0x08b);
-        int kind = (id >= 0x087 && id <= 0x08b) ? SceneState::TransitionRule
+        int kind = (id >= 0x087 && id <= 0x08a) ? SceneState::TransitionRule
+                 : (id == 0x08b) ? SceneState::TransitionRuleCross
                  : (id >= 0x08c && id <= 0x08f) ? SceneState::TransitionWave
                  : (id >= 0x080 && id <= 0x083) ? SceneState::TransitionScroll
                  : (id == 0x084) ? SceneState::TransitionScrollCross
@@ -552,16 +556,24 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         scene_.transition_ms = ms;
         scene_.transition_rule = rule;
         scene_.transition_kind = kind;
-        scene_.transition_mode = (closes ? 2 : 0) + (white ? 1 : 0);
+        // CFade mode 4 / 5 (0x06a/b, 0x072/3, 0x079/a): additive whiteout (blit 0x100, 0x40f000).
+        scene_.transition_mode = additive ? (closes ? 5 : 4) : ((closes ? 2 : 0) + (white ? 1 : 0));
         scene_.transition_dir = dir;
         scene_.transition_arg2 = arg2;
         scene_.transition_easing = fade_easing(I(0));
         scene_.transition_closes = closes;
-        scene_.curtain_closed = scene_.screen_covered = closes;
+        if (closes) {
+            scene_.curtain_closed = scene_.screen_covered = true;
+        } else if (scene_.background_row >= 0) {
+            // Aozora CMain_0041ce10:4364: opening transitions only clear curtain when background_row >= 0.
+            scene_.curtain_closed = scene_.screen_covered = false;
+        }
         scene_.curtain_color = white ? 0xFFFFFFu : 0x000000u;
         scene_.transition_zoom_x = scene_.transition_zoom_y = 256;
-        scene_.transition_cx = 400;
-        scene_.transition_cy = 300;
+        scene_.transition_zoom2_x = scene_.transition_zoom2_y = 256;
+        scene_.transition_angle = scene_.transition_angle2 = 0;
+        scene_.transition_cx = scene_.transition_cx2 = 400;
+        scene_.transition_cy = scene_.transition_cy2 = 300;
         // 0x06e..0x07b zoom ONLY the transition object (CMain_00415e40..004166e0), never persistent screen zoom.
         if (id >= 0x06e && id <= 0x073) {
             scene_.transition_zoom_x = (I(1) << 8) / 100;
@@ -576,9 +588,11 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
             scene_.transition_cy = I(5);
         } else if (id == 0x074 || id == 0x07b) {
             // CMain_004166e0 (time, turn 1, zoom 1 x / y, centre 1, turn 2, zoom 2 x / y, centre 2):
-            // 0x074 passes (time, 0, a1..a4, 0, a5..a8), 0x07b all eleven. The new picture zooms
-            // from set 1 to 100 %, the old one from 100 % to set 2 (CCrossFade 0x409d50); the
-            // turns are not drawn. Scripts: mostly (50, 150, 150, 400, 300, 100, 100, 400, 300, 1).
+            // 0x074 passes (time, 0, a1..a4, 0, a5..a8), 0x07b all eleven (CCrossFade 0x409d50).
+            if (id == 0x07b) {
+                scene_.transition_angle = I(1);
+                scene_.transition_angle2 = I(6);
+            }
             int b = id == 0x074 ? 1 : 2;
             scene_.transition_zoom_x = (I(b) << 8) / 100;
             scene_.transition_zoom_y = (I(b + 1) << 8) / 100;

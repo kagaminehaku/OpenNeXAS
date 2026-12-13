@@ -119,10 +119,6 @@ public:
                 if (hot)
                     game_.draw_spm(list, "TitleMenu.ani", i, bx, by, menu_a, 0x2000, glow_col);
             }
-            if (has_reorder_ && hovered_ == 2) {
-                // Show subtle Re-order advisory banner on right/bottom when hovering Parfait au Chocolat
-                game_.draw_asset(list, "TitlePac.bmp", "TitlePac-msk.fil", (W - 531.0) * 0.5, 520.0, menu_a * 0.92);
-            }
         } else {
             for (int i = 0; i < 4; ++i) {
                 double by = 352.0 + i * 38.0;
@@ -132,7 +128,9 @@ public:
                 if (hot)
                     game_.draw_spm(list, "TitleSubMenu.ani", i, bx, by, menu_a, 0x2000, glow_col);
             }
-            game_.draw_asset(list, "TitlePac.bmp", "TitlePac-msk.fil", (W - 531.0) * 0.5, 512.0, menu_a);
+            // Parfait.exe CTitle::Draw (0x429110): TitlePac.bmp only shown in submenu at (136, 516), 32-frame fade.
+            double pac_a = intro * std::clamp(menu_fade_ / 32.0, 0.0, 1.0);
+            game_.draw_asset(list, "TitlePac.bmp", "TitlePac-msk.fil", 136.0, 516.0, pac_a);
         }
     }
 

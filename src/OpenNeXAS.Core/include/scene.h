@@ -564,7 +564,7 @@ public:
     // CFade's zoom (0x0c3 / 0x0c4): size in 1/256 (sx% × 256 / 100, ctor 0x495840) and centre.
     int transition_zoom_x = 256, transition_zoom_y = 256, transition_cx = 0, transition_cy = 0;
     int transition_zoom2_x = 256, transition_zoom2_y = 256, transition_cx2 = 400, transition_cy2 = 300; // Aozora 0x074 / 0x07b
-    int transition_angle = 0; // Aozora 0x075-0x07a: CFade's turn, 1/65536 of a turn (+0x78)
+    int transition_angle = 0, transition_angle2 = 0; // Aozora 0x075-0x07b: CFade / CCrossFade turn, 1/65536 of a turn
     bool transition_closes = false;
     std::optional<ScreenShake> screen_shake;
     // 0x433810 keeps the last 0x0f5's flags, endless amplitude (0 unless its time was 0) and period
