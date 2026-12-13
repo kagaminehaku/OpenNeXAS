@@ -380,7 +380,7 @@ void Game::step_duck() {
     int b = duck_bgm_, e = duck_se_;
     move(duck_bgm_, voice && settings_.option(158) != 0, 1);
     // Aozora CSE::Tick (0x42c1db): SE voice-ducking steps +-0x10/frame (8 frames), vs 32 frames on Majikoi/Parfait.
-    int se_step = (engine_.is_open() && profile().generation == Generation::Aozora) ? 4 : 1;
+    int se_step = engine_.is_open() ? profile().rules.se_duck_step : 1;
     move(duck_se_, voice && settings_.option(159) != 0, se_step);
     if (b != duck_bgm_ || e != duck_se_)
         audio_.set_duck(static_cast<float>(256 - duck_bgm_ * 4) / 256.0f, static_cast<float>(256 - duck_se_ * 4) / 256.0f);

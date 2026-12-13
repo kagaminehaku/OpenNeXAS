@@ -361,17 +361,15 @@ void Game::open_system_menu(int id) {
         if (screen_) screen_->on_close = resume;
         return;
     case builtin::OpenSaveMenu:
-        if (profile().generation == Generation::Aozora) play_system_voice(7); // Aozora.exe 0x41aeb5
+        if (int sv = profile().rules.sysvoice_save; sv >= 0) play_system_voice(sv);
         screen_ = make_save_screen(*this, true);
         break;
     case builtin::OpenLoadMenu:
-        if (profile().generation == Generation::Aozora) play_system_voice(8);      // Aozora.exe 0x41aee5
-        else if (profile().generation == Generation::Parfait) play_system_voice(8); // Parfait.exe 0x42886a
+        if (int sv = profile().rules.sysvoice_load; sv >= 0) play_system_voice(sv);
         screen_ = make_save_screen(*this, false);
         break;
     case builtin::OpenConfig:
-        if (profile().generation == Generation::Aozora) play_system_voice(11);       // Aozora.exe 0x41af15
-        else if (profile().generation == Generation::Parfait) play_system_voice(10); // Parfait.exe 0x428900
+        if (int sv = profile().rules.sysvoice_config; sv >= 0) play_system_voice(sv);
         screen_ = make_config_screen(*this);
         break;
     case builtin::OpenCgMode:

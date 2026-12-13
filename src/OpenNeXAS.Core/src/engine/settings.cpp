@@ -35,7 +35,7 @@ static const std::map<int, int>& default_options() {
 void Settings::set_profile_defaults(const GameProfile& p) {
     profile_options_.clear();
     profile_sliders_.clear();
-    default_volume_ = (p.generation == Generation::Majikoi || p.generation == Generation::Unknown) ? 0.5f : 1.0f;
+    default_volume_ = p.rules.default_volume;
     // 0x40802c-0x408228: System.dat columns 14-26 copied into settings variables.
     profile_options_[CursorRow] = std::clamp(p.number(14, 0), 0, 2); // 0x632978
     profile_options_[74] = p.number(15, 1) != 0 ? 0 : 1;             // 0x6328d8 (74=1 ON, 75=0 OFF)

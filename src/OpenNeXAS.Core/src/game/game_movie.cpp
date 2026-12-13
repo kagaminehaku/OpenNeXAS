@@ -168,11 +168,10 @@ void Game::begin_exit() {
     exit_frame_ = -1;
     hide_help();
     audio_.stop("voice", 0);
-    int fade_ms = profile().generation == Generation::Parfait ? 2000 : 1500;
+    int fade_ms = profile().rules.exit_fade_ms;
     audio_.stop("bgm", fade_ms);
     audio_.stop("bgm2", fade_ms);
-    if (profile().generation == Generation::Aozora) play_system_voice(15);       // Aozora.exe 0x411c40 / 0x41f3f0
-    else if (profile().generation == Generation::Parfait) play_system_voice(14); // Parfait.exe 0x4125fa / 0x428977
+    if (int sv = profile().rules.sysvoice_exit; sv >= 0) play_system_voice(sv);
 }
 
 void Game::finish_exit() {

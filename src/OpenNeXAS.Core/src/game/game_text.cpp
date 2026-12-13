@@ -187,7 +187,7 @@ void Game::advance() {
         Json stop = Json::object();
         stop["Op"] = "stop";
         stop["Channel"] = "voice";
-        stop["FadeMs"] = (fast() || profile().generation == Generation::Aozora) ? 0 : 200; // Aozora 0x41a070:1788 CVoice::Kill = 0 ms
+        stop["FadeMs"] = fast() ? 0 : profile().rules.voice_kill_fade_ms; // Aozora 0x41a070:1788 CVoice::Kill = 0 ms
         request(stop);
     }
     // A click closes Aozora's notice box (CMessageBox +0x14, 0x424330) as it goes on.

@@ -393,8 +393,7 @@ void Game::play_system_se(int k) {
     j["File"] = ref.file;
     j["Channel"] = "sysse" + std::to_string(k);
     // Parfait (0x419c40) & Aozora (0x4181e0): vol * 0x100 >> 6 (no 3/4 factor); Majikoi (0x409591): 3/4.
-    j["Volume"] = profile().generation == Generation::Majikoi ? settings_.system_volume * 192 / 256.0
-                                                              : static_cast<double>(settings_.system_volume);
+    j["Volume"] = static_cast<double>(settings_.system_volume) * profile().rules.system_se_scale;
     j["Loop"] = false;
     j["FadeMs"] = 0;
     request(j);
