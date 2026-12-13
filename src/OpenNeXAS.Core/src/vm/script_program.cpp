@@ -1,5 +1,6 @@
 #include "script_program.h"
 #include "opcodes.h"
+#include "profile.h"
 #include "script.h"
 #include "text.h"
 
@@ -47,8 +48,7 @@ const std::string& ScriptProgram::str(int index) const {
 }
 
 void ScriptProgram::analyse(Generation generation) {
-    uint32_t call_local_id = generation == Generation::Aozora ? 0x0b8u
-                           : generation == Generation::Parfait ? 0xffffffffu : builtin::CallLocal;
+    uint32_t call_local_id = GameProfile::rules_for(generation).call_local_builtin;
     uint32_t r0 = 0;
     std::vector<uint32_t> args;
     for (size_t i = 0; i < ops.size(); ++i) {

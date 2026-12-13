@@ -341,9 +341,7 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
     for (const auto& [name, arc] : archives_) archive_names.push_back(name);
     profile_ = GameProfile::detect(game_dir, [this](const std::string& n) { return read_any(n); }, archive_names);
     // Parfait 0x40 (64), Aozora 0x41a890:2163 (100), Majikoi (200).
-    SceneState::HistoryLimit = profile_.generation == Generation::Parfait ? 64
-                             : profile_.generation == Generation::Aozora  ? 100
-                                                                          : 200;
+    SceneState::HistoryLimit = profile_.rules.history_limit;
     {
         std::vector<CharSize> groups;
         if (profile_.generation == Generation::Majikoi) {
@@ -923,7 +921,7 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
             int base_y = ScreenHeight - frame_h;
             // Parfait CStand (0x425db0:433, 446): face patch uses base_y (600 - frame_h), then the
             // composited stand is placed at base_y + 8.
-            y = base_y + (profile_.generation == Generation::Parfait ? 8 : 0);
+            y = base_y + profile_.rules.stand_y_offset;
             if (ani) {
                 layer.file = spm;
                 layer.frame = 0;
@@ -1712,7 +1710,7 @@ void Engine::set_unlock_all(bool on) {
 int Engine::event_character(int event_row) const {
     if (!event_table_ || event_row < 0 || event_row >= event_table_->count()) return -1;
     // Parfait EventInfo.dat: col 8 = char0 (col 7 is day); Majikoi/Aozora Event.dat: col 7 = char0.
-    int col = profile_.generation == Generation::Parfait ? 8 : 7;
+    int col = profile_.rules.event_char_col;
     if (event_table_->columns() <= col) return -1;
     return event_table_->get_int(event_row, col);
 }
@@ -2241,7 +2239,7 @@ Json Engine::capture(bool at_choice) {
     // The save list shows at most System.dat column 229 (44) bytes of it (0x409ba0 counts cp932
     // bytes: the panel sizes it 16 px × 44 / 4 wide, 0x460111), cut at a whole character.
     {
-        int limit = profile_.generation == Generation::Aozora ? profile_.save_comment_bytes : profile_.number(229, 44);
+        int limit = profile_.save_comment_bytes;
         int bytes = 0;
         size_t keep = 0;
         for (; keep < text.size(); ++keep) {
@@ -2484,10 +2482,8 @@ Json Engine::capture(bool at_choice) {
     // Majikoi: scene_.save_char (0x016). Aozora (0x422860:7984): speaker_char when window open else System.dat +0x8c8 (13).
     // Parfait (0x41d730:60-113): speaker_char when window open else 0xb (11 = white).
     int font_col = scene_.save_char;
-    if (profile_.generation == Generation::Aozora)
+    if (profile_.generation != Generation::Majikoi)
         font_col = (scene_.window_visible && !scene_.message.text.empty()) ? scene_.speaker_char : profile_.default_save_font_color;
-    else if (profile_.generation == Generation::Parfait)
-        font_col = (scene_.window_visible && !scene_.message.text.empty()) ? scene_.speaker_char : 0xb;
     save["FontColor"] = font_col;
     save["EventId"] = scene_.event_id;
     if (profile_.generation == Generation::Parfait) {
