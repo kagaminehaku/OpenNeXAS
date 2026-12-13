@@ -77,6 +77,7 @@ public:
         AssetRef image, patch;   // patch: keyed BMP (black = transparent)
         int patch_x = 0, patch_y = 0;
         ImageEffect effect;
+        int spot_bits = 0; // Aozora 0x063 raw & 0x7c0000 (SpotB/SpotW/Cinema)
     };
     BackgroundDraw background(int row, const ImageEffect& effect);
     AssetRef face();

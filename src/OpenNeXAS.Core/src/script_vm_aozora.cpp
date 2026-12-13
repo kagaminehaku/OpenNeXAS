@@ -136,45 +136,48 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     case 0x02e: scene_.backlog_face_hidden = true; break;  // Aozora.exe DAT_00a8641c = 1 (0x41c9e0)
 
     // --- Image / .ani layers (0x02f..0x04d) ---
-    case 0x02f: { // ShowImage(id, file, x, y, flags)
+    case 0x02f: { // ShowImage(id, file, x, y, flags) — Aozora.exe CScriptObject::Init (0x428450): +0x40=0, +0x44=0
         ImageLayer layer;
         layer.file = S(1);
         layer.x = I(2);
         layer.y = I(3);
-        int fl = I(4);
-        if (fl & 0x10) fl |= 0x40; // Aozora screen-fixed overlay -> second pass (un-scrolled)
-        layer.flags = fl;
-        layer.put_x = layer.x;
-        layer.put_y = layer.y;
+        layer.flags = I(4);
+        layer.put_x = layer.show_x = layer.x;
+        layer.put_y = layer.show_y = layer.y;
+        layer.blit = 0;
+        layer.opacity = 0.0;
+        layer.sprite_serial = ++scene_.next_sprite_serial;
         scene_.images[I(0)] = layer;
         break;
     }
-    case 0x030: { // ShowAni(id, ani, anim, x, y, flags)
+    case 0x030: { // ShowAni(id, ani, anim, x, y, flags) — Aozora.exe CScriptObject::Init (0x428450): +0x40=0, +0x44=0
         ImageLayer layer;
         layer.file = S(1);
         layer.frame = I(2);
         layer.x = I(3);
         layer.y = I(4);
-        int fl = I(5);
-        if (fl & 0x10) fl |= 0x40;
-        layer.flags = fl;
-        layer.put_x = layer.x;
-        layer.put_y = layer.y;
+        layer.flags = I(5);
+        layer.put_x = layer.show_x = layer.x;
+        layer.put_y = layer.show_y = layer.y;
+        layer.blit = 0;
+        layer.opacity = 0.0;
+        layer.sprite_serial = ++scene_.next_sprite_serial;
         scene_.images[I(0)] = layer;
         break;
     }
-    case 0x031: { // ShowRect(id, x0, y0, x1, y1, r, g, b, flags)
+    case 0x031: { // ShowRect(id, x0, y0, x1, y1, r, g, b, flags) — Aozora.exe CScriptObject::Init (0x42860e): flags |= 1, +0x40=0, +0x44=0
         ImageLayer layer;
         layer.x = I(1);
         layer.y = I(2);
-        layer.put_x = layer.x;
-        layer.put_y = layer.y;
+        layer.put_x = layer.show_x = layer.x;
+        layer.put_y = layer.show_y = layer.y;
         layer.fill_w = std::max(0, I(3) - I(1));
         layer.fill_h = std::max(0, I(4) - I(2));
         layer.fill_color = 0xFF000000u | ((I(5) & 0xff) << 16) | ((I(6) & 0xff) << 8) | (I(7) & 0xff);
-        int fl = I(8);
-        if (fl & 0x10) fl |= 0x40;
-        layer.flags = fl;
+        layer.flags = I(8) | 1;
+        layer.blit = 0;
+        layer.opacity = 0.0;
+        layer.sprite_serial = ++scene_.next_sprite_serial;
         scene_.images[I(0)] = layer;
         break;
     }
@@ -187,13 +190,15 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
             scene_.buttons.erase(I(0));
         }
         break;
-    case 0x034: { // MoveLayer(id, ms, x, y, wait)
-        int id0 = I(0), ms = I(1) > 0 ? time_ms(I(1)) : 0;
+    case 0x034: { // MoveLayer(id, ms, x, y, wait) — CMain_0041b820 / CScriptObject_00429730
+        int id0 = I(0), ms = (I(1) & 0xffff) > 0 ? time_ms(I(1)) : 0;
         if (auto it = scene_.images.find(id0); it != scene_.images.end()) {
             it->second.x = I(2);
             it->second.y = I(3);
             it->second.move_ms = ms;
             it->second.easing = fade_easing(I(1));
+            it->second.drift_x = it->second.drift_y = it->second.drift_ms = 0;
+            it->second.speed = it->second.speed_ms = 0;
         }
         return start_effect(Busy::Layer, id0, 1, ms, I(4) != 0, wait);
     }
@@ -206,12 +211,13 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         }
         return start_effect(Busy::Layer, I(0), 1, ms, I(4) != 0, wait);
     }
-    case 0x037: { // ScaleLayer(id, ms, sx, sy, wait)
-        int id0 = I(0), ms = I(1) > 0 ? time_ms(I(1)) : 0;
+    case 0x037: { // ScaleLayer(id, ms, sx, sy, wait) — CScriptObject_00429990
+        int id0 = I(0), ms = (I(1) & 0xffff) > 0 ? time_ms(I(1)) : 0;
         if (auto it = scene_.images.find(id0); it != scene_.images.end()) {
             it->second.scale_x = I(2) / 100.0;
             it->second.scale_y = I(3) / 100.0;
             it->second.scale_ms = ms;
+            it->second.scale_easing = fade_easing(I(1));
         }
         return start_effect(Busy::Layer, id0, 2, ms, I(4) != 0, wait);
     }
@@ -224,11 +230,13 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
             ++l.bounce_serial;
         }
         break;
-    case 0x039: { // RotateLayer(id, ms, deg, wait)
-        int id0 = I(0), ms = I(1) > 0 ? time_ms(I(1)) : 0;
+    case 0x039: { // RotateLayer(id, ms, deg, wait) — CScriptObject_00429b60
+        int id0 = I(0), ms = (I(1) & 0xffff) > 0 ? time_ms(I(1)) : 0;
         if (auto it = scene_.images.find(id0); it != scene_.images.end()) {
             it->second.angle = I(2);
             it->second.rotate_ms = ms;
+            it->second.rotate_easing = fade_easing(I(1));
+            it->second.spin_rate = it->second.spin_ms = 0;
         }
         return start_effect(Busy::Layer, id0, 3, ms, I(3) != 0, wait);
     }
@@ -238,19 +246,28 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
             it->second.spin_rate = I(2), it->second.spin_ms = ms;
         return start_effect(Busy::Layer, I(0), 3, ms, I(3) != 0, wait);
     }
-    case 0x03b: // SetLayerTurn/Effect(id, ms, val1, val2, wait) (Aozora.exe CMain_0041bb60 -> CScriptObject_00429d00)
-        return start_effect(Busy::Layer, I(0), 4, I(1) > 0 ? time_ms(I(1)) : 0, I(4) != 0, wait);
-    case 0x03c: { // SetLayerWave(id, ms, amp, wavelength, speed, wait)
-        int id0 = I(0), ms = I(1) > 0 ? time_ms(I(1)) : 0;
+    case 0x03b: { // LayerShake(id, time, amp, flags, wait) — Aozora.exe CMain_0041bb60 -> CScriptObject_00429d00
+        int id0 = I(0), frames = std::max(0, I(1) * 3 / 5), ms = frames * 1000 / 60;
+        StandShake sh;
+        sh.slot = id0;
+        sh.aozora_layer_shake = true;
+        sh.frames = frames;
+        sh.amp = I(2);
+        sh.flags = I(3);
+        scene_.layer_shakes.push_back(sh);
+        return start_effect(Busy::Layer, id0, 4, ms, I(4) != 0 && ms > 0, wait);
+    }
+    case 0x03c: { // SetLayerWave(id, ms, amp, wavelength, speed, wait) — CScriptObject_00429d60 (linear, no easing)
+        int id0 = I(0), ms = I(1) > 0 ? (I(1) * 3 / 5) * 1000 / 60 : 0;
         if (auto it = scene_.images.find(id0); it != scene_.images.end()) {
             auto& w = it->second.wave;
             w.a_amp = I(2); w.a_freq = I(3); w.a_speed = I(4);
-            w.a_ms = ms; w.a_easing = fade_easing(I(1)); ++w.a_serial;
+            w.a_ms = ms; w.a_easing = 0; ++w.a_serial;
         }
         return start_effect(Busy::Layer, id0, 5, ms, I(5) != 0, wait);
     }
     case 0x03d: { // FadeLayer(id, ms, mode, alpha, wait): wait==2 fades out & removes layer without blocking
-        int id0 = I(0), ms = I(1) > 0 ? time_ms(I(1)) : 0;
+        int id0 = I(0), ms = I(1) > 0 ? (I(1) * 3 / 5) * 1000 / 60 : 0;
         if (I(4) == 2) {
             // CMain_0041bc60: the record is cleared at once, but the sprite fades to the value
             // and only then deletes itself (CScriptObject_00429de0 with 1).
@@ -261,7 +278,7 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
                 f.now = true;
                 f.opacity = (I(3) << 8) / 100 / 256.0;
                 f.ms = ms;
-                f.easing = fade_easing(I(1));
+                f.easing = 0;
                 f.blit = aozora_fade_blit(I(2));
                 scene_.queued_actions.push_back(f);
                 QueuedSpriteAction r;
@@ -277,17 +294,19 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
             it->second.blit = aozora_fade_blit(I(2));
             it->second.opacity = std::clamp(I(3), 0, 100) / 100.0;
             it->second.fade_ms = ms;
-            it->second.fade_easing = fade_easing(I(1));
+            it->second.fade_easing = 0;
+            // CMain_0041bc60:3320 clears the layer's pulse record.
+            it->second.pulse = Pulse{1.0, 1.0, 0, it->second.pulse.serial + 1, true};
         }
         return start_effect(Busy::Layer, id0, 6, ms, I(4) == 1, wait);
     }
-    case 0x03e: { // PulseLayer(id, period, max, min) — Aozora 0x41bdc0 → 0x429e40 / draw 0x428a6b
+    case 0x03e: { // PulseLayer(id, half_period, max, min) — Aozora 0x41bdc0 → 0x429e40 / 0x42a090 (linear triangle wave)
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
             Pulse& p = it->second.pulse;
-            // Draw 0x428a6b skips multiplying by pulse when +0x18c < 1 (period <= 0), so factor is 1.
-            int ms = I(1) > 0 ? time_ms(I(1)) : 0;
-            p = ms > 0 ? Pulse{I(2) / 100.0, I(3) / 100.0, ms, p.serial + 1}
-                       : Pulse{1.0, 1.0, 0, p.serial + 1};
+            // CScriptObject_00429e40: +0x18c = (period * 3) / 5 is the HALF cycle (max -> min, then min -> max).
+            int ms = I(1) > 0 ? (I(1) * 3 / 5) * 1000 / 60 : 0;
+            p = ms > 0 ? Pulse{I(2) / 100.0, I(3) / 100.0, ms, p.serial + 1, true}
+                       : Pulse{1.0, 1.0, 0, p.serial + 1, true};
         }
         break;
     }
@@ -451,6 +470,7 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         if (raw & 0x10000) fl |= ImageEffect::FlipXFlag; // Aozora.exe CVisual::Init 0x432558
         if (raw & 0x20000) fl |= ImageEffect::FlipYFlag; // Aozora.exe CVisual::Init 0x432578
         scene_.background_effect = ImageEffect{fl, n > 2 ? I(2) : 100, n > 3 ? I(3) : 100, n > 4 ? I(4) : 100};
+        scene_.background_spot = raw & 0x7c0000; // Aozora.exe CVisual::Init 0x4325d0 (SpotB/SpotW/Cinema)
         scene_.screen.bg_blit = 0;
         scene_.screen.bg_value = 1;
         scene_.screen.bg_value_ms = 0;
@@ -460,29 +480,27 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         scene_.screen.dy = 0;
         scene_.screen.scroll_ms = 0;
         scene_.screen.scroll_easing = 0;
-        scene_.images.erase(999);
+        scene_.bg_overlays.clear();
         break;
     }
     case 0x064: // ClearBackground (CMain_0041cd70)
         scene_.background_row = -1;
         scene_.background_drawn = false;
         scene_.background_effect = ImageEffect{};
+        scene_.background_spot = 0;
         scene_.screen.bg_blit = 0;
         scene_.screen.bg_value = 1;
         scene_.screen.bg_value_ms = 0;
         scene_.screen.legacy_brightness = 100.0;
         scene_.screen.legacy_brightness_ms = 0;
-        scene_.images.erase(999);
+        scene_.bg_overlays.clear();
         break;
-    case 0x065: { // (file, x, y): CMain_0041cda0 → CVisual 0x432030, part of the background picture
+    case 0x065: { // (file, x, y): CMain_0041cda0 → CVisual_00432030, up to 16 overlays composited into BG
         if (!S(0).empty()) {
-            ImageLayer layer;
-            layer.file = S(0);
-            layer.x = layer.put_x = I(1), layer.y = layer.put_y = I(2);
-            layer.bg_overlay = true;
-            scene_.images[999] = layer;
+            if (scene_.bg_overlays.size() < 16)
+                scene_.bg_overlays.push_back({S(0), I(1), I(2)});
         } else {
-            scene_.images.erase(999);
+            scene_.bg_overlays.clear();
         }
         break;
     }

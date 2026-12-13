@@ -656,11 +656,13 @@ Json Engine::pulse_to_json(const Pulse& p) {
     j["To"] = p.to;
     j["PeriodMs"] = p.period_ms;
     j["Serial"] = p.serial;
+    if (p.linear_triangle) j["LinearTriangle"] = true;
     return j;
 }
 
 Pulse Engine::pulse_from_json(const Json& j) {
-    return Pulse{j["From"].as_double(1), j["To"].as_double(1), j["PeriodMs"].as_int(), j["Serial"].as_int()};
+    return Pulse{j["From"].as_double(1), j["To"].as_double(1), j["PeriodMs"].as_int(), j["Serial"].as_int(),
+                 j["LinearTriangle"].as_bool(false)};
 }
 
 ImageEffect Engine::effect_from_json(const Json& j) {
@@ -906,11 +908,20 @@ std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_fram
     ImageEffect effect = layer.effect;
     effect.flags &= ~ImageEffect::InheritFlag;
     AssetRef mask;
-    if (!layer.mask_file.empty()) mask = find(layer.mask_file, {"Stand", "System"});
+    bool aozora_opaque = profile_.generation == Generation::Aozora && (layer.flags & 1) != 0;
+    if (!layer.mask_file.empty() && !aozora_opaque) mask = find(layer.mask_file, {"Stand", "System"});
     if (!layer.is_spm()) {
         AssetRef ref = find(layer.file, {"System", "Visual", "Bg", "Stand"});
         int w, h;
-        if (ref.valid() && size_of(ref, w, h)) pieces.push_back({ref, 0, 0, w, h, 0, 0, double(w), double(h), effect, mask, false});
+        if (ref.valid() && size_of(ref, w, h)) {
+            // Aozora CSurface_VFunc05_0044c5e0 / CScriptObject_004286c0: 24-bit BMP uses #000000 color-key
+            // unless flags & 1 (opaque blit) is set.
+            bool keyed = false;
+            if (profile_.generation == Generation::Aozora && !aozora_opaque && !mask.valid() &&
+                lower_ascii(ref.file).size() > 4 && lower_ascii(ref.file.substr(ref.file.size() - 4)) == ".bmp")
+                keyed = true;
+            pieces.push_back({ref, 0, 0, w, h, 0, 0, double(w), double(h), effect, mask, keyed});
+        }
     } else if (const SpmFile* spm = load_spm(layer.file); spm && !spm->frames.empty()) {
         int fi = layer.frame;
         if (!raw_frame && spm->is_ani && fi >= 0 && fi < static_cast<int>(spm->animations.size())) {
@@ -924,9 +935,9 @@ std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_fram
             if (!ref.valid()) continue;
             int sw = part.src_right - part.src_left, sh = part.src_bottom - part.src_top;
             if (sw <= 0 || sh <= 0) continue;
-            AssetRef pmask = mask;
+            AssetRef pmask = aozora_opaque ? AssetRef{} : mask;
             bool keyed = false;
-            if (!pmask.valid() && spm->is_ani && lower_ascii(ref.file).size() > 4 &&
+            if (!aozora_opaque && !pmask.valid() && spm->is_ani && lower_ascii(ref.file).size() > 4 &&
                 lower_ascii(ref.file.substr(ref.file.size() - 4)) == ".bmp") {
                 std::string stem = ref.file.substr(0, ref.file.size() - 4);
                 pmask = find(stem + "-msk.fil", {"System", "Stand"});
@@ -1000,6 +1011,7 @@ Engine::BackgroundDraw Engine::background(int row, const ImageEffect& in_effect)
     if (!visual_ || row < 0 || row >= visual_->count()) return bg;
     bg.effect = in_effect;
     bg.effect.flags &= ~ImageEffect::InheritFlag;
+    bg.spot_bits = scene_.background_spot;
     bg.image = find(visual_->get_str(row, 8), {"Visual", "Bg", "System"});
     bg.patch = find(visual_->get_str(row, 9), {"Visual", "Bg", "System"});
     if (bg.patch.valid()) {

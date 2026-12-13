@@ -288,6 +288,8 @@ private:
         int ax = 0, ay = 0, bx = 0, by = 0, toggle = 0;
         int from = 0, to = 0, total = 1, pos = 1;
         int ox = 0, oy = 0;
+        bool aozora_model = false; // Aozora 0x03b (CScriptObject_00429d00): phase step 0x200
+        int aozora_phase = 0;
         int amp() const { return from + static_cast<int>(static_cast<int64_t>(to - from) * pos / total); }
     };
     struct LayerView {
@@ -484,7 +486,7 @@ private:
     // The step's actions on layers and stands, in script order (non-queued ones start at once).
     void run_sprite_actions(SceneState& scene, bool before_views);
     std::vector<char> action_done_; // per scene.queued_actions entry: already run this step
-    static bool second_pass(int flags);
+    bool second_pass(int flags) const;
     bool save_bar_allowed() const;
     void draw_save_bar(DrawList& list);
     double save_bar_x() const;
@@ -492,8 +494,9 @@ private:
     void draw_second_pass(DrawList& list, bool over_message);
     // The exe's draw order (sprite +0x98, smallest first): background 1, image layers by number
     // and flags (0x47fbc0), stands by depth and slot (0x4217b2), the message window 103011.
-    static int64_t layer_z(int id, int flags);
+    int64_t layer_z(int id, int flags) const;
     int64_t stand_z(int slot, int depth, int spawn_order = 0) const;
+    bool capturing_ = false; // true while take_picture() is capturing a snapshot (Aozora CScriptObject flag 0x08)
     void draw_layer(DrawList& list, const ImageLayer& layer, double x, double y, double opacity, double angle,
                     double scale_x, double scale_y, bool hovered, bool around_center = false,
                     const LayerView* view = nullptr, double yaw = 0, double pitch = 0);

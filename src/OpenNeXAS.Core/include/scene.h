@@ -164,8 +164,12 @@ struct Pulse {
     double from = 1, to = 1; // 0..1
     int period_ms = 0;       // T; 0 = stays at `from`
     int serial = 0;          // changes when it restarts
+    bool linear_triangle = false; // Aozora 0x03e (0x42a090): linear triangle wave, period_ms = half cycle
     double at(int64_t elapsed_ms) const;
-    bool operator==(const Pulse& o) const { return from == o.from && to == o.to && period_ms == o.period_ms && serial == o.serial; }
+    bool operator==(const Pulse& o) const {
+        return from == o.from && to == o.to && period_ms == o.period_ms && serial == o.serial &&
+               linear_triangle == o.linear_triangle;
+    }
 };
 
 struct StandState {
@@ -225,9 +229,9 @@ struct ImageLayer {
     // 0x100, 0x200, 0x100000 (0x448947); stands start at 0x80 (0x4217f0). Its opacity is the value.
     int blit = 0x80;
     double scale_x = 1, scale_y = 1;
-    int scale_ms = 0;
+    int scale_ms = 0, scale_easing = 0;
     double angle = 0;   // degrees, around the layer's position (0x055 / 0x056)
-    int rotate_ms = 0;
+    int rotate_ms = 0, rotate_easing = 0;
     double spin = 0; // 0x056's part of `angle`, degrees (0x055 resets it)
     // Sprite features マジこい！ never calls (record 0x57f1a8 + 0x1c4 × layer, sprite fields):
     // 0x068 (0x448d20): moved by (dx, dy) × (BGM position - from) / (to - from) while the BGM's
@@ -355,6 +359,8 @@ struct StandShake {
     // Aozora 0x09e / 0x09f / 0x0a0: the stand's per-frame motion table (CStand states 6 / 7 / 8,
     // 0x42e3af / 0x42e3fc / 0x42e419): 6 jump, 7 nod, 8 sideways shake.
     int aozora_motion = 0;
+    // Aozora 0x03b (CScriptObject_00429d00): layer shake with linear decay and phase step 0x200.
+    bool aozora_layer_shake = false;
 };
 
 struct ScreenShake {
@@ -462,6 +468,14 @@ class SceneState {
 public:
     int background_row = -1;
     ImageEffect background_effect;
+    // Aozora 0x063 (CVisual::Init 0x4325d0): raw effect & 0x7c0000 -> SpotB.png / SpotW.png / Cinema.png overlay.
+    int background_spot = 0;
+    // Aozora 0x065 (CMain_0041cda0 -> CVisual_00432030): up to 16 overlays composited into the background.
+    struct BgOverlay {
+        std::string file;
+        int x = 0, y = 0;
+    };
+    std::vector<BgOverlay> bg_overlays;
     std::map<int, StandState> stands;          // slot → stand
     std::map<int, StandOffset> stand_offsets;  // slot → offset from StandPos.dat (0x127)
     int stand_hide_ms = 0;                     // fade-out for stands removed since the last render

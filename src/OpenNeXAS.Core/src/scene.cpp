@@ -363,6 +363,12 @@ double Pulse::at(int64_t elapsed_ms) const {
     if (period_ms <= 0 || from == to) return from;
     // The exe counts frames at 60 a second; c / T is the phase.
     int64_t frames = std::max<int64_t>(1, (static_cast<int64_t>(period_ms) * 60 + 500) / 1000);
+    if (linear_triangle) {
+        // Aozora CScriptObject_Close_0042a090 (0x42a090:2168-2180): linear triangle wave, period_ms = half cycle.
+        int64_t tick = (elapsed_ms * 60 / 1000) % (2 * frames);
+        if (tick < frames) return from + (to - from) * static_cast<double>(tick) / static_cast<double>(frames);
+        return to + (from - to) * static_cast<double>(tick - frames) / static_cast<double>(frames);
+    }
     int64_t c = (elapsed_ms * 60 / 1000) % frames;
     double cosv = std::cos(2 * 3.14159265358979323846 * static_cast<double>(c) / static_cast<double>(frames));
     return to - (cosv + 1) / 2 * (to - from);
@@ -371,6 +377,8 @@ double Pulse::at(int64_t elapsed_ms) const {
 void SceneState::reset() {
     background_row = -1;
     background_effect = ImageEffect{};
+    background_spot = 0;
+    bg_overlays.clear();
     stands.clear();
     stand_offsets.clear();
     stand_rotations.clear();

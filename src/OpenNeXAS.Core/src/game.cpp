@@ -1535,7 +1535,7 @@ void Game::update_images() {
         }
         if (!created && layer.rotate_serial != view.layer.rotate_serial) view.angle.set(layer.rotate_from); // 0x057
         if (view.angle.to != layer.angle && !queued(QueuedSpriteAction::Kind::Rotate)) {
-            if (!fast() && layer.rotate_ms > 0) view.angle.go(layer.angle, now_, layer.rotate_ms);
+            if (!fast() && layer.rotate_ms > 0) view.angle.go(layer.angle, now_, layer.rotate_ms, layer.rotate_easing);
             else view.angle.set(layer.angle);
         }
         if ((view.yaw.to != layer.yaw || view.pitch.to != layer.pitch) && !queued(QueuedSpriteAction::Kind::Turn)) {
@@ -1554,8 +1554,8 @@ void Game::update_images() {
         // While queued moves / scales / turns wait their turn, the queue drives them (step_queue).
         if ((view.x.to != layer.x || view.y.to != layer.y) && !queued(QueuedSpriteAction::Kind::Move)) {
             if (move > 0) {
-                view.x.go(layer.x, now_, move);
-                view.y.go(layer.y, now_, move);
+                view.x.go(layer.x, now_, move, layer.easing);
+                view.y.go(layer.y, now_, move, layer.easing);
             } else {
                 view.x.set(layer.x);
                 view.y.set(layer.y);
@@ -1575,8 +1575,8 @@ void Game::update_images() {
         if ((view.scale_x.to != layer.scale_x || view.scale_y.to != layer.scale_y) && !queued(QueuedSpriteAction::Kind::Scale)) {
             int scale_ms = fast() || (created && !from_show) ? 0 : layer.scale_ms;
             if (scale_ms > 0) {
-                view.scale_x.go(layer.scale_x, now_, scale_ms);
-                view.scale_y.go(layer.scale_y, now_, scale_ms);
+                view.scale_x.go(layer.scale_x, now_, scale_ms, layer.scale_easing);
+                view.scale_y.go(layer.scale_y, now_, scale_ms, layer.scale_easing);
             } else {
                 view.scale_x.set(layer.scale_x);
                 view.scale_y.set(layer.scale_y);
@@ -1597,9 +1597,21 @@ void Game::update_images() {
             }
         }
     }
-    for (const auto& s : scene.layer_shakes) { // 0x05b
+    for (const auto& s : scene.layer_shakes) { // 0x05b / Aozora 0x03b
         auto it = layer_views_.find(s.slot);
         if (it == layer_views_.end()) continue;
+        if (s.aozora_layer_shake) {
+            if (!fast() || s.frames <= 0) {
+                SpriteShake& sh = it->second.sshake;
+                sh = SpriteShake{};
+                sh.aozora_model = true;
+                sh.flags = s.flags;
+                sh.aozora_phase = 0;
+                if (s.frames < 1) sh.from = 0, sh.to = s.amp, sh.total = 1, sh.pos = 1;
+                else sh.from = s.amp, sh.to = 0, sh.total = s.frames, sh.pos = 0;
+            }
+            continue;
+        }
         if (s.exe_model) {
             if (s.queued) queue_shake(it->second, s);
             else if (!fast()) start_sprite_shake(it->second.sshake, s.frames, s.flags, s.amp, s.period_frames);
@@ -1616,7 +1628,9 @@ void Game::update_images() {
 
 Game::Picture Game::take_picture() {
     DrawList list;
+    capturing_ = true;
     draw_world(list);
+    capturing_ = false;
     return {std::move(list.items), std::move(list.strings)};
 }
 
@@ -2300,6 +2314,25 @@ void Game::start_sprite_shake(SpriteShake& s, int frames, int flags, int amp, in
 // (point × amplitude / 256) moves the sprite (0x4737be / 0x473826). Fast-forwarding (0x57eee0
 // = 9) ends it.
 void Game::step_sprite_shake(SpriteShake& s) {
+    if (s.aozora_model) {
+        // Aozora.exe CScriptObject_00429d00 / CScriptObject_Close_0042a090 (0x42a090:2118-2142):
+        // linear decay amp * left / total; phase step 0x200; flag 1 random X/Y, flag 2 cos X, else cos Y.
+        if (s.pos < s.total) s.pos = fast() ? s.total : s.pos + 1;
+        if (fast()) s.from = s.to = 0, s.total = s.pos = 1;
+        int a = s.amp();
+        if (a <= 0) { s.ox = s.oy = 0; return; }
+        if (s.flags & 1) {
+            auto rnd = [&]() { shake_rng_ = shake_rng_ * 0x343fd + 0x269ec3; return static_cast<int>((shake_rng_ >> 16) & 0x7fff); };
+            s.ox = (rnd() % (a + 1)) - a / 2;
+            s.oy = (rnd() % (a + 1)) - a / 2;
+        } else {
+            s.aozora_phase = (s.aozora_phase + 0x200) & 0xffff;
+            int off = (exe_trig().cos[s.aozora_phase] * a) >> 10; // table is 10-bit fixed (1024 = 1.0)
+            if (s.flags & 2) s.ox = off, s.oy = 0;
+            else s.ox = 0, s.oy = off;
+        }
+        return;
+    }
     if (s.pos < s.total) s.pos = fast() ? s.total : s.pos + 1;
     if (fast()) s.from = s.to = 0, s.total = s.pos = 1;
     int amp = s.amp();
@@ -4442,22 +4475,29 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
     x += layer.value081_a; // 0x081 (0x4737ca)
     y += layer.value081_b;
     if (layer.fill_w > 0 && layer.fill_h > 0) {
+        // Aozora 0x031 (CScriptObject::Init 0x42860e): real CSurface — scales from center, rotates, honors blit mode.
+        double cx = layer.fill_w / 2.0, cy = layer.fill_h / 2.0;
         DrawItem& item = list.add(DrawKind::Fill);
         item.flags = DrawWorld;
-        item.x = static_cast<float>(x);
-        item.y = static_cast<float>(y);
+        item.x = static_cast<float>(x + cx - cx * sx);
+        item.y = static_cast<float>(y + cy - cy * sy);
         item.w = static_cast<float>(layer.fill_w * sx);
         item.h = static_cast<float>(layer.fill_h * sy);
+        item.ox = static_cast<float>(x + cx);
+        item.oy = static_cast<float>(y + cy);
+        item.angle = static_cast<float>(angle);
         item.color = layer.fill_color;
         item.opacity = static_cast<float>(opacity);
+        item.aux = layer.blit == 0 ? 1 : layer.blit;
         return;
     }
     auto pieces = engine_.pieces(layer);
     size_t first = list.items.size();
     // Scale and rotation pivot: the layer's position, or for image layers its centre (0x082;
     // by default the middle of the picture, as the exe's sprites).
+    // Aozora .ani sprites (CSprite 0x435000): pivot is the frame origin (ox, oy), already at (0, 0).
     double cx = 0, cy = 0;
-    if (around_center && !pieces.empty()) {
+    if (around_center && !pieces.empty() && !(profile().generation == Generation::Aozora && layer.is_spm())) {
         double l = 1e9, t = 1e9, r = -1e9, b = -1e9;
         for (const auto& p : pieces) {
             l = std::min(l, p.dx); t = std::min(t, p.dy);
@@ -4500,8 +4540,11 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
         int dst_top = static_cast<int>(std::floor(dt)), dst_bottom = static_cast<int>(std::ceil(db));
         int dst_h = std::max(1, dst_bottom - dst_top);
         double src_h = sb - st, dst_w = dr - dl;
-        // Widened by A's amplitude on each side only when the sprite is as wide as the screen (0x473c35).
-        double margin = static_cast<int>(std::lround(dst_w)) == ScreenWidth ? amp_a : 0;
+        // Majikoi widens by amp on each side only when sprite width == ScreenWidth (0x473c35).
+        // Aozora (CScriptObject_004286c0:1318) always widens by min(amp, w/2 - 1) on each side.
+        double margin = profile().generation == Generation::Aozora
+                            ? static_cast<double>(std::max(0, std::min(amp_a, static_cast<int>(dst_w) / 2 - 1)))
+                            : (static_cast<int>(std::lround(dst_w)) == ScreenWidth ? amp_a : 0);
         double kw = dst_w > 0 ? (dst_w + 2 * margin) / dst_w : 1;
         for (int row = dst_top - amp_b; row < dst_bottom + amp_b; ++row) {
             int src = static_cast<int>(std::floor(st + (row - dst_top) * src_h / dst_h));
@@ -4604,6 +4647,14 @@ void Game::follow_wave(LayerView& view, const SpriteWave& w) {
         if (fast() || ms <= 0) t.set(target);
         else t.go(target, now_, ms, easing);
     };
+    if (profile().generation == Generation::Aozora) {
+        // Aozora CScriptObject_00429d60: does not reset phase, applies speed immediately, linear amp tween.
+        view.a_serial = w.a_serial;
+        go(view.a_amp, w.a_amp, w.a_ms, 0);
+        view.a_speed.set(w.a_speed);
+        if (view.wave_frame < 0) view.wave_frame = now_ * 60 / 1000;
+        return;
+    }
     if (w.a_serial != view.a_serial) { view.a_serial = w.a_serial; view.a_phase = 0; } // 0x477c6a
     if (w.b_serial != view.b_serial) { view.b_serial = w.b_serial; view.b_phase = 0; } // 0x477dea
     go(view.a_amp, w.a_amp, w.a_ms, w.a_easing);
@@ -4860,7 +4911,10 @@ void Game::drop_dead_stands_() {
 // white and transitions, like the message window (group 0x10).
 static double shake_offset(int64_t now, int64_t start, int ms, int amp, int period, bool endless_ok);
 
-bool Game::second_pass(int flags) { return (flags & (0x80 | 0x02 | 0x40)) != 0; }
+bool Game::second_pass(int flags) const {
+    if (profile().generation == Generation::Aozora) return false; // Aozora CObjectManager::Draw 0x426090: all CScriptObjects in world pass
+    return (flags & (0x80 | 0x02 | 0x40)) != 0;
+}
 
 void Game::draw_second_pass(DrawList& list, bool over_message) {
     // 0x47bf20:2330-2703: group 0x08 (flag 0x40 + CSpeedLine/CRadialLine) draws before the message window
@@ -4909,7 +4963,7 @@ void Game::draw_second_pass(DrawList& list, bool over_message) {
         draw_speed(list);  // group 0x08, order 0x1925a (0x4860b0)
         draw_radial(list); // group 0x08, order 0x1925b (0x484ad0)
         // Emitters whose sprites are screen-fixed (flag 0x10, as 0x02f / 0x030 map it), after the layers.
-        if (engine_.is_open())
+        if (engine_.is_open() && profile().generation != Generation::Aozora)
             for (const auto& [id, set] : engine_.scene().particle_sets)
                 if (second_pass(set.flags | ((set.flags & 0x10) ? 0x40 : 0))) draw_particles(list, id);
     } else {
@@ -4918,7 +4972,12 @@ void Game::draw_second_pass(DrawList& list, bool over_message) {
     }
 }
 
-int64_t Game::layer_z(int id, int flags) {
+int64_t Game::layer_z(int id, int flags) const {
+    if (profile().generation == Generation::Aozora) {
+        // Aozora.exe CScriptObject::Init (0x42856d): ONLY bit 0x02 lifts layer to list 4 (in front of CStand);
+        // without bit 0x02 it sits in list 2 (behind CStand), sorted by id. Flag 0x01 is opaque blit only.
+        return (flags & 0x02) ? (id + 0x18a8a) : (id + 2);
+    }
     // 0x47fbc0: the first flag found of 0x80, 0x02, 0x40, 0x01 (sprite +0x9c = the layer number)
     if (flags & 0x80) return id + 0x19653;
     if (flags & 0x02) return id + 0x1926b;
@@ -4982,6 +5041,29 @@ void Game::draw_world(DrawList& list) {
             draw_texture(list, {background_->patch.archive, background_->patch.file, true, background_->effect},
                          background_->patch_x, background_->patch_y, w, h, 1, DrawWorld);
     }
+    // Aozora 0x065 (CVisual_00432030): up to 16 overlays composited into the background surface,
+    // inheriting background effect, flips, AozoraZoom, and 0x06c brightness.
+    if (profile().generation == Generation::Aozora && engine_.is_open() && !engine_.scene().bg_overlays.empty()) {
+        ImageEffect ov_eff = background_ ? background_->effect : ImageEffect{};
+        for (const auto& ov : engine_.scene().bg_overlays) {
+            AssetRef ref = engine_.find(ov.file, {"Visual", "System", "Bg"});
+            int w = 0, h = 0;
+            if (!ref.valid() || !engine_.size_of(ref, w, h)) continue;
+            int ox = ov_eff.flip_x() ? (bg_w - ov.x - w) : ov.x;
+            int oy = ov_eff.flip_y() ? (bg_h - ov.y - h) : ov.y;
+            draw_texture(list, {ref.archive, ref.file, false, ov_eff}, ox, oy, w, h, 1, DrawWorld);
+        }
+    }
+    // Aozora 0x063 (CVisual::Init 0x4325d0): raw effect bits 0x7c0000 overlay SpotB / SpotW / Cinema.
+    if (profile().generation == Generation::Aozora && background_ && background_->spot_bits != 0) {
+        int bits = background_->spot_bits;
+        const char* spot_name = (bits & 0xc0000) ? "SpotB.png" : (bits & 0x300000) ? "SpotW.png" : "Cinema.png";
+        AssetRef ref = engine_.find(spot_name, {"Visual", "System"});
+        if (ref.valid()) {
+            double op = (bits & 0x540000) ? 1.0 : 0.5;
+            draw_texture(list, {ref.archive, ref.file, false, ImageEffect{}}, 0, 0, bg_w, bg_h, op, DrawWorld);
+        }
+    }
     if (profile().generation == Generation::Aozora && background_ &&
         background_->effect.kind() == ImageEffect::AozoraZoom) {
         // Aozora.exe CVisual_00432030 case 0xd (0x4323b0): centered zoom (v1<<8)/100 x (v2<<8)/100 about (W/2, H/2).
@@ -5027,31 +5109,40 @@ void Game::draw_world(DrawList& list) {
     for (size_t i = 0; i < ghosts_.size(); ++i) order.push_back({ghosts_[i].z, 1, static_cast<int>(i)});
     for (size_t i = 0; i < dying_stands_.size(); ++i)
         order.push_back({stand_z(dying_stands_[i].first, dying_stands_[i].second.layer.depth, dying_stands_[i].second.layer.spawn_order), 4, static_cast<int>(i)});
+    bool aozora = profile().generation == Generation::Aozora;
+    auto skip_aozora_layer = [&](int flags) {
+        if (!aozora) return false;
+        if (capturing_ && (flags & 0x08)) return true; // 0x42a68e: hidden in snapshot
+        return false;
+    };
     for (size_t i = 0; i < dying_layers_.size(); ++i)
-        if (!second_pass(dying_layers_[i].second.layer.sort_flags()))
+        if (!second_pass(dying_layers_[i].second.layer.sort_flags()) &&
+            !skip_aozora_layer(dying_layers_[i].second.layer.flags))
             order.push_back({layer_z(dying_layers_[i].first, dying_layers_[i].second.layer.sort_flags()), 3, static_cast<int>(i)});
     for (const auto& [id, v] : layer_views_)
-        if (!second_pass(v.layer.sort_flags()))
+        if (!second_pass(v.layer.sort_flags()) && !skip_aozora_layer(v.layer.flags))
             order.push_back({v.layer.bg_overlay ? INT64_MIN / 2 : layer_z(id, v.layer.sort_flags()), 2, id});
     if (engine_.is_open())
         for (const auto& [id, set] : engine_.scene().particle_sets) { // their sprites carry the set's id
-            int fl = set.flags | ((set.flags & 0x10) ? 0x40 : 0);
-            if (!second_pass(fl)) order.push_back({layer_z(id, fl), 5, id});
+            int fl = aozora ? set.flags : (set.flags | ((set.flags & 0x10) ? 0x40 : 0));
+            if (!second_pass(fl) && !skip_aozora_layer(set.flags)) order.push_back({layer_z(id, fl), 5, id});
         }
     std::stable_sort(order.begin(), order.end(), [](const Entry& a, const Entry& b) { return a.z < b.z; });
-    for (const Entry& e : order) {
+    auto draw_world_entry = [&](const Entry& e) {
         size_t obj_first = list.items.size();
         if (e.kind == 5) {
             draw_particles(list, e.key);
-            shift_items(obj_first, dx + wx, dy + wy);
-            continue;
+            auto it = engine_.scene().particle_sets.find(e.key);
+            bool no_scroll = aozora && it != engine_.scene().particle_sets.end() && (it->second.flags & 0x10) != 0;
+            shift_items(obj_first, (no_scroll ? 0.0 : dx) + wx, (no_scroll ? 0.0 : dy) + wy);
+            return;
         }
         if (e.kind == 1) {
             const Ghost& g = ghosts_[e.key];
             draw_layer(list, g.layer, g.x + g.slide_x.at(now_), g.y + g.slide_y.at(now_), g.opacity.at(now_), g.angle, g.around_center ? g.scale_x.at(now_) : 1,
                        g.around_center ? g.scale_y.at(now_) : 1, false, g.around_center);
             shift_items(obj_first, dx + wx, dy + wy);
-            continue;
+            return;
         }
         const LayerView& v = e.kind == 3   ? dying_layers_[e.key].second
                              : e.kind == 4 ? dying_stands_[e.key].second
@@ -5092,16 +5183,28 @@ void Game::draw_world(DrawList& list) {
             }
             draw_layer(list, animated(v), v.x.at(now_) + sx + v.moved_x / 256, v.y.at(now_) + sy + v.moved_y / 256, opacity,
                        v.angle.at(now_) + v.turned * 360.0 / 65536.0, zx, zy, false, true, &v, v.yaw.at(now_), v.pitch.at(now_));
-            // 0x471f70:4604-4611: flag 0x08 disables scroll, flag 0x10 disables shake.
             int sf = v.layer.sort_flags();
-            double ox = ((has_parallax || (sf & 0x08)) ? 0.0 : dx) + ((sf & 0x10) ? 0.0 : wx);
-            double oy = ((has_parallax || (sf & 0x08)) ? 0.0 : dy) + ((sf & 0x10) ? 0.0 : wy);
+            double ox = 0, oy = 0;
+            if (aozora) {
+                // Aozora CScriptObject_004286c0 (0x4286c0:1106,1149): flag 0x10 disables scroll; all layers take world shake.
+                bool no_scroll = has_parallax || ((v.layer.flags & 0x10) != 0);
+                ox = (no_scroll ? 0.0 : dx) + wx;
+                oy = (no_scroll ? 0.0 : dy) + wy;
+            } else {
+                // Majikoi 0x471f70:4604-4611: flag 0x08 disables scroll, flag 0x10 disables shake.
+                ox = ((has_parallax || (sf & 0x08)) ? 0.0 : dx) + ((sf & 0x10) ? 0.0 : wx);
+                oy = ((has_parallax || (sf & 0x08)) ? 0.0 : dy) + ((sf & 0x10) ? 0.0 : wy);
+            }
             shift_items(obj_first, ox, oy);
         }
-    }
+    };
+    for (const Entry& e : order) draw_world_entry(e);
 
     // Zoom about (cx, cy) (0x47bf20 Stage 1, forced neutral while a transition runs, 1503-1509).
-    double kx = transition_ ? 1.0 : view_.zoom_x.at(now_), ky = transition_ ? 1.0 : view_.zoom_y.at(now_);
+    // Aozora CObjectManager::Draw (0x426090:673-779): ScreenWave occupies the else branch of ScreenZoom.
+    bool aozora_wave_active = aozora && static_cast<int>(view_.wave_amp.at(now_)) > 0;
+    double kx = (transition_ || aozora_wave_active) ? 1.0 : view_.zoom_x.at(now_);
+    double ky = (transition_ || aozora_wave_active) ? 1.0 : view_.zoom_y.at(now_);
     double cx = view_.cx.at(now_), cy = view_.cy.at(now_);
     if (kx != 1 || ky != 1) {
         for (size_t i = first; i < list.items.size(); ++i) {
@@ -5186,6 +5289,20 @@ void Game::draw_world(DrawList& list) {
             second = transition_->second_id;
         }
         add_picture(list, transition_->id, transition_->picture, 1, blend_aux(*transition_), cut, second);
+    }
+    // Aozora CScriptObject flags 0x04 (draw over transition, 0x42a63f) & 0x20 (draw over closed curtain, 0x42a65a).
+    if (aozora && (curtain_ || transition_)) {
+        for (const Entry& e : order) {
+            int fl = 0;
+            if (e.kind == 2) fl = layer_views_.at(e.key).layer.flags;
+            else if (e.kind == 3) fl = dying_layers_[e.key].second.layer.flags;
+            else if (e.kind == 5) {
+                auto it = engine_.scene().particle_sets.find(e.key);
+                if (it != engine_.scene().particle_sets.end()) fl = it->second.flags;
+            } else continue;
+            bool over = (transition_ && (fl & 0x04)) || (!transition_ && curtain_ && (fl & 0x20));
+            if (over) draw_world_entry(e);
+        }
     }
     if (double d = std::clamp(view_.darken.at(now_), 0.0, 1.0); d < 1.0)
         fill(list, 0, 0, ScreenWidth, ScreenHeight, static_cast<uint32_t>((1.0 - d) * 255 + 0.5) << 24, DrawWorld);

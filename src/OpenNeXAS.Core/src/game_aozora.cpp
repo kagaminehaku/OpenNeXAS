@@ -218,7 +218,7 @@ void Game::draw_particles(DrawList& list, int id) {
         ImageLayer l;
         l.file = set.file;
         l.frame = p.anim;
-        l.flags = set.flags | ((set.flags & 0x10) ? 0x40 : 0);
+        l.flags = set.flags;
         l.blit = p.blit;
         l.ani_ticks = p.ticks;
         draw_layer(list, l, p.x >> 8, p.y >> 8, p.op / 256.0, p.angle * 360.0 / 65536.0, p.scale_x / 256.0,

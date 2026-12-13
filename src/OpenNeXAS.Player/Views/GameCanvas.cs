@@ -394,16 +394,52 @@ public sealed class GameCanvas : Control
             ctx.DrawImage(white, unit, dest);
     }
 
-    private static void DrawFill(DrawingContext ctx, in DrawItem item)
+    private void DrawFill(DrawingContext ctx, in DrawItem item)
     {
         using var clip = PushItemClip(ctx, item);
-        // Aux 0x100: the colour added at its alpha (blit 0x100: dst + src × v), e.g. the info line's pulse.
-        var brush = new SolidColorBrush(Argb(item.Color), item.Opacity);
+        using var rotate = Rotate(ctx, item);
         var rect = new Rect(item.X, item.Y, item.W, item.H);
+        Color col = Argb(item.Color);
+        double v = Math.Clamp(item.Opacity, 0.0, 1.0);
+        // Exe blit modes for solid-color CScriptObject (Aozora 0x031): 1 = opaque (ignore v),
+        // 0x10 = darken (RGB * v), 0x20 = whiten (lerp to white by v), 0x100 = Plus, 0x200 = Subtract.
+        if (item.Aux == 1)
+        {
+            ctx.FillRectangle(new SolidColorBrush(col), rect);
+            return;
+        }
+        if (item.Aux == 0x10)
+        {
+            var c = Color.FromArgb(col.A, (byte)(col.R * v), (byte)(col.G * v), (byte)(col.B * v));
+            ctx.FillRectangle(new SolidColorBrush(c), rect);
+            return;
+        }
+        if (item.Aux == 0x20)
+        {
+            var c = Color.FromArgb(col.A,
+                (byte)(col.R + (255 - col.R) * v),
+                (byte)(col.G + (255 - col.G) * v),
+                (byte)(col.B + (255 - col.B) * v));
+            ctx.FillRectangle(new SolidColorBrush(c), rect);
+            return;
+        }
+        var brush = new SolidColorBrush(col, v);
         if (item.Aux == 0x100)
         {
             using (ctx.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BitmapBlendingMode.Plus }))
                 ctx.FillRectangle(brush, rect);
+            return;
+        }
+        if (item.Aux == 0x200)
+        {
+            var white = WhitePixel();
+            var unit = new Rect(0, 0, 1, 1);
+            using (ctx.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BitmapBlendingMode.Difference }))
+                ctx.DrawImage(white, unit, rect);
+            using (ctx.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BitmapBlendingMode.Plus }))
+                ctx.FillRectangle(brush, rect);
+            using (ctx.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BitmapBlendingMode.Difference }))
+                ctx.DrawImage(white, unit, rect);
             return;
         }
         ctx.FillRectangle(brush, rect);
