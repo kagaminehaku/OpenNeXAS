@@ -68,11 +68,11 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     case 0x006: // Wait(time, canSkip)
         if (I(0) > 0) { wait = {WaitKind::Time, time_ms(I(0))}; return true; }
         break;
-    // Parfait.exe dispatcher 0x008 / 0x009: the mouse cursor object (CMain +0x10, Mouse.ani,
-    // vtable 0x4610d4) slot 5 / 6 set its +0x5c to 1 / 0, which lets the cursor fade out while
-    // [0x489cbc] is set (0x420700 / 0x420759). Nothing else: not a scene reset.
-    case 0x008: scene_.cursor_autohide = true; break;
-    case 0x009: scene_.cursor_autohide = false; break;
+    // Parfait.exe dispatcher 0x008 / 0x009: CMouseCursor (CMain +0x10, Mouse.ani, vtable 0x4610d4)
+    // slot 5 (0x4207e0) sets +0x5c = 1 (ShowCursor) and slot 6 (0x4207f0) sets +0x5c = 0 (HideCursor);
+    // update 0x420690 shows the cursor only while +0x5c != 0 and mouse_used [0x489cbc] != 0.
+    case 0x008: scene_.cursor_hidden = false; break;
+    case 0x009: scene_.cursor_hidden = true; break;
     case 0x00a: scene_.menus_enabled = true; break;
     case 0x00b: scene_.menus_enabled = false; break;
 

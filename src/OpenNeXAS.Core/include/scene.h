@@ -556,7 +556,6 @@ public:
     // 0x57ee49: the screen is covered (a closing transition ended) until an opening one starts with
     // a background; drawn as the curtain and keeps stands still (0x454c70).
     bool screen_covered = false;
-    bool cursor_autohide = false; // Parfait 0x008 / 0x009: the cursor's +0x5c (not drawn yet)
     uint32_t curtain_color = 0;  // its colour, 0xRRGGBB (exe 0x632160: black, or white for 0x0bd, 0x0c4 …)
     // Skip and Ctrl do not fast-forward while either is set (exe 0x4272ef): 0x029 / 0x028
     // (0x6311ba), and a skip jump 0x027 / 0x026 (0x6311b9).

@@ -1631,7 +1631,7 @@ Parfait's screens (`game_ui_aozora.cpp`, read from `Parfait.exe` 2026-12-12):
   auto-wait starts when the last glyph appears (`0x41a2b0`), typing waits for stand fades/slides (`0x406010`), right-click hides window (`0x411c90`),
   middle-click/C/Ctrl skip hold-only (`0x412b30`), wheel-down no-op in story (`0x414190`), keys limited to arrows + A/B/C + F1 panic (`0x409470`),
   stand y + 8 (`0x425db0`), plain `(time * 3) / 5` frames without effect-speed scaling, forward-only `jump_local` with `label | 0xffff` (`0x40b5b0`),
-  and `0x008`/`0x009` cursor autohide (`0x420700`) wired in `Game::step_cursor`.
+  and `0x008`/`0x009` (`0x4207e0`/`0x4207f0`: ShowCursor/HideCursor `+0x5c = 1/0`, with 300-frame idle auto-hide `0x412990`).
 - Ending effects `0x01c`/`0x01d` & save persistence (`game_parfait.cpp`, `engine.cpp`, `P3` #5/#7, `P2` #10):
   runtime `ParfaitEffectView` state machine stepped at 60 fps (`+4`/`-4` fade, `0x01d` transitions to closing state 2);
   type 6 (`0x40ccb0`/`0x40cd90`/`0x40cdc0`: `Staff.ani` credit roll accumulating `DAT_00e99508`, scrolling with BGM `/ 0x1de20`, shadow `(+3,+3)` blit `0x200` + frame `0x100`),

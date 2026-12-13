@@ -307,9 +307,9 @@ void Game::step_cursor() {
     ++cursor_ticks_;
     bool hidden = engine_.scene().cursor_hidden || panic_mode_;
     bool in_bounds = pointer_seen_ && pointer_x_ >= 0 && pointer_y_ >= 0 && pointer_x_ < ScreenWidth && pointer_y_ < ScreenHeight;
-    bool auto_hide = (settings_.option(Settings::CursorAutoHideRow) == 0 && in_story() && !screen_ && !backlog_open_ &&
-                      !confirm_ && (now_ - last_pointer_move_ > 3000)) ||
-                     (profile().generation == Generation::Parfait && engine_.scene().cursor_autohide && mouse_used_); // 0x420700
+    int idle_ms = profile().generation == Generation::Parfait ? 5000 : 3000; // Parfait 0x412990: 300 frames (5 s)
+    bool auto_hide = settings_.option(Settings::CursorAutoHideRow) == 0 && in_story() && !screen_ && !backlog_open_ &&
+                     !confirm_ && (now_ - last_pointer_move_ > idle_ms);
     bool show = !hidden && in_bounds && !auto_hide;
     cursor_alpha_ = std::clamp(cursor_alpha_ + (show ? 32 : -32), 0, 256);
     if (!cursor_canvas_ && !hidden && settings_.option(Settings::CursorAutoHideRow) == 0) {
