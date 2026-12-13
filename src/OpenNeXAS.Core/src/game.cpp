@@ -1279,15 +1279,24 @@ void Game::update_stands(bool instant) {
             // decelerating (0x20000), over the fade.
             auto sl = scene.stand_hide_slides.find(it->first);
             if (sl == scene.stand_hide_slides.end()) sl = scene.stand_hide_slides.find(-1);
-            if (sl != scene.stand_hide_slides.end() &&
-                (profile().generation == Generation::Majikoi || profile().generation == Generation::Parfait)) {
-                static const int dx16[9] = {0, -1, 1, 0, 0, -2, 2, -2, 2};
-                static const int dy4[9] = {0, 0, 0, -1, 1, -1, -1, 1, 1};
+            if (sl != scene.stand_hide_slides.end()) {
                 int m = sl->second;
                 g.slide_x.set(0);
                 g.slide_y.set(0);
-                g.slide_x.go(it->second.x.to + dx16[m] * (ScreenWidth / 16) - g.x, now_, hide_ms, 2);
-                g.slide_y.go(it->second.y.to + dy4[m] * (ScreenHeight / 4) - g.y, now_, hide_ms, 2);
+                if (profile().generation == Generation::Aozora) {
+                    // Aozora.exe CStand_0042e500 (0x42e500): slide 1 = -50 x, 2 = +50 x, 3 = +200 y, decelerating.
+                    double dx = (m == 1 ? -50.0 : m == 2 ? 50.0 : 0.0);
+                    double dy = (m == 3 ? 200.0 : 0.0);
+                    if (dx != 0) g.slide_x.go(dx, now_, hide_ms, 2);
+                    if (dy != 0) g.slide_y.go(dy, now_, hide_ms, 2);
+                } else {
+                    static const int dx16[9] = {0, -1, 1, 0, 0, -2, 2, -2, 2};
+                    static const int dy4[9] = {0, 0, 0, -1, 1, -1, -1, 1, 1};
+                    if (m >= 1 && m <= 8) {
+                        g.slide_x.go(it->second.x.to + dx16[m] * (ScreenWidth / 16) - g.x, now_, hide_ms, 2);
+                        g.slide_y.go(it->second.y.to + dy4[m] * (ScreenHeight / 4) - g.y, now_, hide_ms, 2);
+                    }
+                }
             }
             ghosts_.push_back(g);
         }

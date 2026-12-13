@@ -633,11 +633,16 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         int col = ((slot % 11) + 11) % 11;
         bool offscreen = col < 2;
         bool still = stands_still() || offscreen;
-        int ms = (!still && I(3) > 0) ? stand_ms(I(3)) : 0;
-        scene_.stand_offsets.erase(slot);
+        bool replacing = scene_.stands.count(slot) != 0;
+        // CMain_0041fa30 passes (time*3)/5 to CStand_0042f5d0 (0x42f64d), which applies 3/5 again on replace.
+        int frames = (!still && (I(3) & 0xffff) > 0) ? ((I(3) & 0xffff) * 3) / 5 : 0;
+        if (replacing && frames > 0) frames = std::max(2, (frames * 3) / 5);
+        int ms = frames * 1000 / 60;
+        if (!replacing) scene_.stand_offsets.erase(slot); // CStand_0042f5d0 preserves live offset when replacing
         forget_stand_motion(slot);
         if (row < 0) {
             scene_.stands.erase(slot);
+            scene_.stand_offsets.erase(slot);
             break;
         }
         // Aozora.exe CMain_0041fa30 (0x41fa30): off-screen slots (col 0, 1: 0,1,11,12,22,23) STILL
@@ -649,24 +654,33 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         st.spawn_slot = slot;
         st.fade_ms = ms;
         st.opacity = 1;
-        st.slide_mode = still ? 0 : I(2); // 0=fade, 1=left(-50), 2=right(+50), 3=bottom(+200) — NOT ImageEffect
+        st.slide_mode = (still || replacing) ? 0 : I(2); // 0=fade, 1=left(-50), 2=right(+50), 3=bottom(+200)
         if (scene_.background_effect.flags & ImageEffect::InheritFlag)
             st.effect = scene_.background_effect;
         scene_.stands[slot] = st;
+        // CMain_0041fa30:6960-6976: reverse-sync message face portrait when Stand.dat col 0 matches.
+        if (scene_.face_row >= 0 && stand_char_id && stand_char_id(scene_.face_row) == stand_char_id(row))
+            scene_.face_row = row;
         if (still) break;
         return start_effect(Busy::Stand, slot, 0, ms, I(4) == 0, wait);
     }
-    case 0x09c: { // HideStand(slot, effect, time, noWait)
-        int slot = I(0), ms = I(2) > 0 ? stand_ms(I(2)) : 0;
+    case 0x09c: { // HideStand(slot, slide_mode, time, noWait) — Aozora.exe CMain_0041e1c0 / CStand_0042e500
+        int slot = I(0);
+        bool still = stands_still();
+        int ms = (!still && (I(2) & 0xffff) > 0) ? stand_ms(I(2)) : 0;
+        int slide = I(1);
         scene_.stand_hide_ms = ms;
+        if (!still && ms > 0 && slide >= 1 && slide <= 3) scene_.stand_hide_slides[slot] = slide;
         if (slot < 0) {
             scene_.stands.clear();
             scene_.stand_offsets.clear();
+            forget_stand_motion(-1);
         } else {
             scene_.stands.erase(slot);
             scene_.stand_offsets.erase(slot);
             forget_stand_motion(slot);
         }
+        if (still) break;
         return start_effect(Busy::Stand, slot, 0, ms, I(3) == 0, wait);
     }
     case 0x09d: { // MoveStand(from, to, time, noWait) — Aozora.exe CMain_0041fce0 / CStand_0042e5c0
@@ -714,9 +728,11 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         int ms = (id == 0x09e ? 16 : 20) * 1000 / 60;
         return start_effect(Busy::Stand, I(0), 2, ms, I(1) == 0, wait);
     }
-    case 0x0a1: { // OffsetStand(slot, dx, dy, time, noWait)
-        int slot = I(0), ms = I(3) > 0 ? stand_ms(I(3)) : 0;
-        scene_.stand_offsets[slot] = {I(1), I(2), ms, fade_easing(I(3))};
+    case 0x0a1: { // OffsetStand(slot, time, dx, dy, noWait) — Aozora.exe CMain_0041e490 / CStand_0042e840
+        int slot = I(0);
+        int raw_t = I(1);
+        int ms = (!stands_still() && (raw_t & 0xffff) > 0) ? stand_ms(raw_t) : 0;
+        scene_.stand_offsets[slot] = {I(2), I(3), ms, fade_easing(raw_t)};
         return start_effect(Busy::Stand, slot, 1, ms, I(4) == 0, wait);
     }
 

@@ -20,11 +20,15 @@ static int scaled_ms(int value, int speed) {
     return frames_of(value) * (32 - std::clamp(speed, 0, 32)) / 16 * 1000 / 60; // frames, then × (32 - speed) / 16
 }
 int ScriptVm::screen_ms(int value) const {
-    if (generation == Generation::Parfait) return (value * 3 / 5) * 1000 / 60; // Parfait: plain (t*3)/5, no speed scale
+    // Parfait (0x416db0..) & Aozora (0x40ee1b..): plain ((value & 0xffff) * 3 / 5) frames, no 0..32 speed scaling.
+    if (generation == Generation::Parfait || generation == Generation::Aozora)
+        return ((value & 0xffff) * 3 / 5) * 1000 / 60;
     return scaled_ms(value, screen_effect_speed);
 }
 int ScriptVm::stand_ms(int value) const {
-    if (generation == Generation::Parfait) return (value * 3 / 5) * 1000 / 60; // Parfait 0x45/0x46/0x47
+    // Parfait (0x45/0x46/0x47) & Aozora (0x09b/0x09c/0x09d/0x0a1): plain ((value & 0xffff) * 3 / 5) frames.
+    if (generation == Generation::Parfait || generation == Generation::Aozora)
+        return ((value & 0xffff) * 3 / 5) * 1000 / 60;
     return scaled_ms(value, stand_effect_speed);
 }
 
@@ -517,14 +521,13 @@ bool ScriptVm::show_message(int char_id, int face_row, const std::string& name, 
                     break;
                 }
         }
-        // A face that changes (the face object closes when its row differs, 0x43af80): every
-        // stand on screen with the face row's Stand.dat column 0 and another row takes the face
-        // row at once (a new CStand at full alpha, 0x4216a0, or 0x422440), its record too.
-        // Stands crossfade over 12 frames × (32 - stand speed) / 16 (0x43a7cc -> 0x422440), or
-        // are made anew at once when stands are still (0x43a7a2).
+    }
+    if (generation == Generation::Majikoi || generation == Generation::Aozora) {
+        // Majikoi 0x43a7cc -> 0x422440 & Aozora CMain_0041a910:2328 -> CStand_0042f5d0(face_row, 20):
+        // every on-screen stand matching Stand.dat col 0 crossfades to the new face_row.
         if (face_row >= 0 && face_row != old_face && stand_char_id) {
             int key = stand_char_id(face_row);
-            int ms = stands_still() ? 0 : stand_ms(20);
+            int ms = stands_still() ? 0 : stand_ms(20); // Aozora CStand_0042f5d0(row, 20) -> 20*3/5 = 12 frames
             for (auto& [slot, st] : scene_.stands)
                 if (st.row != face_row && stand_char_id(st.row) == key) {
                     st.row = face_row;

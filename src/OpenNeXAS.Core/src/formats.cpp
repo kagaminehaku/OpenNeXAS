@@ -156,13 +156,17 @@ static std::unique_ptr<SpmFile> parse_ani(const uint8_t* data, size_t size) {
         if (count < 0 || count > 100000 || pos + static_cast<size_t>(count) * 8 > size) break;
         SpmAnimation anim;
         anim.steps.reserve(count);
+        // Aozora FUN_004332d0: ANI step durations are 1-based frame counts and 0-duration steps occupy 0 frames.
+        std::vector<SpmAnimation::Step> all_steps;
+        all_steps.reserve(count);
         for (int s = 0; s < count; ++s) {
             int frame_idx = read_i32(data + pos);
             int dur = read_i32(data + pos + 4);
             pos += 8;
-            // SpmAnimation adds 1 to step.duration (0 -> 1 frame); ANI stores 1-based frame durations.
-            anim.steps.push_back({std::max(0, dur - 1), frame_idx});
+            if (dur > 0) anim.steps.push_back({dur - 1, frame_idx});
+            all_steps.push_back({std::max(0, dur - 1), frame_idx});
         }
+        if (anim.steps.empty()) anim.steps = std::move(all_steps);
         spm->animations.push_back(std::move(anim));
     }
     return spm;
