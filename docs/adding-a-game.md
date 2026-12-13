@@ -38,7 +38,7 @@ Steps 6 and 7 run for all playable generations (Parfait, Aozora, Majikoi). See
 ## Generations
 
 NeXAS changed its data formats and its builtin numbering over the years. The player reads the
-generation from the folder before anything runs (`GameProfile::detect`, `src/profile.cpp`) and
+generation from the folder before anything runs (`GameProfile::detect`, `src/engine/profile.cpp`) and
 supports all three generations below:
 
 | Generation | First met in | How it is told apart | Tables | Sprites | Script | Plays |
@@ -92,6 +92,11 @@ The folder is a NeXAS game of a generation that does not play yet. To make one p
    read; each case's handler gives the id's meaning, as for マジこい！ (memory: nexas-vm-format).
    Start with the most used ids `opcheck` lists: the message builtin is always the top one.
 4. Its boot: which script and function the exe runs first.
+5. Its numbers: add a case in `GameProfile::rules_for` (`include/profile.h`, `src/engine/profile.cpp`)
+   for any per-generation numeric constants (history limit, autosave count, fade durations, table
+   column indices, system-voice IDs, etc.). **Rule:** new per-game numbers always go into
+   `GameProfile::Rules` (`profile().rules`), never into a new `generation ==` branch — a new game
+   should mostly need its column in that table.
 
 Then give the profile what it needs and let `GameProfile::playable()` say yes for it.
 

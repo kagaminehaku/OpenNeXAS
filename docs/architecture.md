@@ -50,15 +50,15 @@ The frontend decodes the file once, PNG/BMP with its toolkit and GRP or keyed BM
 `nexas_image_decode`, and applies the effect with `nexas_image_apply_effect`.
 
 Menu-style commands (start a script, save/load a slot, toggle auto/skip, list scripts or events)
-go through `nexas_game_call` with JSON `{"Op": …}`. Engine queries are in `src/engine/engine_call.cpp`.
+go through `nexas_game_call` with JSON `{"Op": …}`. Engine queries are in `src/vm/engine_call.cpp`.
 
 ## Source layout (`src/OpenNeXAS.Core/src/`)
 
 | Folder | What lives there |
 |---|---|
 | `src/formats/` | File format readers & codecs: PAC archives, GRP/image ops, compression, `.dat`/`.spm`, Shift-JIS/UTF-8 text, script loader, JSON |
-| `src/vm/` | Script VM loop, program container, and shared builtin helpers (`script_vm.cpp`, `script_program.cpp`, `script_vm_shared.h`) |
-| `src/engine/` | `Engine`, `SceneState`/`MessageText`, `GameProfile`, `Settings`, `support_check`, and JSON engine calls |
+| `src/vm/` | Script VM loop, program container, shared builtin helpers, and JSON engine calls (`script_vm.cpp`, `script_program.cpp`, `script_vm_shared.h`, `engine_call.cpp`) |
+| `src/engine/` | `Engine`, `SceneState`/`MessageText`, `GameProfile`, `Settings`, `support_check`, and the C ABI boundary (`nexas_api.cpp`) |
 | `src/media/` | Audio mixer (`audio_mixer.cpp`, `minimp3.cpp`) and MPEG/movie decoding (`mpeg_video.cpp`, `movie.cpp`) |
 | `src/game/` | `Game` split by responsibility: VM driver, textures, transitions, line effects, text/typewriter, modes, saves, choices, bars, backlog, input, world/UI drawing, movies |
 | `src/ui/` | Shared screen plumbing (`ui_shared.h`, `game_ui.cpp`, `confirm_window.cpp`) |
@@ -66,7 +66,6 @@ go through `nexas_game_call` with JSON `{"Op": …}`. Engine queries are in `src
 | `src/games/majikoi/` | Majikoi (2009) builtins (`script_vm_majikoi.cpp`) and screens (`majikoi_save_screen.cpp`, `majikoi_extras_screen.cpp`, `majikoi_config_screen.cpp`) |
 | `src/games/aozora/` | Aozora (2006) builtins (`script_vm_aozora.cpp`), effects (`game_aozora.cpp`), config (`aozora_config_screen.cpp`), and event chart (`aozora_event_chart.cpp`) |
 | `src/games/parfait/` | Parfait (2005) builtins (`script_vm_parfait.cpp`), effects (`game_parfait.cpp`), title/map/day screens (`game_ui_parfait.cpp`), config (`parfait_config_screen.cpp`), and event sheet (`parfait_event_sheet.cpp`) |
-| `src/nexas_api.cpp` | C ABI boundary exported to frontends (`include/nexas_api.h`) |
 
 ## Where things go
 
@@ -98,6 +97,69 @@ Shared: the VM loop and helpers (`vm/script_vm.cpp`, `vm/script_vm_shared.h`), f
 audio/movie (`media/`), the draw list, transitions, layer / stand views (`game/`), and shared UI
 plumbing (`ui/game_ui.cpp`, `ui/confirm_window.cpp`, `ui/ui_shared.h`, `ui/classic/`). A new game of
 a known generation needs only its data; a new generation gets its own `games/<name>/` folder.
+
+## Per-generation rules and `generation` branches
+
+**Rule:** New per-game **numbers** (limits, offsets, frame counts, fade durations, table columns,
+system-voice IDs, colours) go into `GameProfile::Rules` (`include/profile.h`, populated by
+`GameProfile::rules_for` in `src/engine/profile.cpp`, accessed as `profile().rules`), never into a
+new `generation ==` branch. A new game or generation should mostly need its case in `rules_for`.
+
+Every `generation` branch across `src/OpenNeXAS.Core/src/` is classified below as either **number**
+(moved to `GameProfile::Rules` or `GameProfile`) or **behaviour** (distinct code paths kept for
+per-generation hooks):
+
+| File | Function | Kind | Rules field / Notes |
+|---|---|---|---|
+| `engine/engine.cpp` | `Engine::open` | number | `rules.history_limit` (200 / 100 / 64) |
+| `engine/engine.cpp` | `Engine::stand_place` | number | `rules.stand_y_offset` (0 / 0 / +8) |
+| `engine/engine.cpp` | `Engine::event_character` | number | `rules.event_char_col` (7 / 7 / 8) |
+| `engine/engine.cpp` | `Engine::capture` | number | `profile_.save_comment_bytes`, `profile_.default_save_font_color` |
+| `engine/settings.cpp` | `Settings::set_profile_defaults` | number | `rules.default_volume` (0.5 / 1.0 / 1.0) |
+| `vm/script_program.cpp` | `ScriptProgram::analyse` | number | `rules.call_local_builtin` (0x16c / 0x0b8 / none) |
+| `game/game.cpp` | `Game::step_cursor` | number | `rules.cursor_idle_hide_ms` (3000 / 5000 / 5000) |
+| `game/game.cpp` | `Game::show_bgm_toast` | number | `rules.bgm_toast_note_y` (4 / 3 / 4) |
+| `game/game_choices.cpp` | `Game::play_system_se` | number | `rules.system_se_scale` (192/256 / 1.0 / 1.0) |
+| `game/game_draw_ui.cpp` | `Game::draw_message_items` | number | `rules.default_glyph_fade_frames` (0 / 6 / 6) |
+| `game/game_draw_ui.cpp` | `Game::resolve_legacy_interface` | number | `rules.backlog_middle_frame`, `rules.backlog_bottom_frame` |
+| `game/game_draw_world.cpp` | `Game::step_duck` | number | `rules.se_duck_step` (1 / 4 / 1) |
+| `game/game_movie.cpp` | `Game::begin_exit` | number | `rules.exit_fade_ms` (1500 / 1500 / 2000), `rules.sysvoice_exit` (-1 / 15 / 14) |
+| `game/game_saves.cpp` | `Game::autosave` | number | `rules.last_autosave_slot` (119 / 109 / 109) |
+| `game/game_text.cpp` | `Game::apply_face_changes` | number | `rules.face_fade_ms` (0 / 200 / 333) |
+| `game/game_text.cpp` | `Game::advance` | number | `rules.voice_kill_fade_ms` (200 / 0 / 200) |
+| `game/game_text.cpp` | `Game::step` | number | `rules.wave_shift` (6 / 6 / 3), `rules.auto_wait_poll_ms` (250 / 16 / 16) |
+| `game/game_transitions.cpp` | `Game::rule_blend` | number | `rules.white_transition_fill` (0 / 0 / 255) |
+| `game/game_vm.cpp` | `Game::open_system_menu` | number | `rules.sysvoice_save`, `rules.sysvoice_load`, `rules.sysvoice_config` |
+| `games/aozora/game_aozora.cpp` | `Game::step_aozora_shake` | number | `rules.shake_phase_step` (0x2000 / 0x2000 / 7282) |
+| `games/majikoi/majikoi_save_screen.cpp` | `SaveScreen::rows_of` | number | `rules.save_list_rows` (119 / 109 / 109) |
+| `ui/game_ui.cpp` | `ui_colour` | number | `rules.ui_save_comment_color` (0xFFFFFF / 0xD8F0FF / 0xFFFFFF) |
+| `ui/game_ui.cpp` | `ScrollBar::width` | number | `layout.scroll_bar_width` |
+| `ui/game_ui.cpp` | `LegacyConfigScreen::draw` | number | `rules.legacy_config_{panel_bg,border,track_bg,track_fill}` |
+| `engine/engine.cpp` | `Engine` helpers (`find_visual_row`, `event_date`, `stand_pos`, `load_stand_table`), `open`, `read_any`, `find`, `load_table`, `stand_place`, `pieces`, `background`, `apply_stand_suffix`, `music_entries`, `event_entries`, `visual_thumbnail`, `font_colors`, `char_color_group`, `set_unlock_all`, `event_info`, `bgm_table_row`, `process_audio`, `capture`, `restore` | behaviour | Per-generation table schemas, archive/mask resolution, unlock flag indices, audio/save serialization |
+| `engine/support_check.cpp` | `check_support` | behaviour | Majikoi variable-column `.dat` validation |
+| `vm/script_program.cpp` | `normalize_opcode` | behaviour | Legacy opcode renumbering (Parfait/Aozora) |
+| `vm/script_vm.cpp` | `screen_ms`, `stand_ms`, `resume`, `call_function`, `jump_local`, `return_from_function`, `show_message` | behaviour | Frame timing formula, sys-var arg/result routing, label search, top-level return, auto-face |
+| `games/majikoi/script_vm_majikoi.cpp` | `call_builtin` | behaviour | Top-level dispatch to `call_builtin_aozora` / `call_builtin_parfait` |
+| `game/game.cpp` | `active_control_buttons`, `active_system_buttons`, `open`, `apply_settings`, `update_cursor`, `step_cursor`, `toggle_panic_mode`, `draw_bgm_toast`, `draw_day_window` | behaviour | Bar button tables, pin/option wiring, cursor auto-hide rules, panic pause, toast/day-window drawing |
+| `game/game_backlog.cpp` | `open_backlog` | behaviour | Dispatches classic generations to `ClassicBacklogScreen` |
+| `game/game_bars.cpp` | `hover_bar_buttons`, `bar_button_at`, `bar_short_label`, `update_control_bar`, `save_bar_allowed`, `draw_save_bar`, `save_bar_pointer`, `handle_bar_click`, `run_bar_action`, `mode_bar`, `step_mode_bar_state`, `handle_mode_bar_click` | behaviour | Majikoi `Interface.spm` bars vs classic `aozora_draw_bar` / dock / option keys |
+| `game/game_choices.cpp` | `show_choices`, `choice_at`, `pick_choice`, `close_choices`, `step_choice`, `draw_choice` | behaviour | Choice layout, triangular fade vs Majikoi counter, glow, backlog logging |
+| `game/game_draw_ui.cpp` | `draw_message_items`, `resolve_legacy_interface`, `draw_overlay` | behaviour | Message frame/underline/name/wait-icon/mode-bar drawing, legacy `.ani` fallback, Aozora help chips |
+| `game/game_draw_world.cpp` | `draw_layer`, `follow_wave`, `animated`, `second_pass`, `draw_second_pass`, `layer_z`, `stand_z`, `draw_world` | behaviour | Wave margin/follow, `.ani` tick driving, Z-order/second-pass, Aozora overlays/spot/emitters, Parfait effects |
+| `game/game_input.cpp` | `pointer`, `wheel`, `handle_bound_key`, `key` | behaviour | Per-exe mouse/wheel/key/F9/skip-jump/hold-skip mappings |
+| `game/game_modes.cpp` | `hover_button`, `run_input_function` | behaviour | Button hover SE, hold-to-skip vs toggle-skip input functions |
+| `game/game_movie.cpp` | `start_movie`, `update_movie`, `draw`, `begin_exit`, `draw_exit`, `request` | behaviour | Movie fast-skip/volume/cursor, panic caret, exit screen animation, voice mute switches |
+| `game/game_saves.cpp` | `save_slot`, `load_slot`, `show_restored`, `play_voice`, `play_system_voice` | behaviour | Aozora choice-undo stack, save/load info notice, voice volume scaling, system-voice option keys |
+| `game/game_text.cpp` | `start_typing`, `on_typing_done`, `step_wait_icon`, `advance`, `step_hold`, `step` | behaviour | Typing pacing/stand wait, click-fast, 61-frame hold, shake/effect stepping, day-window toggle |
+| `game/game_textures.cpp` | `toggle_save_bar_pin`, `show_help`, `draw_info` | behaviour | Pin option persistence, Aozora `HelpChip` sizing, `CInfoMessage` bar |
+| `game/game_transitions.cpp` | `wave_blend` | behaviour | Aozora wave-wipe phase formula |
+| `game/game_vm.cpp` | `can_save`, `return_to_title`, `continue_vm`, `run_next_choice_jump`, `start_extra`, `open_system_menu`, `present`, `update_stands` | behaviour | Extra-mode save/replay rules, title reset, replay script name, event chart, stand slide math |
+| `games/aozora/game_aozora.cpp` | `draw_notice_box` | behaviour | Aozora-only `CMessageBox` guard |
+| `games/majikoi/majikoi_save_screen.cpp` | `draw`, `pointer`, `draw_panel`, `group_style`, `draw_item` | behaviour | Legacy fallback styling inside `SaveScreen` |
+| `games/majikoi/majikoi_extras_screen.cpp` | `page_of`, `opened_frame_`, `draw_item`, `draw_page`, `draw_bars`, `draw_panel`, `help_at` | behaviour | Legacy fallback styling inside `ExtrasScreen` |
+| `ui/classic/classic_kit.cpp` | `ao_system`, `text_decoration` | behaviour | Parfait hardcoded button/bar table vs Aozora `System.dat`/`Button.dat` |
+| `ui/confirm_window.cpp` | `step`, `draw`, `button_at`, `confirm` | behaviour | Per-generation `CCheckWindow` layout, animation, and option keys |
+| `ui/game_ui.cpp` | `ui_colour`, `ScrollBar::{draw,track,in_button}`, `draw_help_chip`, `LegacyConfigScreen::draw`, `make_{save,config,extras}_screen`, `make_save_dock` | behaviour | Screen factory routing and legacy palette/widget fallback |
 
 ## Tools
 
