@@ -67,7 +67,7 @@ add_library(nexas_core_obj OBJECT
     src/engine/support_check.cpp
     src/media/image_ops.cpp
     src/game/text_layout.cpp
-    src/game.cpp
+    src/game/game.cpp
     src/game_ui.cpp
     src/game_ui_aozora.cpp
     src/games/majikoi/script_vm_majikoi.cpp
