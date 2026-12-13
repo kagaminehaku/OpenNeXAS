@@ -411,7 +411,7 @@ private:
     static int blend_aux(const Transition& t);
     void add_picture(DrawList& list, int id, const Picture& p, float opacity, int aux, int cut, int second);
     void start_typing();
-    void finish_typing();
+    void finish_typing(bool forced = false);
     void on_typing_done();
     void schedule(int ms) { timer_at_ = now_ + std::max(1, ms); }
     int auto_wait_ms() const;
@@ -545,11 +545,17 @@ private:
     mutable std::map<int, int> char_color_groups_; // the extras' 回想 / event picked (mode, entry)
     std::vector<Json> choice_points_;
     std::string last_voice_;
+    int last_voice_volume_ = 100;
     std::map<std::string, bool> held_;
 
     // typewriter
     int typed_serial_ = -1;
     bool typing_ = false;
+    bool typing_forced_done_ = false;
+    bool typing_read_at_once_ = false;
+    int read_mark_alpha_ = 0;   // Parfait ModeIcon.ani anim 2 (0x420475: +-32/frame)
+    int face_alpha_ = 256;      // Parfait CFace 4-frame fade (0x4108d0: +-64/frame)
+    std::string face_key_;
     int64_t type_start_ = 0;
     std::vector<int> char_times_;
     int shown_chars_ = 0;

@@ -61,7 +61,7 @@ public:
     // Time in ms at which each character appears, for a per-character delay.
     // When each character shows, ms after typing starts, at text speed 0..32 (Settings::text_speed);
     // with punctuation_wait 、。… hold the next character 4 × as long (0x46b743).
-    std::vector<int> schedule(int speed, bool punctuation_wait = false) const;
+    std::vector<int> schedule(int speed, bool punctuation_wait = false, bool ignore_overrides = false) const;
     // The glyphs typed this time (the exe's +0x1dc counts 2 for each, 0x46b7c7): the characters
     // after shown_before, less the line breaks.
     int new_glyphs() const;
@@ -102,6 +102,7 @@ public:
     int color_override = -1;   // Aozora 0x430560 / Parfait 0x427080 @iNN: colour group index
     std::vector<int> color_overrides; // per-character @iNN (-1 = speaker default; empty when unused)
     int fade_override = -1;    // @fNN (-1 = default)
+    std::vector<int> fade_overrides; // per-character @fNN (-1 = default; empty when unused)
     int shown_before = 0;
 };
 

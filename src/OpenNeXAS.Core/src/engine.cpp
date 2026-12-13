@@ -203,13 +203,30 @@ Engine::Engine() {
             if (lo <= row && row <= hi) return c;
         return -1;
     };
-    // Aozora (0x430560) & Parfait (0x427080) @h<SUFFIX>: find Stand.dat row for char_id whose filename after '_' matches suffix.
+    // Aozora (0x430560) & Parfait (0x427080) @h<SUFFIX>: find Stand.dat row for char_id whose suffix matches.
     vm_->stand_by_suffix = [this](int char_id, const std::string& suffix) -> int {
         if (!stand_ || suffix.empty()) return -1;
         std::string target = lower_ascii(suffix);
         for (int r = 0; r < stand_->count(); ++r) {
             if (char_id >= 0 && stand_->get_int(r, 0) != char_id) continue;
-            // Check patch (col 5), ani (col 3), face (col 2), fil (col 1) just like Parfait 0x4274c2.
+            if (profile_.generation == Generation::Parfait) {
+                // Parfait.exe 0x4274c2: exact single-field match: ani!="" ? (patch!="" ? patch : ani) : face+2.
+                std::string ani = (stand_->columns() > 3 && stand_->is_string(3)) ? stand_->get_str(r, 3) : "";
+                std::string field;
+                if (!ani.empty()) {
+                    std::string patch = (stand_->columns() > 5 && stand_->is_string(5)) ? stand_->get_str(r, 5) : "";
+                    field = !patch.empty() ? patch : ani;
+                } else {
+                    std::string face = (stand_->columns() > 2 && stand_->is_string(2)) ? stand_->get_str(r, 2) : "";
+                    field = face.size() > 2 ? face.substr(2) : face;
+                }
+                if (field.empty()) continue;
+                if (auto dot = field.rfind('.'); dot != std::string::npos) field.resize(dot);
+                auto us = field.find('_');
+                std::string after = lower_ascii(us != std::string::npos ? field.substr(us + 1) : field);
+                if (after == target) return r;
+                continue;
+            }
             for (int c : {5, 3, 2, 1}) {
                 if (c >= stand_->columns() || !stand_->is_string(c)) continue;
                 std::string name = stand_->get_str(r, c);
@@ -1064,6 +1081,8 @@ AssetRef Engine::face() { return face_of(scene_.face_row, scene_.face_file); }
 
 void Engine::apply_stand_suffix(const std::string& suffix, int fade_ms) {
     if (suffix.empty() || !vm_ || !vm_->stand_by_suffix) return;
+    // Parfait.exe 0x427080:584: @h only applies when a Face portrait (DAT_00e9b6a8) is active.
+    if (profile_.generation == Generation::Parfait && scene_.face_row < 0) return;
     int ch = (scene_.face_row >= 0 && vm_->stand_char_id) ? vm_->stand_char_id(scene_.face_row) : scene_.speaker_char;
     int matched = vm_->stand_by_suffix(ch, suffix);
     if (matched < 0) return;

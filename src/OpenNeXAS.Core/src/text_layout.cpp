@@ -53,7 +53,7 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
     };
     auto new_line = [&](int next, bool auto_wrap = false) {
         flush(next);
-        x = style.hang_indent && brackets >= 1 ? style.char_width : 0;
+        x = style.hang_indent && brackets >= 1 ? (style.parfait_wrap ? w : style.char_width) : 0;
         y += h + spacing;
         ++row;
         line_start = true;
@@ -139,6 +139,11 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
         }
         double advance = half_width(c) ? w / 2 : w;
         if (style.parfait_wrap) {
+            // Parfait.exe 0x427910:916-925: 「 anywhere sets hanging indent = 1; 」 clears it to 0.
+            if (style.hang_indent) {
+                if (c == U'「') brackets = 1;
+                else if (c == U'」') brackets = 0;
+            }
             if (current.text.empty()) {
                 current.start = i;
                 current.x = x;
@@ -324,6 +329,16 @@ void draw_text(DrawList& list, const std::u32string& text, const std::vector<Cha
             for (int k = 0; k < count; ++k) emit_sh(kOff[k][0], kOff[k][1]);
         }
     };
+    // Parfait CString::Draw (0x426e50) & Aozora: 2-pass draw (all shadows first, then all glyph bodies)
+    // so glyph i+1's diagonal shadow never paints over glyph i's right edge.
+    struct PreparedRun {
+        const TextRun* run;
+        int32_t tex;
+        int32_t len;
+        float a;
+    };
+    std::vector<PreparedRun> prepared;
+    prepared.reserve(runs.size());
     for (const auto& run : runs) {
         if (run.start >= visible) break;
         int count = std::min(static_cast<int>(run.text.size()), visible - run.start);
@@ -333,17 +348,24 @@ void draw_text(DrawList& list, const std::u32string& text, const std::vector<Cha
         std::string utf8 = utf32_to_utf8(run.text.substr(0, count));
         int32_t tex = list.add_string(utf8);
         int32_t len = static_cast<int32_t>(utf8.size());
-        if (legacy_shadow) emit_legacy_deco(tex, len, x + run.x, y + run.y, run.w, run.h, opacity * a);
+        prepared.push_back({&run, tex, len, a});
+    }
+    if (legacy_shadow) {
+        for (const auto& p : prepared)
+            emit_legacy_deco(p.tex, p.len, x + p.run->x, y + p.run->y, p.run->w, p.run->h, opacity * p.a);
+    }
+    for (const auto& p : prepared) {
+        const TextRun& run = *p.run;
         DrawItem& item = list.add(DrawKind::Text);
-        item.texture = tex;
-        item.length = len;
+        item.texture = p.tex;
+        item.length = p.len;
         item.flags = flags | (style.bold ? DrawBold : 0) | (style.gradient ? DrawGradient : 0) |
                      ((style.outline > 0 && !legacy_shadow) ? 0 : DrawNoOutline);
         item.sx = static_cast<float>(run.w);
         item.sy = static_cast<float>(run.h);
         item.x = static_cast<float>(x + run.x);
         item.y = static_cast<float>(y + run.y);
-        item.opacity = static_cast<float>(opacity * a);
+        item.opacity = static_cast<float>(opacity * p.a);
         if (glyph_colors && run.start < static_cast<int>(glyph_colors->size())) {
             item.color = (*glyph_colors)[run.start].top;
             item.color2 = (*glyph_colors)[run.start].bottom;

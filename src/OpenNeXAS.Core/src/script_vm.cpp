@@ -543,8 +543,10 @@ bool ScriptVm::append_message(const std::string& text, VmWait& wait) {
     scene_.message_was_read = !global_.read_lines.insert(program_->name + ":" + std::to_string(last_line_)).second;
 
     MessageText message = scene_.message.append(text, &sys_vars_);
-    if (!message.voice.empty())
+    if (!message.voice.empty()) {
         scene_.pending_audio.push_back({AudioKind::Voice, 0, true, message.voice, message.voice_volume, false, 0});
+        scene_.pending_audio.back().voice_char = message.voice_no_char ? -1 : scene_.speaker_char;
+    }
 
     scene_.face_file = message.face;
     std::string all = utf32_to_utf8(message.text);

@@ -60,9 +60,11 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
     bool has_sizes = false;
     bool has_speeds = false;
     bool has_colors = false;
+    bool has_fades = false;
     CharSize size;
     int speed_ov = -1;
     int color_ov = -1;
+    int fade_ov = -1;
     int pending_pause = 0;
 
     auto add = [&](char32_t c) {
@@ -72,6 +74,7 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
         if (has_sizes) m.sizes.push_back(size);
         if (has_speeds) m.speed_overrides.push_back(speed_ov);
         if (has_colors) m.color_overrides.push_back(color_ov);
+        if (has_fades) m.fade_overrides.push_back(fade_ov);
     };
 
     for (size_t i = 0; i < s.size(); ++i) {
@@ -144,9 +147,14 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
             break;
         case U'h':
         case U'H': {
-            if (is_aozora && s[i + 1] == U'H') { ++i; break; } // Aozora 0x430560 has lowercase @h only
+            if (is_legacy && s[i + 1] == U'H') { ++i; break; } // Aozora 0x430560 & Parfait 0x427080 drop uppercase @H
             size_t start = i + 2, stop = start;
-            while (stop < s.size() && (ascii_alnum(s[stop]) || s[stop] == U'_')) ++stop;
+            if (is_parfait) {
+                // Parfait 0x427426: only [0-9A-Z_] belong to the @h suffix (never lowercase a-z).
+                while (stop < s.size() && (ascii_upper(s[stop]) || ascii_digit(s[stop]) || s[stop] == U'_')) ++stop;
+            } else {
+                while (stop < s.size() && (ascii_alnum(s[stop]) || s[stop] == U'_')) ++stop;
+            }
             if (stop > start) {
                 std::string suf = ascii(s, start, stop);
                 m.face_suffix = suf;
@@ -186,10 +194,15 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
         case U'f':
             if (digits(s, i + 2, 2)) {
                 // Aozora 0x430560 / Parfait 0x427080: (units)*3/5 + (tens)*10; Majikoi 0x469ee0: NN*3/5.
-                if (is_legacy)
-                    m.fade_override = std::max(1, static_cast<int>(s[i + 3] - U'0') * 3 / 5 + static_cast<int>(s[i + 2] - U'0') * 10);
-                else
-                    m.fade_override = std::max(1, number(s, i + 2, 2) * 3 / 5);
+                int f = is_legacy
+                    ? std::max(1, static_cast<int>(s[i + 3] - U'0') * 3 / 5 + static_cast<int>(s[i + 2] - U'0') * 10)
+                    : std::max(1, number(s, i + 2, 2) * 3 / 5);
+                if (!has_fades) {
+                    m.fade_overrides.assign(m.text.size(), -1);
+                    has_fades = true;
+                }
+                fade_ov = f;
+                m.fade_override = f;
                 i += 3;
             } else if (is_legacy) {
                 ++i;
@@ -241,9 +254,12 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
             break;
         case U'g':
             if (is_legacy) {
-                // Aozora 0x430560:2251 / Parfait 0x427080:537: @g followed by a single gaiji char (e.g. @g－).
+                // Aozora 0x430560:2251 / Parfait 0x427080:537: @g followed by a single gaiji char.
+                // Parfait GaijiFont01A.bmp maps @g－ to a full-cell continuous bar (U+2015 '―' joins cleanly).
                 if (i + 2 < s.size()) {
-                    add(s[i + 2]);
+                    char32_t gc = s[i + 2];
+                    if (is_parfait && gc == U'－') gc = U'―';
+                    add(gc);
                     i += 2;
                 } else {
                     ++i;
@@ -307,7 +323,7 @@ MessageText MessageText::append(const std::string& more, const std::map<int, int
     all.face_changes.erase(std::remove_if(all.face_changes.begin(), all.face_changes.end(),
                                           [&](const FaceChange& fc) { return fc.at < all.shown_before; }),
                            all.face_changes.end());
-    all.voice_volume = part.voice_volume;
+    // Keep all.voice_volume parsed from source+more so append without @o retains the earlier @oNNN (Parfait 0x428200).
     return all;
 }
 
@@ -316,17 +332,18 @@ MessageText MessageText::append(const std::string& more, const std::map<int, int
 // glyph the count grows by 32 - speed, half of it for a half-width character (0x46ac53 /
 // 0x46acb4), and by N x 24 / 5 for @wN (pause[]). So @w is in 1/100 s, and at speed 16 a
 // full-width character takes 2 frames.
-std::vector<int> MessageText::schedule(int speed, bool punctuation_wait) const {
+std::vector<int> MessageText::schedule(int speed, bool punctuation_wait, bool ignore_overrides) const {
     std::vector<int> times(text.size(), 0);
     int units = 0;
     int default_step = 32 - std::clamp(speed, 0, 32);
     for (size_t i = shown_before; i < text.size(); ++i) {
-        units += pause[i];
+        if (!ignore_overrides) units += pause[i];
         int frames = units > 0 ? (units + 7) / 8 : 0;
         times[i] = frames * 1000 / 60;
         char32_t c = text[i];
         if (c == U'\n') continue;
-        int step = (i < speed_overrides.size() && speed_overrides[i] >= 0) ? (32 - speed_overrides[i]) : default_step;
+        int step = (!ignore_overrides && i < speed_overrides.size() && speed_overrides[i] >= 0)
+            ? (32 - speed_overrides[i]) : default_step;
         bool half = c < 0x80 || (c >= 0xFF61 && c <= 0xFF9F) || c == 0xA5 || c == 0x203E; // one cp932 byte
         bool pause_after = punctuation_wait && (c == U'、' || c == U'。' || c == U'…');
         units += half ? step / 2 : pause_after ? 4 * step : step;

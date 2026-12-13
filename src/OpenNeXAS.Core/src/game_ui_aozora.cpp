@@ -556,30 +556,46 @@ void hover_glows(Game& g, AoGlow* glows, int first, int count, int row) {
     }
 }
 
-// A CMessageBox (vtable 0x480ea4; the script's 0x015 box, game_aozora.cpp draw_notice_box): MessageBox.png
-// at System.dat +0x504 / +0x508 at 0xe0 of its fade (6 frames), the text centred in the message font.
+// A CMessageBox: Aozora uses MessageBox.png at System.dat +0x504/+0x508 (0x480ea4);
+// Parfait uses MessageBox.bmp + MessageBox-msk.fil centered at (400, 284) with 14x21 yellow text (0x41fa80).
 void ao_message_box(Game& g, DrawList& list, const std::string& utf8, int fade) {
     if (fade <= 0 || utf8.empty()) return;
-    AssetRef box = g.engine().find("MessageBox.png", {"System"});
-    int bw = 0, bh = 0;
-    if (!box.valid() || !g.engine().size_of(box, bw, bh)) return;
-    const GameProfile::Layout& l = g.layout();
     double f = std::min(fade, 6) / 6.0;
-    g.draw_texture(list, {box.archive, box.file, false, {}}, l.notice_box_x, l.notice_box_y, bw, bh, f * 0xe0 / 256.0);
     std::string text = utf8;
     for (size_t at; (at = text.find("@n")) != std::string::npos;) text.replace(at, 2, "\n");
-    TextStyle st;
-    st.char_width = l.font_width + l.font_spacing;
-    st.font_size = l.font_height;
-    st.row_pitch = l.font_height + l.line_gap;
-    st.max_row_width = bw;
-    st.gradient = false;
-    st.top = st.bottom = 0xFFFFFFFF;
     std::u32string u = utf8_to_utf32(text);
+
+    AssetRef box = g.engine().find("MessageBox.png", {"System"});
+    int bw = 0, bh = 0;
+    if (box.valid() && g.engine().size_of(box, bw, bh)) {
+        const GameProfile::Layout& l = g.layout();
+        g.draw_texture(list, {box.archive, box.file, false, {}}, l.notice_box_x, l.notice_box_y, bw, bh, f * 0xe0 / 256.0);
+        TextStyle st;
+        st.char_width = l.font_width + l.font_spacing;
+        st.font_size = l.font_height;
+        st.row_pitch = l.font_height + l.line_gap;
+        st.max_row_width = bw;
+        st.gradient = false;
+        st.top = st.bottom = 0xFFFFFFFF;
+        double bottom = 0;
+        for (const auto& run : layout_text(u, {}, st)) bottom = std::max(bottom, run.y + run.h);
+        double tw = text_width(u, st);
+        draw_text(list, u, {}, st, l.notice_box_x + (bw - tw) / 2, l.notice_box_y + (bh - bottom - 10) / 2 + Game::GlyphTop, 1 << 30, f);
+        return;
+    }
+    AssetRef pbox = g.engine().find("MessageBox.bmp", {"System"});
+    if (!pbox.valid() || !g.engine().size_of(pbox, bw, bh)) return;
+    double bx = (W - bw) * 0.5, by = 284.0 - bh * 0.5; // Parfait CMessageBox_Init_0041fa80: center (400, 0x11c)
+    g.draw_asset(list, "MessageBox.bmp", "MessageBox-msk.fil", bx, by, f * 0xe0 / 256.0);
+    TextStyle st = pf_style(0x400, 0xFFFF00u, bw);
+    st.char_width = 14;
+    st.font_size = 21;
+    st.row_pitch = 21 + 8;
+    st.centered = true;
+    st.parfait_wrap = true;
     double bottom = 0;
     for (const auto& run : layout_text(u, {}, st)) bottom = std::max(bottom, run.y + run.h);
-    double tw = text_width(u, st);
-    draw_text(list, u, {}, st, l.notice_box_x + (bw - tw) / 2, l.notice_box_y + (bh - bottom - 10) / 2 + Game::GlyphTop, 1 << 30, f);
+    draw_text(list, u, {}, st, bx, 284.0 - bottom * 0.5 + Game::GlyphTop, 1 << 30, f);
 }
 
 int g_thumb_version = 0; // bumped on each save, so a thumbnail is read again
