@@ -1339,11 +1339,15 @@ void Game::update_stands(bool instant) {
         bool walked = created && spawn >= 0 && spawn != slot && !fast() && !instant &&
                       engine_.stand_place(spawn, px0, py0) && engine_.stand_place(slot, px1, py1);
         if (walked) {
-            static const int dx16[9] = {0, -1, 1, 0, 0, -2, 2, -2, 2};
-            static const int dy4[9] = {0, 0, 0, -1, 1, -1, -1, 1, 1};
-            int m = stit->second.slide_mode >= 1 && stit->second.slide_mode <= 8 ? stit->second.slide_mode : 0;
-            double sx = layer.x + (px0 - px1) + dx16[m] * (ScreenWidth / 16);
-            double sy = layer.y + (py0 - py1) + dy4[m] * (ScreenHeight / 4);
+            double sx = layer.x + (px0 - px1);
+            double sy = layer.y + (py0 - py1);
+            if (profile().generation == Generation::Majikoi) {
+                static const int dx16[9] = {0, -1, 1, 0, 0, -2, 2, -2, 2};
+                static const int dy4[9] = {0, 0, 0, -1, 1, -1, -1, 1, 1};
+                int m = stit->second.slide_mode >= 1 && stit->second.slide_mode <= 8 ? stit->second.slide_mode : 0;
+                sx += dx16[m] * (ScreenWidth / 16);
+                sy += dy4[m] * (ScreenHeight / 4);
+            }
             view.x.set(sx);
             view.y.set(sy);
             if (layer.move_ms > 0) {

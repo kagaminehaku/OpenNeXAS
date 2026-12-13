@@ -746,6 +746,14 @@ static Json message_json(const MessageText& m) {
 // is that frame of the .spm (base body + expression patches), with its origin (the feet) at
 // StandPos.dat[slot].
 bool Engine::stand_place(int slot, int& x, int& y) const {
+    if (profile_.generation == Generation::Aozora) {
+        // Aozora.exe CStand (0x42ed10 / 0x482868): 33 slots (3 Z-rows x 11 cols), cols 0..1 off-screen.
+        static const int kAozoraCols[11] = {-8, 8, -4, 4, -3, 3, -2, 2, -1, 1, 0};
+        int col = ((slot % 11) + 11) % 11;
+        x = ScreenWidth / 2 + kAozoraCols[col] * ScreenWidth / 8;
+        y = 0;
+        return true;
+    }
     if (profile_.generation != Generation::Majikoi || !stand_pos_ || slot < 0 || slot >= stand_pos_->count()) return false;
     x = stand_pos_->get_int(slot, 0);
     y = stand_pos_->get_int(slot, 1);

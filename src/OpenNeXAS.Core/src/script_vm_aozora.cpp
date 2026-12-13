@@ -626,22 +626,29 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     case 0x09b: { // ShowStand(row=arg0, slot=arg1, slide=arg2, time=arg3, noWait=arg4) — CMain_0041fa30 / CStand_Update_0042f470
         int row = I(0), slot = I(1);
         int col = ((slot % 11) + 11) % 11;
-        int ms = I(3) > 0 ? stand_ms(I(3)) : 0;
+        bool offscreen = col < 2;
+        bool still = stands_still() || offscreen;
+        int ms = (!still && I(3) > 0) ? stand_ms(I(3)) : 0;
         scene_.stand_offsets.erase(slot);
         forget_stand_motion(slot);
-        if (col < 2 || row < 0) {
+        if (row < 0) {
             scene_.stands.erase(slot);
-        } else {
-            StandState st;
-            st.row = row;
-            st.slot = slot;
-            st.fade_ms = ms;
-            st.opacity = 1;
-            st.slide_mode = I(2); // 0=fade, 1=left(-50), 2=right(+50), 3=bottom(+200) — NOT ImageEffect
-            if (scene_.background_effect.flags & ImageEffect::InheritFlag)
-                st.effect = scene_.background_effect;
-            scene_.stands[slot] = st;
+            break;
         }
+        // Aozora.exe CMain_0041fa30 (0x41fa30): off-screen slots (col 0, 1: 0,1,11,12,22,23) STILL
+        // store the stand record and spawn CStand at full alpha (CStand_0042e730) with no wait, so
+        // a following 0x09d MoveStand can glide the character into view.
+        StandState st;
+        st.row = row;
+        st.slot = slot;
+        st.spawn_slot = slot;
+        st.fade_ms = ms;
+        st.opacity = 1;
+        st.slide_mode = still ? 0 : I(2); // 0=fade, 1=left(-50), 2=right(+50), 3=bottom(+200) — NOT ImageEffect
+        if (scene_.background_effect.flags & ImageEffect::InheritFlag)
+            st.effect = scene_.background_effect;
+        scene_.stands[slot] = st;
+        if (still) break;
         return start_effect(Busy::Stand, slot, 0, ms, I(4) == 0, wait);
     }
     case 0x09c: { // HideStand(slot, effect, time, noWait)
@@ -657,28 +664,36 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         }
         return start_effect(Busy::Stand, slot, 0, ms, I(3) == 0, wait);
     }
-    case 0x09d: { // MoveStand(from, to, time, noWait)
-        int from = I(0), to = I(1), ms = I(2) > 0 ? stand_ms(I(2)) : 0;
+    case 0x09d: { // MoveStand(from, to, time, noWait) — Aozora.exe CMain_0041fce0 / CStand_0042e5c0
+        int from = I(0), to = I(1);
+        bool still = stands_still();
+        int ms = (!still && I(2) > 0) ? stand_ms(I(2)) : 0;
         int col = ((to % 11) + 11) % 11;
         auto it = scene_.stands.find(from);
         if (it != scene_.stands.end()) {
             StandState st = it->second;
             scene_.stands.erase(it);
-            if (col >= 2) {
-                st.slot = to;
-                st.fade_ms = 0;
-                scene_.stands[to] = st;
+            st.slot = to;
+            st.fade_ms = 0;
+            st.leaving = (col < 2); // CMain_0041fce0:7006: glides off-screen then deletes
+            if (still && st.leaving) {
+                scene_.stand_offsets.erase(from);
+                scene_.stand_offsets.erase(to);
+                break;
             }
-        }
-        if (auto oit = scene_.stand_offsets.find(from); oit != scene_.stand_offsets.end()) {
-            StandOffset off = oit->second;
-            scene_.stand_offsets.erase(oit);
-            if (col >= 2) {
-                off.move_ms = ms;
-                scene_.stand_offsets[to] = off;
+            scene_.stands[to] = st;
+            StandOffset off{};
+            if (auto oit = scene_.stand_offsets.find(from); oit != scene_.stand_offsets.end()) {
+                off = oit->second;
+                scene_.stand_offsets.erase(oit);
             }
+            off.move_ms = ms;
+            off.easing = 2; // CStand_0042e5c0: decelerating glide
+            scene_.stand_offsets[to] = off;
+            scene_.stand_swaps.push_back({from, to});
+            return start_effect(Busy::Stand, to, 1, ms, I(3) == 0, wait);
         }
-        return start_effect(Busy::Stand, to, 1, ms, I(3) == 0, wait);
+        break;
     }
     case 0x09e: // StandJump(slot, noWait)
     case 0x09f: // StandNod(slot, noWait)
