@@ -46,12 +46,15 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         wait = {WaitKind::SystemMenu, static_cast<int>(builtin::ParfaitTitle)};
         return true;
     }
-    case 0x001: // EndScenario / ClearBg & ReturnToTitle
+    case 0x001: // EndScenario (Parfait.exe 0x41b980 case 1: CMain_Sub_004166d0, DAT_00489cdc = 1)
         scene_.background_row = -1;
         scene_.stands.clear();
+        scene_.images.clear();
         scene_.window_visible = false;
         scene_.clear_message();
-        break;
+        ended_ = true;
+        wait = {WaitKind::Ended, 0};
+        return true;
     case 0x002: case 0x003: case 0x004: case 0x007:
     case 0x00f: case 0x010: case 0x011: case 0x012: case 0x013: case 0x014: case 0x015:
         break; // no-ops in Parfait.exe (all jump directly to 0x41ce3b)

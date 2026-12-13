@@ -403,6 +403,10 @@ bool ScriptVm::return_from_function() {
         return true;
     }
 
+    // Parfait.exe 0x40b110 case 0x19: top-level Return stops execution (never falls through into
+    // the next op 0x18 function in Replay.bin).
+    if (generation == Generation::Parfait) return false;
+
     // Top level: continue with the next scene function in the file
     // (functions only reached through 0x16c are subroutines, not scenes).
     const ScriptProgram& prog = *program_;
