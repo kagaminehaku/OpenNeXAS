@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <map>
@@ -625,101 +626,257 @@ private:
 // =============================================================================
 // Parfait ~Chocolat Second Brew~ Re-order (2005) — Authentic CDayEffect (0x019)
 // =============================================================================
-// Plays the daily eyecatch: DayEffectBG01..17.bmp + DayEffectFrame.ani (top/bottom café ribbons)
-// + DayEffectStand01A..05D.ani + DayEffectName.ani + DayWindow.ani date plaque.
-// Click, Enter, or Skip ends it immediately.
+// Rebuilt from Parfait.exe 0x409360 (Init), 0x409470 (Update, states 0..4), 0x409770 (Draw),
+// 0x409a00 (200x150 water sim), 0x409a80 (cosine drop radius 4), 0x409b50/0x409bd0 (20-piece
+// DayEffectFrame.ani), 0x409c90/0x409d50 (DayEffectStand), 0x409d90/0x409ee0 (DayEffectName/String).
 class ParfaitDayEffectScreen : public GameScreen {
 public:
     explicit ParfaitDayEffectScreen(Game& game) : GameScreen(game) {
         const SceneState& sc = game_.engine().scene();
-        int idx = std::max(1, ((sc.date_day > 0 ? sc.date_day : 1) - 1) % 17 + 1);
-        snprintf(bg_file_, sizeof(bg_file_), "DayEffectBG%02d.bmp", idx);
-        int heroine = (idx - 1) % 5 + 1;
-        char variant = static_cast<char>('A' + ((idx - 1) % 4));
-        snprintf(stand_file_, sizeof(stand_file_), "DayEffectStand%02d%c.ani", heroine, variant);
-        name_frame_ = heroine - 1;
+        int route_choice = game_.engine().vm().read_sys_var(0); // DAT_00e994b0
+        route_ = game_.engine().vm().read_sys_var(19);          // DAT_00e994fc
+        rng_seed_ = static_cast<uint32_t>(game_.now() ^ (sc.date_month * 131 + sc.date_day * 37 + route_ * 17 + 0x504152u));
+
+        // 0x4093ae..0x4093ef: DayEffectBG17.bmp if route_choice != 0, else random DayEffectBG01..16.bmp.
+        int bg_idx = route_choice != 0 ? 17 : static_cast<int>(rng() % 16) + 1;
+        snprintf(bg_file_, sizeof(bg_file_), "DayEffectBG%02d.bmp", bg_idx);
+
+        // 0x409c90: Heroine route (route_ > 0) loads DayEffectStand%02d%c.ani (A..D) at (240, 600 - h)
+        // and DayEffectName.ani frame (route_ - 1) at (650, 540).
+        if (route_ > 0) {
+            char variant = static_cast<char>('A' + (rng() % 4));
+            snprintf(stand_file_, sizeof(stand_file_), "DayEffectStand%02d%c.ani", route_, variant);
+            if (const SpmFile* st = game_.engine().load_spm(stand_file_); st && !st->frames.empty()) {
+                double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+                if (game_.spm_rect(stand_file_, 0, x0, y0, x1, y1)) stand_y_ = 600.0 - (y1 - y0);
+            }
+            name_frame_ = route_ - 1;
+        }
+        group_id_ = game_.next_group_id();
+        std::memset(game_.day_water_buf(), 0, sizeof(int32_t) * 200 * 150);
     }
 
     void draw(DrawList& list) override {
         int64_t frame = game_.now() * 60 / 1000;
         if (stepped_ < 0) stepped_ = frame;
-        for (; stepped_ < frame; ++stepped_) ++tick_;
+        for (; stepped_ < frame && !done_; ++stepped_) step_one();
+        if (done_) return;
 
-        constexpr int FadeIn = 20, Hold = 90, FadeOut = 20, Total = FadeIn + Hold + FadeOut;
-        if (tick_ >= Total) {
-            close();
-            return;
-        }
-        double a = tick_ < FadeIn ? (tick_ / static_cast<double>(FadeIn))
-                 : tick_ < FadeIn + Hold ? 1.0
-                 : (Total - tick_) / static_cast<double>(FadeOut);
-        double slide = tick_ < FadeIn ? (1.0 - tick_ / static_cast<double>(FadeIn)) : 0.0;
-
-        game_.fill(list, 0, 0, W, H, static_cast<uint32_t>(a * 255) << 24);
-        game_.draw_asset(list, bg_file_, "", 0, 0, a);
-
-        // Heroine stand sliding in on the right
-        if (game_.engine().load_spm(stand_file_))
-            game_.draw_spm(list, stand_file_, 0, 560.0 + slide * 80.0, 46.0, a);
-
-        // Top and bottom DayEffectFrame.ani ribbons
-        if (game_.engine().load_spm("DayEffectFrame.ani")) {
-            game_.draw_spm(list, "DayEffectFrame.ani", 0, 0, -35.0 * slide, a);
-            game_.draw_spm(list, "DayEffectFrame.ani", 1, 0, 568.0 + 32.0 * slide, a);
-        }
-
-        // Heroine name banner
-        if (game_.engine().load_spm("DayEffectName.ani"))
-            game_.draw_spm(list, "DayEffectName.ani", name_frame_, 380.0 - slide * 60.0, 520.0, a);
-
-        // Date plaque centered on left
-        if (const SpmFile* dw = game_.engine().load_spm("DayWindow.ani"); dw && dw->frames.size() >= 21) {
-            const SceneState& sc = game_.engine().scene();
-            double dx = 72.0, dy = 240.0;
-            game_.draw_spm(list, "DayWindow.ani", 0, dx, dy, a);
-            if (sc.date_month > 0 || sc.date_day > 0) {
-                std::vector<int> glyphs;
-                auto push_num = [&](int v) {
-                    if (v >= 10) glyphs.push_back(1 + ((v / 10) % 10));
-                    glyphs.push_back(1 + (v % 10));
-                };
-                push_num(sc.date_month);
-                glyphs.push_back(12); // 月
-                push_num(sc.date_day);
-                glyphs.push_back(13); // 日
-                double cx = dx + 28.0, cy = dy + 28.0;
-                for (int g : glyphs) {
-                    double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-                    double w = game_.spm_rect("DayWindow.ani", g, x0, y0, x1, y1) ? (x1 - x0) : 14.0;
-                    game_.draw_spm(list, "DayWindow.ani", g, cx - x0, cy, a);
-                    cx += w + 1.0;
-                }
-                int wd = 14 + ((std::clamp(sc.date_weekday, 0, 6) + 6) % 7);
-                double wx0 = 0, wy0 = 0, wx1 = 0, wy1 = 0;
-                game_.spm_rect("DayWindow.ani", wd, wx0, wy0, wx1, wy1);
-                game_.draw_spm(list, "DayWindow.ani", wd, cx + 6.0 - wx0, cy, a);
-            }
+        if (state_ == 0) {
+            game_.fill(list, 0, 0, W, H, 0xFF000000u);
+            draw_baked_content(list, alpha_ / 256.0, 0.0, 0.0);
+        } else if (state_ == 1) {
+            draw_baked_content(list, 1.0, stand_alpha_ / 256.0, 0.0);
+            draw_frame_pieces(list, frame_alpha_ / 256.0);
+        } else if (state_ == 2) {
+            draw_baked_content(list, 1.0, 1.0, str_alpha_ / 256.0);
+            draw_frame_pieces(list, 1.0);
+        } else {
+            // States 3 & 4 (0x4097cd / 0x4098d3): BG + Stand + Date/Name baked into offscreen group
+            // modulated by the 200x150 water heightfield (BlendDayWater), with 20-piece frame on top.
+            DrawItem& begin = list.add(DrawKind::GroupBegin);
+            begin.texture = group_id_;
+            begin.opacity = 1.0f;
+            begin.aux = Game::ExeBlend | (Game::BlendDayWater << 24);
+            int fade_a = (state_ == 3) ? 256 : std::clamp(alpha_, 0, 256);
+            begin.aux2 = (fade_a << 16) | (water_tick_ & 0xffff);
+            draw_baked_content(list, 1.0, 1.0, 1.0);
+            list.add(DrawKind::GroupEnd);
+            draw_frame_pieces(list, frame_alpha_ / 256.0);
         }
     }
 
-    void pointer(int type, double, double, int button) override {
-        if (type == 1 && (button == 0 || button == 1)) close();
+    void pointer(int type, double x, double y, int button) override {
+        mx_ = x;
+        my_ = y;
+        if (type == 1) {
+            if (button == 0 && state_ == 3) want_exit_ = true;
+            else if (button == 1) {
+                mouse_ripple_ = true;
+                if (state_ == 3) drop_ripple(static_cast<int>(x) >> 2, static_cast<int>(y) >> 2);
+            }
+        } else if (type == 2) {
+            mouse_ripple_ = false;
+        }
     }
 
     bool key(const std::string& name) override {
-        if (name == "Return" || name == "Enter" || name == "Space" || name == "Escape") {
-            close();
+        if (name == "Return" || name == "Enter" || name == "Space" || name == "Escape" ||
+            name == game_.settings().key(Settings::KeyA)) {
+            if (state_ == 3) want_exit_ = true;
             return true;
         }
         return false;
     }
 
 private:
+    static constexpr int WaterW = 200, WaterH = 150;
+
+    uint32_t rng() {
+        rng_seed_ = rng_seed_ * 1103515245u + 12345u;
+        return (rng_seed_ >> 16) & 0x7fffu;
+    }
+
+    // Parfait.exe 0x409a80: cosine drop of radius 4 into velocity buffer (val += (cos(r*pi/4)+1)*6144).
+    void drop_ripple(int cx, int cy) {
+        if (cx <= 3 || cx >= WaterW - 4 || cy <= 3 || cy >= WaterH - 4) return;
+        for (int dx = -4; dx < 4; ++dx) {
+            for (int dy = -4; dy < 4; ++dy) {
+                int r2 = dx * dx + dy * dy;
+                if (r2 < 16) {
+                    int add = static_cast<int>((std::cos(std::sqrt(static_cast<double>(r2)) * 0.7853975) + 1.0) * 6144.0);
+                    vel_[(cy + dy) * WaterW + (cx + dx)] += add;
+                }
+            }
+        }
+    }
+
+    // Parfait.exe 0x409a00: 200x150 water wave step (interior x=7..192, y=7..142, damping v -= v>>5).
+    void step_water() {
+        for (int y = 7; y < 7 + 0x88; ++y) {
+            int row = y * WaterW;
+            for (int x = 7; x < 7 + 0xba; ++x) {
+                int idx = row + x;
+                int c = cur_[idx];
+                int next = ((prev_[idx - WaterW] + prev_[idx - 1] + c * 4 + cur_[idx + 1] + cur_[idx + WaterW]) >> 3) + vel_[idx];
+                prev_[idx] = c;
+                next -= (next >> 5);
+                vel_[idx] = next - c;
+                cur_[idx] = next;
+            }
+        }
+        std::memcpy(game_.day_water_buf(), cur_.data(), sizeof(int32_t) * WaterW * WaterH);
+        ++water_tick_;
+    }
+
+    void step_one() {
+        if (game_.is_skip_mode() && state_ < 3) {
+            state_ = 3;
+            alpha_ = stand_alpha_ = frame_alpha_ = str_alpha_ = 256;
+            timer_ = 0;
+        }
+        switch (state_) {
+        case 0:
+            alpha_ += 16;
+            if (alpha_ >= 256) { state_ = 1; alpha_ = 256; timer_ = 0; stand_alpha_ = frame_alpha_ = 0; }
+            break;
+        case 1:
+            stand_alpha_ = std::min(256, stand_alpha_ + 16);
+            frame_alpha_ = std::min(256, frame_alpha_ + 16);
+            if (++timer_ >= 16) { state_ = 2; timer_ = 0; str_alpha_ = 0; }
+            break;
+        case 2:
+            str_alpha_ = std::min(256, str_alpha_ + 16);
+            if (++timer_ >= 16) { state_ = 3; timer_ = 0; drops_ = 0; }
+            break;
+        case 3:
+            if (timer_ == 0) {
+                drop_ripple(static_cast<int>(rng() % WaterW), static_cast<int>(rng() % WaterH));
+                timer_ = 32;
+                ++drops_;
+            } else {
+                --timer_;
+            }
+            step_water();
+            // 0x409470:1403-1404: exit on click, key, skip, or AutoMode after 6 drops.
+            if (want_exit_ || game_.is_skip_mode() || (game_.is_auto_mode() && drops_ >= 6)) {
+                state_ = 4;
+                alpha_ = 256;
+                frame_alpha_ = 256;
+            } else if (mouse_ripple_ && (timer_ % 6 == 0)) {
+                drop_ripple(static_cast<int>(mx_) >> 2, static_cast<int>(my_) >> 2);
+            }
+            break;
+        case 4:
+            step_water();
+            alpha_ -= 16;
+            frame_alpha_ = std::max(0, frame_alpha_ - 16);
+            if (alpha_ <= 0) {
+                done_ = true;
+                close();
+            }
+            break;
+        }
+    }
+
+    int ani_step_frame(const char* file, int anim, int step) const {
+        const SpmAnimation* a = game_.engine().spm_animation(file, anim);
+        if (!a || step < 0 || step >= static_cast<int>(a->steps.size())) return -1;
+        return a->steps[step].frame;
+    }
+
+    void draw_ani_step(DrawList& list, const char* file, int anim, int step, double x, double y, double a) {
+        int f = ani_step_frame(file, anim, step);
+        if (f >= 0) game_.draw_spm(list, file, f, x, y, a);
+    }
+
+    // Draws BG + optional heroine stand + DayEffectName / DayEffectString (baked into water surface in state 3/4).
+    void draw_baked_content(DrawList& list, double bg_a, double stand_a, double str_a) {
+        game_.draw_asset(list, bg_file_, "", 0, 0, bg_a);
+        if (route_ > 0 && stand_a > 0.0 && stand_file_[0] != '\0') {
+            draw_ani_step(list, stand_file_, 0, 0, 240.0, stand_y_, stand_a); // 0x409d22: x=0xf0, y=600-h
+        }
+        if (str_a <= 0.0) return;
+        int str_a256 = std::clamp(static_cast<int>(std::lround(str_a * 256.0)), 0, 256);
+        int slide = (256 - str_a256) >> 4; // 0x409ee0:1554
+        if (route_ > 0) {
+            draw_ani_step(list, "DayEffectName.ani", 0, name_frame_, 0x28a - slide, 0x21c, str_a); // (650, 540)
+            return;
+        }
+        // Common route (0x409ee0:1572-1615): DayEffectString.ani centered at y=300.
+        const SceneState& sc = game_.engine().scene();
+        int m = std::max(0, sc.date_month);
+        int d = std::max(0, sc.date_day);
+        int wd = std::clamp(sc.date_weekday, 0, 6);
+        if (d / 10 == 0) {
+            draw_ani_step(list, "DayEffectString.ani", 0, (m / 10) % 10, 0x87 - slide, 300.0, str_a);
+            draw_ani_step(list, "DayEffectString.ani", 0, m % 10, 0xb9 - slide, 300.0, str_a);
+            draw_ani_step(list, "DayEffectString.ani", 1, 0, 0xff - slide, 300.0, str_a);
+            draw_ani_step(list, "DayEffectString.ani", 0, d % 10, 0x145 - slide, 300.0, str_a);
+            draw_ani_step(list, "DayEffectString.ani", 1, 1, 0x18b - slide, 300.0, str_a);
+            draw_ani_step(list, "DayEffectString.ani", 2, wd, 0x23f - slide, 300.0, str_a);
+        } else {
+            draw_ani_step(list, "DayEffectString.ani", 0, (m / 10) % 10, 0x6e - slide, 300.0, str_a);
+            draw_ani_step(list, "DayEffectString.ani", 0, m % 10, 0xa0 - slide, 300.0, str_a);
+            draw_ani_step(list, "DayEffectString.ani", 1, 0, 0xe6 - slide, 300.0, str_a);
+            draw_ani_step(list, "DayEffectString.ani", 0, (d / 10) % 10, 300.0 - slide, 300.0, str_a);
+            draw_ani_step(list, "DayEffectString.ani", 0, d % 10, 0x15e - slide, 300.0, str_a);
+            draw_ani_step(list, "DayEffectString.ani", 1, 1, 0x1a4 - slide, 300.0, str_a);
+            draw_ani_step(list, "DayEffectString.ani", 2, wd, 600.0 - slide, 300.0, str_a);
+        }
+    }
+
+    // 0x409bd0: draw all 20 pieces of DayEffectFrame.ani at each frame's embedded (src_left, src_top).
+    void draw_frame_pieces(DrawList& list, double a) {
+        if (a <= 0.0) return;
+        const SpmFile* spm = game_.engine().load_spm("DayEffectFrame.ani");
+        if (!spm) return;
+        const SpmAnimation* anim = game_.engine().spm_animation("DayEffectFrame.ani", 0);
+        int count = anim ? std::min<int>(20, static_cast<int>(anim->steps.size())) : std::min<int>(20, static_cast<int>(spm->frames.size()));
+        for (int i = 0; i < count; ++i) {
+            int f = anim ? anim->steps[i].frame : i;
+            if (f < 0 || f >= static_cast<int>(spm->frames.size()) || spm->frames[f].parts.empty()) continue;
+            const SpmPart& pt = spm->frames[f].parts[0];
+            game_.draw_spm(list, "DayEffectFrame.ani", f, pt.src_left, pt.src_top, a);
+        }
+    }
+
     char bg_file_[32]{};
     char stand_file_[32]{};
+    int route_ = 0;
     int name_frame_ = 0;
+    double stand_y_ = 0.0;
+    int group_id_ = 0;
+    int state_ = 0;
+    int alpha_ = 0, stand_alpha_ = 0, frame_alpha_ = 0, str_alpha_ = 0;
+    int timer_ = 0, drops_ = 0, water_tick_ = 0;
+    bool want_exit_ = false, mouse_ripple_ = false, done_ = false;
+    double mx_ = 0.0, my_ = 0.0;
     int64_t stepped_ = -1;
-    int64_t tick_ = 0;
+    uint32_t rng_seed_ = 0x50415246u;
+    std::array<int32_t, WaterW * WaterH> vel_{};
+    std::array<int32_t, WaterW * WaterH> prev_{};
+    std::array<int32_t, WaterW * WaterH> cur_{};
 };
 
 std::unique_ptr<GameScreen> make_parfait_title_screen(Game& game) {

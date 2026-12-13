@@ -2079,6 +2079,38 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
         screen_blend(cut, pic, dst, n);
         return;
     }
+    if (kind == BlendDayWater) {
+        // Parfait.exe CDayEffect::Draw states 3 & 4 (0x4097cd / 0x4098d3):
+        // Height-modulated darken/brighten from 200x150 water simulation + optional State 4 fade to black.
+        int fade_alpha = (cut >> 16) & 0x1ff;
+        for (int y = 0; y < h; ++y) {
+            int row_off = (y >> 2) * 200;
+            for (int x = 0; x < w; ++x) {
+                int idx = y * w + x;
+                if (idx >= n) return;
+                int d = (day_water_[row_off + (x >> 2)] >> 8) + fade_alpha - 256;
+                const uint8_t* src = pic + static_cast<size_t>(idx) * 4;
+                uint8_t* out = dst + static_cast<size_t>(idx) * 4;
+                if (d < 0) {
+                    int v = d + 256;
+                    if (v <= 0) {
+                        out[0] = out[1] = out[2] = 0;
+                    } else {
+                        out[0] = static_cast<uint8_t>((src[0] * v) >> 8);
+                        out[1] = static_cast<uint8_t>((src[1] * v) >> 8);
+                        out[2] = static_cast<uint8_t>((src[2] * v) >> 8);
+                    }
+                } else {
+                    int v = std::min(256, d);
+                    out[0] = static_cast<uint8_t>(src[0] + (((255 - src[0]) * v) >> 8));
+                    out[1] = static_cast<uint8_t>(src[1] + (((255 - src[1]) * v) >> 8));
+                    out[2] = static_cast<uint8_t>(src[2] + (((255 - src[2]) * v) >> 8));
+                }
+                out[3] = 255;
+            }
+        }
+        return;
+    }
     switch (kind) {
     case SceneState::TransitionFade: {
         // CFade (draw 0x495b60 / Aozora 0x40f000): mode 0 flag 0x10 at cut, 1 flag 0x20 at 256 - cut,

@@ -134,6 +134,11 @@ public:
     void transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t* old, uint8_t* dst, int pixels);
     static constexpr int ExeBlend = 0x40000000;
     static constexpr int BlendScreen = 10; // 0x0fc / 0x0f6 on the world picture, next to SceneState's transitions
+    static constexpr int BlendDayWater = 11; // Parfait CDayEffect (0x4097cd / 0x4098d3) 200x150 water ripple heightfield
+    int32_t* day_water_buf() { return day_water_; }
+    int next_group_id() { return 0x3D000000 | ((++day_group_seq_) & 0xFFFFFF); }
+    bool is_auto_mode() const { return auto_; }
+    bool is_skip_mode() const { return fast(); }
 
     // --- Used by the screens ---
     int64_t now() const { return now_; }
@@ -609,6 +614,8 @@ private:
     std::map<int, std::vector<uint8_t>> rule_masks_; // RuleNN.fil with its flip / invert flags
     std::vector<uint8_t> wave_frame_; // CWaveFade keeps the pixels it does not write between frames
     std::vector<uint8_t> trail_frame_; // 0x102 persistent feedback buffer ([esi + 0x14], 0x47d728)
+    int32_t day_water_[200 * 150] = {}; // Parfait CDayEffect (0x409a00) 200x150 water heightfield
+    int day_group_seq_ = 0;
     int wave_for_ = 0;
     void wave_blend(int mode, int cut, int amp_arg, int freq, const uint8_t* pic, uint8_t* dst, int n);
     void screen_blend(int phase, const uint8_t* pic, uint8_t* dst, int n);
