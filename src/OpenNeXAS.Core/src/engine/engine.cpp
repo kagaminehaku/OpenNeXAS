@@ -2482,7 +2482,7 @@ Json Engine::capture(bool at_choice) {
     // Majikoi: scene_.save_char (0x016). Aozora (0x422860:7984): speaker_char when window open else System.dat +0x8c8 (13).
     // Parfait (0x41d730:60-113): speaker_char when window open else 0xb (11 = white).
     int font_col = scene_.save_char;
-    if (profile_.generation != Generation::Majikoi)
+    if (profile_.generation == Generation::Aozora || profile_.generation == Generation::Parfait)
         font_col = (scene_.window_visible && !scene_.message.text.empty()) ? scene_.speaker_char : profile_.default_save_font_color;
     save["FontColor"] = font_col;
     save["EventId"] = scene_.event_id;

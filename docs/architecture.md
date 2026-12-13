@@ -105,6 +105,12 @@ system-voice IDs, colours) go into `GameProfile::Rules` (`include/profile.h`, po
 `GameProfile::rules_for` in `src/engine/profile.cpp`, accessed as `profile().rules`), never into a
 new `generation ==` branch. A new game or generation should mostly need its case in `rules_for`.
 
+`Generation::Unknown` is a folder the profile could not identify (an unsupported NeXAS game, or a
+renamed or modded install). It gets the `Rules` defaults, which are Majikoi's, the most complete
+generation. Before Phase B, a few branches written as `!= Majikoi` sent Unknown down the
+Aozora/Parfait values instead. Those values were the system SE ×1.0 scale, the last autosave
+file 109, and the 16 ms auto-wait poll. Now Unknown follows Majikoi throughout.
+
 Every `generation` branch across `src/OpenNeXAS.Core/src/` is classified below as either **number**
 (moved to `GameProfile::Rules` or `GameProfile`) or **behaviour** (distinct code paths kept for
 per-generation hooks):
