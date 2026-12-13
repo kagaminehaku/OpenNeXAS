@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "compression.h"
 #include "image_ops.h"
 #include "opcodes.h"
 #include "text.h"
@@ -393,6 +394,7 @@ void Engine::close() {
     programs_.clear();
     spms_.clear();
     sizes_.clear();
+    alpha_maps_.clear();
     rules_.clear();
     visual_.reset(); stand_.reset(); stand_pos_.reset(); bgm_.reset(); event_table_.reset(); event_group_.reset(); buttons_.reset();
     archives_.clear();
@@ -1066,6 +1068,99 @@ std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_fram
         }
     }
     return pieces;
+}
+
+static uint8_t paeth_predictor(int a, int b, int c) {
+    int p = a + b - c;
+    int pa = std::abs(p - a), pb = std::abs(p - b), pc = std::abs(p - c);
+    return static_cast<uint8_t>((pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c));
+}
+
+bool Engine::piece_opaque(const Piece& p, double lx, double ly) {
+    if (lx < p.dx || lx >= p.dx + p.dw || ly < p.dy || ly >= p.dy + p.dh || p.dw <= 0 || p.dh <= 0) return false;
+    int sx = p.sx + static_cast<int>((lx - p.dx) * p.sw / p.dw);
+    int sy = p.sy + static_cast<int>((ly - p.dy) * p.sh / p.dh);
+    if (sx < 0 || sy < 0) return false;
+
+    std::string key = p.ref.archive + "/" + p.ref.file + "|" + p.mask.archive + "/" + p.mask.file + (p.keyed ? "|k" : "");
+    auto it = alpha_maps_.find(key);
+    if (it == alpha_maps_.end()) {
+        AlphaMap map;
+        int w = 0, h = 0;
+        size_of(p.ref, w, h);
+        map.w = w, map.h = h;
+        if (p.mask.valid() && w > 0 && h > 0) {
+            if (auto m = read_file(p.mask.archive, p.mask.file)) {
+                if (m->size() >= static_cast<size_t>(w) * h)
+                    map.alpha.assign(m->begin(), m->begin() + static_cast<ptrdiff_t>(w) * h);
+            }
+        } else if (auto d = read_file(p.ref.archive, p.ref.file); d && d->size() >= 33 && w > 0 && h > 0) {
+            const uint8_t* b = d->data();
+            size_t sz = d->size();
+            static const uint8_t kPngSig[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+            if (std::memcmp(b, kPngSig, 8) == 0) {
+                uint8_t bit_depth = b[24], color_type = b[25];
+                std::vector<uint8_t> idat, trns;
+                for (size_t pos = 8; pos + 12 <= sz;) {
+                    uint32_t len = (uint32_t(b[pos]) << 24) | (uint32_t(b[pos + 1]) << 16) |
+                                   (uint32_t(b[pos + 2]) << 8) | uint32_t(b[pos + 3]);
+                    if (pos + 12 + len > sz) break;
+                    if (std::memcmp(b + pos + 4, "IDAT", 4) == 0)
+                        idat.insert(idat.end(), b + pos + 8, b + pos + 8 + len);
+                    else if (std::memcmp(b + pos + 4, "tRNS", 4) == 0)
+                        trns.assign(b + pos + 8, b + pos + 8 + len);
+                    else if (std::memcmp(b + pos + 4, "IEND", 4) == 0)
+                        break;
+                    pos += 12 + len;
+                }
+                int bpp = (color_type == 6) ? 4 : (color_type == 4) ? 2 : (color_type == 3 && !trns.empty()) ? 1 : 0;
+                if (bit_depth == 8 && bpp > 0 && !idat.empty()) {
+                    size_t stride = static_cast<size_t>(w) * bpp;
+                    size_t expected = (stride + 1) * static_cast<size_t>(h);
+                    auto raw = deflate_decompress(idat.data(), idat.size(), expected);
+                    if (raw.size() >= expected) {
+                        std::vector<uint8_t> prev(stride, 0), cur(stride, 0);
+                        map.alpha.resize(static_cast<size_t>(w) * h, 255);
+                        for (int y = 0; y < h; ++y) {
+                            const uint8_t* row = raw.data() + static_cast<size_t>(y) * (stride + 1);
+                            uint8_t filter = row[0];
+                            for (size_t x = 0; x < stride; ++x) {
+                                uint8_t v = row[1 + x];
+                                uint8_t left = x >= static_cast<size_t>(bpp) ? cur[x - bpp] : 0;
+                                uint8_t up = prev[x];
+                                uint8_t ul = x >= static_cast<size_t>(bpp) ? prev[x - bpp] : 0;
+                                if (filter == 1) v = static_cast<uint8_t>(v + left);
+                                else if (filter == 2) v = static_cast<uint8_t>(v + up);
+                                else if (filter == 3) v = static_cast<uint8_t>(v + ((int(left) + int(up)) >> 1));
+                                else if (filter == 4) v = static_cast<uint8_t>(v + paeth_predictor(left, up, ul));
+                                cur[x] = v;
+                            }
+                            for (int x = 0; x < w; ++x) {
+                                uint8_t a = 255;
+                                if (color_type == 6) a = cur[static_cast<size_t>(x) * 4 + 3];
+                                else if (color_type == 4) a = cur[static_cast<size_t>(x) * 2 + 1];
+                                else if (color_type == 3) a = cur[x] < trns.size() ? trns[cur[x]] : 255;
+                                map.alpha[static_cast<size_t>(y) * w + x] = a;
+                            }
+                            prev.swap(cur);
+                        }
+                    }
+                }
+            } else if (sz >= 54 && b[0] == 'B' && b[1] == 'M' && p.keyed) {
+                int kw = 0, kh = 0;
+                auto bgra = decode_keyed_bmp(b, sz, kw, kh);
+                if (kw == w && kh == h && bgra.size() >= static_cast<size_t>(w) * h * 4) {
+                    map.alpha.resize(static_cast<size_t>(w) * h);
+                    for (size_t i = 0; i < map.alpha.size(); ++i) map.alpha[i] = bgra[i * 4 + 3];
+                }
+            }
+        }
+        it = alpha_maps_.emplace(std::move(key), std::move(map)).first;
+    }
+    const AlphaMap& m = it->second;
+    if (m.alpha.empty()) return true;
+    if (sx >= m.w || sy >= m.h) return false;
+    return m.alpha[static_cast<size_t>(sy) * m.w + sx] != 0;
 }
 
 Json Engine::layer_pieces(const ImageLayer& layer) {

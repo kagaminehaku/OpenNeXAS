@@ -112,6 +112,9 @@ uint32_t ui_colour(const GameProfile& p, int i) {
         case 8: return 0xFFE840u; // warm yellow-gold dates & chapter caption (Aozora/Parfait)
         case 9: return 0xFFFFFFu;
         case 10: return 0xFFE880u;
+        case 16: case 17: return 0x00FF00u; // Aozora CMain_0041a7e0 (0x00ff00 normal info)
+        case 18: return 0xFF0000u;          // Aozora CMain_0041a7e0 (0xff0000 warning/error info)
+        case 19: return 0x000040u;          // Aozora CInfoMessage 0x4101f0 (0x000040 dark navy fill & border)
         default: return 0xFFFFFFu;
         }
     }
@@ -348,21 +351,27 @@ void draw_help_chip(Game& game_, DrawList& list, const GameProfile& p, double x,
     if (fw[0] <= 0 || fw[4] <= 0 || fh[4] <= 0 || fw[7] <= 0) return;
     size_t first = list.items.size();
     auto put = [&](int i, double px, double py) { game_.draw_frame(list, f[i], x + px, y + py, opacity); };
+    // Aozora CHelpChip::Build9Slice (0x40fbe0): right/bottom shadow pieces extend outside w x h to (w+5) x (h+5).
+    bool ext_shadow = p.generation != Generation::Majikoi && (fw[2] > fw[1] || fh[6] > fh[3]);
+    double rx = ext_shadow ? (w - fw[0]) : (w - fw[2]);
+    double by = ext_shadow ? (h - fh[0]) : (h - fh[6]);
+    double clip_w = ext_shadow ? (w + (fw[2] - fw[1])) : w;
+    double clip_h = ext_shadow ? (h + (fh[6] - fh[3])) : h;
     put(0, 0, 0);
-    for (double tx = fw[0]; tx < w; tx += fw[0]) put(1, tx, 0);
-    put(2, w - fw[2], 0);
-    for (double ty = fh[1]; ty < h; ty += fh[4]) {
+    for (double tx = fw[0]; tx < rx; tx += fw[0]) put(1, tx, 0);
+    put(2, rx, 0);
+    for (double ty = fh[1]; ty < by; ty += fh[4]) {
         put(3, 0, ty);
-        for (double tx = fw[3]; tx < w; tx += fw[4]) put(4, tx, ty);
-        put(5, w - fw[5], ty);
+        for (double tx = fw[3]; tx < rx; tx += fw[4]) put(4, tx, ty);
+        put(5, ext_shadow ? rx : (w - fw[5]), ty);
     }
-    put(6, 0, h - fh[6]);
-    for (double tx = fw[6]; tx < w; tx += fw[7]) put(7, tx, h - fh[7]);
-    put(8, w - fw[8], h - fh[8]);
+    put(6, 0, by);
+    for (double tx = fw[6]; tx < rx; tx += fw[7]) put(7, tx, ext_shadow ? by : (h - fh[7]));
+    put(8, ext_shadow ? rx : (w - fw[8]), ext_shadow ? by : (h - fh[8]));
     for (size_t i = first; i < list.items.size(); ++i) {
         DrawItem& it = list.items[i];
         it.clip_x = static_cast<float>(x), it.clip_y = static_cast<float>(y);
-        it.clip_w = static_cast<float>(w), it.clip_h = static_cast<float>(h);
+        it.clip_w = static_cast<float>(clip_w), it.clip_h = static_cast<float>(clip_h);
     }
 }
 
@@ -3362,20 +3371,26 @@ public:
 
     // The 1/60 s frame (0x45a090): fading in (state 3), shown (2), fading out (6) and then gone.
     void step() {
-        if (game_.profile().generation == Generation::Parfait) {
-            // Parfait CheckWindow (0x406f00): 6-frame decelerating counter (steps 6..1 -> 21 = 0x15)
-            // opening (state 3) and closing (state 6); CButton glow 0x405b00 (+0x20 to 0x80, pulse 0<->0x60 by 2).
+        if (game_.profile().generation == Generation::Parfait || game_.profile().generation == Generation::Aozora) {
+            bool ao = game_.profile().generation == Generation::Aozora;
+            // Parfait (0x406f00) & Aozora (0x4043f0): 6-frame decelerating counter (steps 6..1 -> 21 = 0x15)
+            // opening (state 3) and closing (state 6).
+            // Parfait CButton glow: +0x20 to 0x80, pulse 0<->0x60 by 2.
+            // Aozora CButton glow (0x402fb0): +0x20 to 0xc0, pulse 0<->0xc0 by 4.
+            int on_max = ao ? 0xc0 : 0x80;
+            int p_top = ao ? 0xc0 : 0x60;
+            int p_step = ao ? 4 : 2;
             if (state_ == 3 || state_ == 6) {
                 if (pf_step_ > 0) pf_c_ += pf_step_--;
                 if (pf_step_ == 0) state_ = state_ == 3 ? 2 : 0;
             }
             for (int k = 0; k < 3; ++k) {
                 bool h = state_ == 2 && hovered_ == k;
-                if (h != pf_hov_[k]) pf_pulse_[k] = 0, pf_dir_[k] = 2, pf_hov_[k] = h;
+                if (h != pf_hov_[k]) pf_pulse_[k] = 0, pf_dir_[k] = p_step, pf_hov_[k] = h;
                 if (h) {
-                    if (pf_on_[k] >= 0x80) {
+                    if (pf_on_[k] >= on_max) {
                         pf_pulse_[k] += pf_dir_[k];
-                        if (pf_pulse_[k] == 0 || pf_pulse_[k] == 0x60) pf_dir_[k] = -pf_dir_[k];
+                        if (pf_pulse_[k] == 0 || pf_pulse_[k] == p_top) pf_dir_[k] = -pf_dir_[k];
                     } else pf_on_[k] += 0x20;
                 } else if (pf_on_[k] >= 1) pf_on_[k] -= 0x20;
             }
@@ -3444,11 +3459,41 @@ public:
             return;
         }
         if (p.generation == Generation::Aozora) {
-            double x = 180.0, y = 240.0; // 440x120 centered in 800x600
+            // Aozora CCheckWindow (0x4041a0 / 0x404140): System.dat +0x4fc/+0x500 (185, 245);
+            // Button.dat rows 49..51 at (+107,+57), (+322,+57), (+175,+95). Buttons destroy on close (state 6).
+            // CheckWindowButton.ani: anim 0->f0 (Yes), anim 1->f1 (No), anim 2->f3 (checked), anim 3->f2 (unchecked), anim 4->f4 (hover).
+            double x = p.layout.check_window_x, y = p.layout.check_window_y;
             if (alpha_ > 0) game_.draw_frame(list, game_.interface_frame(p.number(154 + type_, 9 + type_)), x, y, a);
-            game_.draw_spm(list, "CheckWindowButton.ani", 0, x + 112, y + 72, a, hovered_ == 0 ? 0x2000 : 0, hovered_ == 0 ? 0x404040u : 0);
-            game_.draw_spm(list, "CheckWindowButton.ani", 1, x + 328, y + 72, a, hovered_ == 1 ? 0x2000 : 0, hovered_ == 1 ? 0x404040u : 0);
-            game_.draw_spm(list, "CheckWindowButton.ani", !asks() ? 2 : 3, x + 90, y + 104, a);
+            if (state_ == 6 || alpha_ <= 0) return;
+            auto ao_glow_rgb = [](int v) -> uint32_t {
+                uint32_t r = static_cast<uint32_t>((v * 192 / 255) & 0xff);
+                uint32_t g = static_cast<uint32_t>((v * 128 / 255) & 0xff);
+                return (r << 16) | (g << 8);
+            };
+            static const double bx[3] = {107.0, 322.0, 175.0};
+            static const double by[3] = {57.0, 57.0, 95.0};
+            for (int k = 0; k < 2; ++k) {
+                int f = game_.spm_frame("CheckWindowButton.ani", k);
+                if (f < 0) f = k;
+                game_.draw_spm(list, "CheckWindowButton.ani", f, x + bx[k], y + by[k], a);
+                if (state_ == 2) {
+                    int gl = std::max(0, pf_on_[k] - pf_pulse_[k]);
+                    if (gl > 0)
+                        game_.draw_spm(list, "CheckWindowButton.ani", f, x + bx[k], y + by[k], 1.0, 0x2000, ao_glow_rgb(gl));
+                }
+            }
+            int cb_anim = !asks() ? 2 : 3; // anim 2 (frame 3) when checked (!asks), anim 3 (frame 2) when unchecked (asks)
+            int cb_f = game_.spm_frame("CheckWindowButton.ani", cb_anim);
+            if (cb_f < 0) cb_f = !asks() ? 3 : 2;
+            game_.draw_spm(list, "CheckWindowButton.ani", cb_f, x + bx[2], y + by[2], a);
+            if (state_ == 2) {
+                int gl = std::max(0, pf_on_[2] - pf_pulse_[2]);
+                if (gl > 0) {
+                    int hf = game_.spm_frame("CheckWindowButton.ani", 4);
+                    if (hf < 0) hf = 4;
+                    game_.draw_spm(list, "CheckWindowButton.ani", hf, x + bx[2], y + by[2], gl / 256.0);
+                }
+            }
             return;
         }
         double x = p.number(163, 185), y = p.number(164, 245);
@@ -3557,10 +3602,24 @@ private:
             return -1;
         }
         if (p.generation == Generation::Aozora) {
-            double x = 180.0, y = 240.0;
-            if (px >= x + 5 && px < x + 219 && py >= y + 50 && py < y + 95) return 0;
-            if (px >= x + 221 && px < x + 435 && py >= y + 50 && py < y + 95) return 1;
-            if (px >= x + 70 && px < x + 370 && py >= y + 94 && py < y + 118) return 2;
+            double x = p.layout.check_window_x, y = p.layout.check_window_y;
+            static const double bx[3] = {107.0, 322.0, 175.0};
+            static const double by[3] = {57.0, 57.0, 95.0};
+            static const int hit_anim[3] = {0, 1, 4}; // CButton::HitTest uses anim[2] (4) for checkbox
+            for (int k = 0; k < 3; ++k) {
+                int f = game_.spm_frame("CheckWindowButton.ani", hit_anim[k]);
+                if (f < 0) f = hit_anim[k];
+                double x0, y0, x1, y1;
+                if (!game_.spm_rect("CheckWindowButton.ani", f, x0, y0, x1, y1)) continue;
+                double lx = px - (x + bx[k]), ly = py - (y + by[k]);
+                if (lx >= x0 && lx < x1 && ly >= y0 && ly < y1) {
+                    const auto& pcs = game_.spm_pieces("CheckWindowButton.ani", f);
+                    bool opaque = pcs.empty();
+                    for (const auto& pc : pcs)
+                        if (game_.engine().piece_opaque(pc, lx, ly)) { opaque = true; break; }
+                    if (opaque) return k;
+                }
+            }
             return -1;
         }
         double x = p.number(163, 185), y = p.number(164, 245);

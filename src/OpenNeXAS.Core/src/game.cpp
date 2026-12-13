@@ -22,6 +22,7 @@ void aozora_draw_bar(Game& g, DrawList& list, int kind, double c, bool pinned, i
 int aozora_bar_row_at(Game& g, int kind, double c, double px, double py);
 int aozora_bar_speed_at(Game& g, double c, double px);
 void aozora_draw_event_chip(Game& g, DrawList& list, int event_id, double cx, double cy);
+namespace screen_ui { void info_chip(Game& g, DrawList& list, int cx, int cy, int w, int h, int s, double alpha); }
 
 static std::string lower_ascii(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(c < 0x80 ? std::tolower(c) : c); });
@@ -217,9 +218,18 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
         settings_.system_volume = 1.0f;
     }
     // Parfait 0x407810:103-104: ControlBar (DAT_00e9a670) and AutoModeBar (DAT_00e9a678) default pinned ON.
+    // Aozora 0x409a10 / 0x426b50 / 0x401040: load persisted pin flags (0x10838/3c/40).
     if (profile.generation == Generation::Parfait) {
         bar_pinned_ = true;
         mode_bar_pinned_[0] = true;
+    } else if (profile.generation == Generation::Aozora) {
+        auto pin = [&](int key) {
+            auto it = settings_.options.find(key);
+            return it != settings_.options.end() && it->second != 0;
+        };
+        bar_pinned_ = pin(0x10838);
+        save_bar_pinned_ = pin(0x1083c);
+        mode_bar_pinned_[0] = pin(0x10840);
     }
     apply_settings();
     start_support_check(game_dir, save_dir);
@@ -490,16 +500,26 @@ void Game::draw_bgm_toast(DrawList& list) {
 // Aozora 12..18 = 月曜..日曜).
 void Game::draw_day_window(DrawList& list) {
     if (day_window_alpha_ <= 0) return;
+    bool ao = profile().generation == Generation::Aozora;
+    if (ao) {
+        auto it = settings_.options.find(0x10864); // Aozora CDayWindow::Draw 0x40a6f0: DAT_00a86864
+        if (it != settings_.options.end() && it->second == 0) return;
+    }
     const SceneState& sc = engine_.scene();
-    if (sc.date_month <= 0 && sc.date_day <= 0) return;
+    if (!ao && sc.date_month <= 0 && sc.date_day <= 0) return;
     double alpha = day_window_alpha_ / 256.0;
-    double x = profile().number(150, 16), y = profile().number(151, 16);
+    const GameProfile::Layout& l = layout();
+    double x = ao ? static_cast<double>(l.day_window_x) : static_cast<double>(profile().number(150, 16));
+    double y = ao ? static_cast<double>(l.day_window_y) : static_cast<double>(profile().number(151, 16));
 
     if (const SpmFile* dw = engine_.load_spm("DayWindow.ani"); dw && dw->frames.size() >= 19) {
         draw_spm(list, "DayWindow.ani", 0, x, y, alpha);
+        if (ao && (sc.date_month < 0 || sc.date_day < 0)) return;
         bool has_kanji_md = dw->frames.size() >= 21; // Parfait has 月 (12), 日 (13), weekdays 14..20
         int wd_base = has_kanji_md ? 14 : 12;
-        int wd = wd_base + ((std::clamp(sc.date_weekday, 0, 6) + 6) % 7); // 0=Sun..6=Sat -> Mon..Sun
+        // Aozora CDayWindow::Refresh (0x40aaf2): anim = 12 + date_weekday directly (no -1 offset).
+        int wd = ao ? (12 + std::clamp(sc.date_weekday, 0, 6))
+                    : (wd_base + ((std::clamp(sc.date_weekday, 0, 6) + 6) % 7));
 
         std::vector<int> glyphs;
         auto push_num = [&](int v) {
@@ -511,6 +531,8 @@ void Game::draw_day_window(DrawList& list) {
         push_num(sc.date_day);
         if (has_kanji_md) glyphs.push_back(13);   // 日
 
+        double kern = ao ? 2.0 : 1.0;        // Aozora 0x40a8a0: +2 px kerning between digits/slash
+        double wd_gap = ao ? 25.0 : 6.0;     // Aozora 0x40a8a0: +0x19 (+25) extra gap before weekday
         double total_w = 0;
         std::vector<double> gw;
         gw.reserve(glyphs.size());
@@ -518,29 +540,29 @@ void Game::draw_day_window(DrawList& list) {
             double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
             double w = spm_rect("DayWindow.ani", g, x0, y0, x1, y1) ? (x1 - x0) : 14.0;
             gw.push_back(w);
-            total_w += w + 1.0;
+            total_w += w + kern;
         }
         double wx0 = 0, wy0 = 0, wx1 = 0, wy1 = 0;
         double wd_w = spm_rect("DayWindow.ani", wd, wx0, wy0, wx1, wy1) ? (wx1 - wx0) : 40.0;
-        total_w += 6.0 + wd_w;
+        total_w += wd_gap + wd_w;
 
         double plate_w = 217.0, plate_h = 56.0;
-        {
+        if (!ao) {
             double px0 = 0, py0 = 0, px1 = 0, py1 = 0;
             if (spm_rect("DayWindow.ani", 0, px0, py0, px1, py1)) {
                 plate_w = px1 - px0;
                 plate_h = py1 - py0;
             }
         }
-        double cx = x + (plate_w - total_w) * 0.5;
-        double cy = y + plate_h * 0.5;
+        double cx = ao ? (x + l.day_text_cx - total_w * 0.5) : (x + (plate_w - total_w) * 0.5);
+        double cy = ao ? (y + l.day_text_y) : (y + plate_h * 0.5);
         for (size_t i = 0; i < glyphs.size(); ++i) {
             double gx0 = 0, gy0 = 0, gx1 = 0, gy1 = 0;
             spm_rect("DayWindow.ani", glyphs[i], gx0, gy0, gx1, gy1);
             draw_spm(list, "DayWindow.ani", glyphs[i], cx - gx0, cy, alpha);
-            cx += gw[i] + 1.0;
+            cx += gw[i] + kern;
         }
-        cx += 6.0;
+        cx += wd_gap;
         draw_spm(list, "DayWindow.ani", wd, cx - wx0, cy, alpha);
         return;
     }
@@ -750,14 +772,65 @@ void Game::fill(DrawList& list, double x, double y, double w, double h, uint32_t
     item.color = argb;
 }
 
-void Game::show_help(const std::string& text, double x, double y) {
+void Game::toggle_save_bar_pin() {
+    save_bar_pinned_ = !save_bar_pinned_;
+    if (engine_.is_open() && profile().generation == Generation::Aozora) {
+        settings_.options[0x1083c] = save_bar_pinned_ ? 1 : 0; // Aozora 0x426b50: DAT_00a8683c
+        save_settings();
+    }
+}
+
+void Game::hide_help() {
+    help_text_.clear();
+    for (auto& hc : help_chips_)
+        if (!hc.closing) hc.closing = true, hc.c = 21, hc.step = 6;
+}
+
+void Game::show_help(const std::string& text, double x, double y, bool anchored) {
     if (text.empty() || text == "0" || settings_.option(Settings::HelpRow) != 0) {
-        help_text_.clear();
+        hide_help();
+        return;
+    }
+    if (engine_.is_open() && profile().generation == Generation::Aozora) {
+        // Aozora CHelpChip (0x40ff30): font group 9 (14x17), w = bytes*7 + 16, h = 25, clamped to [8, W-8] x [8, H-8].
+        int bytes = 0;
+        for (char32_t ch : utf8_to_utf32(text)) bytes += ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F) ? 1 : 2;
+        int gw = layout().aozora_size_groups[9][0] > 0 ? layout().aozora_size_groups[9][0] : 14;
+        int gh = layout().aozora_size_groups[9][1] > 0 ? layout().aozora_size_groups[9][1] : 17;
+        double w = (gw * bytes) / 2.0 + 16.0;
+        double h = gh + 8.0;
+        double x0 = std::clamp(anchored ? (x - w * 0.5) : (x - 35.0), 8.0, ScreenWidth - 8.0 - w);
+        double y0 = anchored ? std::clamp(y - h * 0.5, 8.0, ScreenHeight - 8.0 - h)
+                             : std::clamp(y + 24.0 + h > ScreenHeight - 8.0 ? y - h - 6.0 : y + 24.0, 8.0, ScreenHeight - 8.0 - h);
+        // Keep the existing active chip alive when the tooltip text has not changed.
+        for (auto& hc : help_chips_) {
+            if (!hc.closing && hc.text == text) {
+                if (anchored) hc.x0 = x0, hc.y0 = y0;
+                return;
+            }
+        }
+        for (auto& hc : help_chips_)
+            if (!hc.closing) hc.closing = true, hc.c = 21, hc.step = 6;
+        HelpChipView v;
+        v.text = text, v.x0 = x0, v.y0 = y0, v.w = w, v.h = h;
+        help_chips_.push_back(std::move(v));
+        help_text_ = text;
+        help_x_ = x;
+        help_y_ = y;
         return;
     }
     help_text_ = text;
     help_x_ = x;
     help_y_ = y;
+}
+
+void Game::step_help_chips() {
+    for (auto& hc : help_chips_) {
+        if (hc.step > 0) hc.c += hc.closing ? -hc.step-- : hc.step--;
+    }
+    help_chips_.erase(std::remove_if(help_chips_.begin(), help_chips_.end(),
+                                     [](const HelpChipView& hc) { return hc.closing && hc.step <= 0; }),
+                      help_chips_.end());
 }
 
 void Game::status(const std::string& text) {
@@ -781,13 +854,16 @@ void Game::info(const std::string& text, bool sticky, bool warn) {
 // methods +0x7c / +0x84); the text (type 0x40) at (6, 600 - h + 4).
 void Game::draw_info(DrawList& list) {
     const GameProfile& p = profile();
+    bool ao = p.generation == Generation::Aozora;
     int64_t frame = now_ * 60 / 1000;
-    const int n = menu_frames(8, 16), total = n * (n + 1) / 2;
+    // Aozora CInfoMessage (0x410190 / 0x4103d0): fixed 6-frame decelerating counter (total = 21), h = 28, text y = 576.
+    const int n = ao ? 6 : menu_frames(8, 16), total = n * (n + 1) / 2;
     auto counter = [&](int64_t k) {
         int t = 0;
         for (int i = 0; i < k && i < n; ++i) t += n - i;
         return static_cast<double>(std::min(t, total)) / total;
     };
+    int ao_deco = settings_.option(144) > 0 ? 1 : settings_.option(147) > 0 ? 0 : 2;
     for (auto it = infos_.begin(); it != infos_.end();) {
         Info& in = *it;
         if (in.closing < 0 && !in.sticky && frame - in.start >= n + 0x80) in.closing = frame;
@@ -802,8 +878,8 @@ void Game::draw_info(DrawList& list) {
         }
         int bytes = 0;
         for (char32_t ch : utf8_to_utf32(in.text)) bytes += ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F) ? 1 : 2;
-        double cw = p.number(464, 14), ch = p.number(465, 21);
-        double w = cw * bytes / 2 + 12, h = ch + 8;
+        double cw = ao ? 14.0 : p.number(464, 14), ch = ao ? 21.0 : p.number(465, 21);
+        double w = cw * bytes / 2 + 12, h = ao ? 28.0 : (ch + 8);
         if (f > 0) {
             double x0 = 32 * f - 32, x1 = w + 32 - 32 * f;
             double y0 = ScreenHeight - h / 2 - h / 2 * f, y1 = ScreenHeight - h / 2 + h / 2 * f;
@@ -815,9 +891,9 @@ void Game::draw_info(DrawList& list) {
             fill(list, x0, y0, 1, y1 - y0, edge);
             fill(list, x1 - 1, y0, 1, y1 - y0, edge);
             if (f >= 1 && in.closing < 0) {
-                // 0x45ea26: while shown (state 2) white is added over the box (blit 0x100) at
-                // c < 32 ? 2c : 2 (64 - c), c = its frame count & 63.
-                int c = static_cast<int>((frame - in.start) & 63);
+                // 0x45ea26 / Aozora 0x4101f0: while shown, white is added over the box (blit 0x100) at
+                // c < 32 ? 2c : 2 (64 - c), c starting at 0 when opening finishes (frame - in.start - n).
+                int c = static_cast<int>(std::max<int64_t>(0, frame - in.start - (ao ? n : 0)) & 63);
                 int v = c < 32 ? 2 * c : 2 * (64 - c);
                 fill(list, x0, y0, x1 - x0, y1 - y0, static_cast<uint32_t>(std::min(255, v)) << 24 | 0xFFFFFFu);
                 list.items.back().aux = 0x100;
@@ -830,8 +906,11 @@ void Game::draw_info(DrawList& list) {
             s.max_row_width = ScreenWidth;
             s.outline = 0;
             s.gradient = false;
+            s.aozora_shadow = ao;
+            s.parfait_deco = ao_deco;
             s.top = s.bottom = 0xFF000000u | in.colour;
-            draw_text(list, in.text, s, 6, ScreenHeight - h + 4 + GlyphTop, tf);
+            double ty = ao ? 576.0 : (ScreenHeight - h + 4);
+            draw_text(list, in.text, s, 6, ty + GlyphTop, tf);
         }
         ++it;
     }
@@ -3246,20 +3325,42 @@ void Game::step(int dt_ms) {
     }
     if (bar_frame_ < 0) bar_frame_ = now_ * 60 / 1000;
     for (int64_t frame = now_ * 60 / 1000; bar_frame_ < frame; ++bar_frame_) {
-        control_slide_ = std::clamp(control_slide_ + (control_bar_ ? 1 : -1), 0, BarFrames());
-        system_slide_ = std::clamp(system_slide_ + (system_bar_ ? 1 : -1), 0, BarFrames());
+        bool ao = profile().generation == Generation::Aozora;
+        bool instant_menu = ao && settings_.effect_speed(95) >= 32; // Aozora DAT_00a86894: MenuEffect OFF/instant
+        if (ao) {
+            // Aozora CControlBar::Update (0x409b50): re-evaluate every frame (does not require window_visible).
+            bool over = pointer_x_ >= control_bar_x() && pointer_y_ >= ScreenHeight - bar_height() && pointer_y_ < ScreenHeight;
+            bool allow_ctrl = in_story() && !window_hidden_ && !auto_ && !skip_ && !system_bar_ && !screen_ && !backlog_open_ && !confirm_;
+            if (!allow_ctrl) control_bar_ = false;
+            else if (bar_pinned_) control_bar_ = true;
+            else if (mouse_used_) control_bar_ = over;
+        }
+        if (instant_menu) {
+            control_slide_ = control_bar_ ? BarFrames() : 0;
+            system_slide_ = system_bar_ ? BarFrames() : 0;
+        } else {
+            control_slide_ = std::clamp(control_slide_ + (control_bar_ ? 1 : -1), 0, BarFrames());
+            system_slide_ = std::clamp(system_slide_ + (system_bar_ ? 1 : -1), 0, BarFrames());
+        }
         // [0x57eecb], the mouse in use: set by any pointer use, cleared by a key or after 0x80
         // frames without one (0x427076).
         if (mouse_used_ && ++mouse_idle_ >= 0x80) mouse_used_ = false;
         step_mode_bar_state();
-        mode_slide_ = std::clamp(mode_slide_ + (mode_bar_shown_ ? 1 : -1), 0, BarFrames());
+        if (instant_menu) mode_slide_ = mode_bar_shown_ ? BarFrames() : 0;
+        else mode_slide_ = std::clamp(mode_slide_ + (mode_bar_shown_ ? 1 : -1), 0, BarFrames());
         if (profile().generation != Generation::Majikoi)
             aozora_bar_step(*this, {bar_hover_ >= 0 ? bar_hover_ + 1 : -1, system_hover_ >= 0 ? 25 + system_hover_ : -1, aozora_mode_hover_});
         // The save bar opens while the pointer is in the screen's right column 42 (30) px and
         // closes otherwise unless pinned; it is closed while a system screen is open (0x482760).
-        bool save_bar = save_bar_allowed() && (save_bar_pinned_ || pointer_x_ >= ScreenWidth - profile().number(42, 30));
-        save_bar_slide_ = std::clamp(save_bar_slide_ + (save_bar ? 1 : -1), 0, SaveBarFrames());
+        // Aozora 0x426d20:487-490: pointer trigger requires mouse_used_ (keeps current state when !mouse_used_).
+        bool save_bar = save_bar_allowed() &&
+                        (save_bar_pinned_ ||
+                         (ao ? (mouse_used_ ? (pointer_x_ >= ScreenWidth - profile().number(42, 30)) : (save_bar_slide_ > 0))
+                             : (pointer_x_ >= ScreenWidth - profile().number(42, 30))));
+        if (instant_menu) save_bar_slide_ = save_bar ? SaveBarFrames() : 0;
+        else save_bar_slide_ = std::clamp(save_bar_slide_ + (save_bar ? 1 : -1), 0, SaveBarFrames());
         for (auto& b : save_bar_buttons_) b.step();
+        step_help_chips();
     }
     if (auto_ || skip_) mode_bar_skip_ = skip_;
     if (wait_icon_.frame < 0) wait_icon_.frame = now_ * 60 / 1000;
@@ -3273,14 +3374,21 @@ void Game::step(int dt_ms) {
     if (bgm_toast_frame_ < 0) bgm_toast_frame_ = now_ * 60 / 1000;
     for (int64_t frame = now_ * 60 / 1000; bgm_toast_frame_ < frame; ++bgm_toast_frame_) {
         step_bgm_toast();
-        bool pf_day_on = true;
+        bool day_on = true;
         if (profile().generation == Generation::Parfait) {
             auto it = settings_.options.find(0x40000 + 0xa6a4); // Parfait Config 0xb4/0xb5: DayWindow ON/OFF
-            if (it != settings_.options.end() && it->second == 0) pf_day_on = false;
+            if (it != settings_.options.end() && it->second == 0) day_on = false;
+        } else if (profile().generation == Generation::Aozora) {
+            auto it = settings_.options.find(0x10864); // Aozora CDayWindow 0x40a6f0: DAT_00a86864
+            if (it != settings_.options.end() && it->second == 0) day_on = false;
         }
-        bool show_day = pf_day_on && engine_.scene().day_window_visible && in_story() && !window_hidden_;
-        if (show_day && day_window_alpha_ == 0 && fast()) day_window_alpha_ = 256; // made while skipping: state 1, no fade (0x45c000)
-        day_window_alpha_ = std::clamp(day_window_alpha_ + (show_day ? 32 : -32), 0, 256);
+        bool show_day = day_on && engine_.scene().day_window_visible && in_story() && !window_hidden_;
+        bool instant_day = profile().generation == Generation::Aozora && settings_.effect_speed(Settings::WindowEffectRow) >= 32; // DAT_00a86890
+        if (instant_day) day_window_alpha_ = show_day ? 256 : 0;
+        else {
+            if (show_day && day_window_alpha_ == 0 && fast()) day_window_alpha_ = 256; // made while skipping: state 1, no fade (0x45c000)
+            day_window_alpha_ = std::clamp(day_window_alpha_ + (show_day ? 32 : -32), 0, 256);
+        }
     }
     if (engine_.scene().info_message_serial != info_message_serial_) {
         info_message_serial_ = engine_.scene().info_message_serial;
@@ -4198,19 +4306,29 @@ void Game::draw_bar(DrawList& list, double x, int background, const std::vector<
 // Shows the control bar while the pointer is over the message window (or when pinned).
 void Game::update_control_bar(double x, double y) {
     // マジこい！ (CControlBar 0x481f40), Aozora (0x409b50) and Parfait (0x4035b5):
-    // pointer in the strip x >= bar x, 600 - bar height <= y < 600.
+    // pointer in the strip x >= bar x, 600 - bar height <= y < 600. Aozora does not require window_visible.
+    bool ao = profile().generation == Generation::Aozora;
     bool over = x >= control_bar_x() && y >= ScreenHeight - bar_height() && y < ScreenHeight;
-    bool show = engine_.scene().window_visible && !window_hidden_ && !auto_ && !skip_ && !system_bar_ &&
-                (over || bar_pinned_) && in_story();
+    bool win_ok = ao || engine_.scene().window_visible;
+    bool show = win_ok && !window_hidden_ && !auto_ && !skip_ && !system_bar_ && (over || bar_pinned_) && in_story();
     const auto& btns = active_control_buttons();
+    int prev = bar_hover_;
     bar_hover_ = show ? bar_button_at(x, y, control_bar_x(), btns) : -1;
+    if (profile().generation != Generation::Majikoi && bar_hover_ >= 0 && bar_hover_ != prev)
+        play_system_se(0); // Aozora 0x412520 / Parfait 0x4124b0: SystemSE 0 on bar hover
     hover_bar_buttons(btns, bar_hover_);
     control_bar_ = show;
     if (!system_bar_) {
         std::string help;
-        if (bar_hover_ >= 0)
-            help = profile().generation == Generation::Aozora ? aozora_button_help(*this, bar_hover_ + 1)
-                                                              : engine_.button(btns[bar_hover_].help_row)["Help"].as_string();
+        if (bar_hover_ >= 0) {
+            help = ao ? aozora_button_help(*this, bar_hover_ + 1)
+                      : engine_.button(btns[bar_hover_].help_row)["Help"].as_string();
+            if (ao) {
+                double cx = control_bar_x() + btns[bar_hover_].x + btns[bar_hover_].width * 0.5;
+                show_help(help, cx, 552.0, true); // Aozora 0x412520: ControlBar chip anchored at y=0x228
+                return;
+            }
+        }
         show_help(help, x, y);
     }
 }
@@ -4219,7 +4337,7 @@ void Game::update_control_bar(double x, double y) {
 
 bool Game::save_bar_allowed() const {
     if (engine_.is_open() && profile().generation == Generation::Aozora) {
-        if (playing_extra_) return false;
+        if (playing_extra_ || !can_save() || window_hidden_ || skip_) return false; // Aozora 0x426d20
         auto it = settings_.options.find(0x10848); // Aozora 0x426d20 (DAT_00a86848): Quick Save bar ON/OFF
         if (it != settings_.options.end() && it->second == 0) return false;
     } else if (engine_.is_open() && profile().generation == Generation::Parfait) {
@@ -4331,6 +4449,10 @@ void Game::run_bar_action(BarAction action) {
     case BarAction::Pin:
         if (legacy) play_system_se(1);
         bar_pinned_ = !bar_pinned_;
+        if (ao) {
+            settings_.options[0x10838] = bar_pinned_ ? 1 : 0; // Aozora 0x409a10: DAT_00a86838
+            save_settings();
+        }
         break;
     case BarAction::HideWindow:
         if (legacy) play_system_se(1);
@@ -4518,6 +4640,7 @@ void Game::step_mode_bar_state() {
     if (pinned) mode_bar_shown_ = true;
     if (!(auto_ || skip_)) mode_bar_shown_ = false;
     if (profile().generation != Generation::Majikoi && (!auto_ || skip_)) mode_bar_shown_ = false; // only in auto (0x10000: Aozora 0x401110, Parfait 0x403207)
+    if (!in_story() || window_hidden_ || screen_ || backlog_open_ || confirm_) mode_bar_shown_ = false; // Aozora 0x401110:41-96
 }
 
 bool Game::handle_mode_bar_click(double px, double py) {
@@ -4529,6 +4652,10 @@ bool Game::handle_mode_bar_click(double px, double py) {
         if (row == 28) {
             play_system_se(1);
             mode_bar_pinned_[0] = !mode_bar_pinned_[0];
+            if (profile().generation == Generation::Aozora) {
+                settings_.options[0x10840] = mode_bar_pinned_[0] ? 1 : 0; // Aozora 0x401040: DAT_00a86840
+                save_settings();
+            }
         } else if (row == 29) {
             play_system_se(1);
             auto_ = skip_ = false;
@@ -4762,7 +4889,8 @@ void Game::pointer(int type, double x, double y, int button) {
             int row = auto_ && mode_slide_ > 0 ? aozora_bar_row_at(*this, 2, static_cast<double>(mode_slide_) / BarFrames(), x, y) : -1;
             if (row >= 0 && row != aozora_mode_hover_) play_system_se(0);
             aozora_mode_hover_ = row;
-            if (row >= 0 && profile().generation == Generation::Aozora) show_help(aozora_button_help(*this, row), x, y);
+            if (row >= 0 && profile().generation == Generation::Aozora)
+                show_help(aozora_button_help(*this, row), x, 552.0, true); // Aozora 0x412520: AutoModeBar y=0x228
         }
         if ((auto_ || skip_) && profile().generation == Generation::Majikoi) {
             ModeBar b = mode_bar();
@@ -4776,12 +4904,22 @@ void Game::pointer(int type, double x, double y, int button) {
             hover_bar_buttons(mb, hover);
         }
         if (system_bar_) {
+            int prev_sys = system_hover_;
             system_hover_ = bar_button_at(x, y, system_bar_x(), system_buttons());
+            if (profile().generation != Generation::Majikoi && system_hover_ >= 0 && system_hover_ != prev_sys)
+                play_system_se(0); // Aozora 0x412520 / Parfait: SystemSE 0 on SystemBar hover
             hover_bar_buttons(system_buttons(), system_hover_);
             std::string help;
-            if (system_hover_ >= 0)
-                help = profile().generation == Generation::Aozora ? aozora_button_help(*this, 25 + system_hover_)
-                                                                  : engine_.button(system_buttons()[system_hover_].help_row)["Help"].as_string();
+            if (system_hover_ >= 0) {
+                bool ao = profile().generation == Generation::Aozora;
+                help = ao ? aozora_button_help(*this, 25 + system_hover_)
+                          : engine_.button(system_buttons()[system_hover_].help_row)["Help"].as_string();
+                if (ao) {
+                    const auto& sb = system_buttons()[system_hover_];
+                    show_help(help, system_bar_x() + sb.x + sb.width * 0.5, 552.0, true);
+                    return;
+                }
+            }
             show_help(help, x, y);
         }
         return;
@@ -6585,7 +6723,8 @@ int Game::resolve_legacy_interface(int anim, int64_t ticks) {
                 snprintf(msk, sizeof(msk), "CheckWindow%d-msk.fil", idx);
                 return virtual_frame_for(bmp, -1, msk);
             } else {
-                int idx = std::clamp(t + 1, 1, 6);
+                // Aozora CCheckWindow (0x4041a0): 0=Save(1), 1=Load(2), 5=PrevChoice(3), 6=NextChoice(4), 7=Title(5), 8=Exit(6).
+                int idx = (t == 0) ? 1 : (t == 1) ? 2 : (t == 5) ? 3 : (t == 6) ? 4 : (t == 7) ? 5 : 6;
                 char png[32];
                 snprintf(png, sizeof(png), "CheckWindow%02d.png", idx);
                 return virtual_frame_for(png, -1);
@@ -6718,8 +6857,33 @@ void Game::draw_backlog(DrawList& list) {
 }
 
 void Game::draw_overlay(DrawList& list) {
-    // 簡易ヘルプ: a dark box below the cursor with the Button.dat help text.
-    if (!help_text_.empty()) {
+    // 簡易ヘルプ: Aozora uses HelpChip.ani 9-slice with 6-frame zoom/fade and cyan text (0x40ff30 / 0x40fb00).
+    if (engine_.is_open() && profile().generation == Generation::Aozora) {
+        int ao_deco = settings_.option(144) > 0 ? 1 : settings_.option(147) > 0 ? 0 : 2;
+        int gw = layout().aozora_size_groups[9][0] > 0 ? layout().aozora_size_groups[9][0] : 14;
+        int gh = layout().aozora_size_groups[9][1] > 0 ? layout().aozora_size_groups[9][1] : 17;
+        for (const auto& hc : help_chips_) {
+            int c = std::clamp(hc.c, 0, 21);
+            bool still = !hc.closing && hc.step == 0;
+            int scale = still ? 0x100 : (0x120 - (c << 5) / 21);
+            double a = still ? 1.0 : ((c << 8) / 21) / 256.0;
+            if (a <= 0) continue;
+            screen_ui::info_chip(*this, list, static_cast<int>(hc.x0 + hc.w * 0.5),
+                                 static_cast<int>(hc.y0 + hc.h * 0.5), static_cast<int>(hc.w),
+                                 static_cast<int>(hc.h), scale, a);
+            TextStyle s;
+            s.font_size = gh;
+            s.char_width = gw;
+            s.max_row_width = ScreenWidth;
+            s.outline = 0;
+            s.gradient = false;
+            s.bold = false;
+            s.aozora_shadow = true;
+            s.parfait_deco = ao_deco;
+            s.top = s.bottom = 0xFF00FFFFu; // cyan (CHelpChip::Init 0x40ff30)
+            draw_text(list, hc.text, s, hc.x0 + 8.0, hc.y0 + 4.0 + GlyphTop, a);
+        }
+    } else if (!help_text_.empty()) {
         TextStyle s;
         s.font_size = 16;
         s.char_width = 15;
@@ -6885,7 +7049,7 @@ const DrawList& Game::draw() {
     draw_message(list_);
     draw_second_pass(list_, true);
     draw_notice_box(list_);
-    if (profile().generation == Generation::Aozora && engine_.scene().aozora_event_chip >= 0)
+    if (profile().generation == Generation::Aozora)
         aozora_draw_event_chip(*this, list_, engine_.scene().aozora_event_chip, engine_.scene().aozora_event_chip_x,
                                engine_.scene().aozora_event_chip_y);
     if (system_slide_ > 0) draw_bar(list_, system_bar_x(), 54, system_buttons(), system_hover_, static_cast<double>(system_slide_) / BarFrames());

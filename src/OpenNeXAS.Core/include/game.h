@@ -210,8 +210,8 @@ public:
     bool bgm_playing() { return audio_.is_playing("bgm"); }
     // The sound object's +0x88: how often the BGM reached its end (0x52684d); -1 when none plays.
     int bgm_loops() { return audio_.loops("bgm"); }
-    void show_help(const std::string& text, double x, double y);
-    void hide_help() { help_text_.clear(); }
+    void show_help(const std::string& text, double x, double y, bool anchored = false);
+    void hide_help();
     void status(const std::string& text);
     // The info line at the bottom left (CInfoMessage, 0x43b3f0 → 0x45e650): replaces the one shown;
     // "" only closes it. sticky stays until replaced (interface colour 17), warn uses colour 18,
@@ -220,7 +220,7 @@ public:
     // The save bar in play: its left edge, and its pin (Aozora's save screens, game_ui_aozora.cpp).
     double save_bar_left() const { return save_bar_x(); }
     bool save_bar_pinned() const { return save_bar_pinned_; }
-    void toggle_save_bar_pin() { save_bar_pinned_ = !save_bar_pinned_; }
+    void toggle_save_bar_pin();
     void apply_settings();
     void save_settings();
     // An audio command (play / stop / stopall / setvolume / master) goes to the mixer, anything
@@ -798,6 +798,15 @@ private:
 
     std::string help_text_;
     double help_x_ = 0, help_y_ = 0;
+    // Aozora CHelpChip (0x40ff30 / 0x40fac0 / 0x40fb00): 6-frame decelerating zoom/fade 9-slice chips.
+    struct HelpChipView {
+        std::string text;
+        double x0 = 0, y0 = 0, w = 0, h = 0;
+        int c = 0, step = 6;
+        bool closing = false;
+    };
+    std::vector<HelpChipView> help_chips_;
+    void step_help_chips();
     std::string status_text_;
     struct Info {
         std::string text;

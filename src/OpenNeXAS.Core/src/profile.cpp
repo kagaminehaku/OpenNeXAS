@@ -120,6 +120,12 @@ static void read_aozora_system_dat(GameProfile& p, const std::vector<uint8_t>& d
     l.name_y = le32_at(d, 0x4e0, 358);
     l.name_text_x = le32_at(d, 0x4e4, 108);
     l.name_text_y = le32_at(d, 0x4e8, 24);
+    l.day_window_x = le32_at(d, 0x4ec, 8);
+    l.day_window_y = le32_at(d, 0x4f0, 8);
+    l.day_text_cx = le32_at(d, 0x4f4, 105);
+    l.day_text_y = le32_at(d, 0x4f8, 24);
+    l.check_window_x = le32_at(d, 0x4fc, 185);
+    l.check_window_y = le32_at(d, 0x500, 245);
     l.backlog_text_x = le32_at(d, 0x52c, 144);
     l.control_bar_x = le32_at(d, 0x530, 195);
     l.system_bar_x = le32_at(d, 0x534, 505);

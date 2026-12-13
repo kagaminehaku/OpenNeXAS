@@ -188,6 +188,8 @@ public:
     const SpmAnimation* spm_animation(const std::string& file, int id);
     // Load an .spm or .ani file by name (cached), or null.
     const SpmFile* load_spm(const std::string& name);
+    // Pixel alpha hit-test on an SPM/ANI piece (Aozora CButton 0x402f10: surface->vt[0x98](sx, sy) != 0).
+    bool piece_opaque(const Piece& p, double lx, double ly);
 
 private:
     struct Archive {
@@ -209,6 +211,11 @@ private:
     std::map<std::string, std::unique_ptr<ScriptProgram>> programs_;
     std::map<std::string, std::unique_ptr<SpmFile>> spms_;
     std::map<std::string, std::pair<int, int>> sizes_;
+    struct AlphaMap {
+        int w = 0, h = 0;
+        std::vector<uint8_t> alpha; // empty = treat all in-bounds pixels as opaque
+    };
+    std::map<std::string, AlphaMap> alpha_maps_;
     std::map<int, std::vector<uint8_t>> rules_;
     std::optional<std::vector<uint8_t>> curtain_tile_;
     std::unique_ptr<DatTable> visual_, stand_, stand_pos_, bgm_, event_table_, event_group_, buttons_;

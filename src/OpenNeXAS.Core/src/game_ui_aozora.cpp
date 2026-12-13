@@ -332,21 +332,29 @@ void ao_button(Game& g, DrawList& list, const AoSystem& s, int row, double px, d
     }
 }
 
-// Inside its hover picture's rectangle, or its first animation's (0x403340 → 0x402f10).
+// Inside its hover picture's rectangle, or its first animation's (0x403340 → 0x402f10), with pixel alpha check.
 bool ao_button_hit(Game& g, const AoSystem& s, int row, double px, double py, double mx, double my) {
     const AoButton& b = s.row(row);
     int anim = b.anim[2] >= 0 ? b.anim[2] : b.anim[0];
     double w = 0, h = 0, x0 = 0, y0 = 0, x1, y1;
     if (b.ani.empty() || anim < 0) return false;
-    if (b.step > 0) {
-        int f = ani_frame(g, b.ani, anim, b.step);
-        if (f < 0 || !g.spm_rect(b.ani, f, x0, y0, x1, y1)) return false;
-        w = x1 - x0, h = y1 - y0;
-    } else if (!ani_size(g, b.ani, anim, w, h, x0, y0)) {
-        return false;
-    }
+    int f = ani_frame(g, b.ani, anim, b.step);
+    if (f < 0 || !g.spm_rect(b.ani, f, x0, y0, x1, y1)) return false;
+    w = x1 - x0, h = y1 - y0;
     double x = px + b.x + x0, y = py + b.y + y0;
-    return mx >= x && mx < x + w && my >= y && my < y + h;
+    if (mx < x || mx >= x + w || my < y || my >= y + h) return false;
+    // Aozora 0x402f10: surface->vt[0x98](src_x, src_y) != 0 rejects transparent pixels.
+    if (!s.parfait) {
+        const auto& pcs = g.spm_pieces(b.ani, f);
+        if (!pcs.empty()) {
+            double lx = mx - (px + b.x), ly = my - (py + b.y);
+            bool any = false;
+            for (const auto& pc : pcs)
+                if (g.engine().piece_opaque(pc, lx, ly)) { any = true; break; }
+            if (!any) return false;
+        }
+    }
+    return true;
 }
 
 // CTitleBar (vtable 0x4809ec; 0x431db0, update 0x431e20, draw 0x431d00, close 0x431d90):
@@ -357,11 +365,13 @@ struct AoTitleBar {
     int frame = 0; // Parfait (0x42a2a0): TitleBar.ani's one animation, frame 0 save / 1 load / 2 config
     void close() { state = 2, step_n = 8, c = 36; }
     bool gone() const { return state == 3; }
-    void step() {
+    void step(bool instant = false) {
         if (state == 0) {
+            if (instant) { state = 1, c = 36, step_n = 0; return; }
             c += step_n--;
             if (step_n == 0) state = 1, c = 36;
         } else if (state == 2) {
+            if (instant) { state = 3, c = 0, step_n = 0; return; }
             c -= step_n--;
             if (step_n == 0) state = 3, c = 0;
         }
@@ -406,15 +416,17 @@ struct AoScrollBar {
     void draw_parfait(Game& g, DrawList& list, const AoSystem& s, int pos) const;
     void close() { state = 2; }
     bool gone() const { return state == 2 && c <= 0; }
-    void step() {
+    void step(bool instant = false) {
         if (state == 0) {
+            if (instant) { wait = 0, c = 6, state = 1; return; }
             if (wait > 0) --wait;
             else if (++c == 6) state = 1;
         } else if (state == 1) {
             pulse += dir;
             if (pulse == 0 || pulse == 0x80) dir = -dir;
         } else if (c > 0) {
-            --c;
+            if (instant) c = 0;
+            else --c;
         }
     }
     void draw(Game& g, DrawList& list, const AoSystem& s, int pos, double bar_x) const {
@@ -499,8 +511,9 @@ struct AoTabBar {
     bool gone(const AoSystem& s) const { return !shown && x <= -s.bw; }
     int alpha(const AoSystem& s) const { return static_cast<int>((x + s.bw) * 256 / s.bw); }
     double y(const AoSystem& s) const { return H - s.bw - 35; }
-    void step(const AoSystem& s) {
-        x = shown ? std::min(0.0, x + 5) : std::max<double>(-s.bw, x - 5);
+    void step(const AoSystem& s, bool instant = false) {
+        if (instant) x = shown ? 0.0 : static_cast<double>(-s.bw);
+        else x = shown ? std::min(0.0, x + 5) : std::max<double>(-s.bw, x - 5);
         for (auto& gl : glow) gl.step();
     }
     void draw(Game& g, DrawList& list, const AoSystem& s) const {
@@ -527,8 +540,9 @@ struct AoSystemBar {
     AoGlow glow[3];
     int alpha(const AoSystem& s) const { return static_cast<int>(((H - y - s.bw) * 256) / s.bw + 256); }
     bool gone() const { return !shown && y >= H; }
-    void step(const AoSystem& s) {
-        y = shown ? std::max<double>(H - s.bw, y - 5) : std::min<double>(H, y + 5);
+    void step(const AoSystem& s, bool instant = false) {
+        if (instant) y = shown ? static_cast<double>(H - s.bw) : static_cast<double>(H);
+        else y = shown ? std::max<double>(H - s.bw, y - 5) : std::min<double>(H, y + 5);
         for (auto& gl : glow) gl.step();
     }
     void draw(Game& g, DrawList& list, const AoSystem& s) const {
@@ -708,8 +722,24 @@ public:
         hover_glows(game_, sys_.glow, 25, 3, sys);
         if (type == 0) {
             int row = hit_button >= 0 ? (hit_button == 0 ? 12 : hit_button == 1 ? 23 : 24) : tab >= 0 ? tab : sys;
-            if (row >= 0) game_.show_help(s.row(row).help, x, y);
-            else game_.hide_help();
+            if (row >= 0) {
+                const AoButton& b = s.row(row);
+                if (!s.parfait) {
+                    if (hit_button >= 0) {
+                        int bytes = cp932_bytes(b.help);
+                        double bx = std::max(8.0, (0xfc - bytes) * 3.0);
+                        game_.show_help(b.help, bx + (bytes * 7 + 16) * 0.5, b.y + 15.0, true);
+                    } else if (tab >= 0) {
+                        game_.show_help(b.help, tabs_.x + b.x + 40.0, 578.0, true);
+                    } else {
+                        game_.show_help(b.help, s.system_bar_x + b.x + 40.0, 552.0, true);
+                    }
+                } else {
+                    game_.show_help(b.help, x, y);
+                }
+            } else {
+                game_.hide_help();
+            }
         }
         for (int i = 0; i < Shown; ++i) {
             bool on = i == hit_item;
@@ -738,8 +768,18 @@ public:
             return;
         }
         if (button == 0) {
-            if (hit_button == 0) { game_.play_system_se(1); return scroll(-2); } // row 12, a left click: 0x412bb0
-            if (hit_button == 1) { game_.play_system_se(1); return scroll(2); }  // row 23: 0x412ec0
+            if (hit_button == 0) {
+                int before = page();
+                scroll(-2);
+                game_.play_system_se((!bar_scroll && page() == before) ? 3 : 1); // 0x412bb0 / 0x4130f0:2157
+                return;
+            }
+            if (hit_button == 1) {
+                int before = page();
+                scroll(2);
+                game_.play_system_se((!bar_scroll && page() == before) ? 3 : 1); // 0x412ec0 / 0x4130f0:2162
+                return;
+            }
             if (hit_button == 2) { game_.play_system_se(1); return game_.toggle_save_bar_pin(); } // row 24: 0x426b50
             if (hit_item >= 0) return click_item(page() + hit_item);
         } else if (button == 1) {
@@ -783,9 +823,22 @@ public:
 
     // The menus' pointer: the bar's buttons only.
     bool bar_pointer(int type, double x, double y, int button) {
-        int hit = button_at(ao_system(game_), x, y);
+        const AoSystem& s = ao_system(game_);
+        int hit = button_at(s, x, y);
         hover_glows(game_, bar_glow_, 0, 3, hit);
+        if (type == 0 && hit >= 0) {
+            int row = hit == 0 ? 12 : hit == 1 ? 23 : 24;
+            const AoButton& b = s.row(row);
+            if (!s.parfait) {
+                int bytes = cp932_bytes(b.help);
+                double bx = std::max(8.0, (0xfc - bytes) * 3.0);
+                game_.show_help(b.help, bx + (bytes * 7 + 16) * 0.5, b.y + 15.0, true);
+            } else {
+                game_.show_help(b.help, x, y);
+            }
+        }
         if (type != 1 || button != 0 || hit < 0) return hit >= 0;
+        game_.play_system_se(1);
         if (hit == 2) game_.toggle_save_bar_pin();
         else scroll(hit == 0 ? -2 : 2);
         return true;
@@ -829,10 +882,12 @@ private:
 
     void step() {
         const AoSystem& s = ao_system(game_);
+        bool instant = !s.parfait && game_.settings().effect_speed(95) >= 32; // Aozora DAT_00a86894
         // The bar (CSaveBar 0x426d20): 5 px a frame, shown while a system screen is open.
         if (!docked_) {
             double to = closing_ ? W : W - s.bw;
-            bar_x_ = bar_x_ < to ? std::min(to, bar_x_ + 5) : std::max(to, bar_x_ - 5);
+            if (instant) bar_x_ = to;
+            else bar_x_ = bar_x_ < to ? std::min(to, bar_x_ + 5) : std::max(to, bar_x_ - 5);
         }
         for (int i = 0; i < Shown; ++i) {
             Item& it = items_[i];
@@ -870,14 +925,14 @@ private:
         for (auto& gl : bar_glow_) gl.step();
         step_new_icons(s);
         if (!docked_) {
-            title_.step();
-            scroll_.step();
+            title_.step(instant);
+            scroll_.step(instant);
             // Once every item is still (0x4111f5), CTabBar shows rows 35-39 and CSystemBar comes up.
             bool still = !closing_;
             for (const auto& it : items_) still = still && it.state == 3;
             if (still && !tabs_.shown) tabs_.show(), sys_.shown = true;
-            tabs_.step(s);
-            sys_.step(s);
+            tabs_.step(s, instant);
+            sys_.step(s, instant);
         }
         for (auto& pn : panels_) {
             if (!pn.closing) {
@@ -1495,9 +1550,31 @@ public:
     bool key(const std::string& name) override {
         if (capture_ < 0) {
             if (state_ != 2) return false;
+            if (key_slider_ >= 0) {
+                // Aozora CSlider keyboard edit mode (CMain+0x128 == 2, 0x42dd30): Left/Right adjust value, A/B/Esc exits.
+                if (name == "Left" || name == "Right") {
+                    int v = std::clamp(value_of(key_slider_) + (name == "Right" ? 1 : -1), 0, range_of(key_slider_));
+                    set_value(key_slider_, v);
+                    game_.play_system_se(0);
+                    return true;
+                }
+                if (name == "Escape" || name == "Return" || name == "Enter" || name == "Space" ||
+                    name == game_.settings().key(Settings::KeyA) || name == game_.settings().key(Settings::KeyB)) {
+                    game_.play_system_se(1);
+                    key_slider_ = -1;
+                    return true;
+                }
+                return true;
+            }
             if (name == "Escape" || name == "Back" || name == "Backspace" || name == game_.settings().key(Settings::KeyB)) {
                 game_.play_system_se(2);
                 close();
+                return true;
+            }
+            if ((name == "Return" || name == "Enter" || name == "Space" || name == game_.settings().key(Settings::KeyA)) &&
+                hovered_row_ >= 0 && is_slider(hovered_row_)) {
+                key_slider_ = hovered_row_;
+                game_.play_system_se(1);
                 return true;
             }
             if (name == "PageUp") { scroll() = std::max(0, scroll() - 400); return true; }
@@ -1545,30 +1622,51 @@ public:
         auto* dock = static_cast<GameScreen*>(bar_.get());
         bool on_bar = dock && bar_pointer(type, x, y, button);
         int row = (tab >= 0 || sys >= 0 || on_bar || state_ != 2) ? -1 : control_at(s, x, y);
+        hovered_row_ = row;
         for (int r : rows_) {
-            bool on = r == row;
+            bool on = r == row || r == key_slider_;
             if (on && !glows_[r].hovered) game_.play_system_se(0);
             glows_[r].hover(on);
         }
         if (type == 0) {
             int help_row = row >= 0 ? row : tab >= 0 ? tab : sys;
-            if (help_row >= 0) game_.show_help(s.row(help_row).help, x, y);
-            else if (!on_bar) game_.hide_help();
+            if (help_row >= 0) {
+                const AoButton& hb = s.row(help_row);
+                if (tab >= 0) game_.show_help(hb.help, tabs_.x + hb.x + 40.0, 578.0, true);
+                else if (sys >= 0) game_.show_help(hb.help, s.system_bar_x + hb.x + 40.0, 552.0, true);
+                else {
+                    double py = 35.0 - scroll() + offsets_[section_of(help_row)] + hb.y;
+                    double hy = py < 0x118 ? py + 28.0 : py - 24.0;
+                    double hx = is_slider(help_row) ? (x_ + hb.x + hb.anim[2] * 0.5) : x;
+                    game_.show_help(hb.help, hx, hy, true);
+                }
+            } else if (!on_bar) {
+                game_.hide_help();
+            }
         }
         if (type != 1 || on_bar) return;
-        if (button == 1) return close();
+        if (button == 1) {
+            if (key_slider_ >= 0) { key_slider_ = -1; game_.play_system_se(2); return; }
+            game_.play_system_se(2);
+            return close();
+        }
         if (button != 0) return;
         if (tab >= 0) { // rows 31-34 (0x413e2f): the scroll at that page's top, kept in range
+            game_.play_system_se(1);
             scroll() = std::min(offsets_[tab - 31], total_ - shown_);
             return;
         }
         if (sys >= 0) {
+            game_.play_system_se(1);
             if (sys == 25) game_.run_bar_action(Game::BarAction::Title);
             else if (sys == 26) game_.run_bar_action(Game::BarAction::Exit);
             else close();
             return;
         }
-        if (row >= 0) click(s, row, x);
+        if (row >= 0) {
+            key_slider_ = -1;
+            click(s, row, x);
+        }
     }
 
     // The wheel and the bar's up / down buttons move the pages 80 px (0x412bb0 / 0x412ec0).
@@ -1602,21 +1700,29 @@ private:
     }
     void step() {
         const AoSystem& s = ao_system(game_);
+        bool instant = !s.parfait && game_.settings().effect_speed(95) >= 32; // Aozora DAT_00a86894
         if (state_ == 1) {
-            x_ += 6;
-            if (x_ >= 0) x_ = 0, state_ = 2;
+            if (instant) x_ = 0, state_ = 2;
+            else {
+                x_ += 6;
+                if (x_ >= 0) x_ = 0, state_ = 2;
+            }
         } else if (state_ == 3) {
-            x_ -= 6;
-            if (x_ <= -0x30) x_ = -0x30, state_ = 0;
+            if (instant) x_ = -0x30, state_ = 0;
+            else {
+                x_ -= 6;
+                if (x_ <= -0x30) x_ = -0x30, state_ = 0;
+            }
         }
         // Once in (0x411656), CTabBar shows rows 31-34 and CSystemBar comes up.
         if (state_ == 2 && !tabs_.shown && !tabs_.buttons) tabs_.show(), sys_.shown = true;
         double to = state_ == 3 || state_ == 0 ? W : W - s.bw; // the save bar shows while a menu is open
-        bar_x_ = bar_x_ < to ? std::min(to, bar_x_ + 5) : std::max(to, bar_x_ - 5);
-        title_.step();
-        scroll_bar_.step();
-        tabs_.step(s);
-        sys_.step(s);
+        if (instant) bar_x_ = to;
+        else bar_x_ = bar_x_ < to ? std::min(to, bar_x_ + 5) : std::max(to, bar_x_ - 5);
+        title_.step(instant);
+        scroll_bar_.step(instant);
+        tabs_.step(s, instant);
+        sys_.step(s, instant);
         for (auto& [r, gl] : glows_) gl.step();
         box_fade_ = std::clamp(box_fade_ + (capture_ >= 0 ? 1 : -1), 0, 6);
     }
@@ -1692,6 +1798,14 @@ private:
         }
         draw_ani(game_, list, b.ani, b.anim[0], 0, kx, ky);
         draw_ani(game_, list, b.ani, b.anim[0], 0, kx, ky, 1, 0x2000, glow_of(s, glows_[row].value()));
+        if (key_slider_ == row) {
+            // Aozora CSlider::Draw (0x42dd30:842-889): flashing left/right arrows (Slider.ani anim 1 & 2) in key edit mode.
+            const AoGlow& gl = glows_[row];
+            double off = 24.0 + gl.pulse / 32.0;
+            double aa = std::clamp((gl.on - gl.pulse / 2) / 256.0, 0.0, 1.0);
+            draw_ani(game_, list, b.ani, 1, 0, kx - off, ky, aa);
+            draw_ani(game_, list, b.ani, 2, 0, kx + off, ky, aa);
+        }
     }
 
     // CConfigString (vtable 0x480764; 0x409780): the font's name (0), the keyboard's A / B / C keys
@@ -1822,7 +1936,7 @@ private:
     double x_ = -0x30;
     std::vector<int> rows_;
     std::map<int, AoGlow> glows_;
-    int drag_ = -1;
+    int drag_ = -1, hovered_row_ = -1, key_slider_ = -1;
     int capture_ = -1, box_fade_ = 0; // the key row being set; its prompt box's fade
     std::string box_text_;
     AoTitleBar title_;
@@ -2860,8 +2974,17 @@ public:
         event_panel_follow(hit);
         if (type == 0) {
             int row = mode_row >= 0 ? mode_row : sound_row;
-            if (row >= 0) game_.show_help(s.row(row).help, x, y);
-            else if (!on_bar) game_.hide_help();
+            if (row >= 0) {
+                const AoButton& hb = s.row(row);
+                if (!parfait_) {
+                    if (mode_row >= 0) game_.show_help(hb.help, mode_bar_x_ + hb.x + 40.0, 40.0, true);
+                    else game_.show_help(hb.help, sound_bar_x_ + hb.x + 20.0, 552.0, true);
+                } else {
+                    game_.show_help(hb.help, x, y);
+                }
+            } else if (!on_bar) {
+                game_.hide_help();
+            }
         }
         if (type != 1 || on_bar) return;
         if (button == 1) { // 0x40d630 state 2: closes, SE 2
@@ -2871,10 +2994,16 @@ public:
         if (button != 0) return;
         if (mode_row >= 0) { // rows 45-48 (0x4142c9): another mode builds its page
             static const int modes[4] = {0, 1, 2, 3};
-            if (modes[mode_row - 45] != mode_) set_mode(modes[mode_row - 45]);
+            if (modes[mode_row - 45] != mode_) {
+                game_.play_system_se(1);
+                set_mode(modes[mode_row - 45]);
+            }
             return;
         }
-        if (sound_row >= 0) return sound(sound_row);
+        if (sound_row >= 0) {
+            if (sound_row != 44) game_.play_system_se(1);
+            return sound(sound_row);
+        }
         if (hit >= 0 && items_[hit].valid) click(items_[hit]);
     }
 
@@ -3224,8 +3353,9 @@ private:
                 if (!it.pictures.empty()) it.shown = (it.shown + 1) % static_cast<int>(it.pictures.size());
             }
         }
-        title_.step();
-        scroll_bar_.step();
+        bool instant = !parfait_ && game_.settings().effect_speed(95) >= 32; // Aozora DAT_00a86894
+        title_.step(instant);
+        scroll_bar_.step(instant);
         for (auto& gl : mode_glow_) gl.step();
         for (auto& gl : sound_glow_) gl.step();
         for (auto& p : panels_) { // 0x40fac0: c by 6 … 1 to 21; closing (0x40acd0) from 21 back the same
@@ -3235,12 +3365,19 @@ private:
                       panels_.end());
         if (parfait_) { // 0x40e3d5: y moves -22 <-> +2 by 4/frame
             mode_bar_y_ = closing_ ? std::max(-22.0, mode_bar_y_ - 4) : std::min(2.0, mode_bar_y_ + 4);
+        } else if (instant) {
+            mode_bar_y_ = closing_ ? static_cast<double>(-s.bw) : 0.0;
         } else {
             mode_bar_y_ = closing_ ? std::max<double>(-s.bw, mode_bar_y_ - 5) : std::min(0.0, mode_bar_y_ + 5);
         }
-        sound_bar_y_ = closing_ ? std::min<double>(H, sound_bar_y_ + 5) : std::max<double>(H - s.bw, sound_bar_y_ - 5);
-        double to = closing_ ? W : W - s.bw;
-        bar_x_ = bar_x_ < to ? std::min(to, bar_x_ + 5) : std::max(to, bar_x_ - 5);
+        if (instant) {
+            sound_bar_y_ = closing_ ? static_cast<double>(H) : static_cast<double>(H - s.bw);
+            bar_x_ = closing_ ? static_cast<double>(W) : static_cast<double>(W - s.bw);
+        } else {
+            sound_bar_y_ = closing_ ? std::min<double>(H, sound_bar_y_ + 5) : std::max<double>(H - s.bw, sound_bar_y_ - 5);
+            double to = closing_ ? W : W - s.bw;
+            bar_x_ = bar_x_ < to ? std::min(to, bar_x_ + 5) : std::max(to, bar_x_ - 5);
+        }
         if (viewer_ >= 0) {
             ++viewer_fade_;
             auto edge = [](double p, double size, int& vel) {
@@ -3469,47 +3606,93 @@ int aozora_bar_speed_at(Game& g, double c, double px) {
     return std::clamp((w / 32 / 2 + static_cast<int>(px - sx)) * 32 / w, 0, 32);
 }
 
-// Aozora 0x061 / 0x062 (CMain_0041c9c0 -> CMain_0041a580 -> CEventInfo 0x40acf0):
-// Draws the same HelpChip.ani event panel used in Extras at (cx, cy).
+// Aozora 0x061 / 0x062 (CMain_0041c9c0 -> CMain_0041a580 -> CEventInfo 0x40acf0, mode = 0):
+// Draws the HelpChip.ani event panel with 6-frame decelerating zoom/fade (0..21) and direct y0 clamping.
 void aozora_draw_event_chip(Game& g, DrawList& list, int event_id, double cx, double cy) {
-    if (event_id < 0) return;
+    struct ScriptEventChip {
+        int event_id = -1;
+        double cx = 0, cy = 0;
+        int c = 0, step = 6;
+        bool closing = false;
+    };
+    static const Game* owner = nullptr;
+    static int64_t last_frame = -1;
+    static std::vector<ScriptEventChip> chips;
+    if (owner != &g) owner = &g, last_frame = -1, chips.clear();
+    int64_t frame = g.now() * 60 / 1000;
+    if (last_frame < 0) last_frame = frame;
+    for (int n = 0; last_frame < frame && n < 120; ++n, ++last_frame) {
+        for (auto& ch : chips)
+            if (ch.step > 0) ch.c += ch.closing ? -ch.step-- : ch.step--;
+        chips.erase(std::remove_if(chips.begin(), chips.end(),
+                                   [](const ScriptEventChip& ch) { return ch.closing && ch.step <= 0; }),
+                    chips.end());
+    }
+    last_frame = frame;
+
+    bool match = false;
+    for (auto& ch : chips) {
+        if (!ch.closing && ch.event_id == event_id && event_id >= 0) {
+            ch.cx = cx, ch.cy = cy;
+            match = true;
+        } else if (!ch.closing) {
+            ch.closing = true, ch.c = 21, ch.step = 6;
+        }
+    }
+    if (event_id >= 0 && !match) {
+        ScriptEventChip ch;
+        ch.event_id = event_id, ch.cx = cx, ch.cy = cy;
+        chips.push_back(ch);
+    }
+    if (chips.empty()) return;
+
     static const char* const kinds[7] = {"通常イベント", "重要イベント", "強制イベント", "条件付き強制イベント",
                                           "キャラルートイベント", "エピローグ", "特別イベント"};
     static const uint32_t colours[7] = {0xffffff, 0xff2020, 0x00ff00, 0x4040ff, 0xff6000, 0xff6000, 0xff6000};
     const AoSystem& s = ao_system(g);
     g_decoration = text_decoration(g);
-    Json info = g.engine().event_info(event_id);
-    std::string title = info["Name"].as_string();
-    int kind_id = info["Kind"].as_int(-1);
-    std::string kind = (kind_id >= 0 && kind_id < 7 ? kinds[kind_id] : "") + info["Type"].as_string();
-    uint32_t kind_rgb = kind_id >= 0 && kind_id < 7 ? colours[kind_id] : 0xffffff;
-    std::string text1 = info["Text"].as_string(), text2 = info["Text2"].as_string();
-    double w = 340, h = 60, h1 = 0, h2 = 0;
-    TextStyle st = ao_style(s, 0x400, 0xffffff, w);
-    auto th = [&](const std::string& t) {
-        double bottom = 0;
-        for (const auto& run : layout_text(utf8_to_utf32(t), {}, st)) bottom = std::max(bottom, run.y + run.h);
-        return bottom;
-    };
-    if (!text1.empty()) h1 = th(text1), h += h1 + 5;
-    if (!text2.empty()) h2 = th(text2), h += h2 + 5;
-    bool below = cy < 0x118;
-    double x0 = std::clamp(cx - 0xaa, 10.0, W - 10 - w);
-    double y0 = std::clamp(below ? cy + 20 : cy - 20 - h, 10.0, H - 10 - h);
-    info_chip(g, list, static_cast<int>(x0 + w / 2), static_cast<int>(y0 + h / 2), static_cast<int>(w), static_cast<int>(h), 0x100, 1.0);
-    auto line = [&](double ly) { g.fill(list, x0 + 8, y0 + ly, w - 16, 1, 0xFFFFFFFFu); };
-    ao_text(list, title, ao_style(s, 0x400, 0xffff00, w), x0, y0 + 7, 1.0);
-    line(0x1e);
-    ao_text(list, kind, ao_style(s, 0x400, kind_rgb, w), x0, y0 + 0x22, 1.0);
-    double y2 = 0x38;
-    if (!text1.empty()) {
-        line(0x3a);
-        ao_text(list, text1, ao_style(s, 0x400, 0x00ffff, w), x0, y0 + 0x3d, 1.0);
-        y2 = h1 + 0x3d;
-    }
-    if (!text2.empty()) {
-        line(y2 + 2);
-        ao_text(list, text2, ao_style(s, 0x400, 0xffffff, w), x0, y0 + y2 + 5, 1.0);
+    for (const auto& ch : chips) {
+        int c = std::clamp(ch.c, 0, 21);
+        bool still = !ch.closing && ch.step == 0;
+        int scale = still ? 0x100 : (0x120 - (c << 5) / 21);
+        double a = still ? 1.0 : ((c << 8) / 21) / 256.0;
+        if (a <= 0) continue;
+        Json info = g.engine().event_info(ch.event_id);
+        std::string title = info["Name"].as_string();
+        int kind_id = info["Kind"].as_int(-1);
+        std::string kind = (kind_id >= 0 && kind_id < 7 ? kinds[kind_id] : "") + info["Type"].as_string();
+        uint32_t kind_rgb = kind_id >= 0 && kind_id < 7 ? colours[kind_id] : 0xffffff;
+        std::string text1 = info["Text"].as_string(), text2 = info["Text2"].as_string();
+        double w = 340, h = 60, h1 = 0, h2 = 0;
+        TextStyle st = ao_style(s, 0x400, 0xffffff, w);
+        auto th = [&](const std::string& t) {
+            double bottom = 0;
+            for (const auto& run : layout_text(utf8_to_utf32(t), {}, st)) bottom = std::max(bottom, run.y + run.h);
+            return bottom;
+        };
+        if (!text1.empty()) h1 = th(text1), h += h1 + 5;
+        if (!text2.empty()) h2 = th(text2), h += h2 + 5;
+        // Aozora CEventInfo::Init (0x40acf0, mode = 0): direct y0 = clamp(cy, 10, H - 10 - h) without +-20 flip.
+        double x0 = std::clamp(ch.cx - 0xaa, 10.0, W - 10 - w);
+        double y0 = std::clamp(ch.cy, 10.0, H - 10 - h);
+        info_chip(g, list, static_cast<int>(x0 + w / 2), static_cast<int>(y0 + h / 2), static_cast<int>(w),
+                  static_cast<int>(h), scale, a);
+        auto line = [&](double ly) {
+            g.fill(list, x0 + 8, y0 + ly, w - 16, 1, (static_cast<uint32_t>(a * 255) << 24) | 0xffffffu);
+        };
+        ao_text(list, title, ao_style(s, 0x400, 0xffff00, w), x0, y0 + 7, a);
+        line(0x1e);
+        ao_text(list, kind, ao_style(s, 0x400, kind_rgb, w), x0, y0 + 0x22, a);
+        double y2 = 0x38;
+        if (!text1.empty()) {
+            line(0x3a);
+            ao_text(list, text1, ao_style(s, 0x400, 0x00ffff, w), x0, y0 + 0x3d, a);
+            y2 = h1 + 0x3d;
+        }
+        if (!text2.empty()) {
+            line(y2 + 2);
+            ao_text(list, text2, ao_style(s, 0x400, 0xffffff, w), x0, y0 + y2 + 5, a);
+        }
     }
 }
 
