@@ -82,8 +82,9 @@ Engine::Engine() {
         return {event_table_->get_str(row, 4), event_table_->get_int(row, 5)};
     };
     vm_->bgm_loop_start = [this](int row) -> int {
-        if (!bgm_ || row < 0 || row >= bgm_->count() || bgm_->columns() < 3 || bgm_->is_string(2)) return 0;
-        return bgm_->get_int(row, 2);
+        int r = bgm_table_row(row);
+        if (r < 0 || !bgm_ || bgm_->columns() < 3 || bgm_->is_string(2)) return 0;
+        return bgm_->get_int(r, 2);
     };
     vm_->event_group_entry = [this](int group, int index) -> int {
         if (!event_group_ || group < 0 || group >= event_group_->count() || index < 0 || index >= 16) return -1;
@@ -1546,9 +1547,11 @@ AssetRef Engine::audio_file(const AudioRequest& request) const {
     };
     switch (request.kind) {
     case AudioKind::Bgm:
-    case AudioKind::Bgm2:
-        if (!bgm_ || request.channel < 0 || request.channel >= bgm_->count()) return {};
-        return find_audio(bgm_->get_str(request.channel, 0), {"Bgm"});
+    case AudioKind::Bgm2: {
+        int r = bgm_table_row(request.channel);
+        if (r < 0) return {};
+        return find_audio(bgm_->get_str(r, 0), {"Bgm"});
+    }
     case AudioKind::Se:
         return request.has_name ? find_audio(request.name, {"Se"}) : AssetRef{};
     case AudioKind::Voice:
@@ -1581,8 +1584,9 @@ void Engine::play_bgm(int row) {
 }
 
 std::string Engine::bgm_title(int row) const {
-    if (!bgm_ || row < 0 || row >= bgm_->count() || !bgm_->is_string(1)) return "";
-    return bgm_->get_str(row, 1);
+    int r = bgm_table_row(row);
+    if (r < 0 || !bgm_ || !bgm_->is_string(1)) return "";
+    return bgm_->get_str(r, 1);
 }
 
 float Engine::set_volumes(float bgm, float se, float voice) {
@@ -1592,13 +1596,22 @@ float Engine::set_volumes(float bgm, float se, float voice) {
     return bgm_request_volume_ * bgm_volume_ * bgm_track_factor_;
 }
 
-// 0x41ce60: the BGM's amplitude is (script volume × 256 / 100 × the BGM setting >> 5) × its fade
-// >> 8, × the track's Bgm.dat column 3 (row + 0x3c), / 100. Every マジこい！ track has 30 there.
+int Engine::bgm_table_row(int row) const {
+    if (!bgm_ || row < 0) return -1;
+    int r = row;
+    if (profile_.generation == Generation::Parfait && bgm_bank_offset_ > 0 && row < 39 &&
+        row + bgm_bank_offset_ < bgm_->count())
+        r = row + bgm_bank_offset_;
+    return r < bgm_->count() ? r : -1;
+}
+
+// Majikoi 0x41ce60, Aozora 0x402540, Parfait 0x4055e0: all three multiply BGM amplitude by
+// Bgm.dat column 3 / 100.
 float Engine::bgm_track_factor(int row) const {
-    if (profile_.generation != Generation::Majikoi || !bgm_ || row < 0 || row >= bgm_->count() ||
-        bgm_->columns() < 4 || bgm_->is_string(3))
+    int r = bgm_table_row(row);
+    if (r < 0 || !bgm_ || bgm_->columns() < 4 || bgm_->is_string(3))
         return 1;
-    return std::max(0, bgm_->get_int(row, 3)) / 100.0f;
+    return std::max(0, bgm_->get_int(r, 3)) / 100.0f;
 }
 
 // Turns the scene's queued audio requests into mixer commands. While skipping, voices and
@@ -1620,11 +1633,15 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
         out.push_back(j);
     };
     auto play = [&](const std::string& channel, const AssetRef& ref, double volume, bool loop, int fade, int bgm_row = -1,
-                    int pitch = 100, int voice_switch = -1, bool if_idle = false) {
+                    int pitch = 100, int voice_switch = -1, bool if_idle = false, int loop_start = 0, int start_sample = 0,
+                    double start_volume = -1.0) {
         Json j = asset_json(ref);
         if (if_idle) j["IfIdle"] = true;
         if (pitch != 100) j["Pitch"] = pitch;
         if (voice_switch >= 0) j["VoiceSwitch"] = voice_switch;
+        if (loop_start > 0) j["LoopStart"] = loop_start;
+        if (start_sample > 0) j["StartSample"] = start_sample;
+        if (start_volume >= 0.0) j["StartVolume"] = start_volume;
         j["Op"] = "play";
         j["Channel"] = channel;
         j["Volume"] = volume;
@@ -1632,6 +1649,18 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
         j["FadeMs"] = fade;
         if (bgm_row >= 0) j["BgmRow"] = bgm_row;
         out.push_back(j);
+    };
+    auto bgm_loop_info = [&](int row, bool& loops, int& loop_start) {
+        int r = bgm_table_row(row);
+        int lp = (r >= 0 && bgm_ && bgm_->columns() >= 3 && !bgm_->is_string(2)) ? bgm_->get_int(r, 2) : 0;
+        if (profile_.generation == Generation::Majikoi) {
+            loops = true;
+            loop_start = std::max(0, lp);
+        } else {
+            // Aozora Bgm.dat +0x60 (0x4026b2) & Parfait BGMInfo.dat +0x80 (0x405387): <0 = one-shot, >=0 = loop sample.
+            loops = (lp >= 0);
+            loop_start = std::max(0, lp);
+        }
     };
     if (stop_all_audio_) {
         Json j = Json::object();
@@ -1652,7 +1681,10 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
                 again.has_name = true;
                 AssetRef ref = audio_file(again);
                 if (ref.valid()) {
-                    play("bgm", ref, bgm_request_volume_ * bgm_volume_ * bgm_track_factor_, true, 0, bgm_row_);
+                    bool loops = true;
+                    int loop_start = 0;
+                    bgm_loop_info(bgm_row_, loops, loop_start);
+                    play("bgm", ref, bgm_request_volume_ * bgm_volume_ * bgm_track_factor_, loops, 0, bgm_row_, 100, -1, false, loop_start, 0);
                     bgm_playing = true;
                 }
             } else if (!request.has_name) {
@@ -1660,13 +1692,24 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
                 bgm_row_ = -1;
                 bgm_playing = false;
             } else if (request.channel != bgm_row_ || !bgm_playing) {
-                bgm_row_ = request.channel;
+                int row = request.channel;
+                bool loops = true;
+                int loop_start = 0;
+                bgm_loop_info(row, loops, loop_start);
                 bgm_request_volume_ = static_cast<float>(volume);
-                bgm_track_factor_ = bgm_track_factor(bgm_row_);
+                bgm_track_factor_ = bgm_track_factor(row);
                 AssetRef ref = audio_file(request);
                 if (ref.valid()) {
-                    play("bgm", ref, volume * bgm_volume_ * bgm_track_factor_, true, request.fade_ms, bgm_row_);
+                    int start_smp = (request.skip_intro && loop_start > 0) ? loop_start : 0;
+                    double start_vol = (request.fade_ms > 0 && request.start_volume > 0)
+                        ? (std::clamp(request.start_volume, 0, 100) / 100.0) * bgm_volume_ * bgm_track_factor_ : -1.0;
+                    play("bgm", ref, volume * bgm_volume_ * bgm_track_factor_, loops, request.fade_ms, row, 100, -1, false,
+                         loop_start, start_smp, start_vol);
+                    // Aozora 0x41eaf0 / Parfait 0x41b980:1434: one-shot tracks do not stay in bgm_row_ (neither saved nor blocking replay).
+                    bgm_row_ = loops ? row : -1;
                     bgm_playing = true;
+                } else {
+                    bgm_row_ = loops ? row : -1;
                 }
             }
             break;
@@ -1687,7 +1730,10 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
                                                        : "se-auto" + std::to_string(auto_se_channel_++ % 8);
             AssetRef ref = audio_file(request);
             if (ref.valid()) {
-                play(channel, ref, volume * se_volume_, request.loop, request.fade_ms, -1, request.pitch, -1, request.if_idle);
+                double start_vol = (request.fade_ms > 0 && request.start_volume > 0)
+                    ? (std::clamp(request.start_volume, 0, 100) / 100.0) * se_volume_ : -1.0;
+                play(channel, ref, volume * se_volume_, request.loop, request.fade_ms, -1, request.pitch, -1,
+                     request.if_idle, 0, 0, start_vol);
                 se_channels_.insert(channel);
             }
             break;
@@ -1726,15 +1772,31 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
                 again.channel = bgm2_row_;
                 again.has_name = true;
                 AssetRef ref = audio_file(again);
-                if (ref.valid()) play("bgm2", ref, bgm2_request_volume_ * bgm_volume_, true, 0, -1);
+                if (ref.valid()) {
+                    bool loops = true;
+                    int loop_start = 0;
+                    bgm_loop_info(bgm2_row_, loops, loop_start);
+                    play("bgm2", ref, bgm2_request_volume_ * bgm_volume_ * bgm2_track_factor_, loops, 0, -1, 100, -1, false, loop_start, 0);
+                }
             } else if (!request.has_name) {
                 stop("bgm2", request.fade_ms);
                 bgm2_row_ = -1;
             } else if (request.channel != bgm2_row_) {
-                bgm2_row_ = request.channel;
+                int row = request.channel;
+                bool loops = true;
+                int loop_start = 0;
+                bgm_loop_info(row, loops, loop_start);
                 bgm2_request_volume_ = static_cast<float>(volume);
+                bgm2_track_factor_ = bgm_track_factor(row);
                 AssetRef ref = audio_file(request);
-                if (ref.valid()) play("bgm2", ref, volume * bgm_volume_, true, request.fade_ms, -1);
+                if (ref.valid()) {
+                    int start_smp = (request.skip_intro && loop_start > 0) ? loop_start : 0;
+                    double start_vol = (request.fade_ms > 0 && request.start_volume > 0)
+                        ? (std::clamp(request.start_volume, 0, 100) / 100.0) * bgm_volume_ * bgm2_track_factor_ : -1.0;
+                    play("bgm2", ref, volume * bgm_volume_ * bgm2_track_factor_, loops, request.fade_ms, -1, 100, -1, false,
+                         loop_start, start_smp, start_vol);
+                }
+                bgm2_row_ = loops ? row : -1;
             }
             break;
         case AudioKind::Bgm2Volume: {
@@ -1742,7 +1804,7 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
             Json j = Json::object();
             j["Op"] = "setvolume";
             j["Channel"] = "bgm2";
-            j["Volume"] = volume * bgm_volume_;
+            j["Volume"] = volume * bgm_volume_ * bgm2_track_factor_;
             j["FadeMs"] = request.fade_ms;
             out.push_back(j);
             break;

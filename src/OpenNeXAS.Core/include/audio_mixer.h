@@ -25,9 +25,11 @@ public:
 
     // Starts a track on a channel, replacing what was playing there. False when the data cannot
     // be decoded (the channel is then left as it was).
-    bool play(const std::string& channel, std::vector<uint8_t> data, float volume, bool loop, int fade_in_ms, float pitch = 1);
+    bool play(const std::string& channel, std::vector<uint8_t> data, float volume, bool loop, int fade_in_ms, float pitch = 1,
+              int64_t loop_start_sample = 0, int64_t start_sample = 0, float start_volume = -1.0f);
     // Changes the volume of what plays on a channel over fade_ms (nothing when nothing plays).
     void set_volume(const std::string& channel, float volume, int fade_ms);
+    void seek_ms(const std::string& channel, int ms);
     void set_paused(const std::string& channel, bool paused);
     void stop(const std::string& channel, int fade_out_ms);
     void stop_all();

@@ -154,6 +154,8 @@ public:
 
     // Volumes (0..1). Returns the playing BGM's new volume.
     float set_volumes(float bgm, float se, float voice);
+    // Parfait BGM bank offset (Parfait.exe 0x405253: DAT_00e9a6b8 == 0 -> +39 Classic bank, 1 -> +0 default).
+    void set_bgm_bank_offset(int offset) { bgm_bank_offset_ = offset; }
 
     // --- Saves (JSON files in save_dir) ---
     Json capture(bool at_choice);
@@ -210,8 +212,11 @@ private:
 
     int bgm_row_ = -1;
     int bgm2_row_ = -1;
+    int bgm_bank_offset_ = 0; // Parfait Arrange/Classic bank offset (0 or 39)
     float bgm_request_volume_ = 1;
-    float bgm_track_factor_ = 1; // マジこい！: Bgm.dat column 3 / 100 of the playing track (0x41ce60)
+    float bgm_track_factor_ = 1; // Bgm.dat column 3 / 100 (Majikoi 0x41ce60, Aozora 0x402540, Parfait 0x4055e0)
+    float bgm2_track_factor_ = 1;
+    int bgm_table_row(int row) const;
     float bgm_track_factor(int row) const;
     bool speaker_ranges_built_ = false;
     std::vector<std::tuple<int, int, int>> speaker_ranges_; // (Char.dat row, first, last Stand.dat row)

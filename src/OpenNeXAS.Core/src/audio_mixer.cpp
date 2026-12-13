@@ -22,6 +22,7 @@ public:
     // Up to `count` floats; 0 at the end.
     virtual int read(float* out, int count) = 0;
     virtual void rewind() = 0;
+    virtual void seek_sample(int64_t sample) = 0;
 };
 
 class VorbisSource : public Source {
@@ -41,6 +42,10 @@ public:
         return stb_vorbis_get_samples_float_interleaved(vorbis_, info_.channels, out, count) * info_.channels;
     }
     void rewind() override { stb_vorbis_seek_start(vorbis_); }
+    void seek_sample(int64_t sample) override {
+        if (sample <= 0 || !stb_vorbis_seek(vorbis_, static_cast<unsigned int>(sample)))
+            stb_vorbis_seek_start(vorbis_);
+    }
 
 private:
     std::vector<uint8_t> data_;
@@ -131,6 +136,16 @@ public:
     void rewind() override {
         pos_ = start_;
         decoded_pos_ = 0;
+    }
+    void seek_sample(int64_t sample) override {
+        int64_t s = std::max<int64_t>(0, sample);
+        if (!decoded_.empty()) {
+            decoded_pos_ = std::min(decoded_.size(), static_cast<size_t>(s) * static_cast<size_t>(channels_));
+            return;
+        }
+        size_t bytes_per_frame = static_cast<size_t>(channels_) * static_cast<size_t>(bits_ / 8);
+        size_t off = static_cast<size_t>(s) * bytes_per_frame;
+        pos_ = (off < end_ - start_) ? (start_ + off) : start_;
     }
 
 private:
@@ -253,7 +268,8 @@ private:
 // glide to a new value and a gain for fading in and out.
 class AudioMixer::Track {
 public:
-    static std::unique_ptr<Track> open(std::vector<uint8_t> data, float volume, bool loop, int fade_in_ms, float pitch) {
+    static std::unique_ptr<Track> open(std::vector<uint8_t> data, float volume, bool loop, int fade_in_ms, float pitch,
+                                       int64_t loop_start_sample = 0, int64_t start_sample = 0, float start_volume = -1.0f) {
         std::unique_ptr<Source> source;
         bool wave = data.size() > 12 && memcmp(data.data(), "RIFF", 4) == 0;
         if (wave) {
@@ -265,9 +281,20 @@ public:
             if (!s->ok()) return nullptr;
             source = std::move(s);
         }
-        auto t = std::unique_ptr<Track>(new Track(std::move(source), volume, loop, fade_in_ms));
+        auto t = std::unique_ptr<Track>(new Track(std::move(source), volume, loop, fade_in_ms, loop_start_sample, start_sample, start_volume));
         if (pitch > 0) t->step_ *= pitch; // played faster / slower (SetFrequency(rate × pitch))
         return t;
+    }
+
+    void seek_ms(int ms) {
+        int64_t sample = std::max<int64_t>(0, static_cast<int64_t>(ms) * source_->sample_rate() / 1000);
+        source_->seek_sample(sample);
+        chunk_length_ = chunk_pos_ = 0;
+        frac_ = 0;
+        played_ = static_cast<double>(sample);
+        ended_ = false;
+        read_frame(cur_l_, cur_r_);
+        read_frame(next_l_, next_r_);
     }
 
     void set_volume(float volume, int fade_ms) {
@@ -318,18 +345,30 @@ public:
     }
 
 private:
-    Track(std::unique_ptr<Source> source, float volume, bool loop, int fade_in_ms)
-        : source_(std::move(source)), loop_(loop) {
+    Track(std::unique_ptr<Source> source, float volume, bool loop, int fade_in_ms,
+          int64_t loop_start_sample, int64_t start_sample, float start_volume)
+        : source_(std::move(source)), loop_(loop), loop_start_(std::max<int64_t>(0, loop_start_sample)) {
         channels_ = std::max(1, source_->channels());
         step_ = static_cast<double>(source_->sample_rate()) / SampleRate;
         volume_ = volume_target_ = volume;
         chunk_.resize(4096 * static_cast<size_t>(channels_));
         gain_target_ = 1;
         if (fade_in_ms > 0) {
-            gain_ = 0;
-            gain_step_ = 1.0f / (fade_in_ms * SampleRate / 1000.0f);
+            if (start_volume >= 0.0f) {
+                gain_ = 1;
+                volume_ = start_volume;
+                volume_target_ = volume;
+                volume_step_ = std::fabs(volume - start_volume) / std::max(1.0f, fade_in_ms * SampleRate / 1000.0f);
+            } else {
+                gain_ = 0;
+                gain_step_ = 1.0f / (fade_in_ms * SampleRate / 1000.0f);
+            }
         } else {
             gain_ = 1;
+        }
+        if (start_sample > 0) {
+            source_->seek_sample(start_sample);
+            played_ = static_cast<double>(start_sample);
         }
         read_frame(cur_l_, cur_r_);
         read_frame(next_l_, next_r_);
@@ -341,7 +380,8 @@ private:
             chunk_pos_ = 0;
             if (chunk_length_ <= 0 && loop_) {
                 ++loops_;
-                source_->rewind();
+                if (loop_start_ > 0) source_->seek_sample(loop_start_);
+                else source_->rewind();
                 chunk_length_ = source_->read(chunk_.data(), static_cast<int>(chunk_.size()));
             }
             if (chunk_length_ <= 0) {
@@ -360,6 +400,7 @@ private:
     int channels_ = 1;
     double step_ = 1;
     bool loop_ = false;
+    int64_t loop_start_ = 0;
     float volume_ = 1, volume_target_ = 1, volume_step_ = 0;
     std::vector<float> chunk_;
     int chunk_length_ = 0, chunk_pos_ = 0;
@@ -376,8 +417,8 @@ AudioMixer::AudioMixer() = default;
 AudioMixer::~AudioMixer() = default;
 
 bool AudioMixer::play(const std::string& channel, std::vector<uint8_t> data, float volume, bool loop, int fade_in_ms,
-                      float pitch) {
-    auto track = Track::open(std::move(data), volume, loop, fade_in_ms, pitch); // decoded outside the lock
+                      float pitch, int64_t loop_start_sample, int64_t start_sample, float start_volume) {
+    auto track = Track::open(std::move(data), volume, loop, fade_in_ms, pitch, loop_start_sample, start_sample, start_volume); // decoded outside the lock
     if (!track) return false;
     std::unique_ptr<Track> old;
     {
@@ -393,6 +434,12 @@ void AudioMixer::set_volume(const std::string& channel, float volume, int fade_m
     std::lock_guard<std::mutex> g(lock_);
     auto it = tracks_.find(channel);
     if (it != tracks_.end()) it->second->set_volume(volume, fade_ms);
+}
+
+void AudioMixer::seek_ms(const std::string& channel, int ms) {
+    std::lock_guard<std::mutex> g(lock_);
+    auto it = tracks_.find(channel);
+    if (it != tracks_.end()) it->second->seek_ms(ms);
 }
 
 void AudioMixer::set_paused(const std::string& channel, bool paused) {

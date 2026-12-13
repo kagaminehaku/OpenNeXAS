@@ -245,6 +245,13 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
 void Game::apply_settings() {
     set_menu_speed(settings_.effect_speed(95));
     bool pf = engine_.is_open() && profile().generation == Generation::Parfait;
+    if (pf) {
+        auto it = settings_.options.find(0x40000 + 0xa6b8);
+        bool bank0 = (it == settings_.options.end() || it->second != 0);
+        engine_.set_bgm_bank_offset(bank0 ? 0 : 39);
+    } else {
+        engine_.set_bgm_bank_offset(0);
+    }
     Json master = Json::object();
     master["Op"] = "master";
     // Parfait (0x4055e0 / 0x423910 / 0x42af30): no master volume factor; SE is halved (sar 1).
@@ -6201,8 +6208,12 @@ void Game::request(Json event) {
         if (int sw = e["VoiceSwitch"].is_null() ? -1 : e["VoiceSwitch"].as_int(); sw >= 0 && settings_.option(244 + sw) == 0) return;
         if (e["IfIdle"].as_bool() && audio_.is_playing(channel)) return; // Aozora 0x0bc (0x41e790)
         auto data = engine_.read_file(e["Archive"].as_string(), e["File"].as_string());
+        int64_t loop_start = e["LoopStart"].is_null() ? 0 : static_cast<int64_t>(e["LoopStart"].as_int());
+        int64_t start_sample = e["StartSample"].is_null() ? 0 : static_cast<int64_t>(e["StartSample"].as_int());
+        float start_vol = e["StartVolume"].is_null() ? -1.0f : static_cast<float>(e["StartVolume"].as_double(-1.0));
         if (!data || !audio_.play(channel, std::move(*data), static_cast<float>(e["Volume"].as_double(1)),
-                                  e["Loop"].as_bool(), fade, static_cast<float>(e["Pitch"].as_int(100)) / 100.0f))
+                                  e["Loop"].as_bool(), fade, static_cast<float>(e["Pitch"].as_int(100)) / 100.0f,
+                                  loop_start, start_sample, start_vol))
             fprintf(stderr, "[Audio] cannot play %s/%s on %s\n", e["Archive"].as_string().c_str(),
                     e["File"].as_string().c_str(), channel.c_str());
     } else if (op == "stop") {
