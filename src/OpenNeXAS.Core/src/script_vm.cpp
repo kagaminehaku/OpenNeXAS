@@ -69,9 +69,24 @@ void ScriptVm::reset_state() {
     expr_stack_.clear();
     args_.clear();
     busy_.clear();
+    bgm_started_ = 0;
+    bgm_wait_position_ = 0;
+    current_bgm_row_ = current_bgm2_row_ = -1;
     ended_ = true;
     parfait_choice_ = ParfaitChoice::None;
     parfait_pending_menu_ = -1;
+}
+
+bool ScriptVm::jump_to_function(int function) {
+    if (!program_) return false;
+    auto it = program_->functions.find(function);
+    if (it == program_->functions.end()) return false;
+    calls_.clear();
+    expr_stack_.clear();
+    args_.clear();
+    pc_ = it->second + 1;
+    ended_ = false;
+    return true;
 }
 
 void ScriptVm::resume(int result) {
@@ -185,8 +200,9 @@ void ScriptVm::call_function(const ScriptProgram* program, int function, const s
     calls_.push_back({program_, pc_});
     enter(program);
     if (generation == Generation::Aozora) {
-        for (size_t i = 0; i < 8 && first_arg + i < args.size(); ++i)
-            sys_vars_[call_arg_sys_vars[i]] = args[first_arg + i].value;
+        // Aozora.exe CMain_00420660 / 0041e5b0: writes all 8 call_arg_sys_vars slots (omitted args = 0).
+        for (size_t i = 0; i < 8; ++i)
+            sys_vars_[call_arg_sys_vars[i]] = (first_arg + i < args.size()) ? args[first_arg + i].value : 0;
     } else {
         auto params = program->function_params.find(function);
         auto defs = program->function_defaults.find(function);
@@ -361,8 +377,8 @@ void ScriptVm::jump_local(const ScriptProgram& prog, int pc, uint32_t label) {
         target = -1;
         uint32_t block_start = label & 0xffff0000u;
         int n = static_cast<int>(prog.ops.size());
-        if (generation == Generation::Parfait) {
-            // Parfait CDecode_JumpToBlock_0040b5b0: forward-only from pc + 1, matching label or (label | 0xffff).
+        if (generation == Generation::Parfait || generation == Generation::Aozora) {
+            // Parfait 0x40b5b0 & Aozora 0x439450: forward-only from pc + 1, matching label or (label | 0xffff).
             for (int i = pc + 1; i < n; ++i)
                 if (prog.ops[i] == op::Label && (prog.operands[i] == label || prog.operands[i] == (label | 0xffffu))) {
                     target = i;

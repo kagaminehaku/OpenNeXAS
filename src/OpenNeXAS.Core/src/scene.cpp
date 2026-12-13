@@ -400,13 +400,14 @@ void SceneState::reset() {
     stand_spawn_serial = 0;
     shake_flags = shake_amp = shake_period = 0;
     all_text_read = false;
-    stop_auto = stop_skip = false;
+    stop_auto = stop_skip = stop_next_choice = false;
     images.clear();
     window_visible = false;
     window_plain = false;
     clear_message();
     choices.clear();
     buttons.clear();
+    button_meta.clear();
     pending_audio.clear();
     transition_ms = 0;
     transition_rule = transition_kind = transition_dir = transition_easing = 0;

@@ -19,11 +19,12 @@ namespace nexas {
 // Button: click one of SceneState::buttons (resume with its layer id, or -1).
 // SystemMenu: the engine's own screen (ms = builtin id: 3 load, 4 config, 5-8 extras, 10 quit).
 // Movie: SceneState::movie_file plays (0x00e); resume when it ends or is skipped.
-enum class WaitKind { Click, Time, Choice, Ended, Button, SystemMenu, Movie };
+enum class WaitKind { Click, Time, Choice, Ended, Button, SystemMenu, Movie, BgmPos };
 
 struct VmWait {
     WaitKind kind = WaitKind::Ended;
     int ms = 0;
+    int skip_mode = 0; // Wait(time, mode): 0 = click+skip, 1 = skip only, 2 = unskippable
 };
 
 // Shared by all saves: global flags (0x160/0x161), lines already read, CG unlocks.
@@ -71,6 +72,7 @@ public:
     void reset_state(); // forget variables and system variables for a fresh start
     void resume() {}
     void resume(int result);
+    bool jump_to_function(int function); // jump to function in current script keeping scene (Aozora 0x41ade0)
     VmWait run();
     void run_callback(int function, const std::vector<int>& values);
 
@@ -87,8 +89,9 @@ public:
     // Called before every builtin with its id and argument values (tools: nexas_run's step log).
     std::function<void(uint32_t, const std::vector<int>&)> on_builtin;
 
-    // Set while an event plays from the 回想 / event lists (0x034 returns it).
+    // Set while an event plays from the 回想 / event lists (Majikoi 0x034; Aozora 0x02b replay vs 0x02c event).
     bool replay = false;
+    bool event_mode = false;
     // Non-destructive "Unlock All" overlay (never persisted to global.json).
     bool unlock_all = false;
     std::map<int, int> unlock_flags;
@@ -149,6 +152,8 @@ public:
     // Parfait CSelectMap (0x41eec0): evaluate EventInfo[ev] conditions and fetch display info (char0, char1, title).
     std::function<SceneState::ParfaitMapSlot(int, const std::function<bool(int)>&, const std::function<int(int)>&)> parfait_eval_map_slot;
     std::function<bool(int, int&, int&, std::string&)> parfait_event_display;
+    // Bgm.dat / BGMInfo.dat loop_start sample for track row (< 0 = one-shot, >= 0 = looping).
+    std::function<int(int)> bgm_loop_start;
     std::function<int(int)> stand_char_id;
     // マジこい！ 0x423030: the Char.dat row (speaker) a Stand.dat row belongs to, -1 if none.
     std::function<int(int)> stand_row_speaker;
@@ -221,6 +226,7 @@ private:
     // waits for (exe BGM object +0xd8, relative waits add to it).
     int64_t bgm_started_ = 0;
     int bgm_wait_position_ = 0;
+    int current_bgm_row_ = -1, current_bgm2_row_ = -1; // active looping BGM rows for same-track no-op check
     int play_se(int channel, const std::string& name, bool loop); // keeps when the channel ends
     std::map<std::pair<const ScriptProgram*, int>, int> jump_cache_;
 

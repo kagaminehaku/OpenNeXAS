@@ -898,7 +898,8 @@ void Game::continue_vm(std::optional<int> result) {
     else engine_.resume();
     waiting_.reset();
 
-    engine_.vm().replay = playing_extra_; // 0x034: the event is not part of a play-through
+    engine_.vm().replay = playing_extra_ && (profile().generation != Generation::Aozora || extra_mode_ == 2);
+    engine_.vm().event_mode = playing_extra_ && extra_mode_ == 3;
     engine_.vm().screen_effect_speed = settings_.effect_speed(Settings::ScreenEffectRow);
     engine_.vm().stand_effect_speed = settings_.effect_speed(Settings::StandEffectRow);
     engine_.vm().window_effect_speed = settings_.effect_speed(Settings::WindowEffectRow);
@@ -914,6 +915,7 @@ void Game::continue_vm(std::optional<int> result) {
     std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (playing_extra_ && (wait.kind == WaitKind::Ended || lower == "system.bin" || lower == "charselect.bin")) {
         playing_extra_ = false;
+        extra_mode_ = 0;
         return_to_title();
         return;
     }
@@ -924,9 +926,24 @@ void Game::continue_vm(std::optional<int> result) {
         autosave();
     }
     waiting_ = wait.kind;
+    wait_skip_mode_ = wait.skip_mode;
     switch (wait.kind) {
     case WaitKind::Time:
-        schedule(fast() ? 1 : wait.ms);
+        if (wait.ms <= 0) {
+            // Aozora Wait(0, mode) (0x41b1d0 / 0x41ffb0): waits for click / auto (mode 0) or skip (mode != 2).
+            if (fast() && wait.skip_mode != 2) schedule(1);
+            else if (auto_ && wait.skip_mode == 0) schedule(auto_wait_ms());
+            else timer_at_ = -1;
+        } else {
+            schedule((fast() && wait.skip_mode != 2) ? 1 : wait.ms);
+        }
+        break;
+    case WaitKind::BgmPos:
+        bgm_wait_target_ = wait.ms;
+        if (fast() || !audio_.is_playing("bgm") || (bgm_wait_target_ > 0 && audio_.position_ms("bgm") >= bgm_wait_target_))
+            schedule(1);
+        else
+            timer_at_ = -1;
         break;
     case WaitKind::Click:
         if (!typing_) on_typing_done();
@@ -982,6 +999,7 @@ void Game::start_extra(int mode, int entry) {
         return;
     }
     playing_extra_ = true;
+    extra_mode_ = mode;
     if (mode == 2 && p.generation != Generation::Majikoi) {
         start_script(p.generation == Generation::Parfait ? "Replay.bin" : "ReplayMode.bin", entry);
         return;
@@ -1006,6 +1024,7 @@ void Game::open_system_menu(int id) {
         screen_ = make_parfait_day_effect_screen(*this);
         if (screen_) screen_->on_close = resume;
         return;
+    case builtin::OpenSaveMenu: screen_ = make_save_screen(*this, true); break;
     case builtin::OpenLoadMenu: screen_ = make_save_screen(*this, false); break;
     case builtin::OpenConfig: screen_ = make_config_screen(*this); break;
     case builtin::OpenCgMode:
@@ -2859,7 +2878,7 @@ void Game::advance() {
     }
     // A click closes Aozora's notice box (CMessageBox +0x14, 0x424330) as it goes on.
     if (waiting_ == WaitKind::Click && engine_.is_open()) engine_.scene().info_box.clear();
-    if (waiting_ == WaitKind::Click || waiting_ == WaitKind::Time) continue_vm();
+    if (waiting_ == WaitKind::Click || (waiting_ == WaitKind::Time && wait_skip_mode_ == 0)) continue_vm();
 }
 
 // 0x43a090 (+0x104 / +0x108): every frame the left button is down (0x57ef03 & 5) over the screen
@@ -3061,10 +3080,16 @@ void Game::step(int dt_ms) {
         if (n >= static_cast<int>(char_times_.size())) finish_typing();
     }
 typing_done_check:
+    if (waiting_ == WaitKind::BgmPos && !screen_) {
+        if (fast() || !audio_.is_playing("bgm") || (bgm_wait_target_ > 0 && audio_.position_ms("bgm") >= bgm_wait_target_)) {
+            timer_at_ = -1;
+            continue_vm();
+        }
+    }
     if (timer_at_ >= 0 && now_ >= timer_at_ && !screen_) {
         timer_at_ = -1;
         if (waiting_ == WaitKind::Click && waits_for_voice() && !fast() && audio_.is_playing("voice")) schedule(250);
-        else if (waiting_ == WaitKind::Time || waiting_ == WaitKind::Click) {
+        else if (waiting_ == WaitKind::Time || waiting_ == WaitKind::Click || waiting_ == WaitKind::BgmPos) {
             if (waiting_ == WaitKind::Click) audio_.stop("voice", 0);
             continue_vm();
         }
@@ -4279,6 +4304,19 @@ void Game::pointer(int type, double x, double y, int button) {
     }
     if (type != 1) return;
 
+    // Aozora 0x024 SetSkipJump (CMain_00411e00:1160 / CChar_004046c0): locks all normal input;
+    // Left-click triggers jump to skip_jump_func when >= 0 and read/extra.
+    if (profile().generation == Generation::Aozora && engine_.scene().skip_jump) {
+        if (button == 0 && engine_.scene().skip_jump_func >= 0 &&
+            (engine_.scene().message_was_read || playing_extra_)) {
+            int target = engine_.scene().skip_jump_func;
+            engine_.scene().skip_jump = false;
+            engine_.scene().skip_jump_func = -1;
+            if (engine_.vm().jump_to_function(target)) continue_vm();
+        }
+        return;
+    }
+
     // In-game (not on the title or character select): right-click runs its KEY page function,
     // and any click brings a hidden message window back.
     if (window_hidden_) {
@@ -4312,6 +4350,13 @@ void Game::pointer(int type, double x, double y, int button) {
     if (waiting_ == WaitKind::Button) {
         int id = engine_.hit_button(x, y);
         if (id >= 0) {
+            // Aozora 0x042 (CSelectButtonManager 0x42ca10): hoverable but non-clickable button (+0x1cc == 0)
+            // plays SystemSE 3 (error) and stays in WaitButton.
+            if (auto bm = engine_.scene().button_meta.find(id);
+                bm != engine_.scene().button_meta.end() && !bm->second.clickable) {
+                play_system_se(3);
+                return;
+            }
             if (profile().generation == Generation::Majikoi) play_system_se(1); // SystemSE_Select (0x462394)
             button_callback(2, id); // 0x462355
             hovered_button_ = -1;
@@ -4328,6 +4373,7 @@ void Game::pointer(int type, double x, double y, int button) {
 void Game::wheel(double dy) {
     mouse_used_ = true, mouse_idle_ = 0;
     if (!engine_.is_open() || confirm_ || panic_mode_) return;
+    if (profile().generation == Generation::Aozora && engine_.scene().skip_jump && !screen_) return;
     if (screen_) {
         screen_->wheel(dy);
         return;
@@ -4441,6 +4487,22 @@ void Game::key(const std::string& name, bool down) {
     }
     if (screen_) {
         screen_->key(name);
+        return;
+    }
+    // Aozora 0x024 SetSkipJump (CMain_00411e00:1160): locks normal gameplay keys; Button A jumps if eligible.
+    if (profile().generation == Generation::Aozora && engine_.scene().skip_jump) {
+        if (name == settings_.key(Settings::KeyPanic) || name == settings_.key(Settings::KeyScreenshot) ||
+            name == settings_.key(Settings::KeyScreenMode)) {
+            handle_bound_key(name);
+            return;
+        }
+        if ((name == settings_.key(Settings::KeyA) || name == "Return" || name == "Enter" || name == "Space") &&
+            engine_.scene().skip_jump_func >= 0 && (engine_.scene().message_was_read || playing_extra_)) {
+            int target = engine_.scene().skip_jump_func;
+            engine_.scene().skip_jump = false;
+            engine_.scene().skip_jump_func = -1;
+            if (engine_.vm().jump_to_function(target)) continue_vm();
+        }
         return;
     }
     if (backlog_open_) {
@@ -6128,6 +6190,10 @@ const DrawList& Game::draw() {
 void Game::request(Json event) {
     const Json& e = event; // read without adding keys
     const std::string op = e["Op"].as_string();
+    if (op == "sysse") {
+        play_system_se(e["Id"].as_int());
+        return;
+    }
     const std::string channel = e["Channel"].as_string();
     int fade = e["FadeMs"].as_int();
     if (op == "play") {

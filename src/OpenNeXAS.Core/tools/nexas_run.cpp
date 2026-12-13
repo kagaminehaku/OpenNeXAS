@@ -271,6 +271,10 @@ int main(int argc, char** argv) {
             if (!sweep) printf("[%d] wait %dms\n", n, w.ms);
             vm.resume();
             break;
+        case WaitKind::BgmPos:
+            if (!sweep) printf("[%d] wait bgm %dms\n", n, w.ms);
+            vm.resume();
+            break;
         case WaitKind::Choice: {
             std::string list;
             for (const auto& c : scene.choices) list += (list.empty() ? "" : " | ") + std::to_string(c.value) + "=" + c.text;

@@ -81,6 +81,10 @@ Engine::Engine() {
         if (!event_table_ || row < 0 || row >= event_table_->count()) return {};
         return {event_table_->get_str(row, 4), event_table_->get_int(row, 5)};
     };
+    vm_->bgm_loop_start = [this](int row) -> int {
+        if (!bgm_ || row < 0 || row >= bgm_->count() || bgm_->columns() < 3 || bgm_->is_string(2)) return 0;
+        return bgm_->get_int(row, 2);
+    };
     vm_->event_group_entry = [this](int group, int index) -> int {
         if (!event_group_ || group < 0 || group >= event_group_->count() || index < 0 || index >= 16) return -1;
         int count = event_group_->get_int(group, 0);
@@ -1695,6 +1699,14 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
             // config row sets it (row 157 has no control), so only master scales it.
             if (ref.valid()) play("sysvoice", ref, 1.0f, false, 0);
             else fprintf(stderr, "[audio] %s not found\n", request.name.c_str());
+            break;
+        }
+        case AudioKind::SystemSe: { // Aozora 0x01d (CMain_0041b220 -> CChar_00405000)
+            if (skipping) break;
+            Json j = Json::object();
+            j["Op"] = "sysse";
+            j["Id"] = request.channel;
+            out.push_back(j);
             break;
         }
         case AudioKind::BgmVolume: {

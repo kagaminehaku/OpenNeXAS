@@ -331,7 +331,7 @@ struct HistoryEntry {
 
 // SystemVoice: System.pac SystemVoice*.ogg (0x01e), name without extension. BgmVolume / Bgm2Volume /
 // SeVolume: fade playing channel volume over fade_ms. Bgm2: second BGM/ambient layer (Aozora/Parfait).
-enum class AudioKind { Bgm, Bgm2, Se, Voice, SystemVoice, BgmVolume, Bgm2Volume, SeVolume, BgmPause, BgmResume };
+enum class AudioKind { Bgm, Bgm2, Se, Voice, SystemVoice, SystemSe, BgmVolume, Bgm2Volume, SeVolume, BgmPause, BgmResume };
 
 // has_name false means stop. BGM uses channel for the Bgm.dat row. Volume is 0..100.
 struct AudioRequest {
@@ -349,6 +349,8 @@ struct AudioRequest {
     // Bgm / Bgm2: play the current track again from the start (Parfait 0x070 / 0x071: CWave +0x14
     // 0x430000 stops it and plays from position 0); nothing when no track is set.
     bool restart = false;
+    bool skip_intro = false; // Bgm/Bgm2: start from loop_start sample instead of 0
+    int start_volume = 0;    // Fade-in start volume 0..100
 };
 
 struct StandShake {
@@ -522,6 +524,12 @@ public:
 
     std::vector<Choice> choices;
     std::set<int> buttons;      // image layers registered as clickable (0x06c) for 0x0ab
+    // Aozora 0x042 (CMain_0041bf50): +0x1cc clickable flag, +0x1d4 save-choice-point flag.
+    struct ButtonMeta {
+        bool clickable = true;
+        bool save_point = false;
+    };
+    std::map<int, ButtonMeta> button_meta;
     // 0x0ab (function, first button, cancel, time, keys; 0x44afe0): the function of the current
     // file run at once on (0 hover on / 1 hover off / 2 click / 3 cancel / 4 time out / 5, 6
     // wheel, layer) ([0x632274], -1 none); a right click cancels with -1 when the 3rd argument is
@@ -578,7 +586,8 @@ public:
     // stops (0x42a090 / 0x42abf0 return at once).
     bool sprites_paused = false;
     bool all_text_read = false;  // 0x02b / 0x02a: every line counts as read (skip goes through)
-    bool stop_auto = false, stop_skip = false; // 0x023 / 0x025, for the UI to act on and reset
+    bool stop_auto = false, stop_skip = false; // 0x023 / 0x025 (Aozora 0x021 stops both), for the UI to act on and reset
+    bool stop_next_choice = false;             // Aozora 0x022 (CMain_0041b2a0): force-stop next-choice jump
     std::string movie_file;      // 0x00e: Movie folder file, while WaitKind::Movie
     int movie_volume = 100;
     bool curtain_closed = false; // 0x6311b8: closed (0x0bb, 0x0d7 …) until a transition opens it or a background is set; saved

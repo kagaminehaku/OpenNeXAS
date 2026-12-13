@@ -37,17 +37,18 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         scene_.pending_audio = std::move(audio);
         sys_vars_.clear();
         busy_.clear();
+        current_bgm_row_ = current_bgm2_row_ = -1;
         break;
     }
-    case 0x001:
-    case 0x002: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenLoadMenu)}; return true;
+    case 0x001: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenSaveMenu)}; return true; // CMain_0041aeb0: Save
+    case 0x002: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenLoadMenu)}; return true; // CMain_0041aee0: Load
     case 0x003: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenConfig)}; return true;
-    case 0x004: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenEventMode)}; return true;
+    case 0x004: scene_.menu_arg = n > 0 ? I(0) : -1; wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenEventMode)}; return true;
     case 0x005: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenCgMode)}; return true;
     case 0x006: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenMusicMode)}; return true;
     case 0x007: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenReplayMode)}; return true;
-    case 0x008: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenEventMode)}; return true;
-    case 0x009: wait = {WaitKind::SystemMenu, static_cast<int>(builtin::Quit)}; return true;
+    case 0x008: scene_.menu_arg = -1; wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenEventMode)}; return true;
+    case 0x009: scene_.menu_arg = n > 0 ? I(0) : 1; wait = {WaitKind::SystemMenu, static_cast<int>(builtin::Quit)}; return true;
     case 0x00b: { // Random(range)
         random_seed = random_seed * 214013u + 2531011u;
         int raw = static_cast<int>((random_seed >> 16) & 0x7fff);
@@ -59,9 +60,13 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         scene_.movie_volume = n > 1 ? I(1) : 100;
         wait = {WaitKind::Movie, 0};
         return true;
-    case 0x00d: // Wait(time, canSkip)
-        if (I(0) > 0) { wait = {WaitKind::Time, time_ms(I(0))}; return true; }
-        break;
+    case 0x00d: { // Wait(time, mode) — Aozora.exe CMain_0041b1d0 / CMain_0041ffb0: mode 0=click+skip, 1=skip only, 2=unskippable
+        int raw = I(0), mode = n > 1 ? I(1) : 0;
+        int frames = raw > 0 ? std::max(1, (raw * 3) / 5) : 0;
+        int ms = frames > 0 ? frames * 1000 / 60 : 0;
+        wait = {WaitKind::Time, ms, mode};
+        return true;
+    }
     case 0x00f: scene_.cursor_hidden = false; break; // ShowCursor (Aozora.exe CMouseCursor 0x4252b0)
     case 0x010: scene_.cursor_hidden = true; break;  // HideCursor (Aozora.exe CMouseCursor 0x4252c0)
     case 0x011: scene_.menus_enabled = true; break;
@@ -91,7 +96,9 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     }
     case 0x01b: scene_.day_window_visible = true; break;  // ShowDayWindow (CMain_0041b190 -> CDayWindow)
     case 0x01c: scene_.day_window_visible = false; break; // HideDayWindow (CMain_0041b1b0)
-    case 0x01d: break; // FlushObjectList (CMain_0041b220)
+    case 0x01d: // PlaySystemSE(id) — Aozora.exe CMain_0041b220 -> CChar_00405000(id)
+        scene_.pending_audio.push_back({AudioKind::SystemSe, I(0), true, "", 100, false, 0});
+        break;
     case 0x01e: { // PlaySystemVoice(id)
         char buf[32];
         snprintf(buf, sizeof(buf), "SystemVoice%02d00", I(0));
@@ -104,10 +111,10 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         ++scene_.info_message_serial;
         break;
     case 0x020: scene_.save_caption = S(0); break;
-    case 0x021: scene_.stop_auto = true; break;
-    case 0x022: scene_.stop_skip = true; break;
-    case 0x023: scene_.skip_jump = false; break;
-    case 0x024: scene_.skip_jump = true; break;
+    case 0x021: scene_.stop_auto = true; scene_.stop_skip = true; break; // CMain_0041b280: stops both Auto and Skip (0x30000)
+    case 0x022: scene_.stop_next_choice = true; break;                   // CMain_0041b2a0: force-stop next-choice jump
+    case 0x023: scene_.skip_jump = false; scene_.skip_jump_func = -1; break;
+    case 0x024: scene_.skip_jump = true; scene_.skip_jump_func = n > 0 ? I(0) : -1; break;
     case 0x025: scene_.no_fast_forward = false; break; // Aozora.exe DAT_00a8513c = 0
     case 0x026: scene_.no_fast_forward = true; break;  // Aozora.exe DAT_00a8513c = 1
     case 0x027: scene_.autosave = true; break;
@@ -130,8 +137,8 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     case 0x02a: // DebugMessage(fmt, ...) (Aozora.exe CMain_0041b400)
         log("aozora debug: " + S(0));
         break;
-    case 0x02b:
-    case 0x02c: r_[0] = replay ? 1 : 0; break;
+    case 0x02b: r_[0] = replay ? 1 : 0; break;     // CMain_0041b470: IsReplayMode
+    case 0x02c: r_[0] = event_mode ? 1 : 0; break; // CMain_0041b490: IsEventMode
     case 0x02d: scene_.backlog_face_hidden = false; break; // Aozora.exe DAT_00a8641c = 0 (0x41c9e0)
     case 0x02e: scene_.backlog_face_hidden = true; break;  // Aozora.exe DAT_00a8641c = 1 (0x41c9e0)
 
@@ -185,9 +192,11 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         if (I(0) < 0) {
             scene_.images.clear();
             scene_.buttons.clear();
+            scene_.button_meta.clear();
         } else {
             scene_.images.erase(I(0));
             scene_.buttons.erase(I(0));
+            scene_.button_meta.erase(I(0));
         }
         break;
     case 0x034: { // MoveLayer(id, ms, x, y, wait) — CMain_0041b820 / CScriptObject_00429730
@@ -329,10 +338,15 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end())
             it->second.tile_x = I(1) != 0, it->second.tile_y = I(2) != 0;
         break;
-    case 0x042: { // RegisterButton(id, enabled, hover, click, mode)
+    case 0x042: { // RegisterButton(id, hoverable, clickable, arg3, save_point) — Aozora.exe CMain_0041bf50
         int id0 = I(0);
-        if (I(1) != 0) scene_.buttons.insert(id0);
-        else scene_.buttons.erase(id0);
+        if (I(1) != 0) {
+            scene_.buttons.insert(id0);
+            scene_.button_meta[id0] = {n > 2 ? (I(2) != 0) : true, n > 4 ? (I(4) != 0) : false};
+        } else {
+            scene_.buttons.erase(id0);
+            scene_.button_meta.erase(id0);
+        }
         break;
     }
     case 0x043:
@@ -435,9 +449,20 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         break;
 
     // --- Choices & WaitButton (0x05e..0x062) ---
-    case 0x05e: // AddChoice(value, text)
-        scene_.choices.push_back({I(0), S(1)});
+    case 0x05e: { // AddChoice(slot, text) — Aozora.exe CMain_0041c9a0: writes fixed slot 0..15 (empty erases)
+        int slot = I(0);
+        const std::string& txt = S(1);
+        auto it = std::find_if(scene_.choices.begin(), scene_.choices.end(),
+                               [&](const Choice& c) { return c.value == slot; });
+        if (txt.empty()) {
+            if (it != scene_.choices.end()) scene_.choices.erase(it);
+        } else if (it != scene_.choices.end()) {
+            it->text = txt;
+        } else {
+            scene_.choices.push_back({slot, txt});
+        }
         break;
+    }
     case 0x05f: // RunChoice()
         wait = {WaitKind::Choice, 0};
         return true;
@@ -930,34 +955,51 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
 
     // --- BGM (0x0c1..0x0cd) ---
     case 0x0c1:
-    case 0x0c2: { // PlayBgm(row, vol, ?) / Bgm2
+    case 0x0c2: { // PlayBgm(row, vol, skip_intro) / Bgm2 — Aozora.exe CMain_0041eaf0 / 0041eb80
         int row = I(0);
         global_.lists[0x164][row] = 1;
+        bool loop = !bgm_loop_start || bgm_loop_start(row) >= 0;
+        AudioRequest req{id == 0x0c1 ? AudioKind::Bgm : AudioKind::Bgm2, row, true, "", n > 1 ? I(1) : 100, loop, 0};
+        req.skip_intro = n > 2 && I(2) != 0;
         if (id == 0x0c1) {
-            scene_.pending_audio.push_back({AudioKind::Bgm, row, true, "", n > 1 ? I(1) : 100, true, 0});
+            if (row == current_bgm_row_) break; // CMain_0041eaf0:6025 same track is a no-op
+            current_bgm_row_ = loop ? row : -1;
+            scene_.pending_audio.push_back(req);
             bgm_started_ = now();
             bgm_wait_position_ = 0;
         } else {
-            scene_.pending_audio.push_back({AudioKind::Bgm2, row, true, "", n > 1 ? I(1) : 100, true, 0});
+            if (row == current_bgm2_row_) break;
+            current_bgm2_row_ = loop ? row : -1;
+            scene_.pending_audio.push_back(req);
         }
         break;
     }
     case 0x0c3:
-    case 0x0c4: { // PlayBgmFade(row, fade, vol, ?, ?) / Bgm2
+    case 0x0c4: { // PlayBgmFade(row, fade, vol, start_vol, skip_intro) / Bgm2 — Aozora.exe CMain_0041ec00 / 0041eca0
         int row = I(0), fade = I(1) > 0 ? time_ms(I(1)) : 0;
         global_.lists[0x164][row] = 1;
+        bool loop = !bgm_loop_start || bgm_loop_start(row) >= 0;
+        AudioRequest req{id == 0x0c3 ? AudioKind::Bgm : AudioKind::Bgm2, row, true, "", n > 2 ? I(2) : 100, loop, fade};
+        req.start_volume = n > 3 ? I(3) : 0;
+        req.skip_intro = n > 4 && I(4) != 0;
         if (id == 0x0c3) {
-            scene_.pending_audio.push_back({AudioKind::Bgm, row, true, "", n > 2 ? I(2) : 100, true, fade});
+            if (row == current_bgm_row_) break;
+            current_bgm_row_ = loop ? row : -1;
+            scene_.pending_audio.push_back(req);
             bgm_started_ = now();
             bgm_wait_position_ = 0;
         } else {
-            scene_.pending_audio.push_back({AudioKind::Bgm2, row, true, "", n > 2 ? I(2) : 100, true, fade});
+            if (row == current_bgm2_row_) break;
+            current_bgm2_row_ = loop ? row : -1;
+            scene_.pending_audio.push_back(req);
         }
         break;
     }
     case 0x0c5:
     case 0x0c6: { // StopBgm(fade, wait) / Bgm2
         int fade = I(0) > 0 ? time_ms(I(0)) : 0;
+        if (id == 0x0c5) current_bgm_row_ = -1;
+        else current_bgm2_row_ = -1;
         scene_.pending_audio.push_back({id == 0x0c5 ? AudioKind::Bgm : AudioKind::Bgm2, 0, false, "", 0, false, fade});
         return start_effect(Busy::Bgm, id == 0x0c5 ? 0 : 1, 0, fade, I(1) != 0, wait);
     }
@@ -967,9 +1009,11 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         break;
     }
     case 0x0c9: // StopBgmNow
+        current_bgm_row_ = -1;
         scene_.pending_audio.push_back({AudioKind::Bgm, 0, false, "", 0, false, 0});
         break;
     case 0x0ca: // StopBgm2Now (Aozora.exe CMain_0041ee50)
+        current_bgm2_row_ = -1;
         scene_.pending_audio.push_back({AudioKind::Bgm2, 0, false, "", 0, false, 0});
         break;
     case 0x0cb: { // RestartBgm1 — Aozora.exe CChar_00404f30 -> CWaveStream_VFunc05_00434880
@@ -986,22 +1030,19 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         scene_.pending_audio.push_back(r);
         break;
     }
-    // WaitBgm(position, absolute): CMain_0041ee80, state 0x1000 (0x41ffb0). ≤ 0 waits until the
-    // BGM is gone (its fade-out ended, +0x54 = -1); else arg 1 = 0 adds the position to the one
-    // waited for last (0x0c3 resets it to 0), non-zero sets it; done once the BGM has played that
-    // long (ms) or none plays. Scripts: (-1, 0) ×228, (0, 0) ×20, (ms, 1) for the rest.
+    // WaitBgm(position, absolute): CMain_0041ee80, state 0x1000 (0x41ffb0:7176, 0x4200d3).
+    // Uses live mixer position (WaitKind::BgmPos): <= 0 waits for BGM to stop (fade-out or one-shot end).
     case 0x0cd: {
         int pos = I(0);
         if (pos <= 0) {
             bgm_wait_position_ = -1;
-            if (wait_effects(Busy::Bgm, 0, 0, false, wait)) return true;
-            break;
+            wait = {WaitKind::BgmPos, 0};
+            return true;
         }
         if (I(1) == 0) bgm_wait_position_ = std::max(0, bgm_wait_position_) + pos;
         else bgm_wait_position_ = pos;
-        int64_t left = bgm_started_ + bgm_wait_position_ - now();
-        if (left > 0) { wait = {WaitKind::Time, static_cast<int>(left)}; return true; }
-        break;
+        wait = {WaitKind::BgmPos, bgm_wait_position_};
+        return true;
     }
 
     default:

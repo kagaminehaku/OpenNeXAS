@@ -526,11 +526,14 @@ private:
     AudioMixer audio_;
 
     std::optional<WaitKind> waiting_;
+    int wait_skip_mode_ = 0; // Wait(time, mode): 0=click+skip, 1=skip only, 2=unskippable
+    int bgm_wait_target_ = -1; // WaitKind::BgmPos target ms (0 = wait for BGM to end)
     int64_t timer_at_ = -1;
     bool auto_ = false, skip_ = false, skip_all_ = false;
     bool window_hidden_ = false, bar_pinned_ = false, system_bar_ = false, control_bar_ = false;
     int bar_hover_ = -1, system_hover_ = -1;
     bool playing_extra_ = false;
+    int extra_mode_ = 0; // 2 = ReplayMode, 3 = EventMode (Aozora 0x02b vs 0x02c)
     std::pair<int, int> extra_pick_{-1, -1};
     std::function<void(bool, const std::string&)> edit_done_;
     std::vector<std::string> fonts_;
