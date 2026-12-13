@@ -3416,11 +3416,12 @@ public:
             snprintf(msk, sizeof(msk), "CheckWindow%d-msk.fil", idx);
             int w = 296, h = 144;
             AssetRef ref = game_.engine().find(bmp, {"System"});
+            AssetRef mref = game_.engine().find(msk, {"System"});
             if (ref.valid()) game_.engine().size_of(ref, w, h);
             double ax = w / 2 - 5, ay = h / 2 - 5;
             double x = 400.0 - ax * scale, y = 300.0 - ay * scale;
             DrawItem& it = list.add(DrawKind::Sprite);
-            it.texture = game_.texture({ref.archive, ref.file, false, {}, "", msk});
+            it.texture = game_.texture({ref.archive, ref.file, !mref.valid(), {}, mref.archive, mref.file});
             it.sx = 0, it.sy = 0, it.sw = static_cast<float>(w), it.sh = static_cast<float>(h);
             it.x = static_cast<float>(x), it.y = static_cast<float>(y);
             it.w = static_cast<float>(w * scale), it.h = static_cast<float>(h * scale);

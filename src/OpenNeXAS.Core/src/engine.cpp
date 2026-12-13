@@ -775,8 +775,10 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
             }
             const SpmFile* ani = !spm.empty() ? load_spm(spm) : nullptr;
             int frame_h = (ani && !ani->frames.empty()) ? (ani->frames[0].bottom - ani->frames[0].top) : 0;
-            // Parfait CStand (0x425db0:443-449): +8 px offset on top of 600 - frame_h.
-            y = ScreenHeight - frame_h + (profile_.generation == Generation::Parfait ? 8 : 0);
+            int base_y = ScreenHeight - frame_h;
+            // Parfait CStand (0x425db0:433, 446): face patch uses base_y (600 - frame_h), then the
+            // composited stand is placed at base_y + 8.
+            y = base_y + (profile_.generation == Generation::Parfait ? 8 : 0);
             if (ani) {
                 layer.file = spm;
                 layer.frame = 0;
@@ -787,7 +789,7 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
                 if (!patch.empty()) {
                     layer.patch_file = patch;
                     layer.patch_x = stand_->get_int(s.row, 6) - ScreenWidth / 2;
-                    layer.patch_y = stand_->get_int(s.row, 7) - y;
+                    layer.patch_y = stand_->get_int(s.row, 7) - base_y;
                 }
             }
         } else {
