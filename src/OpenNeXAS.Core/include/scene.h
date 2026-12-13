@@ -115,6 +115,8 @@ public:
 // Bit 0x40000 on the background makes stands without an effect of their own take its effect.
 struct ImageEffect {
     static constexpr int FlipXFlag = 0x10000, FlipYFlag = 0x20000, InheritFlag = 0x40000;
+    // Aozora (0x44b620) & Parfait (0x434c50) use (R+G+B)/3 grey (not Majikoi BT.601) and scale BG sepia by v1/100.
+    static constexpr int LegacyAvgGreyFlag = 0x80000, LegacySepiaScaleFlag = 0x100000;
     // Generation-specific effect kinds that do not collide with Majikoi/Aozora 0..13:
     static constexpr int AozoraZoom = 13;    // Aozora CVisual_00432030 case 0xd (0x4323b0): centered zoom v1% x v2%
     static constexpr int ParfaitBlur = 100;  // Parfait CVisual_LoadAndBlend_0042a720 case 0xa (0x42aa5d)

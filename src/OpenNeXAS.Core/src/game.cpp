@@ -1216,7 +1216,8 @@ void Game::present() {
     }
     follow_eased(view_.legacy_brightness, sv.legacy_brightness, sv.legacy_brightness_ms, sv.legacy_brightness_easing);
     follow_eased(view_.wave_amp, sv.wave_amp, sv.wave_ms, sv.wave_easing);
-    follow_eased(view_.wave_speed, sv.wave_speed, sv.wave_ms, sv.wave_easing);
+    if (profile().generation == Generation::Parfait) view_.wave_speed.set(sv.wave_speed);
+    else follow_eased(view_.wave_speed, sv.wave_speed, sv.wave_ms, sv.wave_easing);
     view_.wave_freq = sv.wave_freq;
     follow_eased(view_.vwave_amp, sv.vwave_amp, sv.vwave_ms, sv.vwave_easing); // 0x0f8
     follow_eased(view_.vwave_speed, sv.vwave_speed, sv.vwave_ms, sv.vwave_easing);
@@ -2857,9 +2858,11 @@ void Game::step(int dt_ms) {
     drop_left_stands();
     // 0x0f6's and 0x0f8's phases move by speed << 6 every frame (0x4277d1, 0x42785b), wrapping
     // at a full turn.
+    int wave_shift = (profile().generation == Generation::Parfait) ? 3 : 6;
     for (int64_t frame = now_ * 60 / 1000; view_.wave_frame < frame; ++view_.wave_frame) {
-        view_.wave_phase += static_cast<int>(view_.wave_speed.at(view_.wave_frame * 1000 / 60)) << 6;
+        view_.wave_phase += static_cast<int>(view_.wave_speed.at(view_.wave_frame * 1000 / 60)) << wave_shift;
         while (view_.wave_phase >= 0x10000) view_.wave_phase -= 0x10000;
+        while (view_.wave_phase < 0) view_.wave_phase += 0x10000;
         view_.vwave_phase += static_cast<int>(view_.vwave_speed.at(view_.wave_frame * 1000 / 60)) << 6;
         while (view_.vwave_phase >= 0x10000) view_.vwave_phase -= 0x10000;
     }

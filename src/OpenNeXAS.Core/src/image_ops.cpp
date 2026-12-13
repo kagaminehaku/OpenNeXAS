@@ -63,10 +63,20 @@ std::vector<uint8_t> decode_keyed_bmp(const uint8_t* data, size_t size, int& wid
 static void recolour_row(uint8_t* row, int width, const ImageEffect& effect) {
     int kind = effect.kind();
     if (kind == 0) return;
+    bool avg_grey = (effect.flags & ImageEffect::LegacyAvgGreyFlag) != 0;
+    bool sepia_scale = (effect.flags & ImageEffect::LegacySepiaScaleFlag) != 0;
     double k = std::clamp(effect.v1, 0, 255) / 100.0;
     int cr, cg, cb;
     switch (kind) {
-    case 3: cr = 0xff; cg = 0xf0; cb = 0xc8; break;
+    case 3:
+        if (sepia_scale) {
+            // Aozora CVisual_00432030:1058 / Parfait CVisual_LoadAndBlend_0042a720:1086: sepia scaled by v1/100.
+            int s = std::clamp(effect.v1, 0, 100);
+            cr = (s * 0xff) / 100; cg = (s * 0xf0) / 100; cb = (s * 0xc8) / 100;
+        } else {
+            cr = 0xff; cg = 0xf0; cb = 0xc8;
+        }
+        break;
     case 5: cr = 0xff; cg = 0; cb = 0; break;
     case 6: cr = 0; cg = 0xff; cb = 0; break;
     case 7: cr = 0; cg = 0; cb = 0xff; break;
@@ -84,12 +94,13 @@ static void recolour_row(uint8_t* row, int width, const ImageEffect& effect) {
             r += static_cast<int>((a - r) * k); g += static_cast<int>((a - g) * k); b += static_cast<int>((a - b) * k);
             break;
         case 3: case 5: case 6: case 7: case 8: { // grey × colour
-            int grey = static_cast<int>(0.299 * r + 0.587 * g + 0.114 * b);
+            // Aozora 0x44b620 / Parfait 0x434c50 use (R+G+B)/3; Majikoi uses BT.601 shader weights.
+            int grey = avg_grey ? (r + g + b) / 3 : static_cast<int>(0.299 * r + 0.587 * g + 0.114 * b);
             r = grey * cr / 255; g = grey * cg / 255; b = grey * cb / 255;
             break;
         }
-        case 4: // grey: blit flag 2, pixel shader dp3 with (0.299, 0.587, 0.114) (0x632d18)
-            r = g = b = static_cast<int>(0.299 * r + 0.587 * g + 0.114 * b);
+        case 4: // grey: blit flag 2, pixel shader dp3 with (0.299, 0.587, 0.114) (0x632d18) or (R+G+B)/3
+            r = g = b = avg_grey ? (r + g + b) / 3 : static_cast<int>(0.299 * r + 0.587 * g + 0.114 * b);
             break;
         case 9: // multiply: blit flag 0x400, the colour as the vertices' diffuse (0x517b17)
             r = r * cr / 255; g = g * cg / 255; b = b * cb / 255;
@@ -114,17 +125,27 @@ void apply_mask(uint8_t* bgra, int width, int height, int stride, const uint8_t*
     if (!bgra || !mask || width <= 0 || height <= 0) return;
     const size_t pixels = static_cast<size_t>(width) * height;
     if (mask_size == pixels) {
-        // Parfait stand .fil masks are edge-only anti-aliasing masks (no 255 bytes, sparse <25%
-        // non-zero): source RGB is already premultiplied against black on edge pixels, non-black
-        // pixels with fil == 0 are opaque body, and black (0,0,0) pixels with fil == 0 are clear.
-        // Full-alpha .fil masks (Aozora stands, Parfait UI *-msk.fil) cover every opaque pixel.
-        bool has_255 = std::memchr(mask, 255, pixels) != nullptr;
-        size_t non_zero = 0;
-        if (!has_255) {
-            for (size_t i = 0; i < pixels; ++i)
-                if (mask[i] != 0) ++non_zero;
+        // Parfait stand .fil masks are edge-only anti-aliasing masks (SoftBlit_Sub_00436260):
+        // non-black pixels with f == 0 are opaque body, black (0,0,0) with f == 0 are clear,
+        // and f > 0 are AA edge pixels (already premultiplied against black on disk).
+        // Distinguish edge-only vs full-alpha masks robustly without failing if an edge-only mask
+        // contains stray 255 bytes: edge-only masks are sparse (<25% non-zero) and have far more
+        // non-black f==0 body pixels than f==255 pixels.
+        size_t non_zero = 0, count_255 = 0, zero_nonblack = 0;
+        for (int y = 0; y < height; ++y) {
+            const uint8_t* row = bgra + static_cast<size_t>(y) * stride;
+            const uint8_t* mrow = mask + static_cast<size_t>(y) * width;
+            for (int x = 0; x < width; ++x, row += 4) {
+                uint8_t f = mrow[x];
+                if (f != 0) {
+                    ++non_zero;
+                    if (f == 255) ++count_255;
+                } else if ((row[0] | row[1] | row[2]) != 0) {
+                    ++zero_nonblack;
+                }
+            }
         }
-        if (!has_255 && non_zero * 4 < pixels) {
+        if (non_zero * 4 < pixels && count_255 * 2 < zero_nonblack) {
             for (int y = 0; y < height; ++y) {
                 uint8_t* row = bgra + static_cast<size_t>(y) * stride;
                 const uint8_t* mrow = mask + static_cast<size_t>(y) * width;
@@ -137,6 +158,8 @@ void apply_mask(uint8_t* bgra, int width, int height, int stride, const uint8_t*
                         row[3] = f;
                     } else if ((row[0] | row[1] | row[2]) == 0) {
                         row[3] = 0;
+                    } else {
+                        row[3] = 255;
                     }
                 }
             }
@@ -203,32 +226,33 @@ void apply_effect(uint8_t* bgra, int width, int height, int stride, const ImageE
     if (!bgra || width <= 0 || height <= 0) return;
     int kind = effect.kind();
     if (kind == ImageEffect::ParfaitBlur) {
-        // Parfait CVisual_LoadAndBlend_0042a720 case 10: 5 passes of 3x3 blur (0x437560).
+        // Parfait CVisual_LoadAndBlend_0042a720 case 10 (0x42aa5d): 5 passes of CMemorySurface_FilterBlur_00437560
+        // 5-point cross kernel (4*C + L + R + U + D) >> 3, doubling the inward neighbor at edges/corners.
         std::vector<uint8_t> tmp(static_cast<size_t>(height) * stride);
         for (int pass = 0; pass < 5; ++pass) {
             for (int y = 0; y < height; ++y) {
                 uint8_t* dst = tmp.data() + static_cast<size_t>(y) * stride;
-                int y0 = std::max(0, y - 1), y1 = std::min(height - 1, y + 1);
+                const uint8_t* r_c = bgra + static_cast<size_t>(y) * stride;
+                int yu = (y > 0) ? (y - 1) : std::min(height - 1, 1);
+                int yd = (y + 1 < height) ? (y + 1) : std::max(0, height - 2);
+                const uint8_t* r_u = bgra + static_cast<size_t>(yu) * stride;
+                const uint8_t* r_d = bgra + static_cast<size_t>(yd) * stride;
                 for (int x = 0; x < width; ++x) {
-                    int x0 = std::max(0, x - 1), x1 = std::min(width - 1, x + 1);
-                    int sb = 0, sg = 0, sr = 0, sa = 0, cnt = 0;
-                    for (int sy = y0; sy <= y1; ++sy) {
-                        const uint8_t* srow = bgra + static_cast<size_t>(sy) * stride;
-                        for (int sx = x0; sx <= x1; ++sx) {
-                            const uint8_t* p = srow + sx * 4;
-                            sb += p[0], sg += p[1], sr += p[2], sa += p[3], ++cnt;
-                        }
-                    }
-                    dst[x * 4 + 0] = static_cast<uint8_t>(sb / cnt);
-                    dst[x * 4 + 1] = static_cast<uint8_t>(sg / cnt);
-                    dst[x * 4 + 2] = static_cast<uint8_t>(sr / cnt);
-                    dst[x * 4 + 3] = static_cast<uint8_t>(sa / cnt);
+                    int xl = (x > 0) ? (x - 1) : std::min(width - 1, 1);
+                    int xr = (x + 1 < width) ? (x + 1) : std::max(0, width - 2);
+                    const uint8_t* pc = r_c + x * 4;
+                    const uint8_t* pl = r_c + xl * 4;
+                    const uint8_t* pr = r_c + xr * 4;
+                    const uint8_t* pu = r_u + x * 4;
+                    const uint8_t* pd = r_d + x * 4;
+                    for (int c = 0; c < 4; ++c)
+                        dst[x * 4 + c] = static_cast<uint8_t>((pc[c] * 4 + pl[c] + pr[c] + pu[c] + pd[c]) >> 3);
                 }
             }
             std::memcpy(bgra, tmp.data(), tmp.size());
         }
     } else if (kind == ImageEffect::ParfaitDusk) {
-        // Parfait CVisual_LoadAndBlend_0042a720 case 0xb: grey x colourised dusk vignette:
+        // Parfait CVisual_LoadAndBlend_0042a720 case 0xb: grey ((R+G+B)/3) x colourised dusk vignette:
         // y 100..499 tinted (0xc8,0xc0,0xc0); y 36..99 & 500..563 fade over 64 rows; outside = black.
         for (int y = 0; y < height; ++y) {
             uint8_t* row = bgra + static_cast<size_t>(y) * stride;
@@ -247,7 +271,7 @@ void apply_effect(uint8_t* bgra, int width, int height, int stride, const ImageE
             for (int x = 0; x < width; ++x, row += 4) {
                 int b = row[0], g = row[1], r = row[2], a = row[3];
                 if (a == 0) continue;
-                int grey = static_cast<int>(0.299 * r + 0.587 * g + 0.114 * b);
+                int grey = (r + g + b) / 3;
                 row[0] = static_cast<uint8_t>(std::clamp(grey * cb / 255, 0, a));
                 row[1] = static_cast<uint8_t>(std::clamp(grey * cg / 255, 0, a));
                 row[2] = static_cast<uint8_t>(std::clamp(grey * cr / 255, 0, a));

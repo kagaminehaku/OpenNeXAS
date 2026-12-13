@@ -907,6 +907,8 @@ std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_fram
     std::vector<Piece> pieces;
     ImageEffect effect = layer.effect;
     effect.flags &= ~ImageEffect::InheritFlag;
+    if ((profile_.generation == Generation::Aozora || profile_.generation == Generation::Parfait) && effect.kind() != 0)
+        effect.flags |= ImageEffect::LegacyAvgGreyFlag;
     AssetRef mask;
     bool aozora_opaque = profile_.generation == Generation::Aozora && (layer.flags & 1) != 0;
     if (!layer.mask_file.empty() && !aozora_opaque) mask = find(layer.mask_file, {"Stand", "System"});
@@ -1011,6 +1013,8 @@ Engine::BackgroundDraw Engine::background(int row, const ImageEffect& in_effect)
     if (!visual_ || row < 0 || row >= visual_->count()) return bg;
     bg.effect = in_effect;
     bg.effect.flags &= ~ImageEffect::InheritFlag;
+    if ((profile_.generation == Generation::Aozora || profile_.generation == Generation::Parfait) && bg.effect.kind() != 0)
+        bg.effect.flags |= ImageEffect::LegacyAvgGreyFlag | ImageEffect::LegacySepiaScaleFlag;
     bg.spot_bits = scene_.background_spot;
     bg.image = find(visual_->get_str(row, 8), {"Visual", "Bg", "System"});
     bg.patch = find(visual_->get_str(row, 9), {"Visual", "Bg", "System"});

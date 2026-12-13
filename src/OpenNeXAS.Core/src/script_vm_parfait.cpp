@@ -361,12 +361,13 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         int ms = sh.frames * 1000 / 60;
         return start_effect(Busy::Screen, 0, 1, ms, I(2) != 0 && ms > 0, wait);
     }
-    case 0x043: { // ScreenWave(amp, freq, time, wait)
-        int ms = I(2) > 0 ? time_ms(I(2)) : 0;
+    case 0x043: { // ScreenWave(amp, phase_step, time, wait) — Parfait.exe 0x41b980:936 / CObjectManager:1784
+        int ms = I(2) > 0 ? (I(2) * 3 / 5) * 1000 / 60 : 0;
         scene_.screen.wave_amp = I(0);
-        scene_.screen.wave_freq = I(1);
-        scene_.screen.wave_speed = 4;
+        scene_.screen.wave_freq = 8;      // fixed 1024-row cycle (u = ((phase >> 3) + y) & 0x3ff -> 8*8*y in 65536 table)
+        scene_.screen.wave_speed = I(1);  // per-frame phase step mod 0x2000 (shifted << 3 in Game::step)
         scene_.screen.wave_ms = ms;
+        scene_.screen.wave_easing = 0;
         return start_effect(Busy::Screen, 0, 2, ms, I(3) != 0, wait);
     }
     case 0x044: { // ScreenZoom(zoom%, cx, cy, easing, time, wait) — Parfait.exe case 0x44
