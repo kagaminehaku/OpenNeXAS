@@ -375,7 +375,7 @@ private:
         bool hovered = false;       // +0x168
         int hover = 0;              // counter +0x130: 0..8 frames, 0 → 256
         int pulse = 0;              // counter +0x14c (mode 4): 0..63
-        // Aozora CSelectMenu (0x42d090 / 0x42d1be): 16-frame triangular fade (total 136) + AoGlow (0..0xc0 ±0x20, pulse 0..0xc0 ±4).
+        // Aozora CSelectMenu (0x42d090 / 0x42d1be): 16-frame triangular fade (total 136) + ClassicGlow (0..0xc0 ±0x20, pulse 0..0xc0 ±4).
         int ao_c = 0, ao_step = 16;
         int ao_on = 0, ao_pulse = 0, ao_dir = 4;
         bool ao_hov = false;

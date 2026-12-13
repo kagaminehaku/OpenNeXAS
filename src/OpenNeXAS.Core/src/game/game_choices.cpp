@@ -242,7 +242,7 @@ void Game::step_choice(ChoiceView& c) {
         break;
     case 2: // the glow counter up under the pointer, else down; the pulse always on
         if (ao) {
-            // Aozora CSelectMenu::Tick (0x42d1be): AoGlow (on 0..0xc0 ±0x20, pulse 0..0xc0 ±4).
+            // Aozora CSelectMenu::Tick (0x42d1be): ClassicGlow (on 0..0xc0 ±0x20, pulse 0..0xc0 ±4).
             if (c.hovered != c.ao_hov) c.ao_pulse = 0, c.ao_dir = 4, c.ao_hov = c.hovered;
             if (c.hovered) {
                 if (c.ao_on >= 0xc0) {

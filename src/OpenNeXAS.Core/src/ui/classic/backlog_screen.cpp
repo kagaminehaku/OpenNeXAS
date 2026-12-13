@@ -35,7 +35,7 @@ namespace {
 class AozoraBacklogScreen : public GameScreen {
 public:
     explicit AozoraBacklogScreen(Game& game) : GameScreen(game) {
-        const AoSystem& s = ao_system(game);
+        const ClassicSystem& s = ao_system(game);
         parfait_ = s.parfait;
         if (parfait_) text_x_ = 0xb4, text_w_ = 0x280, face_x_ = 0x40, voice_x_ = 0x20;
         if (auto d = game.engine().read_any("System.dat"); !parfait_ && d && d->size() >= 0x530) {
@@ -102,7 +102,7 @@ public:
     void draw(DrawList& list) override {
         tick();
         g_decoration = text_decoration(game_);
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         double off = scroll_bar_.total - scroll_bar_.shown - pos_;
         double tile_h = 20, top_h = 15, bottom_h = 15, w;
         double ax, ay;
@@ -162,7 +162,7 @@ public:
             }))
             return;
         bool on_bar = dock_bar_pointer(bar_.get(), type, x, y, button);
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         double off = scroll_bar_.total - scroll_bar_.shown - pos_;
         int hit = -1;
         if (!on_bar && x < W - s.bw)
@@ -245,7 +245,7 @@ private:
 
     void move(int d) { pos_ = std::clamp(pos_ + 0x50 * d, 0, scroll_bar_.total - scroll_bar_.shown); }
 
-    TextStyle text_style(const AoSystem& s, uint32_t rgb) const {
+    TextStyle text_style(const ClassicSystem& s, uint32_t rgb) const {
         return parfait_ ? pf_style(8, rgb, text_w_) : ao_style(s, 0x10, rgb, text_w_);
     }
 
@@ -310,7 +310,7 @@ private:
         frame_ = frame;
     }
     void step() {
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         for (Line& line : lines_) {
             line.fade = closing_ ? std::max(0, line.fade - 0x20) : std::min(0x100, line.fade + 0x20);
             line.hover = std::clamp(line.hover + (line.hovered && !closing_ ? 0x10 : -0x10), 0, 0x80);
@@ -326,7 +326,7 @@ private:
     int text_w_ = 616, inset_[4] = {6, 6, 6, 6}, voice_x_ = 20, voice_y_ = -1, face_x_ = 88, face_y_ = -1, text_x_ = 144;
     int total_ = 0, pos_ = 0, out_ = 0, selected_ = -1;
     bool closing_ = false, replayed_ = false;
-    AoScrollBar scroll_bar_;
+    ClassicScrollBar scroll_bar_;
     std::unique_ptr<GameScreen> bar_;
     double bar_x_ = W;
     int64_t frame_ = -1, opened_ = 0;

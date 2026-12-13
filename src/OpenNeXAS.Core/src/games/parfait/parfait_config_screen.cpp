@@ -89,7 +89,7 @@ constexpr PfRow kPfRows[] = {
 class ParfaitConfigScreen : public GameScreen {
 public:
     explicit ParfaitConfigScreen(Game& game) : GameScreen(game) {
-        const AoSystem& s = ao_system(game);
+        const ClassicSystem& s = ao_system(game);
         int w = 0, h = 0;
         AssetRef ref = game.engine().find("ConfigMenu.bmp", {"System"});
         total_ = ref.valid() && game.engine().size_of(ref, w, h) ? h : 2460;
@@ -106,7 +106,7 @@ public:
         bar_x_ = game.save_bar_left();
         for (const auto& r : kPfRows) {
             if (r.type == 0xe) continue;
-            AoGlow& gl = glows_[r.row];
+            ClassicGlow& gl = glows_[r.row];
             if (r.type == 0xd) gl.top = 0x80; // CSlider 0x424ee0: to 0xc0 by 0x20, then 0 ↔ 0x80 by 4
             else gl.parfait();                // CButton 0x405b00
         }
@@ -127,14 +127,14 @@ public:
         game_.save_settings();
     }
     bool closed() const override {
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         return state_ == 0 && title_.gone() && scroll_bar_.gone() && tabs_.gone(s) && sys_.gone();
     }
 
     void draw(DrawList& list) override {
         tick();
         g_decoration = pf_var(game_, 0xaef0);
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         int a = alpha();
         double op = std::clamp(a, 0, 256) / 256.0;
         double y0 = 35 - scroll();
@@ -190,7 +190,7 @@ public:
 
     void pointer(int type, double x, double y, int button) override {
         if (state_ == 3 || state_ == 0) return;
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         if (type == 2) drag_ = -1;
         if (drag_ >= 0 && type == 0) {
             drag_to(*drag_row_, x);
@@ -264,7 +264,7 @@ private:
         frame_ = frame;
     }
     void step() {
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         bool instant = pf_var(game_, 0xa6d0) != 0;
         if (state_ == 1) {
             x_ = instant ? 0 : x_ + 6;
@@ -332,7 +332,7 @@ private:
     }
     void draw_control(DrawList& list, const PfRow& r, double y0) {
         if (r.type == 0xe) return;
-        const AoGlow& gl = glows_[r.row];
+        const ClassicGlow& gl = glows_[r.row];
         if (r.type == 0xd) {
             draw_knob(list, r, y0, 1);
             double kx = x_ + r.x + r.frame * value_of(r) / range_of(r);
@@ -520,15 +520,15 @@ private:
     int total_ = 2460;
     int state_ = 1;
     double x_ = -0x30;
-    mutable std::map<int, AoGlow> glows_;
+    mutable std::map<int, ClassicGlow> glows_;
     int drag_ = -1;
     const PfRow* drag_row_ = nullptr;
     int capture_ = -1, box_fade_ = 0;
     std::string box_text_;
-    AoTitleBar title_;
-    AoScrollBar scroll_bar_;
-    AoTabBar tabs_;
-    AoSystemBar sys_;
+    ClassicTitleBar title_;
+    ClassicScrollBar scroll_bar_;
+    ClassicTabBar tabs_;
+    ClassicSystemBar sys_;
     std::unique_ptr<GameScreen> bar_;
     double bar_x_ = W;
     int64_t frame_ = -1;

@@ -16,11 +16,11 @@ int32_t le32(const std::vector<uint8_t>& d, size_t off) {
     return static_cast<int32_t>(d[off] | d[off + 1] << 8 | d[off + 2] << 16 | static_cast<uint32_t>(d[off + 3]) << 24);
 }
 
-const AoSystem& ao_system(Game& g) {
-    static AoSystem s;
+const ClassicSystem& ao_system(Game& g) {
+    static ClassicSystem s;
     static const Engine* read_for = nullptr;
     if (read_for == &g.engine() && s.read) return s;
-    s = AoSystem{};
+    s = ClassicSystem{};
     read_for = &g.engine();
     g_parfait_text = g.profile().generation == Generation::Parfait;
     if (g.profile().generation == Generation::Parfait) {
@@ -32,7 +32,7 @@ const AoSystem& ao_system(Game& g) {
         s.sound_bar_x = 0x208;   // CSoundBar (0x403c20)
         s.buttons.resize(54);
         auto set = [&](int row, int x, int y, const char* ani, int step, const char* help = "") {
-            AoButton& b = s.buttons[row];
+            ClassicButton& b = s.buttons[row];
             b.x = x, b.y = y, b.ani = ani, b.anim[0] = 0, b.step = step, b.glow_only = true, b.help = help;
         };
         // CControlBar rows 1-10 (0x4033c0, table 0x46bd50+stride 0xa0): ControlBarButton.ani frames 0 / 1 / 2.
@@ -94,7 +94,7 @@ const AoSystem& ao_system(Game& g) {
     }
     if (auto d = g.engine().read_any("Button.dat")) {
         for (size_t o = 0; o + 180 <= d->size(); o += 180) {
-            AoButton b;
+            ClassicButton b;
             b.x = le32(*d, o);
             b.y = le32(*d, o + 4);
             const char* name = reinterpret_cast<const char*>(d->data() + o + 8);
@@ -154,7 +154,7 @@ int g_decoration = 1; // [0xa8692c] (文字装飾, config rows 106-108): 0 shado
 bool g_aozora_gradient = true; // [0xa86884] (グラデーション, CChar 0x4038d0: +0x40 top / -0x40 bottom)
 bool g_bold_text = false;      // Aozora [0xa86880] / Parfait [0xe9a6bc] (フォントを太字にします)
 
-TextStyle ao_style(const AoSystem& s, int type, uint32_t rgb, double max_width) {
+TextStyle ao_style(const ClassicSystem& s, int type, uint32_t rgb, double max_width) {
     if (s.parfait) return pf_style(type, rgb, max_width);
     // 0x4313e0's table: 1, 2, 0x10 → 2; 4 → 7; 8 → 8; 0x20 → 9; 0x40 → 10; 0x80 → 12; 0x100 → 13;
     // 0x200, 0x400 → 14; 0x800 → 11; 0x1000 → 15.
@@ -247,15 +247,15 @@ int cp932_bytes(const std::string& utf8) {
 
 // The glow colour of a hovered item or button (0x427dd5, 0x402fb0): (v × R / 255, v × G / 255,
 // v × B / 255), R, G, B from System.dat +0x56c / +0x570 / +0x574.
-uint32_t glow_of(const AoSystem& s, int v) {
+uint32_t glow_of(const ClassicSystem& s, int v) {
     auto ch = [&](int c) { return static_cast<uint32_t>((v * c / 255) & 0xff); };
     return ch(s.glow[0]) << 16 | ch(s.glow[1]) << 8 | ch(s.glow[2]);
 }
 
 // its hover picture at the glow's value, or without one the picture again added in the glow colour.
-void ao_button(Game& g, DrawList& list, const AoSystem& s, int row, double px, double py, int a, bool selected,
-               const AoGlow& glow) {
-    const AoButton& b = s.row(row);
+void ao_button(Game& g, DrawList& list, const ClassicSystem& s, int row, double px, double py, int a, bool selected,
+               const ClassicGlow& glow) {
+    const ClassicButton& b = s.row(row);
     if (b.ani.empty()) return;
     int anim = b.anim[1] < 0 || selected ? b.anim[0] : b.anim[1];
     double x = px + b.x, y = py + b.y;
@@ -276,8 +276,8 @@ void ao_button(Game& g, DrawList& list, const AoSystem& s, int row, double px, d
 }
 
 // Inside its hover picture's rectangle, or its first animation's (0x403340 → 0x402f10), with pixel alpha check.
-bool ao_button_hit(Game& g, const AoSystem& s, int row, double px, double py, double mx, double my) {
-    const AoButton& b = s.row(row);
+bool ao_button_hit(Game& g, const ClassicSystem& s, int row, double px, double py, double mx, double my) {
+    const ClassicButton& b = s.row(row);
     int anim = b.anim[2] >= 0 ? b.anim[2] : b.anim[0];
     double w = 0, h = 0, x0 = 0, y0 = 0, x1, y1;
     if (b.ani.empty() || anim < 0) return false;
@@ -300,7 +300,7 @@ bool ao_button_hit(Game& g, const AoSystem& s, int row, double px, double py, do
     return true;
 }
 
-void AoScrollBar::draw_parfait(Game& g, DrawList& list, const AoSystem& s, int pos) const {
+void ClassicScrollBar::draw_parfait(Game& g, DrawList& list, const ClassicSystem& s, int pos) const {
     double x0 = W - s.bw, top = 35, h = H - s.bw - 35 - top;
     double dx = state == 1 ? 0 : (6 - c) * 5.0;
     double a = state == 1 ? 1.0 : std::min(1.0, c / 5.0);
@@ -318,7 +318,7 @@ void AoScrollBar::draw_parfait(Game& g, DrawList& list, const AoSystem& s, int p
 
 
 // with the system sound 0 on entering.
-void hover_glows(Game& g, AoGlow* glows, int first, int count, int row) {
+void hover_glows(Game& g, ClassicGlow* glows, int first, int count, int row) {
     for (int k = 0; k < count; ++k) {
         bool on = first + k == row;
         if (on && !glows[k].hovered) g.play_system_se(0);
@@ -602,22 +602,22 @@ void set_pf_var(Game& g, int var, int v) {
 namespace {
 const char* const kBarImages[3] = {"ControlBar.png", "SystemBar.png", "AutoModeBar.png"};
 const int kBarFirst[3] = {1, 25, 28}, kBarLast[3] = {11, 27, 29};
-std::map<int, AoGlow> g_bar_glows;
+std::map<int, ClassicGlow> g_bar_glows;
 } // namespace
 
 double aozora_bar_x(Game& g, int kind) {
-    const AoSystem& s = ao_system(g);
+    const ClassicSystem& s = ao_system(g);
     return kind == 0 ? s.control_bar_x : kind == 1 ? s.system_bar_x : s.auto_bar_x;
 }
 
 std::string aozora_button_help(Game& g, int row) { return ao_system(g).row(row).help; }
 
 void aozora_bar_step(Game& g, std::initializer_list<int> hovered) {
-    const AoSystem& s = ao_system(g);
+    const ClassicSystem& s = ao_system(g);
     for (int kind = 0; kind < 3; ++kind) {
         int last = (kind == 0 && s.parfait) ? 10 : (kind == 2 ? 30 : kBarLast[kind]);
         for (int r = kBarFirst[kind]; r <= last; ++r) {
-            AoGlow& gl = g_bar_glows[r];
+            ClassicGlow& gl = g_bar_glows[r];
             if (r == 30) gl.top = 0x80;
             else if (s.parfait) gl.parfait();
             gl.hover(std::find(hovered.begin(), hovered.end(), r) != hovered.end());
@@ -627,7 +627,7 @@ void aozora_bar_step(Game& g, std::initializer_list<int> hovered) {
 }
 
 void aozora_draw_bar(Game& g, DrawList& list, int kind, double c, bool pinned, int speed) {
-    const AoSystem& s = ao_system(g);
+    const ClassicSystem& s = ao_system(g);
     double x = aozora_bar_x(g, kind), y = H - s.bw * c;
     int a = static_cast<int>(256 * c);
     double op = std::clamp(c, 0.0, 1.0);
@@ -642,7 +642,7 @@ void aozora_draw_bar(Game& g, DrawList& list, int kind, double c, bool pinned, i
         int last = kind == 0 ? 10 : kBarLast[kind];
         for (int r = kBarFirst[kind]; r <= last; ++r) ao_button(g, list, s, r, x, y, a, true, g_bar_glows[r]);
         if (kind == 2) { // CSlider 0x424f40 (id 0x1c): Slider.ani 0 at x + 156*speed/32, then added at glow
-            const AoButton& b = s.row(30);
+            const ClassicButton& b = s.row(30);
             double kx = x + b.x + b.anim[2] * std::clamp(speed, 0, 32) / 32, ky = y + b.y;
             draw_ani(g, list, b.ani, 0, 0, kx, ky, op);
             if (a >= 256 && g_bar_glows[30].value() > 0)
@@ -656,7 +656,7 @@ void aozora_draw_bar(Game& g, DrawList& list, int kind, double c, bool pinned, i
         ao_button(g, list, s, r, x, y, a, selected, g_bar_glows[r]);
     }
     if (kind == 2) { // CSlider row 30 (0x42dd30, its 0x1e case): the knob plain, then in the glow colour
-        const AoButton& b = s.row(30);
+        const ClassicButton& b = s.row(30);
         double kx = x + b.x + b.anim[2] * std::clamp(speed, 0, 32) / 32, ky = y + b.y;
         draw_ani(g, list, b.ani, b.anim[0], 0, kx, ky);
         draw_ani(g, list, b.ani, b.anim[0], 0, kx, ky, 1, 0x2000, glow_of(s, g_bar_glows[30].value()));
@@ -664,13 +664,13 @@ void aozora_draw_bar(Game& g, DrawList& list, int kind, double c, bool pinned, i
 }
 
 int aozora_bar_row_at(Game& g, int kind, double c, double px, double py) {
-    const AoSystem& s = ao_system(g);
+    const ClassicSystem& s = ao_system(g);
     double x = aozora_bar_x(g, kind), y = H - s.bw * c;
     int last = (kind == 0 && s.parfait) ? 10 : kBarLast[kind];
     for (int r = kBarFirst[kind]; r <= last; ++r)
         if (ao_button_hit(g, s, r, x, y, px, py)) return r;
     if (kind == 2) { // 0x42db30: 6 px either side of the track, 12 above and below its line
-        const AoButton& b = s.row(30);
+        const ClassicButton& b = s.row(30);
         double sx = x + b.x, sy = y + b.y;
         if (px >= sx - 6 && px < sx + b.anim[2] + 6 && py >= sy - 12 && py < sy + 12) return 30;
     }
@@ -679,8 +679,8 @@ int aozora_bar_row_at(Game& g, int kind, double c, double px, double py) {
 
 int aozora_bar_speed_at(Game& g, double c, double px) {
     (void)c;
-    const AoSystem& s = ao_system(g);
-    const AoButton& b = s.row(30);
+    const ClassicSystem& s = ao_system(g);
+    const ClassicButton& b = s.row(30);
     double sx = aozora_bar_x(g, 2) + b.x;
     int w = std::max(1, b.anim[2]); // 0x42e040: ((width / range) / 2 + x - the track's x) × range / width
     return std::clamp((w / 32 / 2 + static_cast<int>(px - sx)) * 32 / w, 0, 32);
@@ -729,7 +729,7 @@ void aozora_draw_event_chip(Game& g, DrawList& list, int event_id, double cx, do
     static const char* const kinds[7] = {"通常イベント", "重要イベント", "強制イベント", "条件付き強制イベント",
                                           "キャラルートイベント", "エピローグ", "特別イベント"};
     static const uint32_t colours[7] = {0xffffff, 0xff2020, 0x00ff00, 0x4040ff, 0xff6000, 0xff6000, 0xff6000};
-    const AoSystem& s = ao_system(g);
+    const ClassicSystem& s = ao_system(g);
     g_decoration = text_decoration(g);
     for (const auto& ch : chips) {
         int c = std::clamp(ch.c, 0, 21);

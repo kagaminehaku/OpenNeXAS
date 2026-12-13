@@ -15,7 +15,7 @@ int g_aozora_event_chart_scroll = 0; // Aozora.exe DAT_00a868e4
 class AozoraEventChartScreen : public GameScreen {
 public:
     AozoraEventChartScreen(Game& game, int focus_row) : GameScreen(game) {
-        const AoSystem& s = ao_system(game);
+        const ClassicSystem& s = ao_system(game);
         Engine& e = game.engine();
         static const int fallback_h[2] = {600, 600};
         for (int k = 0; k < 2; ++k) {
@@ -66,14 +66,14 @@ public:
     }
 
     bool closed() const override {
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         return state_ == 0 && (!has_title_ || title_.gone()) && scroll_bar_.gone() && sys_.gone();
     }
 
     void draw(DrawList& list) override {
         tick();
         g_decoration = text_decoration(game_);
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         int a = alpha();
         double op = std::clamp(a, 0, 256) / 256.0;
         double y0 = 35.0 - scroll();
@@ -100,7 +100,7 @@ public:
 
     void pointer(int type, double x, double y, int button) override {
         if (state_ == 3 || state_ == 0) return;
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         if (state_ == 2 && scroll_bar_input(game_, scroll_bar_, type, x, y, button, scroll(), 400, shown_,
                                             [this](int v) { set_scroll(v); }))
             return;
@@ -116,7 +116,7 @@ public:
         panel_follow(hit);
         if (type == 0 && !on_bar) {
             if (sys >= 0) {
-                const AoButton& hb = s.row(sys);
+                const ClassicButton& hb = s.row(sys);
                 game_.show_help(hb.help, s.system_bar_x + hb.x + 40.0, 552.0, true);
             } else {
                 game_.hide_help();
@@ -157,7 +157,7 @@ public:
 private:
     struct Node {
         int event_id = -1, anim1 = 0, anim2 = 0, x = 0, y = 0, status = 0;
-        AoGlow glow;
+        ClassicGlow glow;
     };
     struct EventPanel {
         int node = -1;
@@ -179,7 +179,7 @@ private:
     int alpha() const { return state_ == 2 ? 256 : (static_cast<int>(x_) << 8) / 0x30 + 0x100; }
 
     int node_at(double mx, double my) const {
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         if (my < 35 || my >= 35 + shown_ || mx < 0 || mx >= W - s.bw) return -1;
         double y0 = 35.0 - scroll();
         for (int i = 0; i < static_cast<int>(nodes_.size()); ++i) {
@@ -214,7 +214,7 @@ private:
         static const char* const kinds[7] = {"通常イベント", "重要イベント", "強制イベント", "条件付き強制イベント",
                                               "キャラルートイベント", "エピローグ", "特別イベント"};
         static const uint32_t colours[7] = {0xffffff, 0xff2020, 0x00ff00, 0x4040ff, 0xff6000, 0xff6000, 0xff6000};
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         const Node& nd = nodes_[hit];
         Json info = game_.engine().event_info(nd.event_id);
         if (info.is_null()) return;
@@ -237,7 +237,7 @@ private:
         panels_.push_back(std::move(p));
     }
 
-    void draw_panels(DrawList& list, const AoSystem& s) {
+    void draw_panels(DrawList& list, const ClassicSystem& s) {
         for (const auto& p : panels_) {
             int c = std::clamp(p.c, 0, 21);
             bool still = !p.closing && p.step == 0;
@@ -273,7 +273,7 @@ private:
     }
 
     void step() {
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         bool instant = ao_var(game_, 0x894) != 0;
         if (state_ == 1) {
             x_ = instant ? 0 : x_ + 6;
@@ -307,9 +307,9 @@ private:
     std::vector<Node> nodes_;
     std::vector<EventPanel> panels_;
     int panel_node_ = -1;
-    AoTitleBar title_;
-    AoScrollBar scroll_bar_;
-    AoSystemBar sys_;
+    ClassicTitleBar title_;
+    ClassicScrollBar scroll_bar_;
+    ClassicSystemBar sys_;
     std::unique_ptr<GameScreen> bar_;
     double bar_x_ = W;
     int64_t frame_ = -1;

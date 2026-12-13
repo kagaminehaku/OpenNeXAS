@@ -27,7 +27,7 @@ class AozoraExtrasScreen : public GameScreen {
 public:
     AozoraExtrasScreen(Game& game, int mode, std::function<void(int, int)> play)
         : GameScreen(game), play_(std::move(play)) {
-        const AoSystem& s = ao_system(game);
+        const ClassicSystem& s = ao_system(game);
         parfait_ = s.parfait;
         Engine& e = game.engine();
         cg_ = e.int_table("CGMode.dat");
@@ -74,7 +74,7 @@ public:
         current_ = -1;
     }
     bool closed() const override {
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         for (const auto& it : items_)
             if (it.fade > 0) return false;
         double mode_hidden = parfait_ ? -22.0 : -s.bw;
@@ -84,7 +84,7 @@ public:
     void draw(DrawList& list) override {
         tick();
         g_decoration = text_decoration(game_);
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         if (viewer_ >= 0) return draw_viewer(list);
         if (parfait_) game_.draw_asset(list, "VISUAL_EXTRAMODE.bmp", "", 0, 0, 1.0); // 0x40e263: Visual row 0x16b
         for (int i = 0; i < static_cast<int>(items_.size()); ++i) draw_item(list, s, i);
@@ -125,7 +125,7 @@ public:
         if (closing_) return;
         mx_ = x, my_ = y;
         if (viewer_ >= 0) return viewer_pointer(type, button);
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         // The bar pages its shown rows (0x4122a0 / 0x4123c0, states 0x1e000000).
         if (scroll_bar_input(game_, scroll_bar_, type, x, y, button, page(), scroll_bar_.shown, scroll_bar_.shown,
                              [this](int v) { scroll(v - page()); }))
@@ -150,7 +150,7 @@ public:
         if (type == 0) {
             int row = mode_row >= 0 ? mode_row : sound_row;
             if (row >= 0) {
-                const AoButton& hb = s.row(row);
+                const ClassicButton& hb = s.row(row);
                 if (!parfait_) {
                     if (mode_row >= 0) game_.show_help(hb.help, mode_bar_x_ + hb.x + 40.0, 40.0, true);
                     else game_.show_help(hb.help, sound_bar_x_ + hb.x + 20.0, 552.0, true);
@@ -249,7 +249,7 @@ private:
         int bgm = -1, event = -1, icon = -1;
         int fade = 0;  // +0x4c: 0x20 a frame to 0x100, back when closing
         int shown = 0, tick = 0; // +0xf4 / +0xf8: the picture shown, its 64-frame counter
-        AoGlow glow;
+        ClassicGlow glow;
     };
 
     bool grid() const { return mode_ == 0 || mode_ == 2; }
@@ -270,10 +270,10 @@ private:
     void set_mode(int mode) {
         mode_ = mode;
         static const int titles[4] = {3, 4, 5, 6};
-        title_ = AoTitleBar{};
+        title_ = ClassicTitleBar{};
         if (parfait_) title_.anim = 0, title_.frame = titles[mode];
         else title_.anim = titles[mode];
-        scroll_bar_ = AoScrollBar{};
+        scroll_bar_ = ClassicScrollBar{};
         scroll_bar_.parfait = parfait_;
         scroll_bar_.total = total_rows();
         scroll_bar_.shown = std::min(rows(), scroll_bar_.total);
@@ -299,7 +299,7 @@ private:
         for (int i = 0; i < static_cast<int>(items_.size()); ++i) {
             Item& it = items_[i];
             int fade = it.fade;
-            AoGlow glow = it.glow;
+            ClassicGlow glow = it.glow;
             it = Item{};
             it.fade = fade, it.glow = glow;
             it.entry = page() * cols() + i;
@@ -377,7 +377,7 @@ private:
     // (0x40cbf0): their plate, the event's icon (ExtraModeEventIcon.ani, its character - 1) at
     // (+0x28, +0x21), the name (ExtraModeBGMName.ani by Bgm.dat row / ExtraModeEventName.ani by
     // Event.dat row) at the plate's middle, then the plate again in the glow colour.
-    void draw_item(DrawList& list, const AoSystem& s, int i) {
+    void draw_item(DrawList& list, const ClassicSystem& s, int i) {
         const Item& it = items_[i];
         if (!it.valid || it.fade <= 0) return;
         double x = item_x(i), y = item_y(i);
@@ -569,7 +569,7 @@ private:
         frame_ = frame;
     }
     void step() {
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         for (auto& it : items_) {
             it.fade = it.closing ? std::max(0, it.fade - 0x20) : std::min(0x100, it.fade + 0x20);
             it.glow.step();
@@ -626,9 +626,9 @@ private:
     std::vector<int> music_, event_;
     int mode_ = 0, current_ = -1;
     std::vector<Item> items_;
-    AoTitleBar title_;
-    AoScrollBar scroll_bar_;
-    AoGlow mode_glow_[4], sound_glow_[5];
+    ClassicTitleBar title_;
+    ClassicScrollBar scroll_bar_;
+    ClassicGlow mode_glow_[4], sound_glow_[5];
     double mode_bar_x_ = 448, mode_bar_y_ = -30, sound_bar_x_ = 500, sound_bar_y_ = 600;
     int plate_[2][2] = {{360, 36}, {360, 36}};
     bool closing_ = false;
@@ -672,7 +672,7 @@ private:
         static const char* const kinds[7] = {"通常イベント", "重要イベント", "強制イベント", "条件付き強制イベント",
                                               "キャラルートイベント", "エピローグ", "特別イベント"};
         static const uint32_t colours[7] = {0xffffff, 0xff2020, 0x00ff00, 0x4040ff, 0xff6000, 0xff6000, 0xff6000};
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         Json info = game_.engine().event_info(items_[item].event);
         EventPanel p;
         p.event = items_[item].event, p.item = item;
@@ -694,7 +694,7 @@ private:
         panels_.push_back(p);
     }
 
-    void draw_event_panels(DrawList& list, const AoSystem& s) {
+    void draw_event_panels(DrawList& list, const ClassicSystem& s) {
         for (const auto& p : panels_) {
             int c = std::clamp(p.c, 0, 21);
             bool still = !p.closing && p.step == 0;

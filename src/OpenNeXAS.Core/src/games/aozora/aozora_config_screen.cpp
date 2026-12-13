@@ -16,7 +16,7 @@ namespace {
 // 0x407e60-0x408dc0 → [0xa33f3c] +0xc / +0x10): a row is "on" while its variable holds its value;
 // a slider's value is its range.
 
-constexpr AoBinding kBindings[] = {
+constexpr ClassicBinding kBindings[] = {
     {52, 0x844, 1}, {53, 0x844, 0}, {54, 0x948, 0}, {55, 0x948, 1}, {56, 0x948, 2}, {57, 0x848, 1}, {58, 0x848, 0},
     {59, 0x864, 1}, {60, 0x864, 0}, {61, 0x858, 1}, {62, 0x858, 0}, {63, 0x85c, 1}, {64, 0x85c, 0}, {65, 0x868, 1},
     {66, 0x868, 0}, {67, 0x8b8, 1}, {68, 0x8bc, 1}, {69, 0x888, 0}, {70, 0x888, 1}, {71, 0x88c, 0}, {72, 0x88c, 1},
@@ -32,7 +32,7 @@ constexpr AoBinding kBindings[] = {
     {138, 0x93c, 1}, {139, 0x93c, 2}, {140, 0x93c, 4}, {141, 0x940, 1}, {142, 0x940, 2}, {143, 0x940, 4},
     {144, 0x944, 1}, {145, 0x944, 2}, {146, 0x944, 4},
 };
-const AoBinding* binding_of(int row) {
+const ClassicBinding* binding_of(int row) {
     for (const auto& b : kBindings)
         if (b.row == row) return &b;
     return nullptr;
@@ -47,7 +47,7 @@ bool is_slider(int row) {
 class AozoraConfigScreen : public GameScreen {
 public:
     explicit AozoraConfigScreen(Game& game) : GameScreen(game) {
-        const AoSystem& s = ao_system(game);
+        const ClassicSystem& s = ao_system(game);
         // The four pages (0x408e50): ConfigMenu01-04.png one below the other; ConfigMenu03_.png
         // while global flag 6 ([0xa33f74] +0x18) is 0 (0x409440 swaps 03 back in once it is set).
         flag6_ = game.engine().vm().read_global_flag(6) != 0;
@@ -90,14 +90,14 @@ public:
         game_.save_settings();
     }
     bool closed() const override {
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         return state_ == 0 && title_.gone() && scroll_bar_.gone() && tabs_.gone(s) && sys_.gone();
     }
 
     void draw(DrawList& list) override {
         tick();
         g_decoration = text_decoration(game_);
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         double clip_y = 35, clip_h = H - s.bw - 35 - 35;
         int a = alpha();
         double y0 = 35 - scroll();
@@ -177,7 +177,7 @@ public:
 
     void pointer(int type, double x, double y, int button) override {
         if (state_ == 3 || state_ == 0) return;
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         if (type == 2) drag_ = -1;
         if (drag_ >= 0 && type == 0) {
             drag_to(s, drag_, x);
@@ -206,7 +206,7 @@ public:
         if (type == 0) {
             int help_row = row >= 0 ? row : tab >= 0 ? tab : sys;
             if (help_row >= 0) {
-                const AoButton& hb = s.row(help_row);
+                const ClassicButton& hb = s.row(help_row);
                 if (tab >= 0) game_.show_help(hb.help, tabs_.x + hb.x + 40.0, 578.0, true);
                 else if (sys >= 0) game_.show_help(hb.help, s.system_bar_x + hb.x + 40.0, 552.0, true);
                 else {
@@ -274,7 +274,7 @@ private:
         frame_ = frame;
     }
     void step() {
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         bool instant = game_.settings().effect_speed(95) >= 32; // Aozora DAT_00a86894 / Parfait DAT_00e9a6d0
         if (state_ == 1) {
             if (instant) x_ = 0, state_ = 2;
@@ -341,22 +341,22 @@ private:
             return it != o.end() ? it->second : 1;
         }
         if (row >= 211) return ao_var(const_cast<Game&>(game_), 0x978);
-        const AoBinding* b = binding_of(row);
+        const ClassicBinding* b = binding_of(row);
         return b ? ao_var(const_cast<Game&>(game_), b->var) : 0;
     }
     int range_of(int row) const {
         if (row >= 147 && row <= 198) return 0x10;
-        const AoBinding* b = binding_of(row);
+        const ClassicBinding* b = binding_of(row);
         return b ? b->value : 1;
     }
     bool selected(int row) const {
         if (row >= 211) return value_of(row) == sv_entry(row).first;
         if (row >= 199) return value_of(row) == 1;
-        const AoBinding* b = binding_of(row);
+        const ClassicBinding* b = binding_of(row);
         return !b || value_of(row) == b->value;
     }
 
-    void draw_control(DrawList& list, const AoSystem& s, int row, double y0, int a) {
+    void draw_control(DrawList& list, const ClassicSystem& s, int row, double y0, int a) {
         double px = x_, py = y0 + offsets_[section_of(row)];
         if (!is_slider(row)) {
             ao_button(game_, list, s, row, px, py, a, selected(row), glows_[row]);
@@ -365,7 +365,7 @@ private:
         // CSlider (vtable 0x480334; draw 0x42dd30): its knob (animation 0) at x + width × value /
         // range, plain then added in the glow colour once the menu is in; at the menu's alpha while
         // it moves.
-        const AoButton& b = s.row(row);
+        const ClassicButton& b = s.row(row);
         double kx = px + b.x + b.anim[2] * value_of(row) / std::max(1, range_of(row)), ky = py + b.y;
         if (a < 256) {
             draw_ani(game_, list, b.ani, b.anim[0], 0, kx, ky, std::max(0, a) / 256.0);
@@ -375,7 +375,7 @@ private:
         draw_ani(game_, list, b.ani, b.anim[0], 0, kx, ky, 1, 0x2000, glow_of(s, glows_[row].value()));
         if (key_slider_ == row) {
             // Aozora CSlider::Draw (0x42dd30:842-889): flashing left/right arrows (Slider.ani anim 1 & 2) in key edit mode.
-            const AoGlow& gl = glows_[row];
+            const ClassicGlow& gl = glows_[row];
             double off = 24.0 + gl.pulse / 32.0;
             double aa = std::clamp((gl.on - gl.pulse / 2) / 256.0, 0.0, 1.0);
             draw_ani(game_, list, b.ani, 1, 0, kx - off, ky, aa);
@@ -386,7 +386,7 @@ private:
     // CConfigString (vtable 0x480764; 0x409780): the font's name (0), the keyboard's A / B / C keys
     // (1-3) and the characters' names in their colours (7-) in type 0x800 (group 11), centred on
     // ConfigString.dat's point; white but the names. The pad's buttons (4-6) are not drawn here.
-    void draw_strings(DrawList& list, const AoSystem& s, double y0, int a) {
+    void draw_strings(DrawList& list, const ClassicSystem& s, double y0, int a) {
         auto colors = game_.engine().font_colors();
         for (int i = 0; i < static_cast<int>(s.strings.size()); ++i) {
             std::string text;
@@ -414,14 +414,14 @@ private:
         }
     }
 
-    int control_at(const AoSystem& s, double mx, double my) const {
+    int control_at(const ClassicSystem& s, double mx, double my) const {
         // Type 0x200 / 0x400 controls answer only inside the clip (0x403340, 0x42db30).
         if (my < s.bw || my >= H - s.bw - 35) return -1;
         double y0 = 35 - scroll();
         for (int r : rows_) {
             double px = x_, py = y0 + offsets_[section_of(r)];
             if (is_slider(r)) {
-                const AoButton& b = s.row(r);
+                const ClassicButton& b = s.row(r);
                 double sx = px + b.x, sy = py + b.y;
                 if (mx >= sx - 6 && mx < sx + b.anim[2] + 6 && my >= sy - 12 && my < sy + 12) return r;
             } else if (ao_button_hit(const_cast<Game&>(game_), s, r, px, py, mx, my)) {
@@ -431,8 +431,8 @@ private:
         return -1;
     }
 
-    void drag_to(const AoSystem& s, int row, double mx) {
-        const AoButton& b = s.row(row);
+    void drag_to(const ClassicSystem& s, int row, double mx) {
+        const ClassicButton& b = s.row(row);
         // 0x42e040: ((width / range) / 2 + x - the track's x) × range / width.
         int range = range_of(row), w = std::max(1, b.anim[2]);
         int v = std::clamp((w / range / 2 + static_cast<int>(mx - (x_ + b.x))) * range / w, 0, range);
@@ -447,7 +447,7 @@ private:
             game_.settings().options[0x20000 + row] = v;
         } else if (row >= 211) {
             set_ao_var(game_, 0x978, v);
-        } else if (const AoBinding* b = binding_of(row)) {
+        } else if (const ClassicBinding* b = binding_of(row)) {
             set_ao_var(game_, b->var, v);
         }
         game_.apply_settings();
@@ -456,7 +456,7 @@ private:
     // A click (0x413c9f-0x413f0f): a slider is taken by the pointer until it is let go; a row that
     // flips flips; a font button picks the previous / next font; a colour's reset button puts the
     // FontColor.dat colour back; other rows set their variable to their value.
-    void click(const AoSystem& s, int row, double mx) {
+    void click(const ClassicSystem& s, int row, double mx) {
         if (is_slider(row)) {
             drag_ = row;
             drag_to(s, row, mx);
@@ -506,7 +506,7 @@ private:
             game_.play_system_se(1);
             return set_value(row, value_of(row) == 0); // *var = *var == 0
         }
-        const AoBinding* b = binding_of(row);
+        const ClassicBinding* b = binding_of(row);
         if (b && value_of(row) != b->value) {
             game_.play_system_se(1);
             set_value(row, b->value);
@@ -519,14 +519,14 @@ private:
     int state_ = 1;
     double x_ = -0x30;
     std::vector<int> rows_;
-    std::map<int, AoGlow> glows_;
+    std::map<int, ClassicGlow> glows_;
     int drag_ = -1, hovered_row_ = -1, key_slider_ = -1;
     int capture_ = -1, box_fade_ = 0; // the key row being set; its prompt box's fade
     std::string box_text_;
-    AoTitleBar title_;
-    AoScrollBar scroll_bar_;
-    AoTabBar tabs_;
-    AoSystemBar sys_;
+    ClassicTitleBar title_;
+    ClassicScrollBar scroll_bar_;
+    ClassicTabBar tabs_;
+    ClassicSystemBar sys_;
     std::unique_ptr<GameScreen> bar_;
     double bar_x_ = W;
     int64_t frame_ = -1;

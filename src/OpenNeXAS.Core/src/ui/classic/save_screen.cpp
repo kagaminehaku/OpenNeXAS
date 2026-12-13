@@ -17,7 +17,7 @@ constexpr int MenuW = 770, MenuH = 50; // SaveMenu.ani's frames
 class AozoraSaveScreen : public GameScreen {
 public:
     AozoraSaveScreen(Game& game, bool docked, bool save) : GameScreen(game), docked_(docked), save_(save) {
-        const AoSystem& s = ao_system(game);
+        const ClassicSystem& s = ao_system(game);
         page() = std::clamp(page(), 0, Rows - Shown);
         bar_x_ = game.save_bar_left();
         title_.anim = save ? 0 : 1;
@@ -92,7 +92,7 @@ public:
         if (!closing_) return false;
         for (const auto& it : items_)
             if (it.state != 0) return false;
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         return title_.gone() && scroll_.gone() && tabs_.gone(s) && sys_.gone();
     }
 
@@ -100,7 +100,7 @@ public:
     void draw(DrawList& list) override {
         tick();
         g_decoration = text_decoration(game_);
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         draw_bar(list, bar_x_, 256);
         for (int i = 0; i < Shown; ++i) draw_item(list, s, i, items_[i].x, 1.0);
         scroll_.draw(game_, list, s, page(), bar_x_);
@@ -115,7 +115,7 @@ public:
     void draw_docked(DrawList& list, double x, double alpha) override {
         tick();
         g_decoration = text_decoration(game_);
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         bar_x_ = x;
         for (auto& it : items_) it.x = x;
         draw_bar(list, x, static_cast<int>(256 * alpha));
@@ -127,7 +127,7 @@ public:
     void pointer(int type, double x, double y, int button) override {
         if (closing_) return;
         px_ = x, py_ = y;
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         if (!docked_ && scroll_bar_input(game_, scroll_, type, x, y, button, page(), 10, 10, [this](int v) { set_page(v); }))
             return;
         int hit_button = button_at(s, x, y);
@@ -139,7 +139,7 @@ public:
         if (type == 0) {
             int row = hit_button >= 0 ? (hit_button == 0 ? 12 : hit_button == 1 ? 23 : 24) : tab >= 0 ? tab : sys;
             if (row >= 0) {
-                const AoButton& b = s.row(row);
+                const ClassicButton& b = s.row(row);
                 if (!s.parfait) {
                     if (hit_button >= 0) {
                         int bytes = cp932_bytes(b.help);
@@ -245,12 +245,12 @@ public:
 
     // The menus' pointer: the bar's buttons only.
     bool bar_pointer(int type, double x, double y, int button) {
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         int hit = button_at(s, x, y);
         hover_glows(game_, bar_glow_, 0, 3, hit);
         if (type == 0 && hit >= 0) {
             int row = hit == 0 ? 12 : hit == 1 ? 23 : 24;
-            const AoButton& b = s.row(row);
+            const ClassicButton& b = s.row(row);
             if (!s.parfait) {
                 int bytes = cp932_bytes(b.help);
                 double bx = std::max(8.0, (0xfc - bytes) * 3.0);
@@ -303,7 +303,7 @@ private:
     }
 
     void step() {
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         bool instant = game_.settings().effect_speed(95) >= 32; // Aozora DAT_00a86894 / Parfait DAT_00e9a6d0
         // The bar (CSaveBar 0x426d20): 5 px a frame, shown while a system screen is open.
         if (!docked_) {
@@ -372,7 +372,7 @@ private:
     // CSaveBar's draw (0x4099e0): SaveBar.png at (x, 0) at alpha (W - x) × 256 / bw; its buttons
     // (CButtons for Button.dat rows 12, 23, 24) at the bar's x plus their Button.dat place.
     void draw_bar(DrawList& list, double x, int alpha) {
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         double a = std::clamp(alpha, 0, 256) / 256.0;
         if (s.parfait) { // CSaveBar (0x403af0): SaveBar.bmp; the pin's LockButton.ani 1 frame stamped on it at 0x238 (0x403b40)
             game_.draw_asset(list, "SaveBar.bmp", "SaveBar-msk.fil", x, 0, a);
@@ -387,7 +387,7 @@ private:
         ao_button(game_, list, s, 24, x, 0, alpha, game_.save_bar_pinned(), bar_glow_[2]);
     }
 
-    int button_at(const AoSystem& s, double px, double py) {
+    int button_at(const ClassicSystem& s, double px, double py) {
         static const int rows[3] = {12, 23, 24};
         for (int k = 0; k < 3; ++k)
             if (ao_button_hit(game_, s, rows[k], bar_x_, 0, px, py)) return k;
@@ -408,7 +408,7 @@ private:
     // An item (0x427650): SaveMenu.ani animation 0, or 1 for a protected slot ([0xa86628 + slot]),
     // then again added in the glow colour; its contents in states 1-4; its number from
     // SaveMenuNo.ani.
-    void draw_item(DrawList& list, const AoSystem& s, int i, double x, double alpha) {
+    void draw_item(DrawList& list, const ClassicSystem& s, int i, double x, double alpha) {
         const Item& it = items_[i];
         int slot = page() + i; // the exe's index
         double y = 35 + MenuH * i;
@@ -446,7 +446,7 @@ private:
     // states 1-4, and under the pointer SaveMenu.bmp added again at +0x70. The numbers (0x422870):
     // SaveMenuNo.ani 0 at (+0x11, +0x19), or (+0xc / +0x15, +0x19); an autosave 2 at (+0x11, +0x13)
     // and 1's digits at +0x21.
-    void draw_parfait_item(DrawList& list, const AoSystem& s, int i, int slot, double x, double y, double alpha) {
+    void draw_parfait_item(DrawList& list, const ClassicSystem& s, int i, int slot, double x, double y, double alpha) {
         const Item& it = items_[i];
         double a = alpha, na = 0xe0 / 256.0 * alpha;
         game_.draw_asset(list, "SaveMenu.bmp", "SaveMenu-msk.fil", x, y, a);
@@ -499,7 +499,7 @@ private:
     }
 
     // An item's contents (0x427ee0, a surface of the item's size drawn by 0x405090).
-    void draw_contents(DrawList& list, const AoSystem& s, int slot, double x, double y, double alpha) {
+    void draw_contents(DrawList& list, const ClassicSystem& s, int slot, double x, double y, double alpha) {
         Json info = game_.engine().save_info(slot + 1);
         if (info.is_null()) {
             static const char* const no_data = "<<　ＮＯ　ＤＡＴＡ　>>"; // 0x4825b4
@@ -550,7 +550,7 @@ private:
     // inside the screen's height, growing from 0x120 / 0x100 of its size as it fades in over 6
     // frames (c to 21); the 133 × 100 thumbnail (NoData.bmp for an empty slot) at (6, 35); texts
     // (type 0x20) of its surface at the box's corner.
-    void draw_panels(DrawList& list, const AoSystem& s) {
+    void draw_panels(DrawList& list, const ClassicSystem& s) {
         for (const Panel& pn : panels_) {
             double cy = 35 + MenuH * pn.item + MenuH / 2.0;
             if (!pn.docked) cy = pn.item < 5 ? 35 + MenuH * pn.item + MenuH + 70 : 35 + MenuH * pn.item - 70;
@@ -678,10 +678,10 @@ private:
     bool closing_ = false;
     double bar_x_ = W;
     Item items_[Shown];
-    AoGlow bar_glow_[3];
-    AoTitleBar title_;
-    AoScrollBar scroll_;
-    AoTabBar tabs_;
+    ClassicGlow bar_glow_[3];
+    ClassicTitleBar title_;
+    ClassicScrollBar scroll_;
+    ClassicTabBar tabs_;
     // CNewIcon (vtable 0x4825dc; init 0x425670, update 0x425730, draw 0x4256b0, close 0x425700),
     // made by an item (0x427b90) whose slot is the last saved while the item is still at 0 or docked at
     // W - bw: NewIcon.ani 1 at (x + 0x1c, y) in the list, 0 at (x - 4, y) docked; it grows in from
@@ -694,7 +694,7 @@ private:
     std::vector<NewIcon> icons_;
     int newest_ = -1;
 
-    void step_new_icons(const AoSystem& s) {
+    void step_new_icons(const ClassicSystem& s) {
         for (int i = 0; i < Shown; ++i) {
             double x = items_[i].x;
             bool want = newest_ >= 0 && page() + i == newest_ && (x == 0 || x == W - s.bw);
@@ -741,7 +741,7 @@ private:
         }
     }
 
-    AoSystemBar sys_;
+    ClassicSystemBar sys_;
     std::vector<Panel> panels_;
     int panel_item_ = -1, panel_slot_ = -1;
     int64_t frame_ = -1;

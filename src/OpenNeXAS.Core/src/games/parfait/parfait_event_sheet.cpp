@@ -15,7 +15,7 @@ int g_parfait_event_scroll = 0; // Parfait.exe DAT_00e9aeb0
 class ParfaitEventSheetScreen : public GameScreen {
 public:
     explicit ParfaitEventSheetScreen(Game& game) : GameScreen(game) {
-        const AoSystem& s = ao_system(game);
+        const ClassicSystem& s = ao_system(game);
         int w = 0, h = 0;
         AssetRef ref = game.engine().find("EventSheet.bmp", {"System"});
         total_ = ref.valid() && game.engine().size_of(ref, w, h) ? h : 2020;
@@ -86,14 +86,14 @@ public:
     }
 
     bool closed() const override {
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         return state_ == 0 && title_.gone() && scroll_bar_.gone() && tabs_.gone(s) && sys_.gone();
     }
 
     void draw(DrawList& list) override {
         tick();
         g_decoration = text_decoration(game_);
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         int a = alpha();
         double op = std::clamp(a, 0, 256) / 256.0;
         double y0 = 35.0 - scroll();
@@ -137,7 +137,7 @@ public:
 
     void pointer(int type, double x, double y, int button) override {
         if (state_ == 3 || state_ == 0) return;
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         if (state_ == 2 && scroll_bar_input(game_, scroll_bar_, type, x, y, button, scroll(), 400, Shown,
                                             [this](int v) { set_scroll(v); }))
             return;
@@ -204,7 +204,7 @@ private:
         int index = 0, info_event = 0, sheet_state = 0;
         bool done_run = false;
         int x = 0, y = 0, icon = 0;
-        AoGlow glow;
+        ClassicGlow glow;
     };
     struct InfoLine {
         std::string text;
@@ -390,7 +390,7 @@ private:
     }
 
     void step() {
-        const AoSystem& s = ao_system(game_);
+        const ClassicSystem& s = ao_system(game_);
         bool instant = pf_var(game_, 0xa6d0) != 0;
         if (state_ == 1) {
             x_ = instant ? 0 : x_ + 6;
@@ -423,10 +423,10 @@ private:
     std::vector<Node> nodes_;
     std::vector<InfoPanel> panels_;
     int panel_node_ = -1;
-    AoTitleBar title_;
-    AoScrollBar scroll_bar_;
-    AoTabBar tabs_;
-    AoSystemBar sys_;
+    ClassicTitleBar title_;
+    ClassicScrollBar scroll_bar_;
+    ClassicTabBar tabs_;
+    ClassicSystemBar sys_;
     std::unique_ptr<GameScreen> bar_;
     double bar_x_ = W;
     int64_t frame_ = -1;
