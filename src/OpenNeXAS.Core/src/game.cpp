@@ -807,7 +807,38 @@ void Game::start_script(const std::string& file, int function) {
 }
 
 void Game::return_to_title() {
+    // Tear down any open overlay screen, bars, backlog and scene state before starting the title
+    // script (Aozora 0x4117e5 / 0x411867: close Config/Save/SystemBar, CMain_00418350/00419fe0/004227c0).
+    screen_.reset();
+    closing_screens_.clear();
+    confirm_.reset();
+    hide_help();
+    backlog_open_ = false;
+    backlog_shown_ = false;
+    backlog_.clear();
+    backlog_bar_.reset();
+    backdrop_ = 0;
+    system_bar_ = false;
+    control_bar_ = false;
+    system_slide_ = control_slide_ = mode_slide_ = save_bar_slide_ = 0;
+    window_hidden_ = false;
+    typing_ = false;
+    typed_serial_ = -1;
+    playing_extra_ = false;
     choice_points_.clear();
+    choices_.clear();
+    closing_choices_.clear();
+    hovered_button_ = -1;
+    stand_views_.clear();
+    layer_views_.clear();
+    dying_layers_.clear();
+    dying_stands_.clear();
+    ghosts_.clear();
+    trail_frame_.clear();
+    transition_.reset();
+    exe_shake_ = ExeShake{};
+    bgm_toast_.reset();
+    infos_.clear();
     auto_ = skip_ = false;
     audio_.stop_all();
     engine_.reset_audio();
@@ -816,7 +847,9 @@ void Game::return_to_title() {
         return;
     }
     if (profile().generation == Generation::Aozora) {
-        start_script("System.bin", 0);
+        // System.dat +0x428 / +0x4a8 (Aozora.exe 0x411867: CMain_0041ff50(&DAT_00a86fa8, DAT_00a87028)).
+        const std::string& script = profile().title_script.empty() ? std::string("System.bin") : profile().title_script;
+        start_script(script, profile().title_function);
         return;
     }
     start_script("System.bin", 30); // Majikoi resets the play-through and shows the title menu

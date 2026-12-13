@@ -30,6 +30,8 @@ struct GameProfile {
     bool leap_year = false;                       // System.dat 64: February has 29 days (0x454367)
     std::string boot_script;                      // System.dat 65: the script run first (function 66)
     int boot_function = 0;
+    std::string title_script;                     // Aozora System.dat +0x428 (0x411867): return-to-title script (+0x4a8)
+    int title_function = 0;
     std::vector<std::string> tables, sprites;     // System.dat 81-102 (.dat) and 103-113 (.spm)
     // The message window and bars, from the System.dat columns まじこい.exe reads them from. The
     // exe copies System.dat column by column into one struct at 0x64a658 (strings 0x1c bytes,

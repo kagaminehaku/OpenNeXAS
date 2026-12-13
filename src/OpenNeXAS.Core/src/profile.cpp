@@ -88,9 +88,12 @@ static void read_aozora_system_dat(GameProfile& p, const std::vector<uint8_t>& d
     p.width = le32_at(d, 0x388, 800);
     p.height = le32_at(d, 0x38c, 600);
     if (p.width <= 0 || p.height <= 0) { p.width = 800; p.height = 600; }
-    p.boot_script = cell_sjis(d, 0x3a4, 0x40);
+    p.boot_script = cell_sjis(d, 0x3a4, 0x80);
     if (p.boot_script.empty()) p.boot_script = "System.bin";
-    p.boot_function = 0;
+    p.boot_function = le32_at(d, 0x424, 0);
+    p.title_script = cell_sjis(d, 0x428, 0x80);
+    if (p.title_script.empty()) p.title_script = p.boot_script;
+    p.title_function = le32_at(d, 0x4a8, 1);
 
     GameProfile::Layout& l = p.layout;
     l.scroll_bar_width = le32_at(d, 0x398, l.scroll_bar_width);

@@ -247,12 +247,19 @@ void Game::draw_parfait_effects(DrawList& list) {
 }
 
 void Game::open_parfait_title(bool stop_all_audio) {
+    closing_screens_.clear();
+    hide_help();
     choice_points_.clear();
     auto_ = skip_ = false;
     playing_extra_ = false;
     window_hidden_ = false;
     backlog_open_ = false;
     backlog_shown_ = false;
+    backdrop_ = 0;
+    system_bar_ = false;
+    control_bar_ = false;
+    system_slide_ = control_slide_ = mode_slide_ = save_bar_slide_ = 0;
+    transition_.reset();
     if (stop_all_audio) {
         audio_.stop_all();
         engine_.reset_audio();
