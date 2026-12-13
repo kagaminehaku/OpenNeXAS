@@ -8,10 +8,10 @@ measured from screenshots. Details for each item, with the exe addresses it was 
 
 Struck-through items are done; the others are still planned.
 
-Status (12 Dec 2026): all three generations play end to end with full exe audits —
+Status (13 Dec 2026): all three generations play end to end with complete function-by-function exe audits (`A1`–`A8`, `P1`–`P10`, `K_world_draw`) —
 Majikoi 210 / 210 scenes (112,661 lines, 140 choices, 56,929 audio files),
 Aozora 175 / 175 scenes (45,008 lines),
-Parfait Re-order 181 / 181 scenes (81,726 lines).
+Parfait Re-order 181 / 181 scenes (39,306 lines).
 
 ## Foundation and file formats
 
