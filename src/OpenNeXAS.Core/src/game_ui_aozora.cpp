@@ -1888,6 +1888,8 @@ int pf_var(Game& g, int var) {
     case 0xa6e0: return st.option(102) == 0; // load confirm from bar
     case 0xa6e4: return st.option(114) == 0; // title confirm
     case 0xa6e8: return st.option(116) == 0; // quit confirm
+    case 0xa640: case 0xa644: case 0xa648: case 0xa64c: case 0xa650:
+    case 0xa654: case 0xa658: case 0xa65c: case 0xa660: case 0xa664: // Parfait.exe 0x407810:162: all 10 char voice switches default ON (1)
     case 0xa6b8: case 0xa684: case 0xa6a4: return stored(1);
     default: return stored(0);
     }

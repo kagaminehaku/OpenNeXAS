@@ -6291,8 +6291,21 @@ void Game::request(Json event) {
     const std::string channel = e["Channel"].as_string();
     int fade = e["FadeMs"].as_int();
     if (op == "play") {
-        // 0x46c3b0 returns before the old voice is released, so it keeps playing.
-        if (int sw = e["VoiceSwitch"].is_null() ? -1 : e["VoiceSwitch"].as_int(); sw >= 0 && settings_.option(244 + sw) == 0) return;
+        // Voice mute switch per character: Majikoi (0x46c3b0: rows 244+sw), Aozora (0x42fe60: rows 199..210),
+        // Parfait (0x427080:764: 0xa640 + sw*4, default 1). Returns before releasing the previous voice.
+        if (int sw = e["VoiceSwitch"].is_null() ? -1 : e["VoiceSwitch"].as_int(); sw >= 0) {
+            bool muted = false;
+            if (profile().generation == Generation::Aozora) {
+                auto it = settings_.options.find(0x20000 + 199 + sw);
+                muted = (it != settings_.options.end() && it->second == 0);
+            } else if (profile().generation == Generation::Parfait) {
+                auto it = settings_.options.find(0x40000 + 0xa640 + sw * 4);
+                muted = (it != settings_.options.end() && it->second == 0);
+            } else {
+                muted = (settings_.option(244 + sw) == 0);
+            }
+            if (muted) return;
+        }
         if (e["IfIdle"].as_bool() && audio_.is_playing(channel)) return; // Aozora 0x0bc (0x41e790)
         auto data = engine_.read_file(e["Archive"].as_string(), e["File"].as_string());
         int64_t loop_start = e["LoopStart"].is_null() ? 0 : static_cast<int64_t>(e["LoopStart"].as_int());

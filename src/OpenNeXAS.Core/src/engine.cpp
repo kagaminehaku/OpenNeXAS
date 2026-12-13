@@ -352,6 +352,10 @@ void Engine::close() {
     profile_ = GameProfile();
     bgm_row_ = -1;
     bgm2_row_ = -1;
+    voice_switches_built_ = false;
+    char_voice_switch_.clear();
+    speaker_ranges_built_ = false;
+    speaker_ranges_.clear();
     game_dir_.clear();
 }
 
@@ -1841,15 +1845,20 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
         case AudioKind::Voice: {
             if (skipping) { stop("voice", 0); break; }
             AssetRef ref = audio_file(request);
-            // 0x46c3b0: a speaker whose Char.dat column 2 names a voice switch (config rows
-            // 244 + n, 0x64b4d4[n]) is silent while that switch is off; Game::request checks it.
-            if (!voice_switches_built_ && profile_.generation == Generation::Majikoi) {
-                voice_switches_built_ = true;
-                if (auto chars = load_table("Char.dat"); chars && chars->columns() >= 11)
-                    for (int c = 0; c < chars->count(); ++c) char_voice_switch_.push_back(chars->get_int(c, 2));
+            // Majikoi (0x46c3b0) & Aozora (0x42fe60): Char.dat col 2 names the voice switch index (0..11 in Aozora).
+            // Parfait (0x427080:764): (&DAT_00e9a63c)[char_id] where char_id 1..10 map to Config 0x102..0x10b (0xa640..0xa664).
+            int sw = -1;
+            if (profile_.generation == Generation::Parfait) {
+                if (request.voice_char >= 1 && request.voice_char <= 10) sw = request.voice_char - 1;
+            } else {
+                if (!voice_switches_built_) {
+                    voice_switches_built_ = true;
+                    if (auto chars = load_table("Char.dat"); chars && chars->columns() >= 3 && !chars->is_string(2))
+                        for (int c = 0; c < chars->count(); ++c) char_voice_switch_.push_back(chars->get_int(c, 2));
+                }
+                if (request.voice_char >= 0 && request.voice_char < static_cast<int>(char_voice_switch_.size()))
+                    sw = char_voice_switch_[request.voice_char];
             }
-            int sw = request.voice_char >= 0 && request.voice_char < static_cast<int>(char_voice_switch_.size())
-                         ? char_voice_switch_[request.voice_char] : -1;
             if (ref.valid()) play("voice", ref, voice_volume_, false, 0, -1, 100, sw);
             else fprintf(stderr, "[audio] voice %s.ogg not found\n", request.name.c_str());
             break;
