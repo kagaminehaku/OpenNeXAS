@@ -74,36 +74,50 @@ const AoSystem& ao_system(Game& g) {
         s.auto_bar_x = 0x1c8;    // CAutoModeBar (0x402e90)
         s.sound_bar_x = 0x208;   // CSoundBar (0x403c20)
         s.buttons.resize(50);
-        auto set = [&](int row, int x, int y, const char* ani, int step) {
+        auto set = [&](int row, int x, int y, const char* ani, int step, const char* help = "") {
             AoButton& b = s.buttons[row];
-            b.x = x, b.y = y, b.ani = ani, b.anim[0] = 0, b.step = step, b.glow_only = true;
+            b.x = x, b.y = y, b.ani = ani, b.anim[0] = 0, b.step = step, b.glow_only = true, b.help = help;
         };
-        // CControlBar rows 1-10 (0x4033c0, table 0x46bdf0): ControlBarButton.ani frames 0 / 1 / 2.
+        // CControlBar rows 1-10 (0x4033c0, table 0x46bd50+stride 0xa0): ControlBarButton.ani frames 0 / 1 / 2.
         static const int ctrl_x[10] = {0, 32, 72, 112, 152, 192, 232, 312, 392, 472};
         static const int ctrl_f[10] = {0, 1, 1, 1, 1, 1, 2, 2, 2, 2};
-        for (int k = 0; k < 10; ++k) set(1 + k, ctrl_x[k], 0, "ControlBarButton.ani", ctrl_f[k]);
+        static const char* const ctrl_help[10] = {
+            "バーを固定します", "ウィンドウを閉じます", "音声を再生します", "過去ログを表示します",
+            "オートモードへ移行します", "スキップモードへ移行します", "セーブメニューを開きます",
+            "ロードメニューを開きます", "イベントシートを開きます", "設定メニューを開きます"};
+        for (int k = 0; k < 10; ++k) set(1 + k, ctrl_x[k], 0, "ControlBarButton.ani", ctrl_f[k], ctrl_help[k]);
         // The save bar's rows 0xb / 0x16 / 0x17 (0x403770): SaveBarButton.ani frames 0-2.
-        set(12, 0, 1, "SaveBarButton.ani", 0);
-        set(23, 0, 0x219, "SaveBarButton.ani", 1);
-        set(24, 0, 0x23a, "SaveBarButton.ani", 2);
+        set(12, 0, 1, "SaveBarButton.ani", 0, "上へスクロールします");
+        set(23, 0, 0x219, "SaveBarButton.ani", 1, "下へスクロールします");
+        set(24, 0, 0x23a, "SaveBarButton.ani", 2, "バーを固定します");
         // CSystemBar rows 0x18-0x1a, CTabBar rows 0x96-0x99 (config) / 0x9a-0x9e (save):
         // ControlBarButton.ani frame 2 (80 wide) at the table's x.
-        for (int k = 0; k < 3; ++k) set(25 + k, 8 + 80 * k, 0, "ControlBarButton.ani", 2);
+        static const char* const sys_help[3] = {"タイトル画面に戻ります", "ゲームを終了します", "メニューを閉じます"};
+        for (int k = 0; k < 3; ++k) set(25 + k, 8 + 80 * k, 0, "ControlBarButton.ani", 2, sys_help[k]);
         // CAutoModeBar (0x402e90): pin 0x1d (rel x 0, frame 0), off 0x1b (rel x 32, frame 1),
         // speed slider 0x1c at (0x23a - 0x1c8 = 114, 0x267 - 600 = 15), width 0x9c (156), range 0x20.
-        set(28, 0, 0, "ControlBarButton.ani", 0);
-        set(29, 32, 0, "ControlBarButton.ani", 1);
+        set(28, 0, 0, "ControlBarButton.ani", 0, "バーを固定します");
+        set(29, 32, 0, "ControlBarButton.ani", 1, "オートモードを終了します");
         s.buttons[30].x = 0x23a - 0x1c8, s.buttons[30].y = 0x267 - 600;
         s.buttons[30].ani = "Slider.ani", s.buttons[30].anim[0] = 0, s.buttons[30].anim[2] = 0x9c;
-        for (int k = 0; k < 4; ++k) set(31 + k, 80 * k, 0, "ControlBarButton.ani", 2);
-        for (int k = 0; k < 5; ++k) set(35 + k, 80 * k, 0, "ControlBarButton.ani", 2);
+        s.buttons[30].help = "オートモードの速度を変更します";
+        static const char* const cfg_tab_help[4] = {
+            "システム関連の項目へ移動します", "メッセージ関連の項目へ移動します",
+            "サウンド関連の項目へ移動します", "キー入力関連の項目へ移動します"};
+        for (int k = 0; k < 4; ++k) set(31 + k, 80 * k, 0, "ControlBarButton.ani", 2, cfg_tab_help[k]);
+        static const char* const save_tab_help[5] = {
+            "１番のデータに移動します", "２５番のデータに移動します", "５０番のデータに移動します",
+            "７５番のデータに移動します", "オートセーブのデータに移動します"};
+        for (int k = 0; k < 5; ++k) set(35 + k, 80 * k, 0, "ControlBarButton.ani", 2, save_tab_help[k]);
         // CSoundBar rows 0xa3-0xa7 (0x403c20, table 0x472330): ControlBarButton.ani frames 1,1,1,1,2.
-        for (int k = 0; k < 4; ++k) set(40 + k, 8 + 40 * k, 0, "ControlBarButton.ani", 1);
-        set(44, 168, 0, "ControlBarButton.ani", 2);
+        static const char* const sound_help[5] = {
+            "前の曲を再生します", "曲を再生します", "次の曲を再生します", "曲を停止します", "タイトル画面に戻ります"};
+        for (int k = 0; k < 4; ++k) set(40 + k, 8 + 40 * k, 0, "ControlBarButton.ani", 1, sound_help[k]);
+        set(44, 168, 0, "ControlBarButton.ani", 2, sound_help[4]);
         // CExtraMode buttons rows 0xa8-0xaa (0x40e310, table 0x472650): ExtraModeButton.ani frames 0-2.
-        set(45, 426, 0, "ExtraModeButton.ani", 0);
-        set(46, 538, 0, "ExtraModeButton.ani", 1);
-        set(47, 650, 0, "ExtraModeButton.ani", 2);
+        set(45, 426, 0, "ExtraModeButton.ani", 0, "ＣＧモードへ移行します");
+        set(46, 538, 0, "ExtraModeButton.ani", 1, "音楽モードへ移行します");
+        set(47, 650, 0, "ExtraModeButton.ani", 2, "回想モードへ移行します");
         s.read = true;
         return s;
     }
@@ -179,6 +193,11 @@ void clip_items(DrawList& list, size_t first, double x, double y, double w, doub
 TextStyle pf_style(int type, uint32_t rgb, double max_width);
 int text_decoration(Game& g);
 
+int ao_var(Game& g, int var);
+int g_decoration = 1; // [0xa8692c] (文字装飾, config rows 106-108): 0 shadow, 1 outline (its start), 2 none
+bool g_aozora_gradient = true; // [0xa86884] (グラデーション, CChar 0x4038d0: +0x40 top / -0x40 bottom)
+bool g_bold_text = false;      // Aozora [0xa86880] / Parfait [0xe9a6bc] (フォントを太字にします)
+
 TextStyle ao_style(const AoSystem& s, int type, uint32_t rgb, double max_width) {
     if (s.parfait) return pf_style(type, rgb, max_width);
     // 0x4313e0's table: 1, 2, 0x10 → 2; 4 → 7; 8 → 8; 0x20 → 9; 0x40 → 10; 0x80 → 12; 0x100 → 13;
@@ -204,12 +223,9 @@ TextStyle ao_style(const AoSystem& s, int type, uint32_t rgb, double max_width) 
     t.top = t.bottom = 0xFF000000u | rgb;
     t.gradient = false;
     t.outline = 0;
+    t.bold = g_bold_text;
     return t;
 }
-
-int ao_var(Game& g, int var);
-int g_decoration = 1; // [0xa8692c] (文字装飾, config rows 106-108): 0 shadow, 1 outline (its start), 2 none
-bool g_aozora_gradient = true; // [0xa86884] (グラデーション, CChar 0x4038d0: +0x40 top / -0x40 bottom)
 
 // Parfait's CString sizes (0x4267e0, +0x90 / +0x94 / +0xa0): 1 / 2 / 4 / 8 20 × 30 (8 between
 // rows), 0x10 12 × 18, 0x20 14 × 21, 0x40 20 × 30, 0x80 16 × 24, 0x100 14 × 21 (6), 0x200 14 × 21,
@@ -231,6 +247,7 @@ TextStyle pf_style(int type, uint32_t rgb, double max_width) {
     t.top = t.bottom = 0xFF000000u | rgb;
     t.gradient = false;
     t.outline = 0;
+    t.bold = g_bold_text;
     return t;
 }
 
@@ -284,7 +301,7 @@ uint32_t glow_of(const AoSystem& s, int v) {
 // Entering (0x402e50) and leaving (0x402e70) put the pulse back to 0.
 struct AoGlow {
     int on = 0, pulse = 0, dir = 4, top = 0xc0;
-    int on_max = 0xc0, pulse_step = 4; // Parfait's CButton (0x405b00): to 0x80, then 0 ↔ 0x60 by 2
+    int on_max = 0xc0, on_step = 0x20, pulse_step = 4; // Parfait's CButton (0x405b00): to 0x80, then 0 ↔ 0x60 by 2
     bool hovered = false;
     void parfait() { on_max = 0x80, top = 0x60, pulse_step = 2, dir = 2; }
     void hover(bool h) {
@@ -297,10 +314,10 @@ struct AoGlow {
                 pulse += dir;
                 if (pulse == 0 || pulse == top) dir = -dir;
             } else {
-                on += 0x20;
+                on = std::min(on_max, on + on_step);
             }
         } else if (on >= 1) {
-            on -= 0x20;
+            on = std::max(0, on - on_step);
         }
     }
     int value() const { return on - pulse; }
@@ -657,8 +674,8 @@ public:
             for (auto& gl : tabs_.glow) gl.parfait();
             for (auto& gl : sys_.glow) gl.parfait();
         }
-        bool instant = !s.parfait && game.settings().effect_speed(95) >= 32; // Aozora 0x427e70: DAT_00a86894
-        if (!docked && !s.parfait) game.play_system_se(4); // Aozora 0x427b10: SystemSE_Menu (4)
+        bool instant = game.settings().effect_speed(95) >= 32; // Aozora 0x427e70 (DAT_00a86894) / Parfait 0x4227b0 (DAT_00e9a6d0)
+        if (!docked) game.play_system_se(4); // Aozora 0x427b10 / Parfait 0x4227b0: SystemSE_Menu (4)
         for (int i = 0; i < Shown; ++i) {
             items_[i].x = docked ? W : (instant ? 0.0 : bar_x_);
             if (!docked) { // 0x427e70: state 1, waiting its index frames (or state 3 immediately if instant)
@@ -679,8 +696,7 @@ public:
         closing_ = true;
         panel_close();
         game_.hide_help();
-        const AoSystem& s = ao_system(game_);
-        bool instant = !s.parfait && game_.settings().effect_speed(95) >= 32;
+        bool instant = game_.settings().effect_speed(95) >= 32;
         for (auto& it : items_) { // 0x427ad0: state 4, 12 frames back to the bar
             it.state = instant ? 0 : 4;
             it.step = instant ? 0 : 12;
@@ -908,7 +924,7 @@ private:
 
     void step() {
         const AoSystem& s = ao_system(game_);
-        bool instant = !s.parfait && game_.settings().effect_speed(95) >= 32; // Aozora DAT_00a86894
+        bool instant = game_.settings().effect_speed(95) >= 32; // Aozora DAT_00a86894 / Parfait DAT_00e9a6d0
         // The bar (CSaveBar 0x426d20): 5 px a frame, shown while a system screen is open.
         if (!docked_) {
             double to = closing_ ? W : W - s.bw;
@@ -1086,8 +1102,16 @@ private:
             return;
         }
         int month = info["DateMonth"].as_int(0), day = info["DateDay"].as_int(0);
-        std::string date = month >= 1 ? std::to_string(month) + "/" + std::to_string(day) : "－";
+        int route = info["RouteId"].as_int(0);
+        static const char* const kRouteNames[7] = {"", " 由飛", " 玲愛", "明日香", "かすり", " 恵麻", "里伽子"};
+        std::string date = "－";
         uint32_t c0 = game_.char_font_colour(0, 0xffffff) & 0xffffff;
+        if (month >= 1) {
+            date = std::to_string(month) + "/" + std::to_string(day);
+        } else if (route >= 1 && route <= 6) { // Parfait 0x422870:768 (PTR_DAT_0047908c)
+            date = kRouteNames[route];
+            c0 = game_.char_font_colour(route, 0xffffff) & 0xffffff;
+        }
         ao_text(list, date, pf_style(0x40, c0, W), x + 0x52 - 5 * cp932_bytes(date), y + 10, alpha);
         uint32_t cc = game_.char_font_colour(info["FontColor"].as_int(-1), 0xFFFFFF) & 0xffffff;
         ao_text(list, info["Summary"].as_string(), pf_style(0x40, cc, W), x + 0x7c, y + 10, alpha);
@@ -1181,9 +1205,13 @@ private:
                     continue;
                 }
                 int month = info["DateMonth"].as_int(0), day = info["DateDay"].as_int(0);
+                int route = info["RouteId"].as_int(0);
+                static const char* const kRouteNames[7] = {"", " 由飛", " 玲愛", "明日香", "かすり", " 恵麻", "里伽子"};
                 std::string date = month >= 1 ? std::to_string(month) + "月" + std::to_string(day) + "日" : "－";
                 ao_text(list, date, pf_style(0x100, game_.char_font_colour(0, 0xffffff) & 0xffffff, 0xb4), left + 8, top + 6, a);
-                ao_text(list, "－", pf_style(0x100, 0xffff00, 0xb4), left + 0x46, top + 6, a); // the route ([0xe994fc], not followed)
+                std::string rname = (route >= 1 && route <= 6) ? kRouteNames[route] : "－";
+                uint32_t rcol = (route >= 1 && route <= 6) ? (game_.char_font_colour(route, 0xffff00) & 0xffffff) : 0xffff00u;
+                ao_text(list, rname, pf_style(0x100, rcol, 0xb4), left + 0x46, top + 6, a); // Parfait 0x4219b2: RouteId [0xe994fc]
                 uint32_t cc = game_.char_font_colour(info["FontColor"].as_int(-1), 0xFFFFFF) & 0xffffff;
                 ao_text(list, info["Summary"].as_string(), pf_style(0x100, cc, 0xb4), left + 0x98, top + 0x2e, a);
                 ao_text(list, format_time(info["Time"].as_string()), pf_style(0x100, 0xffff00, 0xb4), left + 0xa4, top + 0x6a, a);
@@ -1495,6 +1523,7 @@ int pf_var(Game& g, int var);
 int text_decoration(Game& g) {
     bool is_pf = g.profile().generation == Generation::Parfait;
     g_aozora_gradient = !is_pf && ao_var(g, 0x884) != 0;
+    g_bold_text = is_pf ? (pf_var(g, 0xa6bc) != 0) : (ao_var(g, 0x880) != 0);
     return is_pf ? pf_var(g, 0xaef0) : ao_var(g, 0x92c);
 }
 
@@ -1729,7 +1758,7 @@ private:
     }
     void step() {
         const AoSystem& s = ao_system(game_);
-        bool instant = !s.parfait && game_.settings().effect_speed(95) >= 32; // Aozora DAT_00a86894
+        bool instant = game_.settings().effect_speed(95) >= 32; // Aozora DAT_00a86894 / Parfait DAT_00e9a6d0
         if (state_ == 1) {
             if (instant) x_ = 0, state_ = 2;
             else {
@@ -2199,6 +2228,7 @@ public:
             if (r.type == 0xd) gl.top = 0x80; // CSlider 0x424ee0: to 0xc0 by 0x20, then 0 ↔ 0x80 by 4
             else gl.parfait();                // CButton 0x405b00
         }
+        game.play_system_se(4); // Parfait CConfigMenu::Open (0x408e00:1136): SystemSE_Menu (4)
     }
 
     bool backdrop() const override { return true; }
@@ -2302,7 +2332,14 @@ public:
             if (on && !gl.hovered) game_.play_system_se(0); // Parfait 0x413840: hover plays SystemSE_Cursor
             gl.hover(on);
         }
-        if (type == 0 && !on_bar) game_.hide_help();
+        if (type == 0 && !on_bar) {
+            std::string help;
+            if (tab >= 0) help = s.row(tab).help;
+            else if (sys >= 0) help = s.row(sys).help;
+            else if (row) help = pf_config_help(row->row);
+            if (!help.empty()) game_.show_help(help, x, y);
+            else game_.hide_help();
+        }
         if (type != 1 || on_bar) return;
         if (button == 1) {
             game_.play_system_se(2); // Parfait 0x411c90:970: right-click closes with SystemSE_Cancel
@@ -2356,11 +2393,12 @@ private:
         }
         if (state_ == 2 && !tabs_.shown && !tabs_.buttons) tabs_.show(), sys_.shown = true;
         double to = state_ == 3 || state_ == 0 ? W : W - s.bw;
-        bar_x_ = bar_x_ < to ? std::min(to, bar_x_ + 5) : std::max(to, bar_x_ - 5);
-        title_.step();
-        scroll_bar_.step();
-        tabs_.step(s);
-        sys_.step(s);
+        if (instant) bar_x_ = to;
+        else bar_x_ = bar_x_ < to ? std::min(to, bar_x_ + 5) : std::max(to, bar_x_ - 5);
+        title_.step(instant);
+        scroll_bar_.step(instant);
+        tabs_.step(s, instant);
+        sys_.step(s, instant);
         for (auto& [r, gl] : glows_) gl.step();
         box_fade_ = std::clamp(box_fade_ + (capture_ >= 0 ? 1 : -1), 0, 6);
     }
@@ -2397,7 +2435,7 @@ private:
     void draw_stamp(DrawList& list, const PfRow& r, double y0, double op) {
         double x = x_ + r.x, y = y0 + r.y;
         if (r.type == 0xa && r.var != 0 && !on(r)) {
-            draw_ani(game_, list, "ConfigMenuButton.ani", 0, r.frame, x, y, 0x80 / 256.0, 0x10);
+            draw_ani(game_, list, "ConfigMenuButton.ani", 0, r.frame, x, y, (0x80 / 256.0) * op, 0x10);
         } else if (r.type == 0xb && on(r)) {
             draw_ani(game_, list, "CheckButton.ani", 0, 1, x + (r.row >= 0x102 ? 5 : 10), y, op);
         } else if (r.type == 0xc && on(r)) {
@@ -2544,6 +2582,59 @@ private:
         if (r.type == 0xc && r.value > 0) game_.play_system_voice(0);
     }
 
+    // Parfait.exe button table 0x46bd50 (+0x18, stride 0xa0) help strings for ConfigMenu rows 0xab..0x136.
+    static std::string pf_config_help(int row) {
+        static const char* const kFixed[0x42] = {
+            "ゲーム画面をフルスクリーンで表示します", "ゲーム画面をウィンドウモードで表示します",
+            "ＢＧＭをオリジナルバージョンで再生します", "ＢＧＭをアレンジバージョンで再生します",
+            "TYPE1のマウスカーソルを使用します", "TYPE2のマウスカーソルを使用します", "システムのマウスカーソルを使用します",
+            "クイックセーブ機能（画面右のバー）を使用します", "クイックセーブの機能（画面右のバー）を使用しないようにします",
+            "画面左上に日付を表示します", "日付を表示しないようにします",
+            "メニューやボタンなどの簡易ヘルプを表示します", "簡易ヘルプを表示しないようにします",
+            "エラーなどの情報メッセージを画面左下に表示します", "情報メッセージを表示しないようにします",
+            "ＢＧＭの再生時、曲名を画面右上に表示します", "曲名を表示しないようにします",
+            "全ての文章をスキップ可能にします", "既読文のみスキップ可能にします",
+            "句読点で少しウェイトがかかるようにします", "句読点でウェイトをかけないようにします",
+            "フォントに影を付けます", "フォントに縁取りを付けます", "フォントを普通に表示します",
+            "フォントにグラデーションをかけます", "フォントを普通に表示します",
+            "フォントを太字にします", "フォントを通常の太さで表示します",
+            "ビジュアルCGをフェードさせて表示します", "ビジュアルCGをフェードさせずに高速表示します",
+            "立ちキャラをフェードさせて表示します", "立ちキャラをフェードさせずに高速表示します",
+            "ウィンドウをフェードさせて表示します", "ウィンドウをフェードさせずに高速表示します",
+            "メニューをフェードさせて表示します", "メニューをフェードさせずに高速表示します",
+        };
+        if (row >= 0xab && row <= 0xce) return kFixed[row - 0xab];
+        if (row >= 0xcf && row <= 0xe0) {
+            static const char* const kIn[6] = {"右クリック", "ホイールクリック", "Ｂボタン", "Ｃボタン", "ＣＴＲＬキー", "ＳＨＩＦＴキー"};
+            static const char* const kFn[3] = {"の機能を［ウィンドウ閉じる］に割り当てます", "の機能を［オートモード］に割り当てます",
+                                               "の機能を［スキップ］に割り当てます"};
+            return std::string(kIn[(row - 0xcf) / 3]) + kFn[(row - 0xcf) % 3];
+        }
+        if (row >= 0xe1 && row <= 0xec) {
+            static const char* const kCf[6] = {"セーブ", "ロード", "クイックセーブ", "クイックロード", "タイトルへ戻る", "ゲーム終了"};
+            return std::string(kCf[(row - 0xe1) / 2]) + ((row - 0xe1) % 2 == 0 ? "時に確認ウィンドウを表示します" : "時に確認しないようにします");
+        }
+        static const char* const kCh[9] = {"仁", "由飛", "玲愛", "明日香", "かすり", "恵麻", "里伽子", "サブキャラ", "その他文章"};
+        if (row >= 0xed && row <= 0xf5) return std::string(kCh[row - 0xed]) + "の文字色をデフォルトに戻します";
+        if (row >= 0xf6 && row <= 0xfb) {
+            static const char* const kKey[3] = {"Ａボタン", "Ｂボタン", "Ｃボタン"};
+            return std::string(kKey[(row - 0xf6) % 3]) + (row < 0xf9 ? "に割り当てるキーを設定します" : "に割り当てるボタンを設定します");
+        }
+        if (row == 0x113 || row == 0x114) return "フォントタイプを変更します";
+        if (row >= 0x115 && row <= 0x11b) {
+            static const char* const kSl[7] = {"ＢＧＭの音量を変更します", "効果音の音量を変更します", "音声の音量を変更します",
+                                               "システム音の音量を変更します", "システムボイスの音量を変更します",
+                                               "メッセージの表示速度を変更します", "オートモードの待ち時間を変更します"};
+            return kSl[row - 0x115];
+        }
+        if (row >= 0x11c && row <= 0x136) {
+            static const char* const kRgb[3] = {"の文字色の赤色の輝度を変更します", "の文字色の緑色の輝度を変更します",
+                                                "の文字色の青色の輝度を変更します"};
+            return std::string(kCh[(row - 0x11c) / 3]) + kRgb[(row - 0x11c) % 3];
+        }
+        return {};
+    }
+
     int total_ = 2460;
     int state_ = 1;
     double x_ = -0x30;
@@ -2608,7 +2699,7 @@ public:
             line.text = prefix + h.text;
             line.voice = h.voice;
             line.colour = h.char_id >= 0 ? game.char_font_colour(h.char_id, 0xffff00) & 0xffffff : 0xffff00;
-            if (parfait_) line.colour = game.char_font_colour(std::max(0, h.char_id), 0xffffff) & 0xffffff;
+            if (parfait_) line.colour = game.char_font_colour(h.char_id >= 0 ? h.char_id : 11, 0xf0f0f0) & 0xffffff; // Parfait 0x404250:62 (11=その他)
             line.face = game.engine().face_of(h.face_row, h.face_file);
             if (line.face.valid()) game.engine().size_of(line.face, line.face_w, line.face_h);
             TextStyle st = text_style(s, line.colour);
@@ -2985,6 +3076,7 @@ public:
                 game_.draw_asset(list, "SoundBar.bmp", "SoundBar-msk.fil", sound_bar_x_, sound_bar_y_, std::clamp(sa, 0, 256) / 256.0);
                 for (int k = 0; k < 5; ++k) ao_button(game_, list, s, 40 + k, sound_bar_x_, sound_bar_y_, sa, true, sound_glow_[k]);
             }
+            draw_viewer_exit_fade(list);
             return;
         }
         int ma = static_cast<int>((mode_bar_y_ + s.bw) * 256 / s.bw);
@@ -2998,6 +3090,7 @@ public:
             for (int k = 0; k < 5; ++k) ao_button(game_, list, s, 40 + k, sound_bar_x_, sound_bar_y_, sa, true, sound_glow_[k]);
         }
         draw_event_panels(list, s);
+        draw_viewer_exit_fade(list);
     }
 
     void pointer(int type, double x, double y, int button) override {
@@ -3159,7 +3252,11 @@ private:
         page() = std::clamp(page(), 0, scroll_bar_.total - scroll_bar_.shown);
         items_.assign(cols() * rows(), Item{});
         if (parfait_) {
-            for (auto& it : items_) it.glow.top = 0x80; // 0x40fed0: +0x20 to 0xc0, pulse 0 <-> 0x80
+            if (mode_ == 1) { // Parfait CBGMThumbnail (0x410530): on_max 0x80, step 0x10, pulse 0 <-> 0x40
+                for (auto& it : items_) { it.glow.on_max = 0x80; it.glow.top = 0x40; it.glow.on_step = 0x10; }
+            } else {
+                for (auto& it : items_) it.glow.top = 0x80; // 0x40fed0: +0x20 to 0xc0, pulse 0 <-> 0x80
+            }
             if (mode_ >= 0 && mode_ <= 2) game_.play_system_voice(4 + mode_); // Parfait.exe 0x414c8d/4cbc/4ceb
         }
         fill();
@@ -3375,6 +3472,11 @@ private:
         if (type != 1) return;
         if (button == 1 || (button == 0 && viewer_ + 1 >= static_cast<int>(viewer_pictures_.size()))) {
             game_.play_system_se(button == 1 ? 2 : 1);
+            if (viewer_ >= 0 && viewer_ < static_cast<int>(viewer_pictures_.size())) {
+                viewer_exit_prev_ = viewer_pictures_[viewer_];
+                viewer_exit_px_ = pan_x_, viewer_exit_py_ = pan_y_;
+                viewer_exit_fade_ = 16; // Parfait 0x40f0b0 / Aozora: 16-frame crossfade back to Extras grid
+            }
             viewer_ = -1;
             return;
         }
@@ -3418,6 +3520,20 @@ private:
         item.opacity = static_cast<float>(std::min(16, viewer_fade_) / 16.0); // 0x4166e0 (0x10)
     }
 
+    void draw_viewer_exit_fade(DrawList& list) {
+        if (viewer_ >= 0 || viewer_exit_fade_ <= 0 || viewer_exit_prev_ < 0) return;
+        auto pbg = game_.engine().background(viewer_exit_prev_, ImageEffect{});
+        if (!pbg.image.valid()) return;
+        int pw = static_cast<int>(W), ph = static_cast<int>(H);
+        game_.engine().size_of(pbg.image, pw, ph);
+        DrawItem& prev = list.add(DrawKind::Sprite);
+        prev.texture = game_.texture({pbg.image.archive, pbg.image.file, false, {}});
+        prev.sx = 0, prev.sy = 0, prev.sw = static_cast<float>(pw), prev.sh = static_cast<float>(ph);
+        prev.x = static_cast<float>(-viewer_exit_px_), prev.y = static_cast<float>(-viewer_exit_py_);
+        prev.w = prev.sw, prev.h = prev.sh;
+        prev.opacity = static_cast<float>(viewer_exit_fade_ / 16.0);
+    }
+
     void tick() {
         int64_t frame = game_.now() * 60 / 1000;
         if (frame_ < 0) frame_ = frame;
@@ -3434,7 +3550,7 @@ private:
                 if (!it.pictures.empty()) it.shown = (it.shown + 1) % static_cast<int>(it.pictures.size());
             }
         }
-        bool instant = !parfait_ && game_.settings().effect_speed(95) >= 32; // Aozora DAT_00a86894
+        bool instant = game_.settings().effect_speed(95) >= 32; // Aozora DAT_00a86894 / Parfait DAT_00e9a6d0
         title_.step(instant);
         scroll_bar_.step(instant);
         for (auto& gl : mode_glow_) gl.step();
@@ -3444,8 +3560,9 @@ private:
         }
         panels_.erase(std::remove_if(panels_.begin(), panels_.end(), [](const EventPanel& p) { return p.closing && p.step == 0; }),
                       panels_.end());
-        if (parfait_) { // 0x40e3d5: y moves -22 <-> +2 by 4/frame
-            mode_bar_y_ = closing_ ? std::max(-22.0, mode_bar_y_ - 4) : std::min(2.0, mode_bar_y_ + 4);
+        if (parfait_) { // 0x40e3d5: y moves -22 <-> +2 by 4/frame (instant if DAT_00e9a6d0)
+            if (instant) mode_bar_y_ = closing_ ? -22.0 : 2.0;
+            else mode_bar_y_ = closing_ ? std::max(-22.0, mode_bar_y_ - 4) : std::min(2.0, mode_bar_y_ + 4);
         } else if (instant) {
             mode_bar_y_ = closing_ ? static_cast<double>(-s.bw) : 0.0;
         } else {
@@ -3459,6 +3576,7 @@ private:
             double to = closing_ ? W : W - s.bw;
             bar_x_ = bar_x_ < to ? std::min(to, bar_x_ + 5) : std::max(to, bar_x_ - 5);
         }
+        if (viewer_ < 0 && viewer_exit_fade_ > 0) --viewer_exit_fade_;
         if (viewer_ >= 0) {
             ++viewer_fade_;
             auto edge = [](double p, double size, int& vel) {
@@ -3489,6 +3607,7 @@ private:
     std::unique_ptr<GameScreen> bar_;
     double bar_x_ = W;
     int viewer_ = -1, viewer_prev_ = -1, viewer_fade_ = 0, pan_x_ = 0, pan_y_ = 0, prev_pan_x_ = 0, prev_pan_y_ = 0, vx_ = 0, vy_ = 0, view_w_ = 800, view_h_ = 600;
+    int viewer_exit_prev_ = -1, viewer_exit_fade_ = 0, viewer_exit_px_ = 0, viewer_exit_py_ = 0;
     std::vector<int> viewer_pictures_;
     // CEventInfo (vtable 0x481f9c; init 0x40acf0, update 0x40fac0, draw 0x40ac60, close 0x40acd0), made
     // by a seen event's item under the pointer (0x40cd60 → 0x41a580): 340 wide about the plate's middle,

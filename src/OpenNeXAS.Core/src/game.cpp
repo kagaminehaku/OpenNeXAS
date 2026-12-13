@@ -105,6 +105,17 @@ const std::vector<Game::BarButton>& Game::system_buttons() {
     return b;
 }
 
+const std::vector<Game::BarButton>& Game::active_system_buttons() const {
+    if (profile().generation == Generation::Parfait) {
+        // Parfait CSystemBar (0x403e30): x = 520 (0x208), buttons at +8, +88, +168 (width 80).
+        static const std::vector<BarButton> pb = {
+            {BarAction::Title, 8, 80, 2, 27}, {BarAction::Exit, 88, 80, 2, 28}, {BarAction::CloseMenu, 168, 80, 2, 29},
+        };
+        return pb;
+    }
+    return system_buttons();
+}
+
 // --- Setup ---
 
 Game::Game() = default;
@@ -3343,7 +3354,9 @@ void Game::step(int dt_ms) {
     if (bar_frame_ < 0) bar_frame_ = now_ * 60 / 1000;
     for (int64_t frame = now_ * 60 / 1000; bar_frame_ < frame; ++bar_frame_) {
         bool ao = profile().generation == Generation::Aozora;
-        bool instant_menu = ao && settings_.effect_speed(95) >= 32; // Aozora DAT_00a86894: MenuEffect OFF/instant
+        bool legacy = profile().generation != Generation::Majikoi;
+        // Aozora DAT_00a86894 / Parfait DAT_00e9a6d0: MenuEffect OFF / 瞬間表示 snaps bars instantaneously.
+        bool instant_menu = legacy && settings_.effect_speed(95) >= 32;
         if (ao) {
             // Aozora CControlBar::Update (0x409b50): re-evaluate every frame (does not require window_visible).
             bool over = pointer_x_ >= control_bar_x() && pointer_y_ >= ScreenHeight - bar_height() && pointer_y_ < ScreenHeight;
@@ -3921,7 +3934,9 @@ void Game::show_choices() {
     double span = 50.0 * (static_cast<double>(choices.size()) - 1);
     double top = centre - std::trunc(span / 2);
     bool ao = profile().generation == Generation::Aozora;
-    bool ao_fast = ao && settings_.effect_speed(95) >= 32; // Aozora DAT_00a86894: fast menu
+    bool pf = profile().generation == Generation::Parfait;
+    bool legacy = ao || pf;
+    bool legacy_fast = legacy && settings_.effect_speed(95) >= 32; // Aozora DAT_00a86894 / Parfait DAT_00e9a6d0
     for (size_t i = 0; i < choices.size(); ++i) {
         ChoiceView c;
         c.slot = choices[i].value;
@@ -3930,9 +3945,9 @@ void Game::show_choices() {
         c.w = width;
         c.text = choices[i].text;
         c.chosen_before = engine_.choice_chosen(c.slot); // 0x463e2f
-        if (ao) {
-            // Aozora CSelectMenu::Init (0x42ce40): delay = slot * 2 (0 when DAT_00a86894 != 0).
-            if (ao_fast) {
+        if (legacy) {
+            // Aozora 0x42ce40 / Parfait 0x4241c0: delay = slot * 2 (0 when instant menu enabled).
+            if (legacy_fast) {
                 c.state = 2, c.ao_c = 136, c.ao_step = 0;
                 c.text_made = true, c.text_state = 2, c.text_fade = 6;
             } else {
@@ -4024,16 +4039,16 @@ void Game::pick_choice(double x, double y) {
 // 0x464370: every item fades out (0x463910: its counter from where it is to 0 over (32 -
 // [0x632ac8]) frames; its text object hides, 0x469b40) on its own, and the menu lets go of them.
 void Game::close_choices() {
-    bool ao = profile().generation == Generation::Aozora;
-    bool ao_fast = ao && settings_.effect_speed(95) >= 32;
+    bool legacy = profile().generation != Generation::Majikoi;
+    bool legacy_fast = legacy && settings_.effect_speed(95) >= 32;
     for (auto& c : choices_) {
-        c.state = ao_fast ? 0 : 6;
+        c.state = legacy_fast ? 0 : 6;
         c.start(c.value(), 0, 32 - menu_speed());
-        c.ao_c = ao_fast ? 0 : 136;
-        c.ao_step = ao_fast ? 0 : 16;
+        c.ao_c = legacy_fast ? 0 : 136;
+        c.ao_step = legacy_fast ? 0 : 16;
         c.hovered = false;
-        if (c.text_made) c.text_state = 6, c.text_fade = ao_fast ? 0 : 6;
-        if (!ao_fast) closing_choices_.push_back(std::move(c));
+        if (c.text_made) c.text_state = 6, c.text_fade = legacy_fast ? 0 : 6;
+        if (!legacy_fast) closing_choices_.push_back(std::move(c));
     }
     choices_.clear();
     hovered_choice_ = -1;
@@ -4089,13 +4104,15 @@ void Game::step_choice(ChoiceView& c) {
         else if (c.text_state == 6 && --c.text_fade <= 0) c.text_made = false;
     }
     bool ao = profile().generation == Generation::Aozora;
+    bool pf = profile().generation == Generation::Parfait;
+    bool legacy = ao || pf;
     switch (c.state) {
     case 1: // waiting; then fade in
         if (c.time < c.frames) ++c.time;
         if (c.time >= c.frames) {
             c.state = 3;
             c.start(c.value(), 256, 32 - menu_speed());
-            c.ao_c = 0, c.ao_step = 16; // Aozora 0x42d090: 16-frame triangular fade (total 136)
+            c.ao_c = 0, c.ao_step = 16; // Aozora 0x42d090 / Parfait 0x4243f0: 16-frame triangular fade (total 136)
             // its text: type 8 shows at once (speed 32, table 0x57d288) and fades in (0x469109)
             c.text_made = true;
             c.text_state = 3;
@@ -4103,7 +4120,7 @@ void Game::step_choice(ChoiceView& c) {
         }
         break;
     case 3:
-        if (ao) {
+        if (legacy) {
             if (c.ao_step > 0) c.ao_c += c.ao_step--;
             if (c.ao_step <= 0) c.state = 2, c.ao_c = 136;
         } else {
@@ -4121,13 +4138,16 @@ void Game::step_choice(ChoiceView& c) {
                     if (c.ao_pulse == 0 || c.ao_pulse == 0xc0) c.ao_dir = -c.ao_dir;
                 } else c.ao_on += 0x20;
             } else if (c.ao_on >= 1) c.ao_on -= 0x20;
+        } else if (pf) {
+            // Parfait CSelectMenuItem::Update (0x4243f0): white additive ramp 0..0x80 (+0x10/-0x10).
+            c.ao_on = std::clamp(c.ao_on + (c.hovered ? 0x10 : -0x10), 0, 0x80);
         } else {
             c.hover = std::clamp(c.hover + (c.hovered ? 1 : -1), 0, 8);
             c.pulse = (c.pulse + 1) % 64;
         }
         break;
     case 6:
-        if (ao) {
+        if (legacy) {
             if (c.ao_step > 0) c.ao_c = std::max(0, c.ao_c - c.ao_step--);
             if (c.ao_step <= 0) c.state = 0, c.ao_c = 0;
         } else {
@@ -4141,15 +4161,17 @@ void Game::step_choice(ChoiceView& c) {
 
 void Game::draw_choice(DrawList& list, const ChoiceView& c) {
     bool ao = profile().generation == Generation::Aozora;
+    bool pf = profile().generation == Generation::Parfait;
+    bool legacy = ao || pf;
     double cx = c.x + (ao ? exe_shake_.world_x : 0.0); // Aozora 0x42cbe0: +DAT_004a79a0 / +DAT_004a799c
     double cy = c.y + (ao ? exe_shake_.world_y : 0.0);
     auto f = choice_frames(*this);
     double w[6], h[6];
     for (int k = 0; k < 6; ++k) frame_size(f[k], w[k], h[k]);
     bool has_interface = h[0] > 0 && h[3] > 0;
-    double ao_alpha = ao ? ((std::clamp(c.ao_c, 0, 136) << 8) / 136) / 256.0 : (c.value() / 256.0);
+    double leg_alpha = legacy ? ((std::clamp(c.ao_c, 0, 136) << 8) / 136) / 256.0 : (c.value() / 256.0);
     if (!has_interface) {
-        double alpha = c.state == 2 ? 1.0 : (c.state == 3 || c.state == 6 ? ao_alpha : 0.0);
+        double alpha = c.state == 2 ? 1.0 : (c.state == 3 || c.state == 6 ? leg_alpha : 0.0);
         if (alpha > 0) {
             uint32_t bg = c.hovered ? 0xD8285090u : 0xC8102038u;
             fill(list, cx, cy, c.w, 40, bg);
@@ -4182,7 +4204,15 @@ void Game::draw_choice(DrawList& list, const ChoiceView& c) {
                 texture(f[3], f[4], f[5], bw, h[3], 0x2000, glow, 1);
             }
         } else if (c.state == 3 || c.state == 6) {
-            texture(f[3], f[4], f[5], bw, h[3], 0x80, 0, ao_alpha);
+            texture(f[3], f[4], f[5], bw, h[3], 0x80, 0, leg_alpha);
+        }
+    } else if (pf) {
+        // Parfait CSelectMenuItem::Draw (0x4245c0): box drawn at alpha, hover glow is white additive (blit 0x100).
+        if (c.state == 2) {
+            texture(f[0], f[1], f[2], c.w, h[0], 0, 0, 1);
+            if (c.ao_on > 0) texture(f[0], f[1], f[2], c.w, h[0], 0x100, 0, c.ao_on / 256.0);
+        } else if (c.state == 3 || c.state == 6) {
+            texture(f[0], f[1], f[2], c.w, h[0], 0x80, 0, leg_alpha);
         }
     } else if (c.state == 2) {
         texture(f[0], f[1], f[2], c.w, h[0], 0, 0, 1);
@@ -4195,8 +4225,10 @@ void Game::draw_choice(DrawList& list, const ChoiceView& c) {
     if (c.text_made && c.text_fade > 0) {
         const GameProfile& p = profile();
         TextStyle s;
-        s.char_width = ao ? (p.layout.aozora_size_groups[8][0] > 0 ? p.layout.aozora_size_groups[8][0] : 22) : p.number(456, 22);
-        s.font_size = ao ? (p.layout.aozora_size_groups[8][1] > 0 ? p.layout.aozora_size_groups[8][1] : 30) : p.number(457, 30);
+        s.char_width = ao ? (p.layout.aozora_size_groups[8][0] > 0 ? p.layout.aozora_size_groups[8][0] : 22)
+                          : pf ? 20 : p.number(456, 22);
+        s.font_size = ao ? (p.layout.aozora_size_groups[8][1] > 0 ? p.layout.aozora_size_groups[8][1] : 30)
+                         : pf ? 30 : p.number(457, 30);
         s.row_pitch = s.font_size + p.number(459, 0);
         s.max_row_width = ScreenWidth;
         if (ao) {
@@ -4207,6 +4239,16 @@ void Game::draw_choice(DrawList& list, const ChoiceView& c) {
             auto bit = settings_.options.find(0x10880);
             s.bold = (bit != settings_.options.end() && bit->second != 0);
             apply_text_gradient(s, rgb);
+            draw_text(list, c.text, s, cx + 10, cy + 6 + GlyphTop, c.text_fade / 6.0);
+        } else if (pf) {
+            // Parfait 0x424429: always white 0xffffff, type 4 (20x30) at (x + 10, y + 6) with Parfait decoration.
+            s.top = s.bottom = 0xFFFFFFFFu;
+            s.gradient = false;
+            s.outline = 0;
+            s.parfait_shadow = true;
+            s.parfait_deco = settings_.option(144) > 0 ? 1 : settings_.option(147) > 0 ? 0 : 2;
+            auto bit = settings_.options.find(0x40000 + 0xa6bc);
+            s.bold = (bit != settings_.options.end() && bit->second != 0);
             draw_text(list, c.text, s, cx + 10, cy + 6 + GlyphTop, c.text_fade / 6.0);
         } else {
             s.top = s.bottom = 0xFF000000u | ui_colour(p, c.chosen_before ? 1 : 2);
@@ -4414,8 +4456,9 @@ void Game::update_control_bar(double x, double y) {
     if (!system_bar_) {
         std::string help;
         if (bar_hover_ >= 0) {
-            help = ao ? aozora_button_help(*this, bar_hover_ + 1)
-                      : engine_.button(btns[bar_hover_].help_row)["Help"].as_string();
+            bool legacy = profile().generation != Generation::Majikoi;
+            help = legacy ? aozora_button_help(*this, bar_hover_ + 1)
+                          : engine_.button(btns[bar_hover_].help_row)["Help"].as_string();
             if (ao) {
                 double cx = control_bar_x() + btns[bar_hover_].x + btns[bar_hover_].width * 0.5;
                 show_help(help, cx, 552.0, true); // Aozora 0x412520: ControlBar chip anchored at y=0x228
@@ -4510,9 +4553,10 @@ bool Game::save_bar_pointer(int type, double x, double y, int button) {
 
 bool Game::handle_bar_click(double x, double y) {
     if (system_bar_) {
-        int i = bar_button_at(x, y, system_bar_x(), system_buttons());
+        const auto& sbtns = active_system_buttons();
+        int i = bar_button_at(x, y, system_bar_x(), sbtns);
         if (i >= 0 && profile().generation == Generation::Majikoi) play_system_se(1); // CButton click (0x42bd3c)
-        if (i >= 0) run_bar_action(system_buttons()[i].action);
+        if (i >= 0) run_bar_action(sbtns[i].action);
         else system_bar_ = false;
         return true; // any click while the menu is open only closes it
     }
@@ -4982,8 +5026,8 @@ void Game::pointer(int type, double x, double y, int button) {
             int row = auto_ && mode_slide_ > 0 ? aozora_bar_row_at(*this, 2, static_cast<double>(mode_slide_) / BarFrames(), x, y) : -1;
             if (row >= 0 && row != aozora_mode_hover_) play_system_se(0);
             aozora_mode_hover_ = row;
-            if (row >= 0 && profile().generation == Generation::Aozora)
-                show_help(aozora_button_help(*this, row), x, 552.0, true); // Aozora 0x412520: AutoModeBar y=0x228
+            if (row >= 0)
+                show_help(aozora_button_help(*this, row), x, 552.0, profile().generation == Generation::Aozora);
         }
         if ((auto_ || skip_) && profile().generation == Generation::Majikoi) {
             ModeBar b = mode_bar();
@@ -4997,18 +5041,20 @@ void Game::pointer(int type, double x, double y, int button) {
             hover_bar_buttons(mb, hover);
         }
         if (system_bar_) {
+            const auto& sbtns = active_system_buttons();
             int prev_sys = system_hover_;
-            system_hover_ = bar_button_at(x, y, system_bar_x(), system_buttons());
+            system_hover_ = bar_button_at(x, y, system_bar_x(), sbtns);
             if (profile().generation != Generation::Majikoi && system_hover_ >= 0 && system_hover_ != prev_sys)
                 play_system_se(0); // Aozora 0x412520 / Parfait: SystemSE 0 on SystemBar hover
-            hover_bar_buttons(system_buttons(), system_hover_);
+            hover_bar_buttons(sbtns, system_hover_);
             std::string help;
             if (system_hover_ >= 0) {
                 bool ao = profile().generation == Generation::Aozora;
-                help = ao ? aozora_button_help(*this, 25 + system_hover_)
-                          : engine_.button(system_buttons()[system_hover_].help_row)["Help"].as_string();
+                bool legacy = profile().generation != Generation::Majikoi;
+                help = legacy ? aozora_button_help(*this, 25 + system_hover_)
+                              : engine_.button(sbtns[system_hover_].help_row)["Help"].as_string();
                 if (ao) {
-                    const auto& sb = system_buttons()[system_hover_];
+                    const auto& sb = sbtns[system_hover_];
                     show_help(help, system_bar_x() + sb.x + sb.width * 0.5, 552.0, true);
                     return;
                 }
@@ -5241,8 +5287,8 @@ void Game::key(const std::string& name, bool down) {
             select_choice(hovered_choice_ < 0 ? 0 : name == "Up" ? 2 : 4);
             return;
         }
-        if (name == "Left" || name == "Right") { // Aozora 0x42d4d0: Left=first (6), Right=last (8)
-            select_choice(name == "Left" ? 6 : 8);
+        if (name == "Left" || name == "Right" || name == "Home" || name == "End") { // Aozora 0x42d4d0 / Parfait 0x424d10
+            select_choice((name == "Left" || name == "Home") ? 6 : 8);
             return;
         }
         if (name == settings_.key(Settings::KeyA) || name == "Return" || name == "Enter" || name == "Space") {
@@ -7153,7 +7199,7 @@ const DrawList& Game::draw() {
     if (profile().generation == Generation::Aozora)
         aozora_draw_event_chip(*this, list_, engine_.scene().aozora_event_chip, engine_.scene().aozora_event_chip_x,
                                engine_.scene().aozora_event_chip_y);
-    if (system_slide_ > 0) draw_bar(list_, system_bar_x(), 54, system_buttons(), system_hover_, static_cast<double>(system_slide_) / BarFrames());
+    if (system_slide_ > 0) draw_bar(list_, system_bar_x(), 54, active_system_buttons(), system_hover_, static_cast<double>(system_slide_) / BarFrames());
     if (save_bar_slide_ > 0) draw_save_bar(list_);
     draw_backdrop(list_);
     draw_backlog(list_);

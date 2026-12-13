@@ -253,7 +253,8 @@ public:
     static const std::vector<BarButton>& control_buttons();
     const std::vector<BarButton>& active_control_buttons() const;
     static const std::vector<BarButton>& system_buttons();
-    double bar_height() const { return profile().generation == Generation::Parfait ? 32.0 : BarHeight; }
+    const std::vector<BarButton>& active_system_buttons() const;
+    double bar_height() const { return BarHeight; } // 30 px for Majikoi/Aozora/Parfait (0x4035c6: y >= 0x23a = 570)
     double bar_y() const { return ScreenHeight - bar_height(); }
     static constexpr double BarY = 570, BarHeight = 30;
     const GameProfile::Layout& layout() const { return engine_.profile().layout; }

@@ -310,9 +310,9 @@ GameProfile GameProfile::detect(const std::string& game_dir,
         l.choice_char_width = 20;
         l.wait_anim_x = 700;    // Parfait.exe 0x420539: MsgWin.x + 0x2bc (700)
         l.wait_anim_y = 112;    // Parfait.exe 0x420523: MsgWin.y + 0x70 (112)
-        l.control_bar_x = 216; // Parfait ControlBar.bmp is 584x32 (216 + 584 = 800)
-        l.system_bar_x = 505;  // SystemBar.bmp is 280x32 drawn at x+15 = 520 (520 + 280 = 800)
-        l.scroll_bar_width = 32; // Parfait ScrollBar.bmp is 32px wide
+        l.control_bar_x = 216; // Parfait ControlBar.bmp (0x4033c0: x = 0xd8 = 216)
+        l.system_bar_x = 520;  // Parfait SystemBar.bmp (0x403e30: x = 0x208 = 520, buttons +8/+88/+168)
+        l.scroll_bar_width = 30; // Parfait CSaveBar / CScrollBar (0x403af0: 0x1e = 30 px)
         p.result_sys_var = 22; // CSelectMenuManager vt[2] @ 0x424468 -> [0xe7bd50] = sys_vars[22]
     } else {
         p.notes.push_back("no System.dat and no Table.pac: unknown NeXAS generation");

@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -34,20 +35,30 @@ public:
             menu_count_ = std::min<int>(8, static_cast<int>(tm->frames.size()));
         if (menu_count_ <= 0) menu_count_ = 8;
         has_reorder_ = menu_count_ >= 8 && game_.engine().load_spm("TitleSubMenu.ani") != nullptr;
-        has_bg2_ = game_.engine().find("TitleBG02.bmp", {"System"}).valid();
-        has_snow_ = game_.engine().load_spm("TitleSnow.ani") != nullptr;
 
-        // Seed gentle snow particles (matching CTitle_Sub_00429640 velocities: dx=-v/4, dy=v*2 in 1/256 px)
-        uint32_t seed = 0x50415246u;
-        auto rng = [&]() -> uint32_t { seed = seed * 1103515245u + 12345u; return (seed >> 16) & 0x7fffu; };
-        for (auto& s : snow_) {
-            s.x = static_cast<double>(rng() % 800);
-            s.y = static_cast<double>(rng() % 600);
-            int speed = static_cast<int>(rng() % 0xc0) + 0x40;
-            s.vx = -(speed / 4) / 256.0;
-            s.vy = (speed * 2) / 256.0;
-            s.alpha = 0.55 + (rng() % 45) / 100.0;
+        // Parfait.exe CTitleBG::Init (0x429330..0x42944a): GetLocalTime selects day (6..18) TitleBG01.bmp
+        // vs night TitleBG02.bmp with NO crossfade, and only spawns 100 snowflakes when wDay == 25.
+        std::time_t now_t = std::time(nullptr);
+        std::tm local_tm{};
+#ifdef _WIN32
+        localtime_s(&local_tm, &now_t);
+#else
+        localtime_r(&now_t, &local_tm);
+#endif
+        bool night = local_tm.tm_hour < 6 || local_tm.tm_hour > 18;
+        bg_file_ = (night && game_.engine().find("TitleBG02.bmp", {"System"}).valid()) ? "TitleBG02.bmp" : "TitleBG01.bmp";
+        snow_enabled_ = (local_tm.tm_mday == 25) && game_.engine().load_spm("TitleSnow.ani") != nullptr;
+
+        if (snow_enabled_) {
+            snow_.resize(100);
+            for (auto& s : snow_) {
+                s.x = static_cast<double>(rng() % 800);
+                s.y = static_cast<double>(rng() % 600);
+                s.speed = static_cast<int>(rng() % 0xc0) + 0x40;
+                s.alpha = 256;
+            }
         }
+        init_buttons(false, true);
 
         // Parfait.exe CTitle_Init_00428490 line 693: DAT_00e99bd8 = 5; play Title BGM row 5 if silent.
         if (!game_.bgm_playing()) game_.play_bgm_row(5);
@@ -59,22 +70,25 @@ public:
         for (; stepped_ < frame; ++stepped_) step_one();
 
         double intro = std::clamp(intro_t_ / 24.0, 0.0, 1.0);
-        // 1. Panoramic scrolling background (1520x600 -> 720 px horizontal pan, smooth cosine ping-pong)
-        double phase = bg_tick_ / 720.0;
-        double pan = 360.0 * (1.0 - std::cos(phase * 3.141592653589793));
-        game_.draw_asset_cropped(list, "TitleBG01.bmp", pan, 0, W, H, 0, 0, 1.0);
-        if (has_bg2_) {
-            double cycle = std::fmod(bg_tick_ / 1440.0, 2.0);
-            double blend = cycle < 1.0 ? std::clamp((cycle - 0.75) * 4.0, 0.0, 1.0)
-                                       : std::clamp((1.75 - cycle) * 4.0, 0.0, 1.0);
-            if (blend > 0.005)
-                game_.draw_asset_cropped(list, "TitleBG02.bmp", pan, 0, W, H, 0, 0, blend);
-        }
+        // 1. Panoramic background (CTitleBG::Update 0x429519: linear -1 px per 5 frames, 0 -> 720, no crossfade)
+        game_.draw_asset_cropped(list, bg_file_, bg_pan_, 0, W, H, 0, 0, 1.0);
 
-        // 2. Drifting snow particles (TitleSnow.ani)
-        if (has_snow_) {
-            for (const auto& s : snow_)
-                game_.draw_spm(list, "TitleSnow.ani", 0, s.x, s.y, s.alpha * intro);
+        // 2. Drifting snow particles (TitleSnow.ani — only on day 25, CTitleBG 0x4293ab / 0x429640)
+        if (snow_enabled_) {
+            for (const auto& s : snow_) {
+                double sc = s.speed / 256.0;
+                double a = (s.alpha / 256.0) * intro;
+                if (a <= 0.0) continue;
+                size_t before = list.items.size();
+                game_.draw_spm(list, "TitleSnow.ani", 0, s.x, s.y, a, 0x80);
+                for (size_t k = before; k < list.items.size(); ++k) {
+                    DrawItem& it = list.items[k];
+                    it.x = static_cast<float>(s.x + (it.x - s.x) * sc);
+                    it.y = static_cast<float>(s.y + (it.y - s.y) * sc);
+                    it.w = static_cast<float>(it.w * sc);
+                    it.h = static_cast<float>(it.h * sc);
+                }
+            }
         }
 
         // 3. Ornate 8-piece 800x600 café frame (exact coords from CTitle_InitLine_004297d0)
@@ -103,38 +117,37 @@ public:
             game_.draw_asset(list, "Copyright.bmp", "", cx, cy, intro * 0.88, 0x100, 0, true);
         }
 
-        // 5. Menu plaques: main TitleMenu.ani OR Parfait au Chocolat TitleSubMenu.ani
-        double menu_a = intro * std::clamp(menu_fade_ / 12.0, 0.0, 1.0);
-        double pulse = 0.5 + 0.5 * std::sin(bg_tick_ * 0.14);
-        uint32_t glow_col = (static_cast<uint32_t>(48 + 44 * pulse) << 16)
-                          | (static_cast<uint32_t>(44 + 40 * pulse) << 8)
-                          | static_cast<uint32_t>(32 + 28 * pulse);
-
-        if (!in_submenu_) {
-            for (int i = 0; i < menu_count_; ++i) {
-                double by = 320.0 + i * 34.0;
-                double bx = 400.0;
-                bool hot = (i == hovered_);
-                game_.draw_spm(list, "TitleMenu.ani", i, bx, by, menu_a * (hot ? 1.0 : 0.92));
-                if (hot)
-                    game_.draw_spm(list, "TitleMenu.ani", i, bx, by, menu_a, 0x2000, glow_col);
-            }
-        } else {
-            for (int i = 0; i < 4; ++i) {
-                double by = 352.0 + i * 38.0;
-                double bx = 400.0;
-                bool hot = (i == hovered_);
-                game_.draw_spm(list, "TitleSubMenu.ani", i, bx, by, menu_a * (hot ? 1.0 : 0.92));
-                if (hot)
-                    game_.draw_spm(list, "TitleSubMenu.ani", i, bx, by, menu_a, 0x2000, glow_col);
-            }
+        // 5. Menu plaques: CTitleMenu (0x429cb3..0x429ef2) & CTitleSubMenu (0x4287d5: y=388+i*34)
+        // Full 100% alpha base + pure additive 0x100 hover overlay ramping ±32/256 per frame.
+        const char* ani = in_submenu_ ? "TitleSubMenu.ani" : "TitleMenu.ani";
+        int count = in_submenu_ ? 4 : menu_count_;
+        for (int i = 0; i < count; ++i) {
+            const Btn& b = btns_[i];
+            if (b.alpha <= 0) continue;
+            double ba = std::clamp(b.alpha / 256.0, 0.0, 1.0);
+            game_.draw_spm(list, ani, i, b.x, b.y, ba);
+            if (b.hover > 0)
+                game_.draw_spm(list, ani, i, b.x, b.y, ba * (b.hover / 256.0), 0x100);
+        }
+        if (in_submenu_) {
             // Parfait.exe CTitle::Draw (0x429110): TitlePac.bmp only shown in submenu at (136, 516), 32-frame fade.
             double pac_a = intro * std::clamp(menu_fade_ / 32.0, 0.0, 1.0);
             game_.draw_asset(list, "TitlePac.bmp", "TitlePac-msk.fil", 136.0, 516.0, pac_a);
         }
+
+        // 6. Black fade-out when launching a scenario (CTitle_Sub_00429260: 2000 ms fade + BGM fade)
+        if (!pending_scenario_.empty()) {
+            double fa = std::clamp(exit_fade_ / 120.0, 0.0, 1.0);
+            uint32_t col = (static_cast<uint32_t>(std::lround(fa * 255.0)) << 24);
+            game_.fill(list, 0, 0, W, H, col);
+        }
     }
 
     void pointer(int type, double x, double y, int button) override {
+        if (!pending_scenario_.empty()) {
+            if (type == 1 && button == 0) finish_pending_scenario();
+            return;
+        }
         if (type == 0) {
             int hit = hit_at(x, y);
             if (hit != hovered_) {
@@ -146,9 +159,7 @@ public:
         if (type != 1) return;
         if (button == 1 && in_submenu_) {
             game_.play_system_se(2);
-            in_submenu_ = false;
-            hovered_ = 2;
-            menu_fade_ = 0;
+            switch_submenu(false, 2);
             return;
         }
         if (button != 0) return;
@@ -160,6 +171,10 @@ public:
     }
 
     bool key(const std::string& name) override {
+        if (!pending_scenario_.empty()) {
+            if (name == "Return" || name == "Enter" || name == "Space") finish_pending_scenario();
+            return true;
+        }
         int count = in_submenu_ ? 4 : menu_count_;
         if (name == "Up") {
             hovered_ = hovered_ <= 0 ? count - 1 : hovered_ - 1;
@@ -174,9 +189,7 @@ public:
         if (name == "Escape" || name == "Back") {
             if (in_submenu_) {
                 game_.play_system_se(2);
-                in_submenu_ = false;
-                hovered_ = 2;
-                menu_fade_ = 0;
+                switch_submenu(false, 2);
             }
             return true;
         }
@@ -189,23 +202,124 @@ public:
     }
 
 private:
-    struct Snow { double x, y, vx, vy, alpha; };
+    struct Snow { double x = 0, y = 0; int speed = 0x80, alpha = 256; };
+    struct Btn {
+        double base_x = 400.0, base_y = 320.0;
+        double x = 400.0, y = 320.0;
+        int delay = 0, step = 0, c = 0, alpha = 0, hover = 0;
+        bool slide_h = false;
+        int dir = 1;
+    };
+
+    uint32_t rng() {
+        rng_seed_ = rng_seed_ * 1103515245u + 12345u;
+        return (rng_seed_ >> 16) & 0x7fffu;
+    }
+
+    void init_buttons(bool submenu, bool vertical_intro) {
+        int count = submenu ? 4 : menu_count_;
+        for (int i = 0; i < count; ++i) {
+            Btn& b = btns_[i];
+            b.base_x = 400.0;
+            b.base_y = submenu ? (388.0 + i * 34.0) : (320.0 + i * 34.0);
+            b.delay = vertical_intro ? i * 4 : i * 2;
+            b.step = vertical_intro ? 32 : 16;
+            b.c = 0;
+            b.alpha = 0;
+            b.hover = 0;
+            b.slide_h = !vertical_intro;
+            b.dir = (i & 1) ? 1 : -1;
+            b.x = vertical_intro ? b.base_x : (b.base_x + b.dir * 64.0);
+            b.y = vertical_intro ? (b.base_y + 128.0) : b.base_y;
+        }
+    }
+
+    void switch_submenu(bool sub, int hover_idx) {
+        in_submenu_ = sub;
+        hovered_ = hover_idx;
+        menu_fade_ = 0;
+        init_buttons(sub, false);
+    }
+
+    void begin_scenario(const std::string& bin) {
+        pending_scenario_ = bin;
+        exit_fade_ = 0;
+        game_.stop_bgm(2000); // Parfait.exe CTitle_Sub_00429260: BGM fade-out 2000 ms
+    }
+
+    void finish_pending_scenario() {
+        std::string bin = std::move(pending_scenario_);
+        pending_scenario_.clear();
+        game_.start_parfait_scenario(bin);
+    }
 
     void step_one() {
-        if (intro_t_ < 24) {
-            ++intro_t_;
-            if (intro_t_ == 24 && !intro_voiced_) {
-                intro_voiced_ = true;
-                game_.play_system_voice(0); // Parfait.exe 0x428704: title call once menu finishes intro
+        if (!pending_scenario_.empty()) {
+            if (++exit_fade_ >= 120) { finish_pending_scenario(); return; }
+        }
+        if (intro_t_ < 24) ++intro_t_;
+        if (menu_fade_ < 32) ++menu_fade_;
+        // CTitleBG::Update (0x429519): linear -1 px per 5 frames from 0 to 720.
+        if (++bg_pan_tick_ >= 5) {
+            bg_pan_tick_ = 0;
+            if (bg_pan_ < 720.0) bg_pan_ = std::min(720.0, bg_pan_ + 1.0);
+            else bg_pan_ = 0.0;
+        }
+        // CTitleBG snow (0x42954d / 0x429640): drift (-speed/4, speed*2)/256, fade-in +4/f, spawn every 5f.
+        if (snow_enabled_) {
+            if (++snow_spawn_tick_ >= 5) {
+                snow_spawn_tick_ = 0;
+                if (snow_.size() < 160) {
+                    Snow ns;
+                    ns.x = static_cast<double>(rng() % 850);
+                    ns.y = -8.0;
+                    ns.speed = static_cast<int>(rng() % 0xc0) + 0x40;
+                    ns.alpha = 0;
+                    snow_.push_back(ns);
+                }
+            }
+            for (auto& s : snow_) {
+                s.x -= (s.speed >> 2) / 256.0;
+                s.y += (s.speed * 2) / 256.0;
+                if (s.alpha < 256) s.alpha = std::min(256, s.alpha + 4);
+                if (s.y > H + 12.0 || s.x < -16.0) {
+                    s.x = static_cast<double>(rng() % 850);
+                    s.y = -8.0;
+                    s.speed = static_cast<int>(rng() % 0xc0) + 0x40;
+                    s.alpha = 0;
+                }
             }
         }
-        if (menu_fade_ < 12) ++menu_fade_;
-        bg_tick_ += 0.35;
-        for (auto& s : snow_) {
-            s.x += s.vx;
-            s.y += s.vy;
-            if (s.y > H + 12.0) { s.y = -12.0; s.x = std::fmod(s.x + 860.0, 860.0); }
-            if (s.x < -12.0) s.x += 824.0;
+        // CTitleMenu::Update (0x429cb3..0x429d22): intro rise (+128->0 over 32f decel total 528) or
+        // horizontal submenu slide (±64->0 over 16f decel total 136), plus hover ramp ±32/f.
+        int count = in_submenu_ ? 4 : menu_count_;
+        bool all_in = true;
+        for (int i = 0; i < count; ++i) {
+            Btn& b = btns_[i];
+            if (b.delay > 0) {
+                --b.delay;
+                all_in = false;
+            } else if (b.step > 0) {
+                b.c += b.step--;
+                int total = b.slide_h ? 136 : 528;
+                b.alpha = std::clamp(b.c * 256 / total, 0, 256);
+                if (b.slide_h) {
+                    b.x = b.base_x + b.dir * (64.0 - 64.0 * b.c / total);
+                    b.y = b.base_y;
+                } else {
+                    b.x = b.base_x;
+                    b.y = b.base_y + (128.0 - 128.0 * b.c / total);
+                }
+                if (b.step > 0) all_in = false;
+            } else {
+                b.x = b.base_x, b.y = b.base_y, b.alpha = 256;
+            }
+            bool hot = (i == hovered_) && pending_scenario_.empty();
+            b.hover = std::clamp(b.hover + (hot ? 32 : -32), 0, 256);
+        }
+        if (all_in && !intro_voiced_) {
+            intro_voiced_ = true;
+            game_.play_system_voice(0); // Parfait.exe 0x428703: title call once all buttons finish intro
         }
     }
 
@@ -216,8 +330,9 @@ private:
                 if (px >= 320.0 && px < 480.0 && py >= by - 16.0 && py < by + 16.0) return i;
             }
         } else {
+            // Parfait.exe 0x4287d5: TitleSubMenu y = 388 + i * 34 (388, 422, 456, 490)
             for (int i = 0; i < 4; ++i) {
-                double by = 352.0 + i * 38.0;
+                double by = 388.0 + i * 34.0;
                 if (px >= 280.0 && px < 520.0 && py >= by - 16.0 && py < by + 16.0) return i;
             }
         }
@@ -228,15 +343,13 @@ private:
         if (in_submenu_) {
             if (idx == 3) {
                 game_.play_system_se(2);
-                in_submenu_ = false;
-                hovered_ = 2;
-                menu_fade_ = 0;
+                switch_submenu(false, 2);
                 return;
             }
             game_.play_system_se(6); // SystemSE_Start
-            game_.play_system_voice(3); // Parfait.exe 0x428e56
+            game_.play_system_voice(3); // Parfait.exe 0x428e4f
             static const char* const kBins[3] = {"reorder1.bin", "reorder2.bin", "reorder3.bin"};
-            game_.start_parfait_scenario(kBins[std::clamp(idx, 0, 2)]);
+            begin_scenario(kBins[std::clamp(idx, 0, 2)]);
             return;
         }
 
@@ -249,38 +362,41 @@ private:
         case 0: // START
             game_.play_system_se(6);
             game_.play_system_voice(3); // Parfait.exe 0x42878c
-            game_.start_parfait_scenario("プロローグ.bin");
+            begin_scenario("プロローグ.bin");
             break;
         case 1: // LOAD
             game_.play_system_se(1);
+            game_.play_system_voice(8); // Parfait.exe 0x428868
             game_.open_sub_screen(static_cast<int>(builtin::OpenLoadMenu), back_to_title);
             break;
         case 2: // Parfait au Chocolat submenu
             game_.play_system_se(1);
-            in_submenu_ = true;
-            hovered_ = 0;
-            menu_fade_ = 0;
+            switch_submenu(true, 0);
             break;
         case 3: // CG MODE
             game_.play_system_se(1);
+            game_.stop_bgm(833); // Parfait.exe 0x4288c8: fade BGM 50f (833 ms)
             game_.open_sub_screen(static_cast<int>(builtin::OpenCgMode), back_to_title);
             break;
         case 4: // MUSIC MODE
             game_.play_system_se(1);
+            game_.stop_bgm(833);
             game_.open_sub_screen(static_cast<int>(builtin::OpenMusicMode), back_to_title);
             break;
         case 5: // REPLAY MODE
             game_.play_system_se(1);
+            game_.stop_bgm(833);
             game_.open_sub_screen(static_cast<int>(builtin::OpenReplayMode), back_to_title);
             break;
         case 6: // CONFIG
             game_.play_system_se(1);
+            game_.play_system_voice(10); // Parfait.exe 0x4288fe
             game_.open_sub_screen(static_cast<int>(builtin::OpenConfig), back_to_title);
             break;
         case 7: // EXIT
             game_.play_system_se(1);
             game_.confirm(8, [g = &game_] {
-                g->play_system_voice(14); // Parfait.exe 0x428979
+                g->play_system_voice(14); // Parfait.exe 0x428977
                 g->engine().save_global();
                 Json q = Json::object();
                 q["Op"] = "quit";
@@ -292,16 +408,22 @@ private:
 
     int menu_count_ = 8;
     bool has_reorder_ = false;
-    bool has_bg2_ = false;
-    bool has_snow_ = false;
+    std::string bg_file_ = "TitleBG01.bmp";
+    bool snow_enabled_ = false;
     bool in_submenu_ = false;
     int hovered_ = -1;
     int intro_t_ = 0;
     bool intro_voiced_ = false;
-    int menu_fade_ = 12;
+    int menu_fade_ = 32;
     int64_t stepped_ = -1;
-    double bg_tick_ = 0;
-    std::array<Snow, 24> snow_{};
+    double bg_pan_ = 0.0;
+    int bg_pan_tick_ = 0;
+    int snow_spawn_tick_ = 0;
+    uint32_t rng_seed_ = 0x50415246u;
+    std::vector<Snow> snow_;
+    std::array<Btn, 8> btns_{};
+    std::string pending_scenario_;
+    int exit_fade_ = 0;
 };
 
 // =============================================================================
