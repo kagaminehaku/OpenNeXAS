@@ -1117,7 +1117,8 @@ private:
                 }
                 continue;
             }
-            std::string title = info["Caption"].as_string(); // the event's title (Event table +4)
+            std::string title = info["EventTitle"].as_string(); // Aozora CSaveInfo (0x4273bc): Event.dat[event_id].title (+0x04)
+            if (title.empty()) title = info["Caption"].as_string();
             st = ao_style(s, 0x20, 0xffff00, w);
             ao_text(list, title.empty() ? "－" : title, st, left + 10, top + 6, a);
             uint32_t cc = game_.char_font_colour(info["FontColor"].as_int(-1), 0xFFFFFF);

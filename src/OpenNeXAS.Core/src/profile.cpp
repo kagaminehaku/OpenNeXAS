@@ -88,6 +88,11 @@ static void read_aozora_system_dat(GameProfile& p, const std::vector<uint8_t>& d
     p.width = le32_at(d, 0x388, 800);
     p.height = le32_at(d, 0x38c, 600);
     if (p.width <= 0 || p.height <= 0) { p.width = 800; p.height = 600; }
+    p.weekday_base = le32_at(d, 0x39c, 0);        // Aozora System.dat +0x39c (CMain_004226f0:7835)
+    p.leap_year = le32_at(d, 0x3a0, 0) != 0;      // Aozora System.dat +0x3a0 (CMain_004226f0:7853)
+    p.save_comment_bytes = le32_at(d, 0x544, 44); // Aozora System.dat +0x544 (DAT_00a870c8)
+    p.voice_switch_count = le32_at(d, 0x8c4, 12); // Aozora System.dat +0x8c4 (DAT_00a87444)
+    p.default_save_font_color = le32_at(d, 0x8c8, 13); // Aozora System.dat +0x8c8 (DAT_00a87448)
     p.boot_script = cell_sjis(d, 0x3a4, 0x80);
     if (p.boot_script.empty()) p.boot_script = "System.bin";
     p.boot_function = le32_at(d, 0x424, 0);

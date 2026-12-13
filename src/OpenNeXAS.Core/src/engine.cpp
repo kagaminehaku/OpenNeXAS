@@ -47,6 +47,17 @@ static std::optional<std::string> read_text_file(const std::string& path) {
     return ss.str();
 }
 
+static std::optional<std::vector<uint8_t>> read_binary_file(const std::string& path) {
+    std::ifstream in(u8(path), std::ios::binary | std::ios::ate);
+    if (!in) return std::nullopt;
+    auto sz = in.tellg();
+    if (sz < 0) return std::nullopt;
+    in.seekg(0, std::ios::beg);
+    std::vector<uint8_t> buf(static_cast<size_t>(sz));
+    if (sz > 0 && !in.read(reinterpret_cast<char*>(buf.data()), sz)) return std::nullopt;
+    return buf;
+}
+
 static bool write_text_file(const std::string& path, const std::string& text) {
     std::error_code ec;
     fs::create_directories(u8(path).parent_path(), ec);
@@ -88,6 +99,9 @@ Engine::Engine() {
     };
     vm_->event_group_entry = [this](int group, int index) -> int {
         if (!event_group_ || group < 0 || group >= event_group_->count() || index < 0 || index >= 16) return -1;
+        // Aozora EventGroup.dat (0x44B, 0x422410): col 0 is EventSheet scroll_y (155, 255...), cols 1..16 are event IDs.
+        if (profile_.generation == Generation::Aozora)
+            return (1 + index < event_group_->columns()) ? event_group_->get_int(group, 1 + index) : -1;
         int count = event_group_->get_int(group, 0);
         return index < count ? event_group_->get_int(group, 1 + index) : -1;
     };
@@ -307,12 +321,28 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
         arc.pac = std::move(pac);
         archives_[lower_ascii(path_utf8(entry.path().stem()))] = std::move(arc);
     }
+    // CPack::MountDirectory (Aozora 0x437ef0): loose directories (e.g. Update/, Script/, Config/) act as fallback archives.
+    for (const auto& entry : fs::directory_iterator(u8(game_dir), ec)) {
+        if (!entry.is_directory(ec)) continue;
+        std::string key = lower_ascii(path_utf8(entry.path().filename()));
+        if (key.empty() || key == "save" || key == "screenshot") continue;
+        Archive& arc = archives_[key];
+        for (const auto& f : fs::recursive_directory_iterator(entry.path(), ec)) {
+            if (!f.is_regular_file(ec)) continue;
+            std::string fname = lower_ascii(path_utf8(f.path().filename()));
+            if (!arc.by_name.count(fname)) arc.loose_files.emplace(fname, path_utf8(f.path()));
+        }
+        if (arc.by_name.empty() && arc.loose_files.empty()) archives_.erase(key);
+    }
     if (archives_.empty()) return false;
 
     std::vector<std::string> archive_names;
     for (const auto& [name, arc] : archives_) archive_names.push_back(name);
     profile_ = GameProfile::detect(game_dir, [this](const std::string& n) { return read_any(n); }, archive_names);
-    SceneState::HistoryLimit = profile_.generation == Generation::Parfait ? 64 : 200;
+    // Parfait 0x40 (64), Aozora 0x41a890:2163 (100), Majikoi (200).
+    SceneState::HistoryLimit = profile_.generation == Generation::Parfait ? 64
+                             : profile_.generation == Generation::Aozora  ? 100
+                                                                          : 200;
     {
         std::vector<CharSize> groups;
         if (profile_.generation == Generation::Majikoi) {
@@ -380,43 +410,53 @@ std::optional<std::vector<uint8_t>> Engine::read_file(const std::string& archive
     if (archive == "@movie") return movie_sound_ ? std::optional<std::vector<uint8_t>>(*movie_sound_) : std::nullopt;
     auto arc = archives_.find(lower_ascii(archive));
     if (arc == archives_.end()) return std::nullopt;
-    auto e = arc->second.by_name.find(lower_ascii(name));
-    if (e == arc->second.by_name.end()) return std::nullopt;
-    return arc->second.pac->read_entry(*e->second);
+    std::string key = lower_ascii(name);
+    if (auto e = arc->second.by_name.find(key); e != arc->second.by_name.end() && arc->second.pac)
+        return arc->second.pac->read_entry(*e->second);
+    if (auto lf = arc->second.loose_files.find(key); lf != arc->second.loose_files.end())
+        return read_binary_file(lf->second);
+    return std::nullopt;
 }
 
 std::optional<std::vector<uint8_t>> Engine::read_any(const std::string& name) const {
     std::string key = lower_ascii(name);
-    for (const char* o : {"update", "reorder2", "reorder", "classic"}) {
+    // Descending Update5..Update priority (Aozora 0x418830: Update4 -> Update3 -> Update2 -> Update -> base).
+    for (const char* o : {"update5", "update4", "update3", "update2", "update", "reorder2", "reorder", "classic"}) {
         auto it = archives_.find(o);
         if (it != archives_.end()) {
-            auto e = it->second.by_name.find(key);
-            if (e != it->second.by_name.end()) return it->second.pac->read_entry(*e->second);
+            if (auto e = it->second.by_name.find(key); e != it->second.by_name.end() && it->second.pac)
+                return it->second.pac->read_entry(*e->second);
+            if (auto lf = it->second.loose_files.find(key); lf != it->second.loose_files.end())
+                return read_binary_file(lf->second);
         }
     }
     for (const auto& [arc_name, arc] : archives_) {
-        auto e = arc.by_name.find(key);
-        if (e != arc.by_name.end()) return arc.pac->read_entry(*e->second);
+        if (auto e = arc.by_name.find(key); e != arc.by_name.end() && arc.pac)
+            return arc.pac->read_entry(*e->second);
+        if (auto lf = arc.loose_files.find(key); lf != arc.loose_files.end())
+            return read_binary_file(lf->second);
     }
-    for (const auto& [arc_name, arc] : archives_)
+    for (const auto& [arc_name, arc] : archives_) {
         for (const auto& [entry, e] : arc.by_name)
-            if (entry.size() > key.size() && entry.compare(entry.size() - key.size(), key.size(), key) == 0 &&
+            if (arc.pac && entry.size() > key.size() && entry.compare(entry.size() - key.size(), key.size(), key) == 0 &&
                 (entry[entry.size() - key.size() - 1] == '/' || entry[entry.size() - key.size() - 1] == '\\'))
                 return arc.pac->read_entry(*e);
+    }
     return std::nullopt;
 }
 
 AssetRef Engine::find(const std::string& name, std::initializer_list<const char*> archives) const {
     if (name.empty()) return {};
     std::string key = lower_ascii(name);
-    // Global patch/expansion overlays take priority over base archives (Parfait.exe 0x418820: Update/Reorder2/Reorder/Classic).
-    for (const char* o : {"Update", "Reorder2", "Reorder", "Classic"}) {
+    auto has_key = [&](const Archive& a) { return a.by_name.count(key) || a.loose_files.count(key); };
+    // Patch/expansion overlays take priority over base archives (descending Update5..Update, Aozora 0x418830).
+    for (const char* o : {"Update5", "Update4", "Update3", "Update2", "Update", "Reorder2", "Reorder", "Classic"}) {
         auto arc = archives_.find(lower_ascii(o));
-        if (arc != archives_.end() && arc->second.by_name.count(key)) return {o, name};
+        if (arc != archives_.end() && has_key(arc->second)) return {o, name};
     }
     for (const char* a : archives) {
         auto arc = archives_.find(lower_ascii(a));
-        if (arc != archives_.end() && arc->second.by_name.count(key)) return {a, name};
+        if (arc != archives_.end() && has_key(arc->second)) return {a, name};
     }
     return {};
 }
@@ -734,6 +774,7 @@ Json Engine::layer_to_json(const ImageLayer& l) {
     j["Depth"] = l.depth;
     j["ScalePulseX"] = pulse_to_json(l.scale_pulse_x);
     j["ScalePulseY"] = pulse_to_json(l.scale_pulse_y);
+    if (l.bg_overlay) j["BgOverlay"] = true;
     if (l.shake_endless) {
         j["ShakeFlags"] = l.shake_flags;
         j["ShakeAmp"] = l.shake_amp;
@@ -779,6 +820,7 @@ ImageLayer Engine::layer_from_json(const Json& j) {
     l.depth = j["Depth"].as_int(100);
     if (j.has("ScalePulseX")) l.scale_pulse_x = pulse_from_json(j["ScalePulseX"]);
     if (j.has("ScalePulseY")) l.scale_pulse_y = pulse_from_json(j["ScalePulseY"]);
+    l.bg_overlay = j["BgOverlay"].as_bool(false);
     if (j.has("ShakeAmp")) {
         l.shake_endless = true;
         l.shake_flags = j["ShakeFlags"].as_int(), l.shake_amp = j["ShakeAmp"].as_int(), l.shake_period = j["ShakePeriod"].as_int();
@@ -1331,6 +1373,16 @@ Json Engine::event_entries(bool replay) {
         j["Title"] = event_table_->get_str(e, 2) + "  " + event_table_->get_str(e, 1);
         j["File"] = event_table_->get_str(e, 4);
         j["Function"] = event_table_->get_int(e, 5);
+        if (replay && profile_.generation == Generation::Aozora && table->columns() > 1) {
+            // Aozora ReplayMode.dat (0x40B): up to 16 event IDs per row ending at -1.
+            Json evs = Json::array();
+            for (int c = 0; c < table->columns(); ++c) {
+                int id = table->get_int(r, c);
+                if (id < 0) break;
+                evs.push_back(id);
+            }
+            j["Events"] = std::move(evs);
+        }
         out.push_back(j);
     }
     return out;
@@ -1353,14 +1405,20 @@ Json Engine::events() const {
 Json Engine::script_names() const {
     Json out = Json::array();
     std::set<std::string> seen;
-    for (const char* arc_key : {"update", "reorder", "reorder2", "script"}) {
+    for (const char* arc_key : {"update5", "update4", "update3", "update2", "update", "reorder2", "reorder", "classic", "script"}) {
         auto arc = archives_.find(arc_key);
         if (arc == archives_.end()) continue;
-        for (const auto& e : arc->second.pac->entries()) {
-            std::string name = sjis_to_utf8(e.name);
-            std::string low = lower_ascii(name);
+        if (arc->second.pac) {
+            for (const auto& e : arc->second.pac->entries()) {
+                std::string name = sjis_to_utf8(e.name);
+                std::string low = lower_ascii(name);
+                if (low.size() > 4 && low.substr(low.size() - 4) == ".bin" && seen.insert(low).second)
+                    out.push_back(name);
+            }
+        }
+        for (const auto& [low, path] : arc->second.loose_files) {
             if (low.size() > 4 && low.substr(low.size() - 4) == ".bin" && seen.insert(low).second)
-                out.push_back(name);
+                out.push_back(path_utf8(u8(path).filename()));
         }
     }
     return out;
@@ -1560,7 +1618,7 @@ Json Engine::event_info(int event_row) const {
 
 // --- Audio ---
 
-static const char* kVoiceArchives[] = {"Update", "Update2", "Update3", "Update4", "Update5",
+static const char* kVoiceArchives[] = {"Update5", "Update4", "Update3", "Update2", "Update",
                                        "Voice", "Voice2", "Voice3", "Voice4"};
 
 AssetRef Engine::audio_file(const AudioRequest& request) const {
@@ -2024,7 +2082,8 @@ Json Engine::capture(bool at_choice) {
     // The save list shows at most System.dat column 229 (44) bytes of it (0x409ba0 counts cp932
     // bytes: the panel sizes it 16 px × 44 / 4 wide, 0x460111), cut at a whole character.
     {
-        int limit = profile_.number(229, 44), bytes = 0;
+        int limit = profile_.generation == Generation::Aozora ? profile_.save_comment_bytes : profile_.number(229, 44);
+        int bytes = 0;
         size_t keep = 0;
         for (; keep < text.size(); ++keep) {
             char32_t ch = text[keep];
@@ -2186,6 +2245,43 @@ Json Engine::capture(bool at_choice) {
     sc["SkipJump"] = scene_.skip_jump;
     sc["AllTextRead"] = scene_.all_text_read;
     sc["SaveCaption"] = scene_.save_caption;
+    sc["EventId"] = scene_.event_id;
+    sc["BackgroundSpot"] = scene_.background_spot;
+    if (!scene_.bg_overlays.empty()) {
+        Json ovs = Json::array();
+        for (const auto& ov : scene_.bg_overlays) {
+            Json o = Json::object();
+            o["File"] = ov.file;
+            o["X"] = ov.x;
+            o["Y"] = ov.y;
+            ovs.push_back(std::move(o));
+        }
+        sc["BgOverlays"] = std::move(ovs);
+    }
+    if (!scene_.particle_sets.empty()) {
+        Json psets = Json::array();
+        for (const auto& [slot, ps] : scene_.particle_sets) {
+            Json p = Json::object();
+            p["Slot"] = slot;
+            p["File"] = ps.file;
+            p["AnimMin"] = ps.anim_min; p["AnimMax"] = ps.anim_max; p["Flags"] = ps.flags;
+            p["IntMin"] = ps.interval_min; p["IntMax"] = ps.interval_max;
+            Json alive = Json::array(), spawn = Json::array(), vel = Json::array(), scale = Json::array(), spin = Json::array();
+            for (int k = 0; k < 4; ++k) {
+                alive.push_back(ps.alive[k]);
+                spawn.push_back(ps.spawn[k]);
+                vel.push_back(ps.vel_to[k]);
+                scale.push_back(ps.scale[k]);
+            }
+            spin.push_back(ps.spin_to[0]); spin.push_back(ps.spin_to[1]);
+            p["Alive"] = std::move(alive); p["Spawn"] = std::move(spawn);
+            p["Vel"] = std::move(vel); p["Scale"] = std::move(scale); p["Spin"] = std::move(spin);
+            p["RotMin"] = ps.rot_min; p["RotMax"] = ps.rot_max;
+            p["Blit"] = ps.blit; p["Value"] = ps.value;
+            psets.push_back(std::move(p));
+        }
+        sc["ParticleSets"] = std::move(psets);
+    }
     sc["DateMonth"] = scene_.date_month;
     sc["DateDay"] = scene_.date_day;
     sc["DateWeekday"] = scene_.date_weekday;
@@ -2226,7 +2322,12 @@ Json Engine::capture(bool at_choice) {
     save["Version"] = 1;
     save["Time"] = now_iso();
     save["Summary"] = utf32_to_utf8(text);
-    save["FontColor"] = scene_.save_char; // slot +0xd418 = [0x6323d8] (0x450cd3), set only by 0x016
+    // Majikoi: scene_.save_char (0x016). Aozora (0x422860:7984): speaker_char when window open else System.dat +0x8c8 (13).
+    int font_col = scene_.save_char;
+    if (profile_.generation == Generation::Aozora)
+        font_col = (scene_.window_visible && !scene_.message.text.empty()) ? scene_.speaker_char : profile_.default_save_font_color;
+    save["FontColor"] = font_col;
+    save["EventId"] = scene_.event_id;
     save["AtChoice"] = at_choice;
     save["BgmRow"] = bgm_row_;
     save["BgmVolume"] = static_cast<int>(bgm_request_volume_ * 100 + 0.5);
@@ -2363,6 +2464,38 @@ bool Engine::restore(const Json& save) {
     scene_.skip_jump = sc["SkipJump"].as_bool();
     scene_.all_text_read = sc["AllTextRead"].as_bool();
     scene_.save_caption = sc["SaveCaption"].as_string();
+    scene_.event_id = sc["EventId"].as_int(-1);
+    scene_.background_spot = sc["BackgroundSpot"].as_int(0);
+    scene_.bg_overlays.clear();
+    if (const Json& ovs = sc["BgOverlays"]; ovs.is_array()) {
+        for (const auto& o : ovs.items())
+            scene_.bg_overlays.push_back({o["File"].as_string(), o["X"].as_int(), o["Y"].as_int()});
+    }
+    scene_.particle_sets.clear();
+    if (const Json& psets = sc["ParticleSets"]; psets.is_array()) {
+        for (const auto& p : psets.items()) {
+            SceneState::ParticleSet ps;
+            ps.file = p["File"].as_string();
+            ps.anim_min = p["AnimMin"].as_int(); ps.anim_max = p["AnimMax"].as_int(); ps.flags = p["Flags"].as_int();
+            ps.interval_min = p["IntMin"].as_int(-1); ps.interval_max = p["IntMax"].as_int(-1);
+            ps.interval_serial = 1;
+            for (int k = 0; k < 4; ++k) {
+                if (p["Alive"].is_array() && k < static_cast<int>(p["Alive"].size())) ps.alive[k] = p["Alive"][k].as_int();
+                if (p["Spawn"].is_array() && k < static_cast<int>(p["Spawn"].size())) ps.spawn[k] = p["Spawn"][k].as_int();
+                if (p["Vel"].is_array() && k < static_cast<int>(p["Vel"].size())) ps.vel_to[k] = p["Vel"][k].as_int();
+                if (p["Scale"].is_array() && k < static_cast<int>(p["Scale"].size())) ps.scale[k] = p["Scale"][k].as_int(0x100);
+            }
+            if (p["Spin"].is_array() && p["Spin"].size() >= 2) {
+                ps.spin_to[0] = p["Spin"][0].as_int();
+                ps.spin_to[1] = p["Spin"][1].as_int();
+            }
+            ps.vel_serial = ps.spin_serial = ps.fade_serial = 1;
+            ps.rot_min = p["RotMin"].as_int(); ps.rot_max = p["RotMax"].as_int();
+            ps.blit = p["Blit"].as_int(); ps.value = p["Value"].as_int();
+            ps.serial = ++scene_.particle_serial;
+            scene_.particle_sets[p["Slot"].as_int()] = std::move(ps);
+        }
+    }
     scene_.date_month = sc["DateMonth"].as_int();
     scene_.date_day = sc["DateDay"].as_int();
     scene_.date_weekday = sc["DateWeekday"].as_int();
@@ -2408,14 +2541,23 @@ bool Engine::restore(const Json& save) {
     int bgm2 = save["Bgm2Row"].as_int(-1);
     if (bgm2 >= 0)
         scene_.pending_audio.push_back({AudioKind::Bgm2, bgm2, true, "", save["Bgm2Volume"].as_int(100), true, restore_fade});
+    // Aozora 0x423570:8712 restores looping SE with 30-frame (0x32 = 500 ms) fade-in.
+    int se_restore_fade = profile_.generation == Generation::Aozora ? restore_fade : 0;
     for (const auto& [ch, l] : scene_.looping_se)
-        scene_.pending_audio.push_back({AudioKind::Se, ch, true, l.first, l.second, true, 0});
+        scene_.pending_audio.push_back({AudioKind::Se, ch, true, l.first, l.second, true, se_restore_fade});
     return true;
 }
 
-bool Engine::save_to(int slot, bool at_choice) {
+bool Engine::save_to(int slot, bool at_choice, const std::vector<Json>* undo_stack) {
     Json save = capture(at_choice);
     if (save.is_null()) return false;
+    if (undo_stack && !undo_stack->empty()) {
+        // Aozora CMain_00422860:8154: save up to 3 most recent choice-undo snapshots alongside the slot.
+        Json arr = Json::array();
+        size_t start = undo_stack->size() > 3 ? undo_stack->size() - 3 : 0;
+        for (size_t i = start; i < undo_stack->size(); ++i) arr.push_back((*undo_stack)[i]);
+        save["UndoStack"] = std::move(arr);
+    }
     if (!write_text_file(slot_path(slot), save.dump())) {
         fprintf(stderr, "[save] cannot write slot %d\n", slot);
         return false;
@@ -2438,6 +2580,11 @@ Json Engine::save_info(int slot) const {
     }
     info["Summary"] = save["Summary"];
     info["Caption"] = save["Scene"].is_object() ? save["Scene"]["SaveCaption"] : Json("");
+    int ev_id = save.has("EventId") ? save["EventId"].as_int(-1)
+              : (save["Scene"].is_object() ? save["Scene"]["EventId"].as_int(-1) : -1);
+    info["EventId"] = ev_id;
+    if (ev_id >= 0 && event_table_ && ev_id < event_table_->count() && event_table_->columns() > 1)
+        info["EventTitle"] = event_table_->get_str(ev_id, 1);
     info["FontColor"] = save["FontColor"];
     info["AtChoice"] = save["AtChoice"];
     return info;
@@ -2454,12 +2601,19 @@ bool Engine::set_save_comment(int slot, const std::string& text) {
     return write_text_file(slot_path(slot), save.dump());
 }
 
-bool Engine::load_from(int slot) {
+bool Engine::load_from(int slot, std::vector<Json>* undo_stack) {
     auto text = read_text_file(slot_path(slot));
     if (!text) return false;
     bool ok = false;
     Json save = Json::parse(*text, &ok);
-    return ok && restore(save);
+    if (!ok || !restore(save)) return false;
+    if (undo_stack) {
+        undo_stack->clear();
+        if (const Json& arr = save["UndoStack"]; arr.is_array()) {
+            for (const auto& item : arr.items()) undo_stack->push_back(item);
+        }
+    }
+    return true;
 }
 
 } // namespace nexas

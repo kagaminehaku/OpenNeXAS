@@ -441,6 +441,7 @@ void SceneState::reset() {
     movie_volume = 100;
     movie_start_ms = 0;
     save_caption.clear();
+    event_id = -1;
     date_month = date_day = date_weekday = 0;
     day_window_visible = false;
     info_message.clear();

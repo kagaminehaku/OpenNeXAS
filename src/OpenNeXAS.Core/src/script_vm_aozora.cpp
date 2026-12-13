@@ -76,8 +76,9 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         scene_.info_box = S(0);
         wait = {WaitKind::Click, 0};
         return true;
-    case 0x016: { // SetCurrentEvent(id): marks event_seen[id] = 2 if 0
+    case 0x016: { // SetCurrentEvent(id): marks event_seen[id] = 2 if 0 (Aozora.exe 0x41b130: DAT_00a86410)
         int ev = I(0);
+        scene_.event_id = ev;
         auto& list = global_.lists[0x168];
         if (list[ev] == 0) list[ev] = 2;
         break;
@@ -638,6 +639,14 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         sh.amp = I(1);
         sh.flags = (I(2) & 0x18) == 0 ? I(2) | 0x18 : I(2);
         scene_.screen_shake = sh;
+        // CMain_0041dc70:5185: endless shake (time == 0) is kept in DAT_00a863c8/cc for Save/Load; timed shake clears it.
+        if (sh.frames == 0 && sh.amp > 0) {
+            scene_.shake_flags = sh.flags;
+            scene_.shake_amp = sh.amp;
+        } else {
+            scene_.shake_flags = 0;
+            scene_.shake_amp = 0;
+        }
         int ms = sh.frames * 1000 / 60;
         // State 0x4000 waits for the shake's end; an endless one is not waited for.
         return start_effect(Busy::Screen, 0, 1, ms, I(3) != 0 && ms > 0, wait);
@@ -892,35 +901,43 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     }
     case 0x0bb: { // PlaySeChannel(ch, name, vol, loop)
         bool loop = n > 3 ? (I(3) == 0) : true; // Aozora: 0 = loop on channel
-        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), n > 2 ? I(2) : 100, loop, 0});
+        int vol = n > 2 ? I(2) : 100;
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), vol, loop, 0});
         // CMain_0041e6a0: as 0x0bc, the channel's sound is made only when it has none.
         scene_.pending_audio.back().if_idle = true;
+        if (loop && !scene_.looping_se.count(I(0))) scene_.looping_se[I(0)] = {S(1), vol};
         play_se(I(0), S(1), loop);
         break;
     }
     case 0x0bc: { // PlaySeChannelFade(ch, name, fade, vol, start_vol, no_loop)
         bool loop = n > 5 ? (I(5) == 0) : true;
-        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), n > 3 ? I(3) : 100, loop, I(2) > 0 ? time_ms(I(2)) : 0});
+        int vol = n > 3 ? I(3) : 100;
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), vol, loop, I(2) > 0 ? time_ms(I(2)) : 0});
         // Aozora.exe 0x41e790 / CSE::Init 0x42c0a2: channel created only if idle; arg 4 is fade start volume.
         scene_.pending_audio.back().if_idle = true;
         scene_.pending_audio.back().start_volume = n > 4 ? I(4) : 0;
+        if (loop && !scene_.looping_se.count(I(0))) scene_.looping_se[I(0)] = {S(1), vol};
         play_se(I(0), S(1), loop);
         break;
     }
     case 0x0bd: { // StopSe(ch, fade, wait)
         int fade = I(1) > 0 ? time_ms(I(1)) : 0;
         scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 0, false, fade});
+        if (I(0) < 0) scene_.looping_se.clear();
+        else scene_.looping_se.erase(I(0));
         VmWait ignore;
         wait_effects(Busy::Se, I(0), -1, true, ignore);
         return start_effect(Busy::Se, I(0), 1, fade, I(2) != 0, wait);
     }
     case 0x0be: // FadeSeVolume(ch, fade, vol)
         scene_.pending_audio.push_back({AudioKind::SeVolume, I(0), true, "", I(2), false, I(1) > 0 ? time_ms(I(1)) : 0});
+        if (auto it = scene_.looping_se.find(I(0)); it != scene_.looping_se.end()) it->second.second = I(2);
         break;
     case 0x0bf: { // StopSeNow(ch) — Aozora.exe CMain_0041e9d0: -1 closes only channel-less SEs (+0x1c < 0)
         int ch = I(0);
         scene_.pending_audio.push_back({AudioKind::Se, ch, false, "", 0, false, 0});
         scene_.pending_audio.back().auto_only = true;
+        if (ch >= 0) scene_.looping_se.erase(ch);
         VmWait ignore;
         if (ch < 0) {
             for (int t = 1000; t < 1008; ++t) wait_effects(Busy::Se, t, -1, true, ignore);

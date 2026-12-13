@@ -107,6 +107,10 @@ struct GameProfile {
     // Aozora System.dat +0x8cc..+0x8ec: sys_var index for choice/button results and CallFile/CallLocal args.
     int result_sys_var = 34;
     int call_arg_sys_vars[8] = {35, 36, 37, 38, 39, 40, 41, 42};
+    // Aozora System.dat +0x544 / +0x8c4 / +0x8c8 (Aozora.exe 0x405310): save comment byte limit, voice switch count, default save font char_id.
+    int save_comment_bytes = 44;
+    int voice_switch_count = 12;
+    int default_save_font_color = 13;
 
     bool playable() const {
         return (generation == Generation::Majikoi || generation == Generation::Aozora ||

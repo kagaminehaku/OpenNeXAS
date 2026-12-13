@@ -3502,7 +3502,8 @@ void Game::save_slot(int slot) {
         status("Can only save while waiting for a click or a choice");
         return;
     }
-    bool ok = engine_.save_to(slot, waiting_ == WaitKind::Choice);
+    bool ok = engine_.save_to(slot, waiting_ == WaitKind::Choice,
+                              profile().generation == Generation::Aozora ? &choice_points_ : nullptr);
     if (ok) {
         Json t = Json::object();
         t["Op"] = "thumbnail";
@@ -3586,8 +3587,8 @@ void Game::cycle_font(int d) {
 void Game::autosave() {
     namespace fs = std::filesystem;
     std::error_code ec;
-    // Parfait keeps 10 autosaves, files 100-109 (0x41e9d0: 0x6c down, 9 moves); the others 20.
-    int last = profile().generation == Generation::Parfait ? 109 : 119;
+    // Parfait (0x41e9d0) & Aozora (0x423190) keep 10 autosaves, files 100-109 (9 moves); Majikoi keeps 20.
+    int last = profile().generation == Generation::Majikoi ? 119 : 109;
     for (int s = last - 1; s >= 100; --s) {
         engine_.delete_save(s + 1);
         engine_.swap_saves(s, s + 1);
@@ -3625,7 +3626,7 @@ void Game::load_slot(int slot) {
     if (!engine_.is_open()) return;
     timer_at_ = -1;
     typing_ = false;
-    if (!engine_.load_from(slot)) {
+    if (!engine_.load_from(slot, profile().generation == Generation::Aozora ? &choice_points_ : nullptr)) {
         status(slot == 0 ? "No quick save" : "Slot " + std::to_string(slot) + " is empty or unreadable");
         return;
     }
@@ -3664,7 +3665,13 @@ void Game::show_restored(bool at_choice) {
     ao_shake_ = AozoraShake{};
     {
         const SceneState& sc = engine_.scene();
-        if (sc.shake_flags != 0) start_exe_shake(sc.shake_flags, 0, sc.shake_amp, sc.shake_period);
+        if (sc.shake_flags != 0) {
+            if (profile().generation != Generation::Majikoi) {
+                if (sc.shake_amp > 0) ao_shake_ = AozoraShake{sc.shake_amp, 0, 0, sc.shake_flags}; // Aozora 0x423570:8657
+            } else {
+                start_exe_shake(sc.shake_flags, 0, sc.shake_amp, sc.shake_period);
+            }
+        }
     }
     if (engine_.scene().in_select_map && !engine_.scene().parfait_map_slots.empty()) {
         waiting_ = WaitKind::SystemMenu;

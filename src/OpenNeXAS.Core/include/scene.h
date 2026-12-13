@@ -605,6 +605,7 @@ public:
     bool parfait_ending_skip = false; // Parfait sys_vars[23] (DAT_00e9950c): click jumps to label 1
     std::string system_table;    // 0x000: another System.dat to load (the engine takes and clears it)
     std::string save_caption;    // 0x021: a slot's text without message window or choices (0x630cb8)
+    int event_id = -1;           // Aozora 0x016 (DAT_00a86410) / Parfait 0x056 (DAT_00e99450): current Event.dat row
     int date_month = 0, date_day = 0, date_weekday = 0; // 0x01a: the story's date (0x6323cc …), weekday 0-6
     bool day_window_visible = false; // 0x01b / 0x01c (Majikoi/Aozora) & 0x017 / 0x018 (Parfait): CDayWindow HUD
     std::string info_message;        // Aozora 0x01f: CInfoMessage banner text

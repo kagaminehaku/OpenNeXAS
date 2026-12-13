@@ -165,11 +165,11 @@ public:
     // --- Saves (JSON files in save_dir) ---
     Json capture(bool at_choice);
     bool restore(const Json& save);
-    bool save_to(int slot, bool at_choice);
+    bool save_to(int slot, bool at_choice, const std::vector<Json>* undo_stack = nullptr);
     Json save_info(int slot) const;
     bool slot_protected(int slot) const;
     void set_slot_protected(int slot, bool on);
-    bool load_from(int slot);
+    bool load_from(int slot, std::vector<Json>* undo_stack = nullptr);
     bool swap_saves(int a, int b);
     bool delete_save(int slot);
     // A save's comment (the save list's text, "Summary") replaced; false when the slot is empty.
@@ -192,7 +192,8 @@ public:
 private:
     struct Archive {
         std::unique_ptr<PacArchive> pac;
-        std::map<std::string, const PacEntry*> by_name; // lower-case UTF-8 name → entry
+        std::map<std::string, const PacEntry*> by_name; // lower-case UTF-8 name → PAC entry
+        std::map<std::string, std::string> loose_files; // CPack::MountDirectory (0x437ef0): lower-case name → disk path
     };
 
     const ScriptProgram* load_program(const std::string& name);
