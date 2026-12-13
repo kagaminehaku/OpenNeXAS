@@ -94,6 +94,48 @@ struct GameProfile {
         int zoom = 100;              // 54: % (counter +0x1a4, × 256 / 100)
         int eye_x = 400, eye_y = 150; // 55, 56: counters +0x1c0 / +0x1dc
     } camera;
+    // Per-generation numeric constants verified from each exe; populated by rules_for(generation).
+    // New per-game numbers belong here rather than in a new `generation ==` branch.
+    struct Rules {
+        // Engine / tables / VM
+        int history_limit = 200;               // Majikoi 0x466340: 200; Aozora 0x402000: 100; Parfait 0x41b050: 64
+        int stand_y_offset = 0;                // Majikoi/Aozora: 0; Parfait 0x425db0: +8
+        int event_char_col = 7;                // Majikoi/Aozora Event.dat: col 7; Parfait EventInfo.dat: col 8
+        uint32_t call_local_builtin = 0x16cu;  // Majikoi: 0x16c (CallLocal); Aozora: 0x0b8; Parfait: 0xffffffff (none)
+
+        // Audio & settings
+        float default_volume = 0.5f;           // Majikoi: 0.5 (32/64); Aozora/Parfait: 1.0 (64/64)
+        double system_se_scale = 192.0 / 256.0; // Majikoi 0x409591: 3/4; Aozora 0x4181e0 / Parfait 0x419c40: 1.0
+        int se_duck_step = 1;                  // Majikoi/Parfait: 1 (32 frames); Aozora 0x42c1db: 4 (8 frames)
+        int voice_kill_fade_ms = 200;          // Majikoi/Parfait: 200 ms; Aozora 0x41a070:1788: 0 ms
+        int exit_fade_ms = 1500;               // Majikoi/Aozora 0x411c40: 1500 ms; Parfait 0x4125fa: 2000 ms
+        int sysvoice_save = -1;                // Majikoi/Parfait: -1; Aozora 0x41aeb5: 7
+        int sysvoice_load = -1;                // Majikoi: -1; Aozora 0x41aee5: 8; Parfait 0x42886a: 8
+        int sysvoice_config = -1;              // Majikoi: -1; Aozora 0x41af15: 11; Parfait 0x428900: 10
+        int sysvoice_exit = -1;                // Majikoi: -1; Aozora 0x411c40: 15; Parfait 0x4125fa: 14
+
+        // Saves & text / typewriter
+        int last_autosave_slot = 119;          // Majikoi: 119 (20 autosaves); Aozora 0x423190 / Parfait 0x41e9d0: 109 (10)
+        int save_list_rows = 119;              // Majikoi 0x4396a5: 119; Aozora 0x428340 / Parfait 0x41e320: 109
+        int face_fade_ms = 0;                  // Majikoi: 0; Aozora 0x42f5d0: 200 (12 f); Parfait 0x425bf0: 333 (20 f)
+        int auto_wait_poll_ms = 250;           // Majikoi: 250 ms; Aozora 0x41a070:1767 / Parfait 0x41a2b0: 16 ms
+        int default_glyph_fade_frames = 0;     // Majikoi: 0 (uses @f); Aozora 0x4313e0 / Parfait 0x4267e0: 6 frames
+
+        // Effects, animation & UI
+        int wave_shift = 6;                    // Majikoi 0x4277d1 / Aozora: 6; Parfait: 3
+        int shake_phase_step = 0x2000;         // Majikoi/Aozora 0x410af0: 0x2000 (45 deg/f); Parfait 0x412b90: 7282 (40 deg/f)
+        int bgm_toast_note_y = 4;              // Majikoi/Parfait: 4; Aozora CBGMName 0x402990: 3
+        int cursor_idle_hide_ms = 3000;        // Majikoi: 3000 ms; Aozora 0x410800 / Parfait 0x4128f0: 5000 ms (300 f)
+        int white_transition_fill = 0;         // Majikoi/Aozora: 0 (black); Parfait: 255 (white)
+        int backlog_middle_frame = 1;          // BackLog.ani middle frame: Aozora: 1; Parfait: 6
+        int backlog_bottom_frame = 2;          // BackLog.ani bottom frame: Aozora: 2; Parfait: 1
+        uint32_t ui_save_comment_color = 0xFFFFFFu; // ui_colour(7): Aozora 0xD8F0FF; Parfait/Majikoi 0xFFFFFF
+        uint32_t legacy_config_panel_bg = 0x0D1E38u;   // LegacyConfigScreen: Aozora blue / Parfait green
+        uint32_t legacy_config_border = 0x38BDF8u;
+        uint32_t legacy_config_track_bg = 0x1A3458u;
+        uint32_t legacy_config_track_fill = 0x38BDF8u;
+    } rules;
+    static Rules rules_for(Generation g);
     std::vector<std::string> notes;              // what could not be read, for the tools' reports
     // Every number column of System.dat, for the screens that read many of them (game_ui.cpp);
     // number(column, fallback) gives the fallback for a missing or string column.

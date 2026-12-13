@@ -19,6 +19,64 @@ const char* generation_name(Generation g) {
     }
 }
 
+GameProfile::Rules GameProfile::rules_for(Generation g) {
+    Rules r; // defaults match Majikoi (2009)
+    switch (g) {
+    case Generation::Aozora:
+        r.history_limit = 100;
+        r.call_local_builtin = 0x0b8u;
+        r.default_volume = 1.0f;
+        r.system_se_scale = 1.0;
+        r.se_duck_step = 4;
+        r.voice_kill_fade_ms = 0;
+        r.sysvoice_save = 7;
+        r.sysvoice_load = 8;
+        r.sysvoice_config = 11;
+        r.sysvoice_exit = 15;
+        r.last_autosave_slot = 109;
+        r.save_list_rows = 109;
+        r.face_fade_ms = 200;
+        r.auto_wait_poll_ms = 16;
+        r.default_glyph_fade_frames = 6;
+        r.bgm_toast_note_y = 3;
+        r.cursor_idle_hide_ms = 5000;
+        r.ui_save_comment_color = 0xD8F0FFu;
+        break;
+    case Generation::Parfait:
+        r.history_limit = 64;
+        r.stand_y_offset = 8;
+        r.event_char_col = 8;
+        r.call_local_builtin = 0xffffffffu;
+        r.default_volume = 1.0f;
+        r.system_se_scale = 1.0;
+        r.exit_fade_ms = 2000;
+        r.sysvoice_load = 8;
+        r.sysvoice_config = 10;
+        r.sysvoice_exit = 14;
+        r.last_autosave_slot = 109;
+        r.save_list_rows = 109;
+        r.face_fade_ms = 333;
+        r.auto_wait_poll_ms = 16;
+        r.default_glyph_fade_frames = 6;
+        r.wave_shift = 3;
+        r.shake_phase_step = 7282;
+        r.cursor_idle_hide_ms = 5000;
+        r.white_transition_fill = 255;
+        r.backlog_middle_frame = 6;
+        r.backlog_bottom_frame = 1;
+        r.legacy_config_panel_bg = 0x0A2812u;
+        r.legacy_config_border = 0xC8A848u;
+        r.legacy_config_track_bg = 0x164420u;
+        r.legacy_config_track_fill = 0x48B858u;
+        break;
+    case Generation::Majikoi:
+    case Generation::Unknown:
+    default:
+        break;
+    }
+    return r;
+}
+
 static std::string lower(std::string s) {
     for (char& c : s)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
@@ -177,6 +235,7 @@ static void read_system_dat(GameProfile& p, const DatTable& t) {
     p.font = str(13);
     p.weekday_base = num(63, 0);
     p.leap_year = num(64, 0) != 0;
+    p.save_comment_bytes = num(229, 44);
     if (ends_with(str(65), ".bin")) {
         p.boot_script = str(65);
         p.boot_function = num(66, 0);
@@ -314,9 +373,12 @@ GameProfile GameProfile::detect(const std::string& game_dir,
         l.system_bar_x = 520;  // Parfait SystemBar.bmp (0x403e30: x = 0x208 = 520, buttons +8/+88/+168)
         l.scroll_bar_width = 30; // Parfait CSaveBar / CScrollBar (0x403af0: 0x1e = 30 px)
         p.result_sys_var = 22; // CSelectMenuManager vt[2] @ 0x424468 -> [0xe7bd50] = sys_vars[22]
+        p.default_save_font_color = 0xb; // Parfait.exe 0x41d730:60-113: white when message window is closed
     } else {
         p.notes.push_back("no System.dat and no Table.pac: unknown NeXAS generation");
     }
+
+    p.rules = GameProfile::rules_for(p.generation);
 
     if (p.exe.empty() && !exes.empty()) p.exe = exes.front();
     if (!p.exe.empty() && std::none_of(exes.begin(), exes.end(), [&](const std::string& e) { return lower(e) == lower(p.exe); }))
