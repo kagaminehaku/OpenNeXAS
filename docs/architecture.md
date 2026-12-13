@@ -7,19 +7,19 @@ only draws, sends the mixed sound to the device and forwards input. The C# Avalo
 ```
  frontend (C# Avalonia: Windows, Linux, Android)          nexas_core (C++17)
  ─────────────────────────────────────────────           ─────────────────────────────────────────
- each frame:  step(dt) ──────────────────────────────►   Game   (game.cpp, game_ui.cpp)
+ each frame:  step(dt) ──────────────────────────────►   Game   (src/game/, src/ui/)
               draw() → draw items ◄────────────────────     VM pacing, typewriter, auto/skip, waits
               events() → requests ◄───────────────────      animation clock (fades, moves, shakes,
  input:       pointer / wheel / key ─────────────────►      transitions), message window, bars,
  textures:    texture(id) → file + effect, read_file          choices, backlog, save/load, config,
               apply_effect / image decode / rule blend        extras screens, tooltips, cursor
- audio thread: audio_read → 44.1 kHz stereo ◄─────────    AudioMixer (audio_mixer.cpp): Vorbis
-                                                            (stb_vorbis) and movie PCM, mixed
-                                                          Engine (engine.cpp)
+ audio thread: audio_read → 44.1 kHz stereo ◄─────────    AudioMixer (src/media/audio_mixer.cpp):
+                                                            Vorbis (stb_vorbis) and movie PCM, mixed
+                                                          Engine (src/engine/engine.cpp)
                                                             archives, Config tables, asset lookup,
                                                             audio decisions, saves, global data
-                                                          ScriptVm, SceneState, MessageText,
-                                                          DatTable, SpmFile, PAC/GRP/compression
+                                                          ScriptVm (src/vm/), SceneState,
+                                                          MessageText, formats (src/formats/)
 ```
 
 ## The frame
@@ -50,39 +50,54 @@ The frontend decodes the file once, PNG/BMP with its toolkit and GRP or keyed BM
 `nexas_image_decode`, and applies the effect with `nexas_image_apply_effect`.
 
 Menu-style commands (start a script, save/load a slot, toggle auto/skip, list scripts or events)
-go through `nexas_game_call` with JSON `{"Op": …}`. Engine queries are in `engine_call.cpp`.
+go through `nexas_game_call` with JSON `{"Op": …}`. Engine queries are in `src/engine/engine_call.cpp`.
+
+## Source layout (`src/OpenNeXAS.Core/src/`)
+
+| Folder | What lives there |
+|---|---|
+| `src/formats/` | File format readers & codecs: PAC archives, GRP/image ops, compression, `.dat`/`.spm`, Shift-JIS/UTF-8 text, script loader, JSON |
+| `src/vm/` | Script VM loop, program container, and shared builtin helpers (`script_vm.cpp`, `script_program.cpp`, `script_vm_shared.h`) |
+| `src/engine/` | `Engine`, `SceneState`/`MessageText`, `GameProfile`, `Settings`, `support_check`, and JSON engine calls |
+| `src/media/` | Audio mixer (`audio_mixer.cpp`, `minimp3.cpp`) and MPEG/movie decoding (`mpeg_video.cpp`, `movie.cpp`) |
+| `src/game/` | `Game` split by responsibility: VM driver, textures, transitions, line effects, text/typewriter, modes, saves, choices, bars, backlog, input, world/UI drawing, movies |
+| `src/ui/` | Shared screen plumbing (`ui_shared.h`, `game_ui.cpp`, `confirm_window.cpp`) |
+| `src/ui/classic/` | Shared UI kit and screens for Aozora (2006) & Parfait (2005): `classic_kit`, `ClassicSaveScreen`, `ClassicBacklogScreen`, `ClassicExtrasScreen` |
+| `src/games/majikoi/` | Majikoi (2009) builtins (`script_vm_majikoi.cpp`) and screens (`majikoi_save_screen.cpp`, `majikoi_extras_screen.cpp`, `majikoi_config_screen.cpp`) |
+| `src/games/aozora/` | Aozora (2006) builtins (`script_vm_aozora.cpp`), effects (`game_aozora.cpp`), config (`aozora_config_screen.cpp`), and event chart (`aozora_event_chart.cpp`) |
+| `src/games/parfait/` | Parfait (2005) builtins (`script_vm_parfait.cpp`), effects (`game_parfait.cpp`), title/map/day screens (`game_ui_parfait.cpp`), config (`parfait_config_screen.cpp`), and event sheet (`parfait_event_sheet.cpp`) |
+| `src/nexas_api.cpp` | C ABI boundary exported to frontends (`include/nexas_api.h`) |
 
 ## Where things go
 
 | Kind of work | Place |
 |---|---|
-| File formats, VM, builtins, text codes | `Engine`, `ScriptVm`, `formats.cpp`, `scene.cpp` |
-| What the screen shows and when (layout, timing, animation, screens, input rules) | `Game` (`game.cpp`, `game_ui.cpp`; per generation `game_aozora.cpp`, `game_ui_aozora.cpp`, `game_parfait.cpp`, `game_ui_parfait.cpp`) |
-| Settings (config screen) | `Settings` (`settings.cpp`), `settings.json` shared by all games |
-| Decoding and mixing sound | `AudioMixer` (`audio_mixer.cpp`) |
+| File formats, VM, builtins, text codes | `src/formats/`, `src/vm/`, `src/engine/` (`Engine`, `SceneState`, `ScriptVm`) |
+| What the screen shows and when (layout, timing, animation, screens, input rules) | `src/game/`, `src/ui/`, `src/ui/classic/`, `src/games/<game>/` |
+| Settings (config screen) | `Settings` (`src/engine/settings.cpp`), `settings.json` shared by all games |
+| Decoding and mixing sound | `AudioMixer` (`src/media/audio_mixer.cpp`) |
 | Decoding pictures, drawing, sending sound to the device, window, file dialogs | the frontend |
 
 A new game or engine version should need changes only in the core: its data (System.dat,
 Button.dat, Interface.spm), and builtin or layout differences recorded per engine version.
-`Engine::open` reads the folder's `GameProfile` (`profile.cpp`) first: the NeXAS generation
+`Engine::open` reads the folder's `GameProfile` (`src/engine/profile.cpp`) first: the NeXAS generation
 (Parfait, Aozora, Majikoi: different tables, sprites and builtin ids) and, for Majikoi, the
 System.dat settings (screen, font, boot script, tables). `Game::open` refuses a generation that
 does not play yet and says why. See [adding-a-game.md](adding-a-game.md).
 
 **Shared and per generation.** What one engine generation's exe does on its own lives in that
-generation's files; everything else is shared:
+generation's folder under `src/games/<game>/`; everything else is shared:
 
-| Generation | Builtins (`ScriptVm::call_builtin*`) | `Game` features of its own |
+| Generation | Builtins (`ScriptVm::call_builtin*`) | `Game` & UI features of its own |
 |---|---|---|
-| マジこい！ (2009) | `script_vm_majikoi.cpp` | — (the shared code was written from まじこい.exe) |
-| Aozora (2006) | `script_vm_aozora.cpp` | `game_aozora.cpp`: screen shake model, CMessageBox notice, CScriptObjectSet emitters; `game_ui_aozora.cpp`: the save bar and save / load list, config, backlog, extras, the bars in play |
-| Parfait (2005) | `script_vm_parfait.cpp` | `game_parfait.cpp` (effect objects, title, scenario start), `game_ui_parfait.cpp` (title, map, day effect screens) |
+| マジこい！ (2009) | `games/majikoi/script_vm_majikoi.cpp` | `majikoi_save_screen.cpp`, `majikoi_extras_screen.cpp`, `majikoi_config_screen.cpp` |
+| Aozora (2006) | `games/aozora/script_vm_aozora.cpp` | `game_aozora.cpp` (shake, CMessageBox, emitters), `aozora_config_screen.cpp`, `aozora_event_chart.cpp`; shares `ui/classic/` save/backlog/extras with Parfait |
+| Parfait (2005) | `games/parfait/script_vm_parfait.cpp` | `game_parfait.cpp` (effect objects, title, scenario start), `game_ui_parfait.cpp` (title, map, day effect), `parfait_config_screen.cpp`, `parfait_event_sheet.cpp`; shares `ui/classic/` save/backlog/extras with Aozora |
 
-Shared: the VM loop and helpers (`script_vm.cpp`, `script_vm_shared.h`), formats, audio, the draw
-list, transitions, layer / stand views and the screens (`game.cpp`, `game_ui.cpp`,
-`game_ui_shared.h`). A small difference inside shared code stays an `if` on
-`profile().generation`; a block only one generation has moves to its file. A new game of a known
-generation needs only its data; a new generation gets its own `script_vm_<name>.cpp`.
+Shared: the VM loop and helpers (`vm/script_vm.cpp`, `vm/script_vm_shared.h`), formats (`formats/`),
+audio/movie (`media/`), the draw list, transitions, layer / stand views (`game/`), and shared UI
+plumbing (`ui/game_ui.cpp`, `ui/confirm_window.cpp`, `ui/ui_shared.h`, `ui/classic/`). A new game of
+a known generation needs only its data; a new generation gets its own `games/<name>/` folder.
 
 ## Tools
 

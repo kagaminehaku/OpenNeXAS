@@ -26,7 +26,7 @@ So every column has a fixed address, and the code that reads a column shows what
 `tools\re\sysdat.py` lists every column with its address and the instructions that use it.
 `tools\re\ctx.py --cols` names the columns in a disassembly.
 
-The columns OpenNeXAS reads (`GameProfile`, `src/profile.cpp`). The positions are relative to the
+The columns OpenNeXAS reads (`GameProfile`, `src/engine/profile.cpp`). The positions are relative to the
 message window object [0x64a424], whose methods +0x4c / +0x50 return its x / y:
 
 | Column | マジこい！ | Read at | Meaning |
@@ -171,7 +171,7 @@ table at 0x42958f); every handler leaves through 0x42bd3c, which plays system so
 button whose vt+0xd0 is set plays 3 and does nothing.
 
 **Confirmation window** (CCheckWindow, ctor 0x459c60, update 0x45a090; `ConfirmWindow` in
-game_ui.cpp): type 0 save, 1 load, 2 move a save, 3 delete one, 4 defaults, 5 / 6 previous / next
+`ui/confirm_window.cpp`): type 0 save, 1 load, 2 move a save, 3 delete one, 4 defaults, 5 / 6 previous / next
 choice, 7 title, 8 quit. Its setting is the variable the ctor gives Button.dat row 67: rows 96-117 in
 ON / OFF pairs (0 / 1 quick save / load use 100 / 102 outside the system screens); when it is 0 the
 window goes at once answering yes (0x459df4). Shown: animation column 154 + type (9-17) at (column
@@ -232,7 +232,7 @@ title bar (CTabBar 0x484590: animation column 237 + 0 save / 1 load / 2 config =
 280 × 35). RTTI names: CSaveMenu, CSaveInfo, CNewIcon, CSaveBar, CTabBar, CScrollBar, CSlider,
 CButton, CCheckWindow, CSaveEditBox, CConfigMenu.
 
-**Save list** (`SaveScreen` in game_ui.cpp draws what is below; open items are listed under
+**Save list** (`SaveScreen` in `games/majikoi/majikoi_save_screen.cpp` draws what is below; open items are listed under
 "Not from the exe yet"):
 - CSaveBar (0x482450, [0x64a364]; made at start, 0x44e9d9, and closed while a system screen is open,
   so the save list shows the scroll bar instead, see "Scroll bar"): animation column 188 (33,
@@ -395,7 +395,7 @@ skip speed + 1 (0x427255) and moves on whenever a frame counter reaches 9 - that
 (0x43a373), so every max(1, 8 - skip speed) frames.
 
 **Scroll bar** (CScrollBar, ctor 0x4829e0, update 0x482f10, draw 0x483050, textures 0x483390;
-`ScrollBar` in game.h / game_ui.cpp; one at a time, [0x64116c]): made with (total, shown, pos)
+`ScrollBar` in `game.h` / `ui/game_ui.cpp`; one at a time, [0x64116c]): made with (total, shown, pos)
 by the backlog (its height in pixels, 600, the bottom; 0x4665b5), the save / load list (119,
 10, [0x632828]; 0x4396a5) and the config column (its height, 600 - column 42 - 70 = 500,
 [0x63282c]; 0x439721). Button.dat row 0 is the bar, rows 1 / 2 its arrow buttons (CButton
@@ -502,7 +502,7 @@ CExtraMode (ctor 0x488870, update 0x489b90, vtable 0x55617c) is one screen for t
 and event modes and the character mode: builtins 0x005-0x008 (0x44eeb0 / 0x44ef90 / 0x44f070, mode
 0x1000 / 0x2000 / 0x4000 / 0x8000 in [0x632cec] and +0x9c) with an argument whose bits 0-4 say which
 modes the mode bar may switch to ([0x57ee4c] + 4k; マジこい！ passes -1). The script waits in state
-0x800000 until it closes. `ExtrasScreen` in game_ui.cpp.
+0x800000 until it closes. `ExtrasScreen` in `games/majikoi/majikoi_extras_screen.cpp`.
 
 - **Data** (System.dat 92-113): CGMode.dat (32 Visual rows per CG), MusicMode.dat (Bgm.dat rows),
   ReplayMode.dat (Scene.dat rows; Scene.dat: 32 Visual rows per scene), EventMode.dat (Event.dat
@@ -1446,14 +1446,14 @@ tools/re/ghidra/DecompileAt.java decompiles the slots Ghidra's export missed):
 
 | Screen | Aozora.exe | Player now | Gap |
 |---|---|---|---|
-| Save / load | CSaveBar 0x48186c (always made, [0xa87518], 0x4199ef); a CSaveMenu 0x48192c per slot (made at 0x417c98; init 0x428340, update 0x427b90, draw 0x427650, close 0x427ad0); CSaveInfo 0x481ffc on hover (init 0x426ff0) | `AozoraSaveScreen` (`game_ui_aozora.cpp`, 2026-12-11) | done; see below |
-| Config | CConfigMenu 0x48198c (init 0x408e50, update 0x408cd0, draw 0x409290, open 0x409440) | `AozoraConfigScreen` | done; see below |
-| Backlog | CBackLogManager 0x480de4 (init 0x402000, update 0x402260, close 0x401e60), CBackLog 0x480404 per line (init 0x401570, draw 0x401820) | `AozoraBacklogScreen` | done; see below |
-| Extras | CExtraMode 0x4820bc (init 0x40b930, update 0x40d630, page 0x40cf10), CExtraModeBar 0x4817ac, thumbnails 0x48098c / 0x480a4c / 0x480aac | `AozoraExtrasScreen` | done; see below |
-| Bars | CControlBar 0x48168c, CSystemBar 0x4816ec, CAutoModeBar 0x48174c, CSoundBar 0x48180c, CTabBar 0x4818cc, CTitleBar 0x4809ec | `aozora_draw_bar` + the screens' parts | done; see below |
-| Message / name window | CMessageWindow 0x481e1c, CNameWindow 0x481e7c, CMessageLine 0x424490, CModeIcon 0x424c30, CString 0x430560 | shared draw_message_items + Aozora dialect | done (`A1_text_message`, 2026-12-12) |
+| Save / load | CSaveBar 0x48186c (always made, [0xa87518], 0x4199ef); a CSaveMenu 0x48192c per slot (made at 0x417c98; init 0x428340, update 0x427b90, draw 0x427650, close 0x427ad0); CSaveInfo 0x481ffc on hover (init 0x426ff0) | `ClassicSaveScreen` (`ui/classic/save_screen.cpp`, 2026-12-11) | done; see below |
+| Config | CConfigMenu 0x48198c (init 0x408e50, update 0x408cd0, draw 0x409290, open 0x409440) | `AozoraConfigScreen` (`games/aozora/aozora_config_screen.cpp`) | done; see below |
+| Backlog | CBackLogManager 0x480de4 (init 0x402000, update 0x402260, close 0x401e60), CBackLog 0x480404 per line (init 0x401570, draw 0x401820) | `ClassicBacklogScreen` (`ui/classic/backlog_screen.cpp`) | done; see below |
+| Extras | CExtraMode 0x4820bc (init 0x40b930, update 0x40d630, page 0x40cf10), CExtraModeBar 0x4817ac, thumbnails 0x48098c / 0x480a4c / 0x480aac | `ClassicExtrasScreen` (`ui/classic/extras_screen.cpp`) | done; see below |
+| Bars | CControlBar 0x48168c, CSystemBar 0x4816ec, CAutoModeBar 0x48174c, CSoundBar 0x48180c, CTabBar 0x4818cc, CTitleBar 0x4809ec | `aozora_draw_bar` (`ui/classic/classic_kit.cpp`) + the screens' parts | done; see below |
+| Message / name window | CMessageWindow 0x481e1c, CNameWindow 0x481e7c, CMessageLine 0x424490, CModeIcon 0x424c30, CString 0x430560 | shared `draw_message_items` (`game/game_draw_ui.cpp`) + Aozora dialect | done (`A1_text_message`, 2026-12-12) |
 
-The save bar and save / load list (`game_ui_aozora.cpp`, written from Aozora.exe 2026-12-11):
+The save bar and save / load list (`ui/classic/save_screen.cpp`, written from Aozora.exe 2026-12-11):
 - Button.dat in Aozora is 180-byte records (the exe keeps each after a 0x14-byte header, 200 apart
   at [0xa33f3c]): x, y, the .ani name (32 bytes), three animation ids (-1 = none), the help text.
   The save bar's buttons are rows 12 (up, (0, 0)), 23 (down, (0, 535)), 24 (pin, (0, 570),
@@ -1512,7 +1512,7 @@ The save bar and save / load list (`game_ui_aozora.cpp`, written from Aozora.exe
   the press + (y - y at the press) × total / 500.
 - Not read: what the save / load confirmation does after saving.
 
-Shared parts (`game_ui_aozora.cpp`):
+Shared parts (`ui/classic/classic_kit.h`, `ui/classic/classic_kit.cpp`):
 - Button.dat (180-byte records: x, y, .ani, three animation ids, help) is read raw; the exe's
   200-byte table adds a header of type, state masks, a variable and a value (the boot table
   0x407e60-0x408dc0, local_8388 + row × 200). CButton (vtable 0x4802d4, draw 0x403090, hit
@@ -1553,7 +1553,7 @@ keyboard defaults are Z / X / C, 0x408698). The pad rows wait for a pad button, 
 no input for. A system voice (rows 211-218) whose SystemVoice.dat flag (+4) is still 0 says
 「クリアしないと使用できません」 with SE 3 (0x413ed3).
 
-The backlog (`AozoraBacklogScreen`): lines newest at the bottom, each max(text + 0x16, face +
+The backlog (`ClassicBacklogScreen`, `ui/classic/backlog_screen.cpp`): lines newest at the bottom, each max(text + 0x16, face +
 0x18) high, BackLog.ani 0 / 1 tiled from the screen's top / 2, two white outlines under the
 pointer (counter 0x10 a frame to 0x80, System.dat +0x50c-+0x518 insets), the face (Stand.dat's,
 +0x524 / +0x528) in a black outline, the voice icon (animation 3) at +0x51c / +0x520, the text
@@ -1561,7 +1561,7 @@ pointer (counter 0x10 a frame to 0x80, System.dat +0x50c-+0x518 insets), the fac
 frame; CScrollBar over the lines (600 shown, 80 px steps); a click plays the line's voice (SE 3
 without one). HistoryEntry now keeps the speaker and face for it.
 
-The extras (`AozoraExtrasScreen`, 0x40cf10): modes CG / 回想 (20 CCGThumbnails at 12 + 152 (i %
+The extras (`ClassicExtrasScreen`, `ui/classic/extras_screen.cpp`, 0x40cf10): modes CG / 回想 (20 CCGThumbnails at 12 + 152 (i %
 5), 64 + 116 (i / 5), 4 rows shown) and music / event (24 items at 20 + 380 (i % 2), 60 + 40 (i
 / 2), 12 shown); TitleBar.ani 3-6; CExtraModeBar (ExtraModeBar.png at +0x53c, y -bw → 0, rows
 45-48 CG / music / 回想 / event) and CSoundBar (SoundBar.png at +0x540, y H → H - bw, rows 40-44
@@ -1574,7 +1574,7 @@ below it (items above y 0x118) or 20 above, kept 10 px inside; 60 high plus each
 the title at (0, 7) in 0xffff00, white lines at 30 and 58, the kind ([0x4965e8]: 通常 / 重要 / 強制 /
 条件付き強制 / キャラルート イベント, エピローグ, 特別イベント) with 「（name，name）」 at (0, 34) in its
 colour ([0x480928]), the summaries at 61 (0x00ffff) and below (white), all type 0x400; fading like
-CSaveInfo. Keyboard/pad navigation (`AozoraExtrasScreen::key`): arrows move selection / flip pages,
+CSaveInfo. Keyboard/pad navigation (`ClassicExtrasScreen::key`): arrows move selection / flip pages,
 Enter opens/plays, Escape closes.
 
 The bars in play: CControlBar (ControlBar.png at +0x530, rows 1-11, row 1 the pin), CSystemBar
@@ -1597,7 +1597,7 @@ Aozora text, message window & input (`A1_text_message`, 2026-12-12, `Aozora.exe`
   right-click hides window (or exits auto mode, `0x410f90:736`), middle-click/C/Ctrl/Shift skip hold-only (`0x4108d0`),
   no F2 toggle-skip or 61-frame left-click hold, `[0xa8687c]` wired to stop-voice-on-click (`options[160]`).
 
-Parfait's screens (`game_ui_aozora.cpp`, read from `Parfait.exe` 2026-12-12):
+Parfait's screens (`ui/classic/`, `games/parfait/parfait_config_screen.cpp`, `games/parfait/parfait_event_sheet.cpp`, read from `Parfait.exe` 2026-12-12):
 - Save bar, save/load list (`CSaveBar` 0x403770/0x403af0, `CSaveMenu` 0x41e320/0x422540/0x422870, `CSaveInfo` 0x4219b2-0x421f8b):
   109 rows (99 slots + 10 autosaves), `SaveBar.bmp` + `LockButton.ani` frame 1 at y 0x238, `SaveBarButton.ani` frames 0-2,
   `SaveMenu.bmp` + additive hover glow (0x4222f0: +0x10/frame to 0x80), `SaveMenuNo.ani` added at 0xe0, contents at (0x52 - 5*len, 10) date,
@@ -1607,39 +1607,39 @@ Parfait's screens (`game_ui_aozora.cpp`, read from `Parfait.exe` 2026-12-12):
   `ConfigMenu.bmp` + `-msk.fil` (770 × 2460) clipped to y 35..535, rows 0xab..0x136 (`ConfigMenuButton.ani` dimmed at blit 0x10 when off,
   `CheckButton.ani` / `RadioButton.ani` / `Slider.ani`), `CSlider::drag` `0x425330 -> 0x425380` (`((w / range) / 2 + x - track_x) * range / w`),
   16 value strings at `0x460570` (`0x409030`, 4-diagonal outline `0x4086b0` controlled by `[0xe9aef0]`), tab jumps `0x478190` (0 / 720 / 1440 / 1920).
-- Backlog (`AozoraBacklogScreen` Parfait path, `CBackLogManager` 0x460998: 0x404c60/0x404e90/0x405050, `CBackLog` 0x4603e0: 0x404250/0x404490/0x404520):
+- Backlog (`ClassicBacklogScreen` Parfait path, `CBackLogManager` 0x460998: 0x404c60/0x404e90/0x405050, `CBackLog` 0x4603e0: 0x404250/0x404490/0x404520):
   64 entries (`0x41b050`), 770 wide, `max(text_h + 0x16, face ? 0x7c : 0)` high, `BackLog.ani` frames 0..6, face at x 0x40, voice anim 1 at x 0x20,
   text type 8 (20×30, gap 8) at x 0xb4 width 0x280, scroll bar `total + 600` with 600 shown, keyboard Up/Down (wrap + recentre `0x405110`), Left/Right (±4), Enter/click plays voice + SE 1 or SE 3.
-- Extras (`AozoraExtrasScreen` Parfait path, `CExtraMode` 0x40e1b0/0x40f540/0x40f640, `CCGThumbnail` 0x40fed0/0x40ffd0, `CBGMThumbnail` 0x4103c0/0x410530, `CSoundBar` 0x403c20):
+- Extras (`ClassicExtrasScreen` Parfait path, `CExtraMode` 0x40e1b0/0x40f540/0x40f640, `CCGThumbnail` 0x40fed0/0x40ffd0, `CBGMThumbnail` 0x4103c0/0x410530, `CSoundBar` 0x403c20):
   3 modes (CG 0x800000, Music 0x1000000, Replay 0x2000000) over `VISUAL_EXTRAMODE.bmp` (Visual row 0x16b);
   `ExtraModeButton.ani` frames 0-2 at x 426 / 538 / 650 (table `0x472650`), y sliding -22 ↔ +2 by 4 px/frame (`0x40e3d5`);
   `TitleBar.ani` 0 frames 3/4/5; `SoundBar.bmp` + `-msk.fil` at x 0x208 with 5 buttons (`0x472330`, `ControlBarButton.ani` frames 1,1,1,1,2);
   CG/Replay 5×4 grid at `(12 + 152*(i%5), 64 + 116*(i/5))` with 1px white + 2px black outlines, 50% unseen `ExtraModeCGThumbnail.bmp`, cyan `0x00ffff` additive hover;
   Music 2×12 grid at `(20 + 380*(i%2), 60 + 40*(i/2))` with `ExtraModeBGMThumbnail.bmp` + `-msk.fil` (white tint blit 0x20 on hover) and `ExtraModeBGMName.ani` frame `entry` shadow 0x200 + add 0x100.
-- In-play bars & confirmations (`game_ui_aozora.cpp`, `game.cpp`, `game_ui.cpp`):
+- In-play bars & confirmations (`ui/classic/classic_kit.cpp`, `game/game_bars.cpp`, `ui/confirm_window.cpp`):
   `CControlBar` (0x4033c0/0x4035b5: x 0xd8, strip 570..600, 5 px/frame = 6 frames, `ControlBar.bmp` + `-msk.fil`, `LockButton.ani` 0 at (0,0), 10 buttons `0x46bdf0`),
   `CAutoModeBar` (0x402e90/0x403150: x 0x1c8, auto mode only, `AutoModeBar.bmp` + `-msk.fil`, `LockButton.ani` 0, pin/off + speed slider 0x1c at rel (114, 15) width 156 `Slider.ani`),
   `CheckWindow` (0x406b60..0x40730d: `CheckWindow1..4.bmp` for save/load/title/quit linked to `[0xe9a6d4..e8]`, centered at (400,300) anchor (w/2-5, h/2-5),
   6-frame decelerating fade 1.25→1.0 / 1.0→0.875, `CheckButton.ani` at (+0x36,+0x5e), `YesNoButton.ani` 0/1/2 at (0x12d,0x12a)/(0x195,0x12a)/(0x11f,0x147) with additive `0x100` glow).
-- Text & message window (`scene.cpp`, `text_layout.cpp`, `profile.cpp`, `game.cpp`, `P1` #1–#14):
+- Text & message window (`engine/scene.cpp`, `formats/text_layout.cpp`, `engine/profile.cpp`, `game/game_text.cpp`, `game/game_draw_ui.cpp`, `P1` #1–#14):
   `MessageText::Dialect::Parfait` (`0x427080`): `@tNNNN` voice-synced hold (`NNNN*10` ms), `@p` click-wait, `@h<SUFFIX>` deferred per segment (`face_changes`, 20-frame / 333 ms crossfade `0x425bf0`),
   `@fNN` `(units)*3/5 + (tens)*10` + default 6-frame per-glyph fade (`0x4267e0:112`), `@s00HH` presets from `0x461db0` (16×24..32×48), `@iNN` glyph colour group `[0xe9a6f8 + NN*4]`,
   `@n` ignored at row start (`0x427080:628`), `@g<char>` emits gaiji char, `@oNNN` voice volume %, unknown `@x` dropped;
   20×30 font with 8 px row gap (`0x4267e0` kinds 1/2/4/8), post-glyph kinsoku wrap without stretch (`0x427910`, no-head `0x479204`), centring `((limit - last) + 0x10 + first)/2 - w` (`0x428130`, on for windowless text),
   and 75% 4-diagonal `(±1,±1)` / `(+2,+2)` shadow controlled by `[0xe9aef0]` (`0x4061a0`).
-- Auto-wait, input & small Parfait items (`game.cpp`, `engine.cpp`, `script_vm.cpp`, `P1` #15–#17, `P2` #11, `P3` #4/#10/#11):
+- Auto-wait, input & small Parfait items (`game/game_text.cpp`, `game/game_input.cpp`, `engine/engine.cpp`, `vm/script_vm.cpp`, `P1` #15–#17, `P2` #11, `P3` #4/#10/#11):
   auto-wait starts when the last glyph appears (`0x41a2b0`), typing waits for stand fades/slides (`0x406010`), right-click hides window (`0x411c90`),
   middle-click/C/Ctrl skip hold-only (`0x412b30`), wheel-down no-op in story (`0x414190`), keys limited to arrows + A/B/C + F1 panic (`0x409470`),
   stand y + 8 (`0x425db0`), plain `(time * 3) / 5` frames without effect-speed scaling, forward-only `jump_local` with `label | 0xffff` (`0x40b5b0`),
   and `0x008`/`0x009` (`0x4207e0`/`0x4207f0`: ShowCursor/HideCursor `+0x5c = 1/0`, with 300-frame idle auto-hide `0x412990`).
-- Ending effects `0x01c`/`0x01d` & save persistence (`game_parfait.cpp`, `engine.cpp`, `P3` #5/#7, `P2` #10):
+- Ending effects `0x01c`/`0x01d` & save persistence (`games/parfait/game_parfait.cpp`, `engine/engine.cpp`, `P3` #5/#7, `P2` #10):
   runtime `ParfaitEffectView` state machine stepped at 60 fps (`+4`/`-4` fade, `0x01d` transitions to closing state 2);
   type 6 (`0x40ccb0`/`0x40cd90`/`0x40cdc0`: `Staff.ani` credit roll accumulating `DAT_00e99508`, scrolling with BGM `/ 0x1de20`, shadow `(+3,+3)` blit `0x200` + frame `0x100`),
   type 3 (`Cast.ani` 24-frame slide/fade + shadow `0x40c8f0`), type 5 (`Staff.ani` 4-corner shadow + `±16` px rise `0x40cb60`),
   types 8/9 (`StaffTitle.ani`/`StaffGiga.ani` fade + shadow), type 10 (`Ending10.ani` `0x40c190`/`0x40c210`/`0x40c290` blit `0x10`),
   type 11 (`TitleSnow.ani` 100 flakes `0x40c2c0`/`0x460720`), type 12 (`YuiPiano.bmp` vertical scroll `0x40c4c0`/`0x40c520`/`0x40c580`);
   `DayWindowVisible` and `ParfaitEffects` persisted in saves (`0x41dbd0`).
-- Background modes 9/10/11 & audio levels (`script_vm_parfait.cpp`, `image_ops.cpp`, `game.cpp`, `P3` #8/#9, `P2` #9):
+- Background modes 9/10/11 & audio levels (`games/parfait/script_vm_parfait.cpp`, `formats/image_ops.cpp`, `game/game_vm.cpp`, `P3` #8/#9, `P2` #9):
   Parfait `0x01e` modes 9 = negative (`0x434e60`), 10 = 5-pass 3×3 blur (`0x437560`), 11 = dusk vignette (`0x42a720`: grey × `0xc8c0c0` on y 100..499, 64-row fade on 36..99 & 500..563, black outside);
   Parfait audio has no master factor (`master = 1.0`), BGM/SE/Voice/System default `0x40` = 1.0, SE halved (`sar 1` in `0x423910`), SystemSE without 3/4 factor (`0x419c40`).
 
