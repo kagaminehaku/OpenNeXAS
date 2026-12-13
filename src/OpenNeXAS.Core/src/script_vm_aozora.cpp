@@ -447,8 +447,8 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         int raw = I(1);
         int fl = raw & 0xffff;
         if (raw & 0x800000) fl |= ImageEffect::InheritFlag;
-        if (raw & 0x10000000) fl |= ImageEffect::FlipXFlag;
-        if (raw & 0x20000000) fl |= ImageEffect::FlipYFlag;
+        if (raw & 0x10000) fl |= ImageEffect::FlipXFlag; // Aozora.exe CVisual::Init 0x432558
+        if (raw & 0x20000) fl |= ImageEffect::FlipYFlag; // Aozora.exe CVisual::Init 0x432578
         scene_.background_effect = ImageEffect{fl, n > 2 ? I(2) : 100, n > 3 ? I(3) : 100, n > 4 ? I(4) : 100};
         scene_.screen.bg_blit = 0;
         scene_.screen.bg_value = 1;

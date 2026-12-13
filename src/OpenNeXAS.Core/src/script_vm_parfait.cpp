@@ -195,9 +195,8 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         else if (kind == 10) kind = ImageEffect::ParfaitBlur;
         else if (kind == 11) kind = ImageEffect::ParfaitDusk;
         int fl = kind;
-        if (raw & 0x800000) fl |= ImageEffect::InheritFlag;
-        if (raw & 0x10000000) fl |= ImageEffect::FlipXFlag;
-        if (raw & 0x20000000) fl |= ImageEffect::FlipYFlag;
+        if (raw & 0x10000) fl |= ImageEffect::FlipXFlag; // Parfait.exe CVisual::Init 0x42a514
+        if (raw & 0x20000) fl |= ImageEffect::FlipYFlag; // Parfait.exe CVisual::Init 0x42a51d
         scene_.background_effect = ImageEffect{fl, n > 2 ? I(2) : 100, n > 3 ? I(3) : 100, n > 4 ? I(4) : 100};
         scene_.screen.bg_blit = 0;
         scene_.screen.bg_value = 1;
@@ -319,8 +318,13 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
             st.fade_ms = ms;
             st.opacity = 1;
             st.slide_mode = I(2); // 0=fade, 1=left(-50), 2=right(+50) — NOT ImageEffect
-            if (scene_.background_effect.flags & ImageEffect::InheritFlag)
+            // Parfait.exe CStand_CompositeBodyAndFace_00425db0 (0x425db0:231-336): unconditionally inherits
+            // BG colour effect 1..9 (11 = negative) without copying BG flip flags or Blur/Dusk.
+            int bg_kind = scene_.background_effect.kind();
+            if (bg_kind != 0 && bg_kind != ImageEffect::ParfaitBlur && bg_kind != ImageEffect::ParfaitDusk) {
                 st.effect = scene_.background_effect;
+                st.effect.flags &= 0xffff;
+            }
             scene_.stands[slot] = st;
         }
         return start_effect(Busy::Stand, slot, 0, ms, I(4) == 0, wait);
