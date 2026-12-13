@@ -542,10 +542,16 @@ public sealed class GameCanvas : Control
     {
         if (group.Pixels != null) return group.Pixels;
         group.Pixels = new byte[ScreenWidth * ScreenHeight * 4];
-        unsafe
+        // Use CopyPixels(ILockedFramebuffer, AlphaFormat) into a Bgra8888 target so Skia
+        // converts Android's platform-native Rgba8888 RenderTargetBitmap into BGRA instead
+        // of dumping raw RGBA bytes and swapping R/B channels.
+        using var tmp = new WriteableBitmap(new PixelSize(ScreenWidth, ScreenHeight), new Vector(96, 96),
+            PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using (var fb = tmp.Lock())
         {
-            fixed (byte* p = group.Pixels)
-                group.Picture.CopyPixels(new PixelRect(0, 0, ScreenWidth, ScreenHeight), (nint)p, group.Pixels.Length, ScreenWidth * 4);
+            group.Picture.CopyPixels(fb, AlphaFormat.Premul);
+            for (int y = 0; y < ScreenHeight; y++)
+                Marshal.Copy(fb.Address + y * fb.RowBytes, group.Pixels, y * ScreenWidth * 4, ScreenWidth * 4);
         }
         return group.Pixels;
     }

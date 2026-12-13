@@ -50,11 +50,21 @@ public partial class MainView : UserControl
     private double _fpsElapsedMs;
     private readonly Dictionary<int, Cursor?> _cursors = new();
     private LibraryView _library = null!;
+    private Avalonia.Controls.Platform.IInsetsManager? _insets;
+    private Thickness _safeArea;
+    private Border? _touchBar;
+    private StackPanel? _touchBarButtons;
+    private Button? _touchBarFold;
+    private bool _touchBarFolded;
 
     public MainView()
     {
         InitializeComponent();
+        // Views pad their own controls by SafeAreaPadding so backgrounds reach behind cutouts (OpenShiina pattern).
+        TopLevel.SetAutoSafeAreaPadding(this, false);
         BuildLibrary();
+        if (PlayerTheme.IsTouch)
+            GameLayer.Children.Add(BuildTouchBar());
         ApplyUiSettings();
 
         Canvas.PointerPressed += (_, e) => Pointer(e, 1, Button(e.GetCurrentPoint(Canvas).Properties.PointerUpdateKind));
@@ -137,6 +147,114 @@ public partial class MainView : UserControl
         e.Handled = true;
     }
 
+    private Control BuildTouchBar()
+    {
+        Button Make(string text, Action action)
+        {
+            var btn = new Button
+            {
+                Content = text, Width = 58, Height = 40, Padding = new Thickness(0), FontSize = 13,
+                HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                Background = Brushes.Transparent, Foreground = Brushes.White, Focusable = false,
+            };
+            btn.Click += (_, _) => action();
+            return btn;
+        }
+        var skip = new Button
+        {
+            Content = "Skip", Width = 58, Height = 40, Padding = new Thickness(0), FontSize = 13,
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Background = Brushes.Transparent, Foreground = Brushes.White, Focusable = false,
+        };
+        skip.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            _game?.Key("LeftCtrl", true);
+            skip.Background = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
+            e.Pointer.Capture(skip);
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        skip.AddHandler(PointerReleasedEvent, (_, _) =>
+        {
+            _game?.Key("LeftCtrl", false);
+            skip.Background = Brushes.Transparent;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        skip.PointerCaptureLost += (_, _) =>
+        {
+            _game?.Key("LeftCtrl", false);
+            skip.Background = Brushes.Transparent;
+        };
+        _touchBarButtons = new StackPanel
+        {
+            Spacing = 2,
+            Children =
+            {
+                Make("Menu", SendRightClick),
+                Make("Auto", () => TapKey("A")),
+                skip,
+                Make("Log", () => _game?.Wheel(1)),
+                Make("Exit", CloseGame),
+            },
+        };
+        _touchBarFold = Make("›", () =>
+        {
+            _touchBarFolded = !_touchBarFolded;
+            if (_touchBarButtons != null) _touchBarButtons.IsVisible = !_touchBarFolded;
+            if (_touchBarFold != null) _touchBarFold.Content = _touchBarFolded ? "‹" : "›";
+        });
+        _touchBar = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(0x90, 0x10, 0x10, 0x14)),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(2),
+            Margin = new Thickness(0, 0, 8, 0),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Opacity = 0.85,
+            Child = new StackPanel { Spacing = 2, Children = { _touchBarFold, _touchBarButtons } },
+        };
+        return _touchBar;
+    }
+
+    private void SendRightClick()
+    {
+        if (_game == null) return;
+        _game.Pointer(1, ScreenWidth / 2.0, ScreenHeight / 2.0, 1);
+        _game.Pointer(2, ScreenWidth / 2.0, ScreenHeight / 2.0, 1);
+    }
+
+    private void TapKey(string key)
+    {
+        if (_game == null) return;
+        _game.Key(key, true);
+        _game.Key(key, false);
+    }
+
+    private void OnSafeAreaChanged(object? sender, Avalonia.Controls.Platform.SafeAreaChangedArgs e) =>
+        ApplySafeArea(e.SafeAreaPadding);
+
+    private void ApplySafeArea(Thickness safe)
+    {
+        _safeArea = safe;
+        FpsBadge.Margin = new Thickness(10 + safe.Left, 10 + safe.Top, 10, 10);
+        if (_touchBar != null)
+            _touchBar.Margin = new Thickness(0, 0, 8 + safe.Right, 0);
+    }
+
+    private void OnBackRequested(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_game != null)
+        {
+            SendRightClick();
+            e.Handled = true;
+        }
+        else if (_library.HandleBack())
+        {
+            e.Handled = true;
+        }
+    }
+
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
@@ -145,6 +263,17 @@ public partial class MainView : UserControl
         {
             top.KeyDown += OnKeyDown;
             top.KeyUp += OnKeyUp;
+            top.BackRequested += OnBackRequested;
+            if (PlayerTheme.IsTouch && top.InsetsManager is { } insets)
+            {
+                top.Background = Brushes.Black;
+                insets.DisplayEdgeToEdge = true;
+                insets.IsSystemBarVisible = false;
+                insets.SystemBarColor = Colors.Transparent;
+                _insets = insets;
+                insets.SafeAreaChanged += OnSafeAreaChanged;
+                ApplySafeArea(insets.SafeAreaPadding);
+            }
             top.RequestAnimationFrame(Frame);
         }
         try
@@ -164,6 +293,12 @@ public partial class MainView : UserControl
         {
             top.KeyDown -= OnKeyDown;
             top.KeyUp -= OnKeyUp;
+            top.BackRequested -= OnBackRequested;
+        }
+        if (_insets != null)
+        {
+            _insets.SafeAreaChanged -= OnSafeAreaChanged;
+            _insets = null;
         }
         DisposeCurrentGame(saveTime: true);
         _audioOutput?.Dispose();
@@ -247,6 +382,7 @@ public partial class MainView : UserControl
     /// <summary>Mouse.png: TYPE1 (katana) is the right 45x45 cell, TYPE2 (rapier) the left; both point with the top-left.</summary>
     private void SetCursor(int type)
     {
+        if (PlayerTheme.IsTouch) return;
         if (!_cursors.TryGetValue(type, out var cursor))
         {
             cursor = type == 3 ? new Cursor(StandardCursorType.None) : null; // 3: hidden (0x012, endings)
@@ -317,6 +453,9 @@ public partial class MainView : UserControl
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (_game == null || EditBox.IsVisible) return;
+        if (e.Key is Key.None or Key.VolumeUp or Key.VolumeDown or Key.VolumeMute
+            or Key.MediaPlayPause or Key.MediaStop or Key.MediaNextTrack or Key.MediaPreviousTrack)
+            return;
 
         if (e.Key == Key.F11 || (e.Key is Key.Enter or Key.Return && e.KeyModifiers.HasFlag(KeyModifiers.Alt)))
         {

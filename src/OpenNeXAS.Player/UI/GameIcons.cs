@@ -51,7 +51,7 @@ public static class GameIcons
             if (w <= 0 || h <= 0) return null;
             using var wb = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Unpremul);
             using var fb = wb.Lock();
-            bitmap.CopyPixels(new PixelRect(0, 0, w, h), fb.Address, fb.RowBytes * h, fb.RowBytes);
+            bitmap.CopyPixels(fb, AlphaFormat.Unpremul);
 
             var weights = new double[Hues];
             var sums = new (double R, double G, double B)[Hues];

@@ -39,6 +39,8 @@ public sealed class LibraryView : UserControl
     private const double SearchBarHeight = 44;
 
     private TopLevel? _window;
+    private Avalonia.Controls.Platform.IInsetsManager? _insets;
+    private Thickness _safeArea;
     private readonly TextBox _search;
     private readonly Button _order = new() { CornerRadius = new CornerRadius(10), VerticalAlignment = VerticalAlignment.Stretch };
     private bool _byName = PlayerUiSettings.Load().LibraryByName;
@@ -108,11 +110,23 @@ public sealed class LibraryView : UserControl
             _window?.AddHandler(KeyDownEvent, FindKey);
             LookOnline();
             if (_window is Window w) w.Activated += OnWindowActivated;
+            if (PlayerTheme.IsTouch && _window?.InsetsManager is { } insets)
+            {
+                _insets = insets;
+                insets.SafeAreaChanged += OnSafeAreaChanged;
+                _safeArea = insets.SafeAreaPadding;
+                Arrange(Bounds.Size);
+            }
         };
         DetachedFromVisualTree += (_, _) =>
         {
             _window?.RemoveHandler(KeyDownEvent, FindKey);
             if (_window is Window w) w.Activated -= OnWindowActivated;
+            if (_insets != null)
+            {
+                _insets.SafeAreaChanged -= OnSafeAreaChanged;
+                _insets = null;
+            }
             _window = null;
         };
 
@@ -188,16 +202,41 @@ public sealed class LibraryView : UserControl
         e.Handled = true;
     }
 
+    public bool HandleBack()
+    {
+        if (_overlay.IsVisible)
+        {
+            CloseOverlay();
+            return true;
+        }
+        if (_page.Content != _home)
+        {
+            ShowHome();
+            return true;
+        }
+        return false;
+    }
+
+    private void OnSafeAreaChanged(object? sender, Avalonia.Controls.Platform.SafeAreaChangedArgs e)
+    {
+        _safeArea = e.SafeAreaPadding;
+        Arrange(Bounds.Size);
+    }
+
     private void Arrange(Size size)
     {
+        var safe = _safeArea;
         bool compact = PlayerTheme.IsTouch || size.Width < 720 || size.Height < 480;
         double rail = compact ? 60 : 68;
-        if (size.Width < rail + 200 || size.Height < 120) return;
+        if (size.Width < rail + safe.Left + safe.Right + 200 || size.Height < safe.Top + safe.Bottom + 100) return;
 
-        _railColumn.Width = new GridLength(rail);
-        double room = size.Width - rail;
-        double height = size.Height;
-        double detail = compact ? Math.Round(room * 0.50) : Math.Clamp(Math.Round(room * 0.42), 290, 480);
+        // Rail fills behind a left cutout while its buttons stay clear; right cutout pads the page (OpenShiina pattern).
+        _rail.Padding = new Thickness(safe.Left, safe.Top, 0, safe.Bottom);
+        _page.Padding = new Thickness(0, safe.Top, safe.Right, safe.Bottom);
+        _railColumn.Width = new GridLength(rail + safe.Left);
+        double room = size.Width - rail - safe.Left - safe.Right;
+        double height = size.Height - safe.Top - safe.Bottom;
+        double detail = compact ? Math.Round(room * 0.52) : Math.Clamp(Math.Round(room * 0.42), 290, 480);
         _detailColumn.Width = new GridLength(detail);
         double gap = compact ? 12 : 20;
         _home.Margin = new Thickness(gap);
