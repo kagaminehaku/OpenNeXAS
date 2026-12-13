@@ -55,6 +55,7 @@ struct VmSnapshot {
     std::map<std::string, std::map<int, int>> vars;
     std::map<int, int> sys_vars;
     int last_line = 0;
+    int parfait_choice = 0;
 };
 
 // Interpreter for NeXAS script bytecode, following the step function of まじこい.exe (0x51FA10).
@@ -145,6 +146,9 @@ public:
     std::function<std::pair<int, int>(int)> event_date;
     std::function<std::vector<std::pair<int, std::string>>(int)> parfait_day_events;
     std::function<int(int, const std::function<bool(int)>&)> parfait_count_char_events;
+    // Parfait CSelectMap (0x41eec0): evaluate EventInfo[ev] conditions and fetch display info (char0, char1, title).
+    std::function<SceneState::ParfaitMapSlot(int, const std::function<bool(int)>&, const std::function<int(int)>&)> parfait_eval_map_slot;
+    std::function<bool(int, int&, int&, std::string&)> parfait_event_display;
     std::function<int(int)> stand_char_id;
     // マジこい！ 0x423030: the Char.dat row (speaker) a Stand.dat row belongs to, -1 if none.
     std::function<int(int)> stand_row_speaker;

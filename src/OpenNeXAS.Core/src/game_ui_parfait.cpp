@@ -299,82 +299,108 @@ private:
 // =============================================================================
 // Parfait ~Chocolat Second Brew~ Re-order (2005) — Authentic CSelectMap (0x4239f0)
 // =============================================================================
-// Uses SelectMapTitle.ani (at 400, 100), SelectMapA.ani / SelectMapB.ani (4 isometric café/town
-// dioramas), SelectMapName.ani (location plaques), and SelectMapIcon.ani markers.
+// Rebuilt from Parfait.exe CSelectMap_Init_004239f0, CSelectMapItem::Init (0x41eec0),
+// CSelectMapItem::Draw (0x41f2f0), Hover (0x41f660), HitTest (0x41f780), CSelectMapTitle (0x424050).
 class ParfaitSelectMapScreen : public GameScreen {
 public:
     ParfaitSelectMapScreen(Game& game, const std::vector<Choice>& choices, bool is_map, std::function<void(int)> pick)
         : GameScreen(game), choices_(choices), is_map_(is_map), pick_(std::move(pick)) {
-        has_map_art_ = is_map_ && game_.engine().load_spm("SelectMapA.ani") != nullptr;
+        slots_ = game_.engine().scene().parfait_map_slots;
+        // Fallback if invoked without parfait_map_slots
+        if (slots_.size() < 4) {
+            slots_.resize(4);
+            for (size_t i = 0; i < choices_.size() && i < 4; ++i) {
+                slots_[i].slot_event = static_cast<int>(i);
+                slots_[i].result_value = choices_[i].value;
+                slots_[i].enabled = true;
+                slots_[i].seen = true;
+                slots_[i].title = choices_[i].text;
+            }
+        }
+        // Parfait.exe 0x41f190: cmp [0xe99c20], 2 (Tuesday uses SelectMapB.ani + SelectMapName anim 1)
+        use_map_b_ = (game_.engine().scene().date_weekday == 2);
+        has_map_art_ = game_.engine().load_spm(map_ani()) != nullptr;
     }
 
     void draw(DrawList& list) override {
         int64_t frame = game_.now() * 60 / 1000;
         if (stepped_ < 0) stepped_ = frame;
         for (; stepped_ < frame; ++stepped_) {
-            if (fade_ < 12) ++fade_;
+            // 8-frame decelerating intro (0x423f70: step = 8..1, sum = 36)
+            if (intro_step_ < 8) {
+                intro_acc_ += 8 - intro_step_;
+                ++intro_step_;
+            }
+            for (int i = 0; i < 4; ++i) {
+                int target = (i == hovered_ && slots_[i].enabled) ? 6 : 0;
+                if (hover_t_[i] < target) ++hover_t_[i];
+                else if (hover_t_[i] > target) --hover_t_[i];
+            }
             ++tick_;
         }
-        double a = fade_ / 12.0;
-        game_.fill(list, 0, 0, W, H, static_cast<uint32_t>(a * 110) << 24);
+        double a = std::clamp(intro_acc_ / 36.0, 0.0, 1.0);
 
-        // SelectMapTitle.ani ("行き先を選んでください") at (400, 74)
-        game_.draw_spm(list, "SelectMapTitle.ani", 0, 400.0, 68.0, a);
+        // SelectMapTitle.ani (+ SelectMapTitle-msk.fil auto-loaded by Engine::pieces) at (400, 100),
+        // sliding horizontally from 400 - 40 to 400 with alpha c/36 (0x423f70 / 0x424050).
+        double title_x = 400.0 - 40.0 * (1.0 - a);
+        game_.draw_spm(list, "SelectMapTitle.ani", 0, title_x, 100.0, a);
 
-        double pulse = 0.5 + 0.5 * std::sin(tick_ * 0.14);
-        uint32_t glow = (static_cast<uint32_t>(44 + 38 * pulse) << 16)
-                      | (static_cast<uint32_t>(40 + 36 * pulse) << 8)
-                      | static_cast<uint32_t>(26 + 24 * pulse);
+        if (!has_map_art_) return;
+        const char* ani = map_ani();
+        const SpmFile* map_spm = game_.engine().load_spm(ani);
+        int name_base = use_map_b_ ? 4 : 0;
 
-        if (has_map_art_) {
-            // 2x2 isometric café/town dioramas (SelectMapA.ani frames 0..3 / SelectMapB.ani frames 0..3)
-            static const double kPos[4][2] = {{215, 255}, {585, 255}, {215, 455}, {585, 455}};
-            const char* ani = use_map_b() ? "SelectMapB.ani" : "SelectMapA.ani";
-            int name_base = use_map_b() ? 4 : 0;
+        // Diamond coordinates from Parfait.exe 0x478ef8:
+        //   slot 0 = (400, 240) top, slot 1 = (620, 350) right, slot 2 = (400, 460) bottom, slot 3 = (180, 350) left
+        for (int i = 0; i < 4; ++i) {
+            double cx = kDiamond[i][0], cy = kDiamond[i][1];
+            const auto& sl = slots_[i];
+            int fi = anim_step_frame(map_spm, 0, i);
+            if (!sl.enabled) {
+                // 0x41f306..0x41f336: locked slot drawn darkened (blit 0x10, alpha 0x60 = 96/256), no icons.
+                game_.draw_spm(list, ani, fi, cx, cy, (0x60 / 256.0) * a, 0x10);
+                continue;
+            }
+            // Normal / hovered diorama (0x41f337..0x41f35a)
+            game_.draw_spm(list, ani, fi, cx, cy, a);
+            if (hover_t_[i] > 0) {
+                double hb = (hover_t_[i] / 6.0) * 0.25 * a;
+                game_.draw_spm(list, ani, fi, cx, cy, hb, 0x100);
+            }
 
-            for (size_t i = 0; i < choices_.size() && i < 4; ++i) {
-                double cx = kPos[i][0], cy = kPos[i][1];
-                bool hot = static_cast<int>(i) == hovered_;
-                int fi = static_cast<int>(i);
-                game_.draw_spm(list, ani, fi, cx, cy, a * (hot ? 1.0 : 0.88));
-                if (hot) game_.draw_spm(list, ani, fi, cx, cy, a, 0x2000, glow);
-
-                // Location plaque below diorama
-                game_.draw_spm(list, "SelectMapName.ani", name_base + fi, cx, cy + 56.0, a);
-                if (hot) game_.draw_spm(list, "SelectMapName.ani", name_base + fi, cx, cy + 56.0, a, 0x2000, glow);
-
-                // Event badge icon
-                game_.draw_spm(list, "SelectMapIcon.ani", fi % 6, cx - 108.0, cy + 56.0, a);
-
-                // Event title pill centered over bottom edge of plaque when available
-                if (!choices_[i].text.empty()) {
-                    TextStyle ts = style(15, 14);
-                    ts.top = hot ? 0xFFFFFFB8u : 0xFFE8F4E0u;
-                    ts.bottom = hot ? 0xFFFFE080u : 0xFFC8E0C0u;
-                    double tw = text_width(utf8_to_utf32(choices_[i].text), ts);
-                    game_.fill(list, cx - tw * 0.5 - 10, cy + 82.0, tw + 20, 22,
-                               (static_cast<uint32_t>(a * (hot ? 210 : 165)) << 24) | 0x0A2410u);
-                    draw_text(list, choices_[i].text, ts, cx - tw * 0.5, cy + 85.0, a);
+            // Character icons (0x41f35f..0x41f5ea): SelectMapIcon.ani
+            // anim 1 frame 0 (= frame 6) additive halo (blit 0x100) + anim 0 frame (char - 1).
+            if (sl.char0 >= 1) {
+                auto draw_icon = [&](int ch, double ix, double iy) {
+                    if (ch < 1 || ch > 6) return;
+                    game_.draw_spm(list, "SelectMapIcon.ani", 6, ix, iy, a, 0x100);
+                    game_.draw_spm(list, "SelectMapIcon.ani", ch - 1, ix, iy, a);
+                };
+                if (sl.char1 < 1) {
+                    draw_icon(sl.char0, cx, cy);
+                } else {
+                    draw_icon(sl.char0, cx - 32.0, cy);
+                    draw_icon(sl.char1, cx + 32.0, cy);
                 }
             }
-        } else {
-            // Heroine route selection using ornate SelectMenu.ani plaques
-            double start_y = 300.0 - choices_.size() * 28.0;
-            for (size_t i = 0; i < choices_.size(); ++i) {
-                double cy = start_y + i * 56.0;
-                bool hot = static_cast<int>(i) == hovered_;
-                double bw = 360.0, bx = (W - bw) * 0.5;
-                game_.draw_spm(list, "SelectMenu.ani", 0, bx, cy, a);
-                game_.draw_frame_stretched(list, game_.interface_frame(81), bx + 20, cy, bw - 40, 40, a);
-                game_.draw_spm(list, "SelectMenu.ani", 2, bx + bw - 20, cy, a);
-                if (hot) {
-                    game_.draw_spm(list, "SelectMenu.ani", 3, bx, cy - 5, a, 0x2000, glow);
-                    game_.draw_spm(list, "SelectMenu.ani", 5, bx + bw - 30, cy - 5, a, 0x2000, glow);
-                }
-                TextStyle ts = style(22, 21);
-                ts.top = hot ? 0xFFFFFFC0u : 0xFFFFFFFFu;
-                double tw = text_width(utf8_to_utf32(choices_[i].text), ts);
-                draw_text(list, choices_[i].text, ts, (W - tw) * 0.5, cy + 9.0, a);
+        }
+
+        // Hover overlay (0x41f660): draw SelectMapName.ani at (cx, cy + 60) ONLY for hovered slot,
+        // and event title tooltip at (cx, cy - 30) ONLY when seen (status 2/3) or route mode.
+        if (hovered_ >= 0 && hovered_ < 4) {
+            double cx = kDiamond[hovered_][0], cy = kDiamond[hovered_][1];
+            const auto& sl = slots_[hovered_];
+            game_.draw_spm(list, "SelectMapName.ani", name_base + hovered_, cx, cy + 60.0, a);
+            if (sl.enabled && sl.seen && !sl.title.empty()) {
+                TextStyle ts = style(16, 15);
+                ts.top = 0xFFFFFFC0u;
+                ts.bottom = 0xFFFFE890u;
+                double tw = text_width(utf8_to_utf32(sl.title), ts);
+                double tx = std::clamp(cx - tw * 0.5, 16.0, W - tw - 16.0);
+                double ty = cy - 30.0;
+                game_.fill(list, tx - 10, ty - 4, tw + 20, 24,
+                           (static_cast<uint32_t>(a * 200) << 24) | 0x0A2410u);
+                draw_text(list, sl.title, ts, tx, ty, a);
             }
         }
     }
@@ -390,66 +416,78 @@ public:
         }
         if (type == 1 && button == 0) {
             int hit = hit_at(x, y);
-            if (hit >= 0 && hit < static_cast<int>(choices_.size())) choose(hit);
+            if (hit >= 0 && hit < 4) try_choose(hit);
         }
     }
 
     bool key(const std::string& name) override {
-        if (choices_.empty()) return false;
-        int n = static_cast<int>(choices_.size());
         if (name == "Up" || name == "Left") {
-            hovered_ = hovered_ <= 0 ? n - 1 : hovered_ - 1;
+            hovered_ = hovered_ <= 0 ? 3 : hovered_ - 1;
             game_.play_system_se(0);
             return true;
         }
         if (name == "Down" || name == "Right") {
-            hovered_ = (hovered_ + 1) % n;
+            hovered_ = (hovered_ + 1) % 4;
             game_.play_system_se(0);
             return true;
         }
         if (name == "Return" || name == "Enter" || name == "Space") {
-            choose(std::clamp(hovered_, 0, n - 1));
+            if (hovered_ >= 0 && hovered_ < 4) try_choose(hovered_);
             return true;
         }
         return false;
     }
 
 private:
-    bool use_map_b() const {
-        return !choices_.empty() && ((choices_[0].value / 4) & 1) != 0;
+    static constexpr double kDiamond[4][2] = {{400, 240}, {620, 350}, {400, 460}, {180, 350}}; // 0x478ef8
+
+    const char* map_ani() const { return use_map_b_ ? "SelectMapB.ani" : "SelectMapA.ani"; }
+
+    static int anim_step_frame(const SpmFile* spm, int anim, int step) {
+        if (spm && anim >= 0 && anim < static_cast<int>(spm->animations.size())) {
+            const auto& st = spm->animations[anim].steps;
+            if (step >= 0 && step < static_cast<int>(st.size())) return st[step].frame;
+        }
+        return step;
     }
 
     int hit_at(double px, double py) const {
-        if (has_map_art_) {
-            static const double kPos[4][2] = {{215, 255}, {585, 255}, {215, 455}, {585, 455}};
-            for (size_t i = 0; i < choices_.size() && i < 4; ++i) {
-                double cx = kPos[i][0], cy = kPos[i][1];
-                if (px >= cx - 140 && px < cx + 140 && py >= cy - 115 && py < cy + 100) return static_cast<int>(i);
-            }
-        } else {
-            double start_y = 300.0 - choices_.size() * 28.0;
-            for (size_t i = 0; i < choices_.size(); ++i) {
-                double cy = start_y + i * 56.0;
-                if (px >= 220 && px < 580 && py >= cy && py < cy + 44) return static_cast<int>(i);
-            }
+        const char* ani = map_ani();
+        const SpmFile* map_spm = game_.engine().load_spm(ani);
+        // Check from bottom-most to top-most (reverse draw order: 3, 2, 1, 0) using real .ani bounds.
+        for (int i = 3; i >= 0; --i) {
+            double cx = kDiamond[i][0], cy = kDiamond[i][1];
+            int fi = anim_step_frame(map_spm, 0, i);
+            double x0 = -117, y0 = -98, x1 = 117, y1 = 62;
+            game_.spm_rect(ani, fi, x0, y0, x1, y1);
+            if (px >= cx + x0 && px < cx + x1 && py >= cy + y0 && py < cy + y1) return i;
         }
         return -1;
     }
 
-    void choose(int idx) {
+    void try_choose(int idx) {
+        if (idx < 0 || idx >= 4) return;
+        if (!slots_[idx].enabled) {
+            game_.play_system_se(3); // 0x423ae0:1278: locked slot error SE
+            return;
+        }
         game_.play_system_se(1);
-        int val = choices_[idx].value;
+        int val = slots_[idx].result_value;
         auto cb = std::move(pick_);
         close();
         if (cb) cb(val);
     }
 
     std::vector<Choice> choices_;
+    std::vector<SceneState::ParfaitMapSlot> slots_;
     bool is_map_ = true;
+    bool use_map_b_ = false;
     bool has_map_art_ = false;
     std::function<void(int)> pick_;
     int hovered_ = -1;
-    int fade_ = 0;
+    int intro_step_ = 0;
+    int intro_acc_ = 0;
+    int hover_t_[4] = {};
     int64_t stepped_ = -1;
     int64_t tick_ = 0;
 };

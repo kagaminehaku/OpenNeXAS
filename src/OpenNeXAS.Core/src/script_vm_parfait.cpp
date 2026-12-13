@@ -27,10 +27,21 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         static const std::string empty;
         return i < n && args[i].is_string ? prog.str(args[i].value) : empty;
     };
+    auto parfait_weekday = [](int month, int day) {
+        // Parfait.exe CMainSave_Sub_0041eb60 (03_cmain_save_and_slots.c:987-999):
+        if (month == 10) return (day + 3) % 7;
+        if (month == 11) return (day + 6) % 7;
+        if (month == 12) return (day + 1) % 7;
+        return 0;
+    };
     auto set_event_date = [&](int ev) {
         if (!event_date) return;
         auto [m, d] = event_date(ev);
-        if (m > 0) { scene_.date_month = m; scene_.date_day = d; }
+        if (m > 0) {
+            scene_.date_month = m;
+            scene_.date_day = d;
+            scene_.date_weekday = parfait_weekday(m, d);
+        }
     };
 
     r_[0] = 0;
@@ -80,36 +91,92 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     case 0x00b: scene_.menus_enabled = false; break;
 
     // --- Map / event select & choices (0x00c..0x00e) ---
-    case 0x00c: { // MapSelect (Parfait.exe CSelectMap @ 0x4239f0)
+    case 0x00c: { // MapSelect (Parfait.exe CSelectMap @ 0x4239f0, CSelectMapItem::Init @ 0x41eec0)
         // Parfait.exe dispatcher 0x00c: the map object is made, then an autosave (0x41e9d0).
         scene_.autosave = true;
         scene_.choices.clear();
+        scene_.parfait_map_slots.clear();
+        auto is_done = [&](int ev) -> bool {
+            auto it = sys_vars_.find(-1000 - ev);
+            return it != sys_vars_.end() && it->second != 0;
+        };
+        auto count_char = [&](int ch) -> int {
+            return parfait_count_char_events ? parfait_count_char_events(ch, is_done) : 0;
+        };
         if (sys_vars_[0] == 0) {
-            // Normal day event select: up to 4 slots for current day (base = (cur/4)*4).
-            int cur = sys_vars_[-1];
-            if (parfait_day_events) {
-                for (const auto& [ev, title] : parfait_day_events(cur))
-                    scene_.choices.push_back({ev, title.empty() ? ("イベント " + std::to_string(ev)) : title});
+            // Normal day event select (0x41f02e..0x41f185): 4 diamond slots for base = (cur / 4) * 4.
+            int base = (sys_vars_[-1] / 4) * 4;
+            for (int i = 0; i < 4; ++i) {
+                int ev = base + i;
+                SceneState::ParfaitMapSlot ms;
+                if (parfait_eval_map_slot) {
+                    ms = parfait_eval_map_slot(ev, is_done, count_char);
+                } else {
+                    ms.slot_event = ms.display_event = ms.result_value = ev;
+                }
+                if (ms.enabled && global_.lists[0x168][ev] == 0)
+                    global_.lists[0x168][ev] = 1; // 0x41f185: appeared on map
+                int st = read_global_list(0x168, ev);
+                ms.seen = (st == 2 || st == 3); // 0x41f660: tooltip only when previously cleared
+                if (ms.enabled)
+                    scene_.choices.push_back({ev, ms.title.empty() ? ("イベント " + std::to_string(ev)) : ms.title});
+                scene_.parfait_map_slots.push_back(std::move(ms));
             }
             if (!scene_.choices.empty()) {
                 parfait_choice_ = ParfaitChoice::MapEvent;
-                scene_.menu_arg = 1; // 1 = isometric day map (SelectMapA/B)
+                scene_.menu_arg = 1; // day map mode
+                scene_.in_select_map = true;
                 wait = {WaitKind::SystemMenu, static_cast<int>(builtin::ParfaitSelectMap)};
                 return true;
             }
         } else {
-            // Heroine route choice (sys_vars[1..4] hold unlocked heroine ids 1..5).
-            static const char* const kHeroines[] = {"", "風美 由飛", "花鳥 玲愛", "夏海 里伽子", "杉澤 恵麻", "雪乃 明日香"};
-            for (int k = 1; k <= 4; ++k) {
-                int h = sys_vars_[k];
-                if (h > 0) {
-                    std::string label = (h < 6) ? kHeroines[h] : ("ルート " + std::to_string(h));
+            // Heroine route choice (DAT_00e994b0 != 0, 0x41ef42..0x41f029, jump table 0x41f214):
+            // 4 diamond slots reading sys_vars[1..4]; values map to EventInfo 0xd4..0xde.
+            static const char* const kHeroines[12] = {
+                "ノーマル", "風美 由飛", "花鳥 玲愛", "涼波 かすり",
+                "夏海 里伽子", "杉澤 恵麻", "雪乃 明日香", "", "", "", "", "恵麻＆明日香"
+            };
+            bool yuhi_rea_alt = is_done(94) && is_done(110) && is_done(118); // 0xe99948, 0xe99988, 0xe999a8
+            bool rikako_alt = is_done(49) && is_done(77);                    // 0xe99894, 0xe99904
+            for (int i = 0; i < 4; ++i) {
+                int h = sys_vars_[1 + i];
+                SceneState::ParfaitMapSlot ms;
+                ms.slot_event = i;
+                int disp = -1;
+                switch (h) {
+                case 0: disp = 0xde; break;
+                case 1: disp = yuhi_rea_alt ? 0xd4 : 0xd5; break;
+                case 2: disp = yuhi_rea_alt ? 0xd6 : 0xd7; break;
+                case 3: disp = 0xd8; break;
+                case 4: disp = rikako_alt ? 0xd9 : 0xda; break;
+                case 5: disp = 0xdc; break;
+                case 6: disp = 0xdd; break;
+                case 11: disp = 0xdb; break;
+                default: disp = -1; break;
+                }
+                if (disp >= 0) {
+                    ms.display_event = disp;
+                    ms.result_value = h;
+                    ms.enabled = true;
+                    ms.seen = true; // 0x41f660: route mode always shows tooltip on hover
+                    if (parfait_event_display) parfait_event_display(disp, ms.char0, ms.char1, ms.title);
+                    std::string label = (h >= 0 && h < 12 && kHeroines[h][0]) ? kHeroines[h] : ("ルート " + std::to_string(h));
+                    if (ms.title.empty()) ms.title = label;
                     scene_.choices.push_back({h, label});
                 }
+                scene_.parfait_map_slots.push_back(std::move(ms));
             }
-            if (scene_.choices.empty()) scene_.choices.push_back({5, kHeroines[5]});
+            if (scene_.choices.empty()) {
+                scene_.choices.push_back({0, kHeroines[0]});
+                scene_.parfait_map_slots[0].enabled = true;
+                scene_.parfait_map_slots[0].display_event = 0xde;
+                scene_.parfait_map_slots[0].result_value = 0;
+                scene_.parfait_map_slots[0].seen = true;
+                scene_.parfait_map_slots[0].title = kHeroines[0];
+            }
             parfait_choice_ = ParfaitChoice::Normal;
-            scene_.menu_arg = 0; // 0 = heroine route choice
+            scene_.menu_arg = 0; // route mode (still uses diamond SelectMapA/B art)
+            scene_.in_select_map = true;
             wait = {WaitKind::SystemMenu, static_cast<int>(builtin::ParfaitSelectMap)};
             return true;
         }
@@ -133,9 +200,10 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         break;
 
     // --- Date, eyecatch, system voice, particle effects (0x016..0x01d) ---
-    case 0x016: // SetDate(month, day)
+    case 0x016: // SetDate(month, day) — Parfait.exe CMainSave_Sub_0041eb60
         scene_.date_month = I(0);
         scene_.date_day = I(1);
+        scene_.date_weekday = parfait_weekday(scene_.date_month, scene_.date_day);
         break;
     case 0x017: scene_.day_window_visible = true; break;  // ShowDateWindow (Parfait.exe CMainInit_Sub_0041abf0)
     case 0x018: scene_.day_window_visible = false; break; // HideDateWindow (Parfait.exe CMainInit_Sub_0041ac80)

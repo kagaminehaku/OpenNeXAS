@@ -109,6 +109,54 @@ Engine::Engine() {
         }
         return out;
     };
+    vm_->parfait_event_display = [this](int ev, int& char0, int& char1, std::string& title) -> bool {
+        if (!event_table_ || ev < 0 || ev >= event_table_->count()) return false;
+        char0 = event_table_->get_int(ev, 8);
+        char1 = event_table_->get_int(ev, 9);
+        title = event_table_->get_str(ev, 1);
+        return true;
+    };
+    vm_->parfait_eval_map_slot = [this](int ev, const std::function<bool(int)>& is_done,
+                                        const std::function<int(int)>& count_char) -> SceneState::ParfaitMapSlot {
+        SceneState::ParfaitMapSlot s;
+        s.slot_event = ev;
+        s.display_event = ev;
+        s.result_value = ev;
+        if (!event_table_ || ev < 0 || ev >= event_table_->count()) return s;
+        // Parfait.exe CSelectMapItem::Init (0x41f02e..0x41f185):
+        // EventInfo[ev].char0 < 0 disables slot; else evaluate 6 (cond_type, cond_param) pairs at +0xb0..+0xdc.
+        if (event_table_->get_int(ev, 8) < 0) return s;
+        bool enabled = true;
+        int disp = ev;
+        for (int k = 0; k < 6; ++k) {
+            int ctype = event_table_->get_int(disp, 10 + k * 2);
+            int cparam = event_table_->get_int(disp, 11 + k * 2);
+            if (ctype == -1) break;
+            if (ctype == 2) {
+                if (!is_done(cparam)) enabled = false;
+            } else if (ctype == 3) {
+                if (is_done(cparam)) enabled = false;
+            } else if (ctype == 6) {
+                if (count_char(cparam) < 3) enabled = false;
+            } else if (ctype == 4) {
+                int alt = (77 < event_table_->count()) ? event_table_->get_int(77, 11 + k * 2) : -1; // 0xdc416c
+                if (!is_done(cparam) && !(alt >= 0 && is_done(alt))) enabled = false;
+            } else if (ctype == 5) {
+                if (!enabled) {
+                    enabled = true;
+                    disp = cparam;
+                }
+            }
+        }
+        s.enabled = enabled;
+        s.display_event = disp;
+        if (disp >= 0 && disp < event_table_->count()) {
+            s.char0 = event_table_->get_int(disp, 8);
+            s.char1 = event_table_->get_int(disp, 9);
+            s.title = event_table_->get_str(disp, 1);
+        }
+        return s;
+    };
     vm_->parfait_count_char_events = [this](int ch, const std::function<bool(int)>& is_done) -> int {
         if (!event_table_) return 0;
         int n = std::min(120, event_table_->count()), count = 0;
@@ -428,9 +476,11 @@ static std::unique_ptr<DatTable> parse_parfait_table(const std::string& lower_na
     }
     if (lower_name == "event.dat") {
         // EventInfo.dat (224B = 0xe0): month(0), day(4), x(8), y(12), ?(16), char0(20), char1(24), type(28),
-        // title[64](32), script[64](96) -> cols: 0=type, 1=title, 2=title, 3="", 4=script, 5=0, 6=month, 7=day, 8=char0, 9=char1
-        return DatTable::parse_fixed(data, size, 224,
-            {I(28), S(32, 64), S(32, 64), S(32, 1), S(96, 64), C(0), I(0), I(4), I(20), I(24)});
+        // title[64](32), script[64](96), cond[6] pairs at 176..223 -> cols 0..9 + 10..21 (cond_type/param).
+        return DatTable::parse_fixed(data, size, 224, {
+            I(28), S(32, 64), S(32, 64), C(0), S(96, 64), C(0), I(0), I(4), I(20), I(24),
+            I(176), I(180), I(184), I(188), I(192), I(196), I(200), I(204), I(208), I(212), I(216), I(220)
+        });
     }
     if (lower_name == "cgmode.dat" || lower_name == "replaymode.dat") {
         std::vector<F> fields;
@@ -1847,6 +1897,7 @@ Json Engine::capture(bool at_choice) {
     vm["Vars"] = vars;
     vm["SysVars"] = int_map(s.sys_vars);
     vm["LastLine"] = s.last_line;
+    vm["ParfaitChoice"] = s.parfait_choice;
 
     Json sc = Json::object();
     sc["BackgroundRow"] = scene_.background_row;
@@ -1978,6 +2029,24 @@ Json Engine::capture(bool at_choice) {
     sc["DateDay"] = scene_.date_day;
     sc["DateWeekday"] = scene_.date_weekday;
     sc["DayWindowVisible"] = scene_.day_window_visible; // Parfait CMain_ReadSaveSlot 0x41dbd0:390
+    sc["InSelectMap"] = scene_.in_select_map;
+    sc["MenuArg"] = scene_.menu_arg;
+    if (!scene_.parfait_map_slots.empty()) {
+        Json slots = Json::array();
+        for (const auto& ms : scene_.parfait_map_slots) {
+            Json j = Json::object();
+            j["SlotEvent"] = ms.slot_event;
+            j["DisplayEvent"] = ms.display_event;
+            j["ResultValue"] = ms.result_value;
+            j["Char0"] = ms.char0;
+            j["Char1"] = ms.char1;
+            j["Enabled"] = ms.enabled;
+            j["Seen"] = ms.seen;
+            j["Title"] = ms.title;
+            slots.push_back(std::move(j));
+        }
+        sc["ParfaitMapSlots"] = std::move(slots);
+    }
     if (!scene_.parfait_effects.empty()) {
         Json pfx = Json::array();
         for (const auto& [slot, fx] : scene_.parfait_effects) {
@@ -2018,6 +2087,7 @@ bool Engine::restore(const Json& save) {
     for (const auto& [name, m] : v["Vars"].members()) s.vars[name] = int_map(m);
     s.sys_vars = int_map(v["SysVars"]);
     s.last_line = v["LastLine"].as_int();
+    s.parfait_choice = v["ParfaitChoice"].as_int();
     if (!vm_->restore(s)) return false;
 
     stop_all_audio_ = true;
@@ -2134,6 +2204,23 @@ bool Engine::restore(const Json& save) {
     scene_.date_day = sc["DateDay"].as_int();
     scene_.date_weekday = sc["DateWeekday"].as_int();
     scene_.day_window_visible = sc["DayWindowVisible"].as_bool();
+    scene_.in_select_map = sc["InSelectMap"].as_bool();
+    scene_.menu_arg = sc["MenuArg"].as_int();
+    scene_.parfait_map_slots.clear();
+    if (const Json& slots = sc["ParfaitMapSlots"]; slots.is_array()) {
+        for (const auto& j : slots.items()) {
+            SceneState::ParfaitMapSlot ms;
+            ms.slot_event = j["SlotEvent"].as_int(-1);
+            ms.display_event = j["DisplayEvent"].as_int(-1);
+            ms.result_value = j["ResultValue"].as_int();
+            ms.char0 = j["Char0"].as_int(-1);
+            ms.char1 = j["Char1"].as_int(-1);
+            ms.enabled = j["Enabled"].as_bool();
+            ms.seen = j["Seen"].as_bool();
+            ms.title = j["Title"].as_string();
+            scene_.parfait_map_slots.push_back(std::move(ms));
+        }
+    }
     scene_.parfait_effects.clear();
     if (const Json& pfx = sc["ParfaitEffects"]; pfx.is_array()) {
         for (const auto& e : pfx.items()) {

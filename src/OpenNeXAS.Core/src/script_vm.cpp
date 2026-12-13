@@ -103,13 +103,23 @@ void ScriptVm::resume(int result) {
                 parfait_pending_menu_ = 10; // Quit
             }
         } else if (mode == ParfaitChoice::MapEvent) {
-            // Normal day event select (Parfait.exe 0x423615): store selected event id and mark done/status.
+            // Normal day event select (Parfait.exe 0x423ae0:1236-1242): store selected slot event id,
+            // mark done, and set status 2 (or 3 if substituted display_event != slot_event) unless already 2.
+            int status = 2;
+            for (const auto& ms : scene_.parfait_map_slots) {
+                if (ms.slot_event == result && ms.display_event >= 0 && ms.display_event != ms.slot_event) {
+                    status = 3;
+                    break;
+                }
+            }
             sys_vars_[-1] = result;
             sys_vars_[-1000 - result] = 1;
-            if (global_.lists[0x168][result] != 2) global_.lists[0x168][result] = 2;
+            if (global_.lists[0x168][result] != 2) global_.lists[0x168][result] = status;
         } else {
             sys_vars_[result_sys_var] = result;
         }
+        scene_.in_select_map = false;
+        scene_.parfait_map_slots.clear();
     }
 }
 
@@ -124,6 +134,7 @@ VmSnapshot ScriptVm::capture() const {
         s.vars[program->name] = std::map<int, int>(vars.begin(), vars.end());
     s.sys_vars = sys_vars_;
     s.last_line = last_line_;
+    s.parfait_choice = static_cast<int>(parfait_choice_);
     return s;
 }
 
@@ -149,6 +160,7 @@ bool ScriptVm::restore(const VmSnapshot& s) {
     args_.clear();
     std::copy(std::begin(s.registers), std::end(s.registers), r_);
     last_line_ = s.last_line;
+    parfait_choice_ = static_cast<ParfaitChoice>(s.parfait_choice);
     enter(program);
     pc_ = s.pc;
     ended_ = false;

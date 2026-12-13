@@ -783,7 +783,9 @@ bool Game::in_story() const {
 }
 
 bool Game::can_save() const {
-    return engine_.is_open() && waiting_ && (*waiting_ == WaitKind::Click || *waiting_ == WaitKind::Choice) &&
+    return engine_.is_open() && waiting_ &&
+           (*waiting_ == WaitKind::Click || *waiting_ == WaitKind::Choice ||
+            (*waiting_ == WaitKind::SystemMenu && engine_.scene().in_select_map)) &&
            !const_cast<Engine&>(engine_).vm().is_ended();
 }
 
@@ -3182,7 +3184,7 @@ void Game::autosave() {
         fs::remove(fs::u8path(thumbnail_path(s + 1)), ec);
         if (fs::exists(fs::u8path(thumbnail_path(s)), ec)) fs::rename(fs::u8path(thumbnail_path(s)), fs::u8path(thumbnail_path(s + 1)), ec);
     }
-    if (engine_.save_to(100, false)) {
+    if (engine_.save_to(100, waiting_ == WaitKind::Choice)) {
         Json t = Json::object();
         t["Op"] = "thumbnail";
         t["Path"] = thumbnail_path(100);
@@ -3249,6 +3251,13 @@ void Game::show_restored(bool at_choice) {
     {
         const SceneState& sc = engine_.scene();
         if (sc.shake_flags != 0) start_exe_shake(sc.shake_flags, 0, sc.shake_amp, sc.shake_period);
+    }
+    if (engine_.scene().in_select_map && !engine_.scene().parfait_map_slots.empty()) {
+        waiting_ = WaitKind::SystemMenu;
+        present();
+        screen_ = make_parfait_select_map_screen(*this, engine_.scene().choices, engine_.scene().menu_arg != 0,
+                                                 [this](int val) { continue_vm(val); });
+        return;
     }
     waiting_ = at_choice ? WaitKind::Choice : WaitKind::Click;
     present();

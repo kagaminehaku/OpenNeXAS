@@ -619,6 +619,19 @@ public:
     std::map<int, ParfaitEffect> parfait_effects;
     int parfait_effect_serial = 0;
 
+    // Parfait (2005) 0x00c CSelectMap (0x4239f0 / 0x41eec0): 4 diamond map slots (day events or route choice).
+    struct ParfaitMapSlot {
+        int slot_event = -1;     // +0x1c: base event id (or 0..3 in route mode)
+        int display_event = -1;  // +0x6c: displayed event id (after cond 5 substitute or 0xd4..0xde)
+        int result_value = 0;    // value returned to ScriptVm::resume()
+        int char0 = -1, char1 = -1;
+        bool enabled = false;    // +0x68: clickable (false = darkened blit 0x10 alpha 0x60, click SE 3)
+        bool seen = false;       // status 2/3 or route mode: show title tooltip on hover (0x41f660)
+        std::string title;
+    };
+    std::vector<ParfaitMapSlot> parfait_map_slots;
+    bool in_select_map = false;
+
     void clear_message();
     void reset();
 };
