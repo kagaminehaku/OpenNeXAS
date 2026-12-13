@@ -187,10 +187,10 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         }
         int raw = I(1);
         int kind = raw & 0xffff;
-        // Parfait CVisual_LoadAndBlend_0042a720: 9 = negative (11), 10 = blur x5 (12), 11 = dusk vignette (13).
+        // Parfait CVisual_LoadAndBlend_0042a720: 9 = negative (11), 10 = blur (ParfaitBlur), 11 = dusk (ParfaitDusk).
         if (kind == 9) kind = 11;
-        else if (kind == 10) kind = 12;
-        else if (kind == 11) kind = 13;
+        else if (kind == 10) kind = ImageEffect::ParfaitBlur;
+        else if (kind == 11) kind = ImageEffect::ParfaitDusk;
         int fl = kind;
         if (raw & 0x800000) fl |= ImageEffect::InheritFlag;
         if (raw & 0x10000000) fl |= ImageEffect::FlipXFlag;

@@ -202,7 +202,7 @@ void apply_mask(uint8_t* bgra, int width, int height, int stride, const uint8_t*
 void apply_effect(uint8_t* bgra, int width, int height, int stride, const ImageEffect& effect) {
     if (!bgra || width <= 0 || height <= 0) return;
     int kind = effect.kind();
-    if (kind == 12) {
+    if (kind == ImageEffect::ParfaitBlur) {
         // Parfait CVisual_LoadAndBlend_0042a720 case 10: 5 passes of 3x3 blur (0x437560).
         std::vector<uint8_t> tmp(static_cast<size_t>(height) * stride);
         for (int pass = 0; pass < 5; ++pass) {
@@ -227,7 +227,7 @@ void apply_effect(uint8_t* bgra, int width, int height, int stride, const ImageE
             }
             std::memcpy(bgra, tmp.data(), tmp.size());
         }
-    } else if (kind == 13) {
+    } else if (kind == ImageEffect::ParfaitDusk) {
         // Parfait CVisual_LoadAndBlend_0042a720 case 0xb: grey x colourised dusk vignette:
         // y 100..499 tinted (0xc8,0xc0,0xc0); y 36..99 & 500..563 fade over 64 rows; outside = black.
         for (int y = 0; y < height; ++y) {
@@ -256,7 +256,8 @@ void apply_effect(uint8_t* bgra, int width, int height, int stride, const ImageE
     }
     for (int y = 0; y < height; ++y) {
         uint8_t* row = bgra + static_cast<size_t>(y) * stride;
-        if (kind != 12 && kind != 13) recolour_row(row, width, effect);
+        if (kind != ImageEffect::ParfaitBlur && kind != ImageEffect::ParfaitDusk && kind != ImageEffect::AozoraZoom)
+            recolour_row(row, width, effect);
         if (effect.flip_x()) {
             auto* px = reinterpret_cast<uint32_t*>(row);
             std::reverse(px, px + width);

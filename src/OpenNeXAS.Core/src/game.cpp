@@ -4916,17 +4916,34 @@ void Game::draw_world(DrawList& list) {
     };
     size_t first = list.items.size();
 
+    int bg_w = ScreenWidth, bg_h = ScreenHeight;
     if (background_ && background_->image.valid()) {
         int bw = ScreenWidth, bh = ScreenHeight;
         engine_.size_of(background_->image, bw, bh);
+        bg_w = bw > 0 ? bw : ScreenWidth;
+        bg_h = bh > 0 ? bh : ScreenHeight;
         draw_texture(list, {background_->image.archive, background_->image.file, false, background_->effect}, 0, 0,
-                     bw > 0 ? bw : ScreenWidth, bh > 0 ? bh : ScreenHeight, 1, DrawWorld);
+                     bg_w, bg_h, 1, DrawWorld);
     }
     if (background_ && background_->patch.valid()) {
         int w, h;
         if (engine_.size_of(background_->patch, w, h))
             draw_texture(list, {background_->patch.archive, background_->patch.file, true, background_->effect},
                          background_->patch_x, background_->patch_y, w, h, 1, DrawWorld);
+    }
+    if (profile().generation == Generation::Aozora && background_ &&
+        background_->effect.kind() == ImageEffect::AozoraZoom) {
+        // Aozora.exe CVisual_00432030 case 0xd (0x4323b0): centered zoom (v1<<8)/100 x (v2<<8)/100 about (W/2, H/2).
+        double sx = ((background_->effect.v1 << 8) / 100) / 256.0;
+        double sy = ((background_->effect.v2 << 8) / 100) / 256.0;
+        double ox = bg_w / 2.0, oy = bg_h / 2.0;
+        for (size_t i = first; i < list.items.size(); ++i) {
+            DrawItem& it = list.items[i];
+            it.x = static_cast<float>(ScreenWidth / 2.0 + (it.x - ox) * sx);
+            it.y = static_cast<float>(ScreenHeight / 2.0 + (it.y - oy) * sy);
+            it.w = static_cast<float>(it.w * sx);
+            it.h = static_cast<float>(it.h * sy);
+        }
     }
     if (view_.bg_blit != 0) // 0x0b2
         for (size_t i = first; i < list.items.size(); ++i) {
