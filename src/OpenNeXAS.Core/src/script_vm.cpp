@@ -96,32 +96,7 @@ void ScriptVm::resume(int result) {
     } else if (generation == Generation::Parfait) {
         ParfaitChoice mode = parfait_choice_;
         parfait_choice_ = ParfaitChoice::None;
-        if (mode == ParfaitChoice::Title) {
-            scene_.images.erase(900);
-            scene_.images.erase(901);
-            if (result == 0) {
-                // New Game (Parfait.exe 0x42841b): reset playthrough state and jump to プロローグ.bin #0.
-                scene_.reset();
-                sys_vars_.clear();
-                busy_.clear();
-                start("プロローグ.bin", 0);
-            } else if (result == 10 || result == 11 || result == 12) {
-                // Parfait Re-order bonus scenarios (reorder1.bin / reorder2.bin / reorder3.bin).
-                static const char* const kReorderBins[] = {"reorder1.bin", "reorder2.bin", "reorder3.bin"};
-                scene_.reset();
-                sys_vars_.clear();
-                busy_.clear();
-                start(kReorderBins[result - 10], 0);
-            } else if (result == 1) {
-                parfait_pending_menu_ = 3; // Load
-            } else if (result == 2) {
-                parfait_pending_menu_ = 4; // Config
-            } else if (result == 3) {
-                parfait_pending_menu_ = 5; // CG / Extras
-            } else if (result == 4) {
-                parfait_pending_menu_ = 10; // Quit
-            }
-        } else if (mode == ParfaitChoice::MapEvent) {
+        if (mode == ParfaitChoice::MapEvent) {
             // Normal day event select (Parfait.exe 0x423ae0:1236-1242): store selected slot event id,
             // mark done, and set status 2 (or 3 if substituted display_event != slot_event) unless already 2.
             int status = 2;

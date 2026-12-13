@@ -233,7 +233,7 @@ private:
     const ScriptProgram* program_ = nullptr;
     int pc_ = 0;
     bool ended_ = true;
-    enum class ParfaitChoice { None, Normal, Title, MapEvent };
+    enum class ParfaitChoice { None = 0, Normal = 1, MapEvent = 3 };
     ParfaitChoice parfait_choice_ = ParfaitChoice::None;
     int parfait_pending_menu_ = -1;
 };

@@ -79,9 +79,14 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         }
         break;
     }
-    case 0x006: // Wait(time, canSkip)
-        if (I(0) > 0) { wait = {WaitKind::Time, time_ms(I(0))}; return true; }
+    case 0x006: { // Wait(time, canSkip) — Parfait.exe 0x41b980:522 & 0x41b540:284
+        int frames = (I(0) * 3) / 5;
+        if (frames > 0) {
+            wait = {WaitKind::Time, frames * 1000 / 60, n > 1 ? I(1) : 0};
+            return true;
+        }
         break;
+    }
     // Parfait.exe dispatcher 0x008 / 0x009: CMouseCursor (CMain +0x10, Mouse.ani, vtable 0x4610d4)
     // slot 5 (0x4207e0) sets +0x5c = 1 (ShowCursor) and slot 6 (0x4207f0) sets +0x5c = 0 (HideCursor);
     // update 0x420690 shows the cursor only while +0x5c != 0 and mouse_used [0x489cbc] != 0.
@@ -94,6 +99,7 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     case 0x00c: { // MapSelect (Parfait.exe CSelectMap @ 0x4239f0, CSelectMapItem::Init @ 0x41eec0)
         // Parfait.exe dispatcher 0x00c: the map object is made, then an autosave (0x41e9d0).
         scene_.autosave = true;
+        scene_.stop_auto = scene_.stop_skip = true;
         scene_.choices.clear();
         scene_.parfait_map_slots.clear();
         auto is_done = [&](int ev) -> bool {
@@ -192,6 +198,7 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     case 0x00e: // RunChoice() -> writes sys_vars[22]
         // Parfait.exe dispatcher 0x00e: the select menu (0x461928) is made, then an autosave.
         scene_.autosave = true;
+        scene_.stop_auto = scene_.stop_skip = true;
         if (!scene_.choices.empty()) {
             parfait_choice_ = ParfaitChoice::Normal;
             wait = {WaitKind::Choice, 0};
@@ -208,8 +215,12 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     case 0x017: scene_.day_window_visible = true; break;  // ShowDateWindow (Parfait.exe CMainInit_Sub_0041abf0)
     case 0x018: scene_.day_window_visible = false; break; // HideDateWindow (Parfait.exe CMainInit_Sub_0041ac80)
     case 0x019: // Eyecatch / DayEffect screen (Parfait.exe CDayEffect @ 0x461880)
-        // Outside System.bin the exe sets CMain +0xcc: the next message autosaves (0x41a2b0).
+        // Parfait.exe 0x41b980:615: cancel any active transition before opening CDayEffect.
         {
+            VmWait ignore;
+            wait_effects(Busy::Screen, 0, -1, true, ignore);
+            scene_.transition_ms = 0;
+            // Outside System.bin the exe sets CMain +0xcc: the next message autosaves (0x41a2b0).
             std::string lower = prog.name;
             for (char& ch : lower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
             if (lower != "system.bin") scene_.autosave_at_message = true; // __strcmpi at 0x41b6c9
@@ -380,7 +391,7 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         scene_.screen.cx = I(1);
         scene_.screen.cy = I(2);
         scene_.screen.zoom_ms = ms;
-        scene_.screen.zoom_easing = I(3);
+        scene_.screen.zoom_easing = 0; // Parfait.exe 01_cmain_loop_and_ui_dispatch.c:1203: linear interpolation
         return start_effect(Busy::Zoom, 0, 0, ms, I(5) != 0, wait);
     }
 
@@ -487,12 +498,12 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     // Parfait.exe dispatcher 0x04b / 0x04c: the window object opens (0x41aa50) / closes and the
     // script waits for it (0x200 / 0x400), 12 steps out of 78 as Aozora's 0x0a2 / 0x0a3.
     case 0x04b: {
+        scene_.window_plain = I(0) != 0; // Parfait.exe 0x41b980:1118 always updates DAT_00e99c14
         if (scene_.window_visible) {
             if (wait_effects(Busy::Window, 0, 0, false, wait)) return true;
             break;
         }
         scene_.window_visible = true;
-        scene_.window_plain = I(0) != 0;
         if (start_effect(Busy::Window, 0, 0, 12 * 1000 / 60, true, wait)) return true;
         break;
     }
@@ -527,9 +538,15 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         }
         return show_message(I(0), face_row, S(2), S(3), wait);
     }
-    case 0x04e: return append_message(S(0), wait);
+    case 0x04e:
+        // Parfait.exe 0x41b980:1144: guarded on DAT_00e9af5c != 0 (active message).
+        if (!scene_.message.text.empty()) return append_message(S(0), wait);
+        break;
     case 0x04f: scene_.clear_message(); break;
-    case 0x050: wait = {WaitKind::Click, 0}; return true;
+    case 0x050:
+        // Parfait.exe 0x41b540:394: immediately released when no message is displayed.
+        if (!scene_.message.text.empty()) { wait = {WaitKind::Click, 0}; return true; }
+        break;
 
     // --- Variables, flags, events & unlocks (0x051..0x05c) ---
     case 0x051: sys_vars_[I(0)] = I(1); break;
@@ -564,12 +581,16 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         break;
 
     // --- Script jumps (0x05d..0x05f) ---
-    case 0x05d: { // JumpFile(file, fn)
+    case 0x05d: { // JumpFile(file, fn) — Parfait.exe CDecode_LoadBin_0040aca0 resets local VM state
         const ScriptProgram* next = loader_(S(0));
         if (!next) { log("JumpFile: missing " + S(0)); return false; }
         auto it = next->functions.find(I(1));
         if (it == next->functions.end()) { log("JumpFile: missing func"); return false; }
         calls_.clear();
+        expr_stack_.clear();
+        args_.clear();
+        last_line_ = -1;
+        vars_by_program_.erase(next);
         enter(next);
         pc_ = it->second + 1;
         break;
@@ -587,6 +608,10 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         auto it = next->functions.find(fn);
         if (it == next->functions.end()) return false;
         calls_.clear();
+        expr_stack_.clear();
+        args_.clear();
+        last_line_ = -1;
+        vars_by_program_.erase(next);
         enter(next);
         pc_ = it->second + 1;
         break;
@@ -611,19 +636,21 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         play_se(I(0), S(1), true);
         break;
     }
-    case 0x062: { // PlaySeChannelFade(ch, name, fade, vol)
+    case 0x062: { // PlaySeChannelFade(ch, name, fade, vol, start_vol)
         scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), n > 3 ? I(3) : 100, true, I(2) > 0 ? time_ms(I(2)) : 0});
         // Parfait.exe dispatcher 0x062: the channel's object is made only when it has none
-        // ([0xe9b6c8 + 4 ch]), as Aozora's 0x0bc.
+        // ([0xe9b6c8 + 4 ch]), as Aozora's 0x0bc; arg4 is fade start volume (0x4235c3).
         scene_.pending_audio.back().if_idle = true;
+        scene_.pending_audio.back().start_volume = n > 4 ? I(4) : 0;
         play_se(I(0), S(1), true);
         break;
     }
-    case 0x063: { // StopSe(ch, fade, wait)
+    case 0x063: { // StopSe(ch, fade, wait) — Parfait.exe 0x41b980:1388: empty channel does not wait
         int fade = I(1) > 0 ? time_ms(I(1)) : 0;
         scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 0, false, fade});
-        VmWait ignore;
-        wait_effects(Busy::Se, I(0), -1, true, ignore);
+        VmWait probe;
+        bool active = wait_effects(Busy::Se, I(0), -1, false, probe);
+        if (!active) break;
         return start_effect(Busy::Se, I(0), 1, fade, I(2) != 0, wait);
     }
     case 0x064: // FadeSeVolume(ch, fade, vol)
@@ -641,36 +668,47 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
 
     // --- BGM (0x066..0x072) ---
     case 0x066:
-    case 0x067: { // PlayBgm(row, vol, ?) / Bgm2
+    case 0x067: { // PlayBgm(row, vol, skip_intro) / Bgm2 — Parfait.exe 0x41b980:1426 & CBGM::Init 0x405220
         int row = I(0);
         global_.lists[0x164][row] = 1;
-        if (id == 0x066) {
-            scene_.pending_audio.push_back({AudioKind::Bgm, row, true, "", n > 1 ? I(1) : 100, true, 0});
-            bgm_started_ = now();
-            bgm_wait_position_ = 0;
-        } else {
-            scene_.pending_audio.push_back({AudioKind::Bgm2, row, true, "", n > 1 ? I(1) : 100, true, 0});
-        }
+        int& active = (id == 0x066) ? current_bgm_row_ : current_bgm2_row_;
+        if (row >= 0 && row == active) break; // same-track no-op: keep bgm_wait_position_ intact
+        bool loops = !bgm_loop_start || bgm_loop_start(row) >= 0;
+        AudioRequest req{id == 0x066 ? AudioKind::Bgm : AudioKind::Bgm2, row, true, "", n > 1 ? I(1) : 100, loops, 0};
+        req.skip_intro = (n > 2 && I(2) != 0);
+        scene_.pending_audio.push_back(std::move(req));
+        active = loops ? row : -1;
+        if (id == 0x066) bgm_started_ = now();
+        bgm_wait_position_ = 0; // Parfait.exe resets CMain+0x48 on both 0x66/0x67
         break;
     }
     case 0x068:
-    case 0x069: { // PlayBgmFade(row, fade, vol, ?, ?) / Bgm2
+    case 0x069: { // PlayBgmFade(row, fade, vol, start_vol, skip_intro) / Bgm2
         int row = I(0), fade = I(1) > 0 ? time_ms(I(1)) : 0;
         global_.lists[0x164][row] = 1;
-        if (id == 0x068) {
-            scene_.pending_audio.push_back({AudioKind::Bgm, row, true, "", n > 2 ? I(2) : 100, true, fade});
-            bgm_started_ = now();
-            bgm_wait_position_ = 0;
-        } else {
-            scene_.pending_audio.push_back({AudioKind::Bgm2, row, true, "", n > 2 ? I(2) : 100, true, fade});
-        }
+        int& active = (id == 0x068) ? current_bgm_row_ : current_bgm2_row_;
+        if (row >= 0 && row == active) break;
+        bool loops = !bgm_loop_start || bgm_loop_start(row) >= 0;
+        AudioRequest req{id == 0x068 ? AudioKind::Bgm : AudioKind::Bgm2, row, true, "", n > 2 ? I(2) : 100, loops, fade};
+        req.start_volume = n > 3 ? I(3) : 0;
+        req.skip_intro = (n > 4 && I(4) != 0);
+        scene_.pending_audio.push_back(std::move(req));
+        active = loops ? row : -1;
+        if (id == 0x068) bgm_started_ = now();
+        bgm_wait_position_ = 0;
         break;
     }
-    case 0x06a:
-    case 0x06b: { // StopBgm(fade, wait) / Bgm2
+    case 0x06a: { // StopBgm(fade, wait)
         int fade = I(0) > 0 ? time_ms(I(0)) : 0;
-        scene_.pending_audio.push_back({id == 0x06a ? AudioKind::Bgm : AudioKind::Bgm2, 0, false, "", 0, false, fade});
-        return start_effect(Busy::Bgm, id == 0x06a ? 0 : 1, 0, fade, I(1) != 0, wait);
+        current_bgm_row_ = -1;
+        scene_.pending_audio.push_back({AudioKind::Bgm, 0, false, "", 0, false, fade});
+        return start_effect(Busy::Bgm, 0, 0, fade, I(1) != 0, wait);
+    }
+    case 0x06b: { // StopBgm2(fade) — Parfait.exe 0x41b980:1506: takes 1 arg and never waits
+        int fade = I(0) > 0 ? time_ms(I(0)) : 0;
+        current_bgm2_row_ = -1;
+        scene_.pending_audio.push_back({AudioKind::Bgm2, 0, false, "", 0, false, fade});
+        break;
     }
     case 0x06c:
     case 0x06d: { // FadeBgmVolume(fade, vol) / Bgm2
@@ -678,8 +716,12 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         break;
     }
     case 0x06e: // StopBgmNow
+        current_bgm_row_ = -1;
+        scene_.pending_audio.push_back({AudioKind::Bgm, 0, false, "", 0, false, 0});
+        break;
     case 0x06f: // StopBgm2Now
-        scene_.pending_audio.push_back({id == 0x06e ? AudioKind::Bgm : AudioKind::Bgm2, 0, false, "", 0, false, 0});
+        current_bgm2_row_ = -1;
+        scene_.pending_audio.push_back({AudioKind::Bgm2, 0, false, "", 0, false, 0});
         break;
     case 0x070: // RestartBgm
     case 0x071: // RestartBgm2
@@ -689,20 +731,17 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         scene_.pending_audio.push_back({id == 0x070 ? AudioKind::Bgm : AudioKind::Bgm2, 0, true, "", 0, false, 0});
         scene_.pending_audio.back().restart = true;
         break;
-    case 0x072: { // WaitBgm(ms)
-        // Parfait.exe dispatcher 0x072: a positive time adds to the last target (+0x48, reset
-        // by PlayBgm) and waits for the BGM to reach it (state 0x1000); 0 or less waits for the
-        // BGM object to be gone (its fade-out).
+    case 0x072: { // WaitBgm(ms) — Parfait.exe 0x41b540:361: polls actual BGM playback & position
         int pos = I(0);
         if (pos <= 0) {
             bgm_wait_position_ = -1;
             if (wait_effects(Busy::Bgm, 0, 0, false, wait)) return true;
-            break;
+            wait = {WaitKind::BgmPos, 0};
+            return true;
         }
         bgm_wait_position_ = std::max(0, bgm_wait_position_) + pos;
-        int64_t left = bgm_started_ + bgm_wait_position_ - now();
-        if (left > 0) { wait = {WaitKind::Time, static_cast<int>(left)}; return true; }
-        break;
+        wait = {WaitKind::BgmPos, bgm_wait_position_};
+        return true;
     }
 
     default:
