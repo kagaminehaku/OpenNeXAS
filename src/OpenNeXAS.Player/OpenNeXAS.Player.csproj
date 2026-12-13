@@ -16,6 +16,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Resources\icon.png" LogicalName="OpenNeXAS.Player.icon.png" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\OpenNeXAS.Interop\OpenNeXAS.Interop.csproj" />
   </ItemGroup>
 

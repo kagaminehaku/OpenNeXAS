@@ -12,6 +12,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Icon = PlayerTheme.WindowIcon();
         this.Use(BackgroundProperty, PlayerTheme.Keys.Background);
         PlayerTheme.Follow(this);
 

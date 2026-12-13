@@ -11,6 +11,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Media.Transformation;
 using Avalonia.Platform;
 using Avalonia.Styling;
@@ -217,24 +218,54 @@ public static class PlayerTheme
         return mark;
     }
 
-    /// <summary>Vector hexagon-prism monogram badge for the navigation rail.</summary>
+    private static Bitmap? s_logoBitmap;
+
+    /// <summary>OpenNeXAS 256px logo bitmap loaded from the embedded resource.</summary>
+    public static Bitmap? LogoBitmap()
+    {
+        if (s_logoBitmap != null) return s_logoBitmap;
+        using var stream = typeof(PlayerTheme).Assembly.GetManifestResourceStream("OpenNeXAS.Player.icon.png");
+        if (stream == null) return null;
+        return s_logoBitmap = new Bitmap(stream);
+    }
+
+    /// <summary>OpenNeXAS logo as an Avalonia desktop WindowIcon.</summary>
+    public static WindowIcon? WindowIcon()
+    {
+        using var stream = typeof(PlayerTheme).Assembly.GetManifestResourceStream("OpenNeXAS.Player.icon.png");
+        return stream == null ? null : new WindowIcon(stream);
+    }
+
+    /// <summary>Balanced OpenNeXAS hexagon-prism monogram badge for the navigation rail.</summary>
     public static Control LogoBadge(double size = 36)
     {
-        var hex = Geometry.Parse("M12,1.5 L21.5,7 V17 L12,22.5 L2.5,17 V7 Z");
-        var nMark = Geometry.Parse("M7.5,16.5 V7.5 L16.5,16.5 V7.5");
-        return new Grid
+        if (LogoBitmap() is { } bmp)
+        {
+            return new Image
+            {
+                Source = bmp,
+                Width = size,
+                Height = size,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+        }
+        // Vector fallback matching the exact 180-deg symmetric 256x256 icon geometry.
+        var hex = Geometry.Parse("M128,14 L226.7,71 V185 L128,242 L29.3,185 V71 Z");
+        var nMark = Geometry.Parse("M78,182 V74 H102 L156,149 V74 H178 V182 H154 L100,107 V182 Z");
+        return new Viewbox
         {
             Width = size,
             Height = size,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Children =
+            Child = new Canvas
             {
-                new PathShape { Data = hex, Stretch = Stretch.Uniform }.Use(Shape.FillProperty, Keys.Accent),
-                new PathShape
+                Width = 256,
+                Height = 256,
+                Children =
                 {
-                    Data = nMark, Stretch = Stretch.Uniform, Margin = new Thickness(size * 0.25),
-                    StrokeThickness = 2.4, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round,
-                }.Use(Shape.StrokeProperty, Keys.OnAccent),
+                    new PathShape { Data = hex }.Use(Shape.FillProperty, Keys.Accent),
+                    new PathShape { Data = nMark }.Use(Shape.FillProperty, Keys.OnAccent),
+                },
             },
         };
     }

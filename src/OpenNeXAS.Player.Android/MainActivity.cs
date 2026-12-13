@@ -12,8 +12,9 @@ using OpenNeXAS.Player.Views;
 namespace OpenNeXAS.Player.Android;
 
 [Activity(
-    Label = "OpenNeXAS Player",
+    Label = "OpenNeXAS",
     Theme = "@style/MyTheme.NoActionBar",
+    Icon = "@mipmap/icon",
     MainLauncher = true,
     LaunchMode = LaunchMode.SingleTask,
     ScreenOrientation = ScreenOrientation.SensorLandscape,
@@ -25,14 +26,34 @@ public class MainActivity : AvaloniaMainActivity<App>
     /// <summary>The running activity (AndroidUpdates hands the installer from it).</summary>
     public static MainActivity? Current { get; private set; }
 
-    [DllImport("android")]
-    private static extern IntPtr AChoreographer_getInstance();
+    private static bool s_resolverInstalled;
+
+    /// <summary>
+    /// Workaround for CoreCLR .NET 10 Android (dotnet/android#12826): Avalonia.Android P/Invokes
+    /// into "android"/"libandroid.so" from its render thread while the main thread waits on the
+    /// first frame, causing a 3s + 3s = 6s monodroid timeout. Pre-opening libandroid.so on the
+    /// main thread and returning its handle from a DllImportResolver on Avalonia.Android avoids
+    /// the cross-thread loader entirely.
+    /// </summary>
+    private static void InstallLibAndroidResolver()
+    {
+        if (s_resolverInstalled) return;
+        s_resolverInstalled = true;
+        if (!NativeLibrary.TryLoad("libandroid.so", out var libAndroid) &&
+            !NativeLibrary.TryLoad("/system/lib64/libandroid.so", out libAndroid))
+            return;
+        try
+        {
+            NativeLibrary.SetDllImportResolver(typeof(AvaloniaMainActivity).Assembly, (name, _, _) =>
+                name is "android" or "libandroid.so" ? libAndroid : IntPtr.Zero);
+        }
+        catch { }
+    }
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         Current = this;
-        // Preload libandroid.so on the main thread to avoid CoreCLR .NET 10 6s startup stall.
-        try { _ = AChoreographer_getInstance(); } catch { }
+        InstallLibAndroidResolver();
         MainView.AudioOutputFactory = audio => new AndroidAudioOutput(audio);
         OpenNeXAS.Player.UI.AppUpdater.InstallPackage = AndroidUpdates.InstallPackage;
         base.OnCreate(savedInstanceState);
@@ -68,7 +89,9 @@ public class MainActivity : AvaloniaMainActivity<App>
         if (window == null) return;
         if (OperatingSystem.IsAndroidVersionAtLeast(30))
         {
+#pragma warning disable CA1422
             window.SetDecorFitsSystemWindows(false);
+#pragma warning restore CA1422
             if (window.InsetsController is { } controller)
             {
                 controller.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
@@ -77,7 +100,7 @@ public class MainActivity : AvaloniaMainActivity<App>
         }
         else if (window.DecorView is { } decor)
         {
-#pragma warning disable CA1422
+#pragma warning disable CA1422, CS0618
             decor.SystemUiVisibility = (StatusBarVisibility)(
                 SystemUiFlags.ImmersiveSticky |
                 SystemUiFlags.LayoutStable |
@@ -85,7 +108,7 @@ public class MainActivity : AvaloniaMainActivity<App>
                 SystemUiFlags.LayoutFullscreen |
                 SystemUiFlags.HideNavigation |
                 SystemUiFlags.Fullscreen);
-#pragma warning restore CA1422
+#pragma warning restore CA1422, CS0618
         }
     }
 

@@ -171,9 +171,9 @@ if ($Android) {
     if ($Version) { $apkArgs = @("-p:Version=$Version", "-p:ApplicationDisplayVersion=$Version", "-p:ApplicationVersion=$hour") }
     dotnet build "$Root\src\OpenNeXAS.Player.Android" -c $Configuration -t:SignAndroidPackage @apkArgs
     if ($LASTEXITCODE -ne 0) { throw "APK build failed" }
-    Write-Host "APK: src\OpenNeXAS.Player.Android\bin\$Configuration\net10.0-android\com.opennexas.player-Signed.apk" -ForegroundColor Green
+    Write-Host "APK: src\OpenNeXAS.Player.Android\bin\$Configuration\net11.0-android\com.opennexas.player-Signed.apk" -ForegroundColor Green
     if ($Version) {
-        Copy-Item "$Root\src\OpenNeXAS.Player.Android\bin\$Configuration\net10.0-android\com.opennexas.player-Signed.apk" "$ReleaseOut\OpenNeXAS-$Version-android.apk" -Force
+        Copy-Item "$Root\src\OpenNeXAS.Player.Android\bin\$Configuration\net11.0-android\com.opennexas.player-Signed.apk" "$ReleaseOut\OpenNeXAS-$Version-android.apk" -Force
         Write-Host "Release: $ReleaseOut\OpenNeXAS-$Version-android.apk" -ForegroundColor Green
     }
 }

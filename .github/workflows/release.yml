@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
       - name: Install zlib via vcpkg
         shell: pwsh
         run: |
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
       - name: Install native build dependencies
         run: sudo apt-get update && sudo apt-get install -y cmake g++ zlib1g-dev
       - name: Build and package Linux x64
@@ -88,7 +88,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
       - name: Install Android workload and Ninja
         run: |
           sudo apt-get update && sudo apt-get install -y ninja-build
@@ -109,7 +109,7 @@ jobs:
           mkdir -p build/release
           dotnet build src/OpenNeXAS.Player.Android -c Release -t:SignAndroidPackage \
             -p:Version="$VER" -p:ApplicationDisplayVersion="$VER" -p:ApplicationVersion="$HOUR"
-          cp src/OpenNeXAS.Player.Android/bin/Release/net10.0-android/com.opennexas.player-Signed.apk \
+          cp src/OpenNeXAS.Player.Android/bin/Release/net11.0-android/com.opennexas.player-Signed.apk \
             "build/release/OpenNeXAS-${VER}-android.apk"
       - uses: actions/upload-artifact@v4
         with:

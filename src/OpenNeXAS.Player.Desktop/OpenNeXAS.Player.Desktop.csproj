@@ -10,6 +10,7 @@
     <RootNamespace>OpenNeXAS.Player.Desktop</RootNamespace>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Resources\icon.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <!-- No culture-specific behaviour is needed (Shift-JIS comes from the code-pages provider),
          and this drops the libicu dependency on Linux. -->
