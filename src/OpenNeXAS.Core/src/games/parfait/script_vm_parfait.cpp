@@ -1,6 +1,6 @@
 // Parfait (2005) builtins (Parfait.exe dispatcher 0x41b3e3).
 #include "script_vm.h"
-#include "script_vm_shared.h"
+#include "vm/script_vm_shared.h"
 #include "opcodes.h"
 #include "text.h"
 

@@ -1,5 +1,5 @@
 #include "script_vm.h"
-#include "script_vm_shared.h"
+#include "vm/script_vm_shared.h"
 #include "opcodes.h"
 #include "text.h"
 

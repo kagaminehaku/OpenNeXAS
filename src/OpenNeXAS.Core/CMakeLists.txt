@@ -18,15 +18,15 @@ if(MSVC)
     set(NEXAS_DEBUG_CHECKS $<$<CONFIG:Debug>:/RTC1>)
 endif()
 add_library(nexas_codecs_obj OBJECT
-    src/mpeg_video.cpp
-    src/movie.cpp
-    src/minimp3.cpp
-    src/audio_mixer.cpp
+    src/media/mpeg_video.cpp
+    src/media/movie.cpp
+    src/media/minimp3.cpp
+    src/media/audio_mixer.cpp
     third_party/stb_vorbis/stb_vorbis.c
 )
 set_source_files_properties(third_party/stb_vorbis/stb_vorbis.c PROPERTIES
     COMPILE_DEFINITIONS "STB_VORBIS_NO_STDIO;STB_VORBIS_NO_PUSHDATA_API")
-target_include_directories(nexas_codecs_obj PUBLIC include PRIVATE third_party)
+target_include_directories(nexas_codecs_obj PUBLIC include PRIVATE src third_party)
 if(MSVC)
     target_compile_options(nexas_codecs_obj PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8> $<$<CONFIG:Debug>:/O2 /Ob2>
                            $<$<COMPILE_LANGUAGE:C>:/wd4244 /wd4245 /wd4456 /wd4457 /wd4701>)
@@ -37,46 +37,48 @@ endif()
 set(NEXAS_VM_CASES ${CMAKE_CURRENT_BINARY_DIR}/generated/vm_cases.inc)
 add_custom_command(
     OUTPUT ${NEXAS_VM_CASES}
-    COMMAND ${CMAKE_COMMAND} -DSRC_MAJIKOI=${CMAKE_CURRENT_SOURCE_DIR}/src/script_vm_majikoi.cpp
-            -DSRC_AOZORA=${CMAKE_CURRENT_SOURCE_DIR}/src/script_vm_aozora.cpp
-            -DSRC_PARFAIT=${CMAKE_CURRENT_SOURCE_DIR}/src/script_vm_parfait.cpp -DOUT=${NEXAS_VM_CASES}
+    COMMAND ${CMAKE_COMMAND} -DSRC_MAJIKOI=${CMAKE_CURRENT_SOURCE_DIR}/src/games/majikoi/script_vm_majikoi.cpp
+            -DSRC_AOZORA=${CMAKE_CURRENT_SOURCE_DIR}/src/games/aozora/script_vm_aozora.cpp
+            -DSRC_PARFAIT=${CMAKE_CURRENT_SOURCE_DIR}/src/games/parfait/script_vm_parfait.cpp -DOUT=${NEXAS_VM_CASES}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/vm_cases.cmake
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/script_vm_majikoi.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/script_vm_aozora.cpp
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/script_vm_parfait.cpp ${CMAKE_CURRENT_SOURCE_DIR}/cmake/vm_cases.cmake
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/games/majikoi/script_vm_majikoi.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/games/aozora/script_vm_aozora.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/games/parfait/script_vm_parfait.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/cmake/vm_cases.cmake
     COMMENT "Listing the VM's builtin cases")
 
 # The engine sources are compiled once and used by the shared library (C API) and by the tools.
 add_library(nexas_core_obj OBJECT
-    src/pac_archive.cpp
-    src/grp_image.cpp
-    src/compression.cpp
-    src/script.cpp
-    src/text.cpp
-    src/formats.cpp
-    src/profile.cpp
-    src/script_program.cpp
-    src/scene.cpp
-    src/script_vm.cpp
-    src/script_vm_majikoi.cpp
-    src/script_vm_aozora.cpp
-    src/script_vm_parfait.cpp
-    src/json.cpp
-    src/image_ops.cpp
-    src/engine.cpp
-    src/engine_call.cpp
-    src/settings.cpp
-    src/text_layout.cpp
+    src/formats/pac_archive.cpp
+    src/formats/grp_image.cpp
+    src/formats/compression.cpp
+    src/formats/script.cpp
+    src/formats/text.cpp
+    src/formats/formats.cpp
+    src/formats/json.cpp
+    src/vm/script_program.cpp
+    src/vm/script_vm.cpp
+    src/vm/engine_call.cpp
+    src/engine/profile.cpp
+    src/engine/scene.cpp
+    src/engine/engine.cpp
+    src/engine/settings.cpp
+    src/engine/nexas_api.cpp
+    src/engine/support_check.cpp
+    src/media/image_ops.cpp
+    src/game/text_layout.cpp
     src/game.cpp
-    src/game_aozora.cpp
-    src/game_parfait.cpp
     src/game_ui.cpp
     src/game_ui_aozora.cpp
-    src/game_ui_parfait.cpp
-    src/nexas_api.cpp
-    src/support_check.cpp
+    src/games/majikoi/script_vm_majikoi.cpp
+    src/games/aozora/script_vm_aozora.cpp
+    src/games/aozora/game_aozora.cpp
+    src/games/parfait/script_vm_parfait.cpp
+    src/games/parfait/game_parfait.cpp
+    src/games/parfait/game_ui_parfait.cpp
     ${NEXAS_VM_CASES}
 )
-target_include_directories(nexas_core_obj PUBLIC include PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+target_include_directories(nexas_core_obj PUBLIC include PRIVATE src ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(nexas_core_obj PUBLIC ZLIB::ZLIB)
 target_compile_definitions(nexas_core_obj PRIVATE NEXAS_BUILD_DLL HAS_ZLIB)
 

@@ -1,6 +1,6 @@
 // Aozora (2006) builtins (Aozora.exe dispatcher 0x420853).
 #include "script_vm.h"
-#include "script_vm_shared.h"
+#include "vm/script_vm_shared.h"
 #include "opcodes.h"
 #include "text.h"
 

@@ -24,7 +24,7 @@ foreach ($line in Get-Content (Join-Path $Root 'src\OpenNeXAS.Core\include\opcod
         $names[[Convert]::ToInt32($Matches[2], 16)] = @{ Name = $Matches[1]; Note = $Matches[3] }
     }
 }
-$vm = (Get-ChildItem (Join-Path $Root 'src\OpenNeXAS.Core\src') -Filter 'script_vm*.cpp' |
+$vm = (Get-ChildItem (Join-Path $Root 'src\OpenNeXAS.Core\src') -Recurse -Filter 'script_vm*.cpp' |
     ForEach-Object { Get-Content $_.FullName -Raw -Encoding UTF8 }) -join "`n"
 $cases = [Collections.Generic.HashSet[string]]::new()
 foreach ($m in [regex]::Matches($vm, 'case builtin::(\w+)\s*:')) { [void]$cases.Add($m.Groups[1].Value) }
