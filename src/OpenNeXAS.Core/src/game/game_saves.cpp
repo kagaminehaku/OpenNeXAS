@@ -103,7 +103,7 @@ void Game::autosave() {
     namespace fs = std::filesystem;
     std::error_code ec;
     // Parfait (0x41e9d0) & Aozora (0x423190) keep 10 autosaves, files 100-109 (9 moves); Majikoi keeps 20.
-    int last = profile().generation == Generation::Majikoi ? 119 : 109;
+    int last = profile().rules.last_autosave_slot;
     for (int s = last - 1; s >= 100; --s) {
         engine_.delete_save(s + 1);
         engine_.swap_saves(s, s + 1);

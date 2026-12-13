@@ -291,7 +291,7 @@ private:
     // row of 100 or more is drawn as an autosave (0x460ed5).
     static constexpr int Shown = 10, FirstAuto = 100;
     // 99 slots + 20 autosaves; Parfait 99 + 10 (0x41e320: 0x6d rows).
-    static int rows_of(Game& g) { return g.profile().generation == Generation::Parfait ? 109 : 119; }
+    static int rows_of(Game& g) { return g.profile().rules.save_list_rows; }
     static int BarFrames() { return menu_frames(8, 16); }
     static int GlowFrames() { return menu_frames(8, 16); } // +0xd5a8 (0x46053c)
     static constexpr int PulseFrames = 64;               // +0xd5c4: mode 4, 64 frames (0x460556)

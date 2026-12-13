@@ -237,7 +237,7 @@ void Game::draw_message_items(DrawList& list) {
             ? (!typing_forced_done_ && !typing_read_at_once_ && !fast() && !char_times_.empty())
             : (MessageText::exe_codes() && m.fade_override > 1 && typing_);
         if (want_fade) {
-            int def_fade = is_classic ? 6 : m.fade_override;
+            int def_fade = profile().rules.default_glyph_fade_frames > 0 ? profile().rules.default_glyph_fade_frames : m.fade_override;
             bool any_fading = false;
             alphas.assign(m.text.size(), 1.0f);
             for (size_t i = m.shown_before; i < m.text.size() && i < char_times_.size(); ++i) {

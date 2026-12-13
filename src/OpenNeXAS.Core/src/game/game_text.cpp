@@ -11,7 +11,7 @@ void Game::apply_face_changes(int up_to) {
     const auto& changes = engine_.scene().message.face_changes;
     bool changed = false;
     // Parfait 0x425bf0(row, 0x14): 20 frames (333 ms); Aozora 0x42f5d0(row, 0x14): 12 frames (200 ms).
-    int fade_ms = fast() ? 0 : (gen == Generation::Parfait ? 333 : 200);
+    int fade_ms = fast() ? 0 : profile().rules.face_fade_ms;
     while (face_change_next_ < changes.size() && changes[face_change_next_].at <= up_to) {
         engine_.apply_stand_suffix(changes[face_change_next_].suffix, fade_ms);
         ++face_change_next_;
@@ -489,7 +489,7 @@ typing_done_check:
         // Aozora 0x41a070:1767: Auto waits on voice only when the current line actually has a voice (+0xe4); poll every frame (16 ms).
         bool has_cur_voice = (profile().generation == Generation::Majikoi) || !engine_.scene().message.voice.empty();
         if (waiting_ == WaitKind::Click && waits_for_voice() && !fast() && has_cur_voice && audio_.is_playing("voice"))
-            schedule(profile().generation == Generation::Majikoi ? 250 : 16);
+            schedule(profile().rules.auto_wait_poll_ms);
         else if (waiting_ == WaitKind::Time || waiting_ == WaitKind::Click || waiting_ == WaitKind::BgmPos) {
             if (waiting_ == WaitKind::Click) audio_.stop("voice", 0);
             continue_vm();
