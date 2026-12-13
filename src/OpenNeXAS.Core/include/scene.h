@@ -590,6 +590,7 @@ public:
     bool stop_next_choice = false;             // Aozora 0x022 (CMain_0041b2a0): force-stop next-choice jump
     std::string movie_file;      // 0x00e: Movie folder file, while WaitKind::Movie
     int movie_volume = 100;
+    int movie_start_ms = 0;      // Aozora 0x00c / Parfait 0x005 arg 2: initial seek position (ms)
     bool curtain_closed = false; // 0x6311b8: closed (0x0bb, 0x0d7 …) until a transition opens it or a background is set; saved
     // 0x57ee49: the screen is covered (a closing transition ended) until an opening one starts with
     // a background; drawn as the curtain and keeps stands still (0x454c70).

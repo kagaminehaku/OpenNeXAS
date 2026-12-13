@@ -208,8 +208,8 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
         return false;
     }
     settings_.set_profile_defaults(profile);
-    if (!had_settings && profile.generation == Generation::Parfait) {
-        // Parfait (Parfait.exe.c:3743-3749): DAT_00e9aec0..aed0 default 0x40 (full), no master slider.
+    if (!had_settings && profile.generation != Generation::Majikoi) {
+        // Parfait (0x407810) & Aozora (0x408680:945): volume channels default 0x40 (100%), no master slider.
         settings_.master_volume = 1.0f;
         settings_.bgm_volume = 1.0f;
         settings_.se_volume = 1.0f;
@@ -268,8 +268,8 @@ void Game::apply_settings() {
     }
     Json master = Json::object();
     master["Op"] = "master";
-    // Parfait (0x4055e0 / 0x423910 / 0x42af30): no master volume factor; SE is halved (sar 1).
-    master["Volume"] = pf ? 1.0 : static_cast<double>(settings_.master_volume);
+    // Parfait (0x4055e0) & Aozora (0x402540): no master volume slider; Parfait SE is halved (sar 1).
+    master["Volume"] = (pf || ao) ? 1.0 : static_cast<double>(settings_.master_volume);
     request(master);
     if (!settings_.font.empty()) {
         Json f = Json::object();
@@ -278,12 +278,15 @@ void Game::apply_settings() {
         request(f);
     }
     float se_vol = pf ? settings_.se_volume * 0.5f : settings_.se_volume;
-    double bgm = engine_.set_volumes(settings_.bgm_volume, se_vol, settings_.voice_volume);
-    Json vol = Json::object();
-    vol["Op"] = "setvolume";
-    vol["Channel"] = "bgm";
-    vol["Volume"] = bgm;
-    request(vol);
+    engine_.set_volumes(settings_.bgm_volume, se_vol, settings_.voice_volume);
+    // Live-update every active channel (bgm, bgm2, voice, se0..se15) when Config sliders move (Aozora 0x402540 / 0x42bf30).
+    for (const auto& [ch, v] : engine_.active_channel_volumes()) {
+        Json vol = Json::object();
+        vol["Op"] = "setvolume";
+        vol["Channel"] = ch;
+        vol["Volume"] = static_cast<double>(v);
+        request(vol);
+    }
     Json full = Json::object();
     full["Op"] = "fullscreen";
     full["On"] = settings_.option(Settings::ScreenModeRow) != 2;
@@ -369,8 +372,8 @@ void Game::draw_cursor(DrawList& list) {
 
 void Game::toggle_panic_mode() {
     panic_mode_ = !panic_mode_;
-    bool pf = engine_.is_open() && profile().generation == Generation::Parfait;
-    audio_.set_master(panic_mode_ ? 0.0f : (pf ? 1.0f : settings_.master_volume));
+    bool no_master = engine_.is_open() && profile().generation != Generation::Majikoi;
+    audio_.set_master(panic_mode_ ? 0.0f : (no_master ? 1.0f : settings_.master_volume));
     Json t = Json::object();
     t["Op"] = "title";
     t["Title"] = panic_mode_ ? profile().text(8, "無題 - メモ帳") : "";
@@ -386,7 +389,7 @@ void Game::show_bgm_toast(const std::string& title) {
     t.frame = 0;
     t.fade = 0;
     t.closing = false;
-    t.note_y = 4;
+    t.note_y = profile().generation == Generation::Aozora ? 3 : 4;
     bgm_toast_ = std::move(t);
 }
 
@@ -410,16 +413,24 @@ void Game::draw_bgm_toast(DrawList& list) {
     if (!bgm_toast_ || bgm_toast_->fade <= 0) return;
     const BgmToast& t = *bgm_toast_;
     const GameProfile& p = profile();
-    int char_w = p.number(464, 16);
-    int char_h = p.number(465, 18);
+    bool ao = p.generation == Generation::Aozora;
+    int char_w = ao ? 14 : p.number(464, 16); // Aozora CBGMName 0x402990: group 10 = 14x21
+    int char_h = ao ? 21 : p.number(465, 18);
     int bytes = 0;
     for (char32_t ch : utf8_to_utf32(t.title)) bytes += (ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F)) ? 1 : 2;
     double base_x = ScreenWidth - (char_w * bytes) / 2.0 - p.number(42, 30) - 0x38;
     base_x = std::clamp(base_x, 8.0, ScreenWidth - 48.0);
-    // CBGMName ctor 0x458450: a mode-2 (decelerating) counter from 0 to 0x20 over 0x24 frames;
-    // the update (0x458750) puts the note at x + value and the title at x + 0x12 + value, y 4.
-    double u = std::clamp(t.frame / 36.0, 0.0, 1.0);
-    double slide = 32.0 * (1.0 - (1.0 - u) * (1.0 - u));
+    // Aozora CBGMName 0x402820: 8-frame decelerating counter (sum 8+7+...+1 = 36 = 0x24 -> 32 px).
+    // Majikoi 0x458450: 36-frame decelerating counter.
+    double slide;
+    if (ao) {
+        int k = std::min(t.frame, 8);
+        int acc = k * (17 - k) / 2;
+        slide = (acc * 32.0) / 36.0;
+    } else {
+        double u = std::clamp(t.frame / 36.0, 0.0, 1.0);
+        slide = 32.0 * (1.0 - (1.0 - u) * (1.0 - u));
+    }
     double alpha = std::clamp(t.fade / 6.0, 0.0, 1.0);
     TextStyle s;
     s.char_width = char_w;
@@ -2905,7 +2916,7 @@ void Game::advance() {
         Json stop = Json::object();
         stop["Op"] = "stop";
         stop["Channel"] = "voice";
-        stop["FadeMs"] = fast() ? 0 : 200;
+        stop["FadeMs"] = (fast() || profile().generation == Generation::Aozora) ? 0 : 200; // Aozora 0x41a070:1788 CVoice::Kill = 0 ms
         request(stop);
     }
     // A click closes Aozora's notice box (CMessageBox +0x14, 0x424330) as it goes on.
@@ -3755,9 +3766,9 @@ void Game::play_system_se(int k) {
     j["Archive"] = ref.archive;
     j["File"] = ref.file;
     j["Channel"] = "sysse" + std::to_string(k);
-    // Parfait (0x419c40): DAT_00e9aecc * 0x100 >> 6 (no 3/4 factor); Majikoi (0x409591): 3/4.
-    j["Volume"] = profile().generation == Generation::Parfait ? static_cast<double>(settings_.system_volume)
-                                                              : settings_.system_volume * 192 / 256.0;
+    // Parfait (0x419c40) & Aozora (0x4181e0): vol * 0x100 >> 6 (no 3/4 factor); Majikoi (0x409591): 3/4.
+    j["Volume"] = profile().generation == Generation::Majikoi ? settings_.system_volume * 192 / 256.0
+                                                              : static_cast<double>(settings_.system_volume);
     j["Loop"] = false;
     j["FadeMs"] = 0;
     request(j);
@@ -4352,7 +4363,8 @@ void Game::pointer(int type, double x, double y, int button) {
     }
     if (edit_done_) return; // the text box has the input
     if (waiting_ == WaitKind::Movie) {
-        if (type == 1) end_movie(); // a click skips the movie
+        if (type == 1 && (profile().generation == Generation::Majikoi || button == 0 || button == 1))
+            end_movie(); // Aozora 0x41ffb0 / Parfait: Left or Right click skips movie (not Middle-click)
         return;
     }
     if (screen_) {
@@ -4561,7 +4573,10 @@ void Game::key(const std::string& name, bool down) {
         return;
     }
     if (waiting_ == WaitKind::Movie) {
-        if (down && (name == "Escape" || name == "Return" || name == "Enter" || name == "Space")) end_movie();
+        if (down && (name == "Escape" || name == "Return" || name == "Enter" || name == "Space" ||
+                     name == settings_.key(Settings::KeyA) || name == settings_.key(Settings::KeyB) ||
+                     name == "Backspace" || name == "Back"))
+            end_movie();
         return;
     }
     bool ctrl = name == "LeftCtrl" || name == "RightCtrl";
@@ -5000,13 +5015,15 @@ void Game::step_queue(LayerView& v, bool flush, bool force_first) {
 // forward finishes the counters at once (0x41c80f).
 void Game::step_duck() {
     bool voice = audio_.is_playing("voice");
-    auto move = [&](int& c, bool up) {
+    auto move = [&](int& c, bool up, int step) {
         if (fast()) c = up ? 32 : 0;
-        else c = std::clamp(c + (up ? 1 : -1), 0, 32);
+        else c = std::clamp(c + (up ? step : -step), 0, 32);
     };
     int b = duck_bgm_, e = duck_se_;
-    move(duck_bgm_, voice && settings_.option(158) != 0);
-    move(duck_se_, voice && settings_.option(159) != 0);
+    move(duck_bgm_, voice && settings_.option(158) != 0, 1);
+    // Aozora CSE::Tick (0x42c1db): SE voice-ducking steps +-0x10/frame (8 frames), vs 32 frames on Majikoi/Parfait.
+    int se_step = (engine_.is_open() && profile().generation == Generation::Aozora) ? 4 : 1;
+    move(duck_se_, voice && settings_.option(159) != 0, se_step);
     if (b != duck_bgm_ || e != duck_se_)
         audio_.set_duck(static_cast<float>(256 - duck_bgm_ * 4) / 256.0f, static_cast<float>(256 - duck_se_ * 4) / 256.0f);
 }
@@ -6151,13 +6168,17 @@ void Game::draw_overlay(DrawList& list) {
 void Game::start_movie(const std::string& file, int volume) {
     end_movie_quietly_ = false;
     movie_volume_ = volume;
-    if (fast()) { // not while skipping (exe 0x44f46a checks 0x57eedc)
+    if (profile().generation == Generation::Majikoi && fast()) { // Majikoi 0x44f46a skips on fast; Aozora 0x41f450 does not
         schedule(1);
         return;
     }
-    std::string path = engine_.game_dir();
-    if (!path.empty() && path.back() != '/' && path.back() != '\\') path += '/';
-    path += "Movie/" + file;
+    std::string dir = engine_.game_dir();
+    if (!dir.empty() && dir.back() != '/' && dir.back() != '\\') dir += '/';
+    std::string path = dir + "Movie/" + file;
+    std::error_code ec;
+    if (!std::filesystem::exists(std::filesystem::u8path(path), ec) &&
+        std::filesystem::exists(std::filesystem::u8path(dir + file), ec))
+        path = dir + file;
     movie_loading_ = std::async(std::launch::async, [path] { return Movie::open(path); });
 }
 
@@ -6174,17 +6195,23 @@ void Game::update_movie() {
             return;
         }
         engine_.set_movie_sound(&movie_->wave());
-        movie_start_ = now_;
+        int start_ms = std::max(0, engine_.scene().movie_start_ms);
+        movie_start_ = now_ - start_ms;
         if (!movie_->wave().empty()) {
             Json j = Json::object();
             j["Op"] = "play";
             j["Channel"] = "movie";
             j["Archive"] = "@movie";
             j["File"] = engine_.scene().movie_file;
-            j["Volume"] = static_cast<double>(settings_.bgm_volume * movie_volume_ / 100.0);
+            // Aozora (0x425330) & Parfait (0x434730): movie volume is vol/100 directly (no bgm_volume factor).
+            double mv = profile().generation == Generation::Majikoi
+                ? static_cast<double>(settings_.bgm_volume * movie_volume_ / 100.0)
+                : static_cast<double>(movie_volume_ / 100.0);
+            j["Volume"] = mv;
             j["Loop"] = false;
             j["FadeMs"] = 0;
             request(j);
+            if (start_ms > 0) audio_.seek_ms("movie", start_ms);
         }
     }
     if (!movie_) return;
@@ -6257,7 +6284,7 @@ const DrawList& Game::draw() {
     if (waiting_ == WaitKind::Movie) {
         draw_movie(list_);
         draw_overlay(list_);
-        draw_cursor(list_);
+        if (profile().generation == Generation::Majikoi) draw_cursor(list_); // Aozora 0x4107c0 / Parfait: no cursor over movie
         return list_;
     }
     draw_world(list_);

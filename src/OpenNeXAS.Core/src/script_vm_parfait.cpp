@@ -69,11 +69,12 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     case 0x002: case 0x003: case 0x004: case 0x007:
     case 0x00f: case 0x010: case 0x011: case 0x012: case 0x013: case 0x014: case 0x015:
         break; // no-ops in Parfait.exe (all jump directly to 0x41ce3b)
-    case 0x005: { // PlayMovie(file, vol, canSkip)
+    case 0x005: { // PlayMovie(file, vol, start_ms) — Parfait.exe CDShow 0x4346f0
         std::string file = S(0);
         if (!file.empty()) {
             scene_.movie_file = file;
             scene_.movie_volume = n > 1 ? I(1) : 100;
+            scene_.movie_start_ms = n > 2 ? std::max(0, I(2)) : 0;
             wait = {WaitKind::Movie, 0};
             return true;
         }

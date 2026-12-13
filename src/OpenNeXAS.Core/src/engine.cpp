@@ -576,6 +576,8 @@ bool Engine::start(const std::string& file, int function) {
     bgm_row_ = -1;
     bgm2_row_ = -1;
     se_channels_.clear();
+    se_request_volumes_.clear();
+    voice_request_volume_ = 1;
     scene_.reset();
     vm_->reset_state();
     return vm_->start(file, function);
@@ -1603,6 +1605,16 @@ float Engine::set_volumes(float bgm, float se, float voice) {
     return bgm_request_volume_ * bgm_volume_ * bgm_track_factor_;
 }
 
+std::vector<std::pair<std::string, float>> Engine::active_channel_volumes() const {
+    std::vector<std::pair<std::string, float>> out;
+    out.emplace_back("bgm", bgm_request_volume_ * bgm_volume_ * bgm_track_factor_);
+    out.emplace_back("bgm2", bgm2_request_volume_ * bgm_volume_ * bgm2_track_factor_);
+    out.emplace_back("voice", voice_request_volume_ * voice_volume_);
+    for (const auto& [ch, req] : se_request_volumes_)
+        out.emplace_back(ch, req * se_volume_);
+    return out;
+}
+
 int Engine::bgm_table_row(int row) const {
     if (!bgm_ || row < 0) return -1;
     int r = row;
@@ -1628,6 +1640,8 @@ void Engine::reset_audio() {
     bgm_row_ = -1;
     bgm2_row_ = -1;
     se_channels_.clear();
+    se_request_volumes_.clear();
+    voice_request_volume_ = 1;
 }
 
 Json Engine::process_audio(bool skipping, bool bgm_playing) {
@@ -1723,12 +1737,19 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
         case AudioKind::Se: {
             if (!request.has_name) {
                 if (request.channel >= 0) {
-                    stop("se" + std::to_string(request.channel), request.fade_ms);
+                    std::string ch = "se" + std::to_string(request.channel);
+                    stop(ch, request.fade_ms);
+                    se_request_volumes_.erase(ch);
                 } else if (request.auto_only) { // Parfait 0x065: the channel-less sounds only
-                    for (int k = 0; k < 8; ++k) stop("se-auto" + std::to_string(k), request.fade_ms);
+                    for (int k = 0; k < 8; ++k) {
+                        std::string ch = "se-auto" + std::to_string(k);
+                        stop(ch, request.fade_ms);
+                        se_request_volumes_.erase(ch);
+                    }
                 } else { // -1: every channel (exe 0x44ac80 / 0x44ad80)
                     for (const auto& name : se_channels_) stop(name, request.fade_ms);
                     se_channels_.clear();
+                    se_request_volumes_.clear();
                 }
                 break;
             }
@@ -1742,6 +1763,7 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
                 play(channel, ref, volume * se_volume_, request.loop, request.fade_ms, -1, request.pitch, -1,
                      request.if_idle, 0, 0, start_vol);
                 se_channels_.insert(channel);
+                se_request_volumes_[channel] = static_cast<float>(volume);
             }
             break;
         }
@@ -1826,9 +1848,11 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
             break;
         }
         case AudioKind::SeVolume: {
+            std::string ch = "se" + std::to_string(request.channel);
+            se_request_volumes_[ch] = static_cast<float>(volume);
             Json j = Json::object();
             j["Op"] = "setvolume";
-            j["Channel"] = "se" + std::to_string(request.channel);
+            j["Channel"] = ch;
             j["Volume"] = volume * se_volume_;
             j["FadeMs"] = request.fade_ms;
             out.push_back(j);
@@ -1859,7 +1883,10 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
                 if (request.voice_char >= 0 && request.voice_char < static_cast<int>(char_voice_switch_.size()))
                     sw = char_voice_switch_[request.voice_char];
             }
-            if (ref.valid()) play("voice", ref, voice_volume_, false, 0, -1, 100, sw);
+            if (ref.valid()) {
+                voice_request_volume_ = static_cast<float>(volume);
+                play("voice", ref, volume * voice_volume_, false, 0, -1, 100, sw);
+            }
             else fprintf(stderr, "[audio] voice %s.ogg not found\n", request.name.c_str());
             break;
         }
@@ -2209,6 +2236,8 @@ bool Engine::restore(const Json& save) {
     bgm_row_ = -1;
     bgm2_row_ = -1;
     se_channels_.clear();
+    se_request_volumes_.clear();
+    voice_request_volume_ = 1;
     const Json& sc = save["Scene"];
     scene_.reset();
     scene_.background_row = sc["BackgroundRow"].as_int(-1);

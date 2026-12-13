@@ -154,6 +154,8 @@ public:
 
     // Volumes (0..1). Returns the playing BGM's new volume.
     float set_volumes(float bgm, float se, float voice);
+    // Live effective volumes for every active channel (bgm, bgm2, voice, se*) after slider changes.
+    std::vector<std::pair<std::string, float>> active_channel_volumes() const;
     // Parfait BGM bank offset (Parfait.exe 0x405253: DAT_00e9a6b8 == 0 -> +39 Classic bank, 1 -> +0 default).
     void set_bgm_bank_offset(int offset) { bgm_bank_offset_ = offset; }
     // SystemVoice character ID (Aozora DAT_00a86978: -1=OFF, 1..7; Parfait DAT_00e9af3c: 0=OFF, 1..6) and volume (0..1).
@@ -225,6 +227,8 @@ private:
     float bgm2_request_volume_ = 1;
     int auto_se_channel_ = 0;
     std::set<std::string> se_channels_;
+    std::map<std::string, float> se_request_volumes_;
+    float voice_request_volume_ = 1;
     std::set<int> cg_visuals_; // Visual.dat rows in CGMode.dat
     const std::vector<uint8_t>* movie_sound_ = nullptr; // SE channels played, for a stop of all (-1)
     bool stop_all_audio_ = false;

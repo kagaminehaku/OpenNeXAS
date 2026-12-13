@@ -418,6 +418,9 @@ void SceneState::reset() {
     curtain_color = 0;
     no_fast_forward = skip_jump = false;
     skip_jump_func = -1;
+    movie_file.clear();
+    movie_volume = 100;
+    movie_start_ms = 0;
     save_caption.clear();
     date_month = date_day = date_weekday = 0;
     day_window_visible = false;

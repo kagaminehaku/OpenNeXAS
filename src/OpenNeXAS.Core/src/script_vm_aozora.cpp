@@ -55,9 +55,10 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         r_[0] = I(0) > 0 ? raw % I(0) : raw;
         break;
     }
-    case 0x00c: // PlayMovie(file, vol, canSkip)
+    case 0x00c: // PlayMovie(file, vol, start_ms) — Aozora.exe CMovie 0x425330 / 0x43bef0
         scene_.movie_file = S(0);
         scene_.movie_volume = n > 1 ? I(1) : 100;
+        scene_.movie_start_ms = n > 2 ? std::max(0, I(2)) : 0;
         wait = {WaitKind::Movie, 0};
         return true;
     case 0x00d: { // Wait(time, mode) — Aozora.exe CMain_0041b1d0 / CMain_0041ffb0: mode 0=click+skip, 1=skip only, 2=unskippable
@@ -897,12 +898,12 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         play_se(I(0), S(1), loop);
         break;
     }
-    case 0x0bc: { // PlaySeChannelFade(ch, name, fade, vol, ?, loop)
+    case 0x0bc: { // PlaySeChannelFade(ch, name, fade, vol, start_vol, no_loop)
         bool loop = n > 5 ? (I(5) == 0) : true;
         scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), n > 3 ? I(3) : 100, loop, I(2) > 0 ? time_ms(I(2)) : 0});
-        // Aozora.exe 0x41e790: the channel's object is made only when it has none ([0xa88898 + 4 ch]
-        // empty), so a sound still playing there is not replaced.
+        // Aozora.exe 0x41e790 / CSE::Init 0x42c0a2: channel created only if idle; arg 4 is fade start volume.
         scene_.pending_audio.back().if_idle = true;
+        scene_.pending_audio.back().start_volume = n > 4 ? I(4) : 0;
         play_se(I(0), S(1), loop);
         break;
     }
