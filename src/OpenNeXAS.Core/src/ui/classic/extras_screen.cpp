@@ -23,9 +23,9 @@ namespace {
 
 int g_extras_page[4] = {0, 0, 0, 0}; // [0xa868e8] / [0xa868ec] / [0xa868f0] / [0xa868f4]
 
-class AozoraExtrasScreen : public GameScreen {
+class ClassicExtrasScreen : public GameScreen {
 public:
-    AozoraExtrasScreen(Game& game, int mode, std::function<void(int, int)> play)
+    ClassicExtrasScreen(Game& game, int mode, std::function<void(int, int)> play)
         : GameScreen(game), play_(std::move(play)) {
         const ClassicSystem& s = ao_system(game);
         parfait_ = s.parfait;
@@ -730,7 +730,7 @@ private:
 } // namespace
 
 std::unique_ptr<GameScreen> make_aozora_extras_screen(Game& game, int mode, std::function<void(int, int)> play) {
-    return std::make_unique<AozoraExtrasScreen>(game, mode, std::move(play));
+    return std::make_unique<ClassicExtrasScreen>(game, mode, std::move(play));
 }
 
 } // namespace nexas

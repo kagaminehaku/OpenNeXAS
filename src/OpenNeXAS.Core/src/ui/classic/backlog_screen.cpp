@@ -32,9 +32,9 @@ namespace {
 // centred, in its colour ([0xe9a6f8 + i × 4]). The scroll bar runs over the lines' height + 600 with
 // 600 shown, at the newest; the wheel moves it 0x50 (0x413eb0 / 0x414190); a hovered line plays SE 0;
 // a click plays its voice (and SE 1) or SE 3.
-class AozoraBacklogScreen : public GameScreen {
+class ClassicBacklogScreen : public GameScreen {
 public:
-    explicit AozoraBacklogScreen(Game& game) : GameScreen(game) {
+    explicit ClassicBacklogScreen(Game& game) : GameScreen(game) {
         const ClassicSystem& s = ao_system(game);
         parfait_ = s.parfait;
         if (parfait_) text_x_ = 0xb4, text_w_ = 0x280, face_x_ = 0x40, voice_x_ = 0x20;
@@ -334,6 +334,6 @@ private:
 
 } // namespace
 
-std::unique_ptr<GameScreen> make_aozora_backlog(Game& game) { return std::make_unique<AozoraBacklogScreen>(game); }
+std::unique_ptr<GameScreen> make_aozora_backlog(Game& game) { return std::make_unique<ClassicBacklogScreen>(game); }
 
 } // namespace nexas
