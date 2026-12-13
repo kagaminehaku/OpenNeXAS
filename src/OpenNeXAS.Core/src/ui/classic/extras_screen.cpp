@@ -57,7 +57,7 @@ public:
             AssetRef ref = fn[0] ? e.find(fn, {"System"}) : AssetRef{};
             if (ref.valid() && e.size_of(ref, w, h)) plate_[k][0] = w, plate_[k][1] = h;
         }
-        bar_ = make_dock_for(game, [this](int d) { scroll(d); });
+        bar_ = make_classic_dock_for(game, [this](int d) { scroll(d); });
         bar_x_ = game.save_bar_left();
         set_mode(std::clamp(mode, 0, parfait_ ? 2 : 3));
     }
@@ -729,7 +729,7 @@ private:
 
 } // namespace
 
-std::unique_ptr<GameScreen> make_aozora_extras_screen(Game& game, int mode, std::function<void(int, int)> play) {
+std::unique_ptr<GameScreen> make_classic_extras_screen(Game& game, int mode, std::function<void(int, int)> play) {
     return std::make_unique<ClassicExtrasScreen>(game, mode, std::move(play));
 }
 

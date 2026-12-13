@@ -77,7 +77,7 @@ public:
             scroll_bar_.shown = static_cast<int>(H);
         }
         pos_ = scroll_bar_.total - scroll_bar_.shown;
-        bar_ = make_dock_for(game, [this](int d) { move(d); });
+        bar_ = make_classic_dock_for(game, [this](int d) { move(d); });
         bar_x_ = game.save_bar_left();
     }
 
@@ -334,6 +334,6 @@ private:
 
 } // namespace
 
-std::unique_ptr<GameScreen> make_aozora_backlog(Game& game) { return std::make_unique<ClassicBacklogScreen>(game); }
+std::unique_ptr<GameScreen> make_classic_backlog(Game& game) { return std::make_unique<ClassicBacklogScreen>(game); }
 
 } // namespace nexas

@@ -26,7 +26,7 @@ public:
         tabs_.anim = 0, tabs_.frame = 2, tabs_.first = 48, tabs_.last = 51, tabs_.x = -s.bw; // CTabBar 0x404090 frame 2
         for (auto& gl : tabs_.glow) gl.parfait();
         for (auto& gl : sys_.glow) gl.parfait();
-        bar_ = make_dock_for(game, [this](int d) { move(d); });
+        bar_ = make_classic_dock_for(game, [this](int d) { move(d); });
         bar_x_ = game.save_bar_left();
 
         // Build 120 event nodes from EventInfo.dat (0x40dc70:985-1085).

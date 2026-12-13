@@ -299,15 +299,15 @@ void draw_info_chip(Game& g, DrawList& list, const GameProfile& p, int cx, int c
     }
 }
 
-std::unique_ptr<GameScreen> make_aozora_save_screen(Game& game, bool save); // game_ui_aozora.cpp
-std::unique_ptr<GameScreen> make_aozora_save_dock(Game& game);
+std::unique_ptr<GameScreen> make_classic_save_screen(Game& game, bool save); // game_ui_aozora.cpp
+std::unique_ptr<GameScreen> make_classic_save_dock(Game& game);
 
 std::unique_ptr<GameScreen> make_save_screen(Game& game, bool save) {
-    if (game.profile().generation != Generation::Majikoi) return make_aozora_save_screen(game, save); // and Parfait's (same design)
+    if (game.profile().generation != Generation::Majikoi) return make_classic_save_screen(game, save); // and Parfait's (same design)
     return make_majikoi_save_screen(game, save);
 }
 std::unique_ptr<GameScreen> make_save_dock(Game& game) {
-    if (game.profile().generation != Generation::Majikoi) return make_aozora_save_dock(game);
+    if (game.profile().generation != Generation::Majikoi) return make_classic_save_dock(game);
     return make_majikoi_save_screen(game, true);
 }
 
@@ -655,10 +655,10 @@ std::unique_ptr<GameScreen> make_config_screen(Game& game) {
     return make_majikoi_config_screen(game);
 }
 
-std::unique_ptr<GameScreen> make_aozora_extras_screen(Game& game, int mode, std::function<void(int, int)> play);
+std::unique_ptr<GameScreen> make_classic_extras_screen(Game& game, int mode, std::function<void(int, int)> play);
 
 std::unique_ptr<GameScreen> make_extras_screen(Game& game, int mode, int allowed, std::function<void(int, int)> play) {
-    if (game.profile().generation != Generation::Majikoi) return make_aozora_extras_screen(game, mode, std::move(play));
+    if (game.profile().generation != Generation::Majikoi) return make_classic_extras_screen(game, mode, std::move(play));
     return make_majikoi_extras_screen(game, mode, allowed, std::move(play));
 }
 

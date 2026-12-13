@@ -311,7 +311,7 @@ struct ClassicBinding {
     int row, var, value;
 };
 
-std::unique_ptr<GameScreen> make_dock_for(Game& game, std::function<void(int)> scroll);
+std::unique_ptr<GameScreen> make_classic_dock_for(Game& game, std::function<void(int)> scroll);
 bool dock_bar_pointer(GameScreen* dock, int type, double x, double y, int button);
 
 } // namespace nexas

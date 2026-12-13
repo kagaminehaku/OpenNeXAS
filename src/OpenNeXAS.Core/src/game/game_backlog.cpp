@@ -16,12 +16,12 @@ namespace nexas {
 // 0x46557d), at least 1 frame each.
 
 
-std::unique_ptr<GameScreen> make_aozora_backlog(Game& game); // game_ui_aozora.cpp
+std::unique_ptr<GameScreen> make_classic_backlog(Game& game); // game_ui_aozora.cpp
 
 void Game::open_backlog() {
     if (profile().generation != Generation::Majikoi) { // CBackLogManager: its own screen (Aozora, Parfait)
         if (screen_ || engine_.scene().history.empty()) return;
-        screen_ = make_aozora_backlog(*this);
+        screen_ = make_classic_backlog(*this);
         return;
     }
     if (backlog_open_) {

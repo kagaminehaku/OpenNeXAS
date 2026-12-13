@@ -30,7 +30,7 @@ public:
         has_title_ = ani_frame(game, "TitleBar.ani", 7, 0) >= 0;
         title_.anim = 7;
         scroll_bar_.total = std::max(1, total_), scroll_bar_.shown = std::min(shown_, scroll_bar_.total);
-        bar_ = make_dock_for(game, [this](int d) { move(d); });
+        bar_ = make_classic_dock_for(game, [this](int d) { move(d); });
         bar_x_ = game.save_bar_left();
 
         // Parse EventSheet.dat (20-byte records: event_id, anim_cleared, anim_seen, x, y; Aozora 0x40b750:394-425).

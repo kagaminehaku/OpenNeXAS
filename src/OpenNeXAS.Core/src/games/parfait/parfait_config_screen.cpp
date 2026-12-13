@@ -102,7 +102,7 @@ public:
         tabs_.anim = 0, tabs_.frame = 0, tabs_.first = 31, tabs_.last = 34, tabs_.x = -s.bw;
         for (auto& gl : tabs_.glow) gl.parfait();
         for (auto& gl : sys_.glow) gl.parfait();
-        bar_ = make_dock_for(game, [this](int d) { move(d); });
+        bar_ = make_classic_dock_for(game, [this](int d) { move(d); });
         bar_x_ = game.save_bar_left();
         for (const auto& r : kPfRows) {
             if (r.type == 0xe) continue;

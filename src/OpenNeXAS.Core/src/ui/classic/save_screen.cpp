@@ -750,7 +750,7 @@ private:
 
 } // namespace
 
-std::unique_ptr<GameScreen> make_dock_for(Game& game, std::function<void(int)> scroll) {
+std::unique_ptr<GameScreen> make_classic_dock_for(Game& game, std::function<void(int)> scroll) {
     auto* dock = new ClassicSaveScreen(game, true, true);
     dock->bar_scroll = std::move(scroll);
     return std::unique_ptr<GameScreen>(dock);
@@ -760,9 +760,9 @@ bool dock_bar_pointer(GameScreen* dock, int type, double x, double y, int button
     return dock && static_cast<ClassicSaveScreen*>(dock)->bar_pointer(type, x, y, button);
 }
 
-std::unique_ptr<GameScreen> make_aozora_save_screen(Game& game, bool save) {
+std::unique_ptr<GameScreen> make_classic_save_screen(Game& game, bool save) {
     return std::make_unique<ClassicSaveScreen>(game, false, save);
 }
-std::unique_ptr<GameScreen> make_aozora_save_dock(Game& game) { return std::make_unique<ClassicSaveScreen>(game, true, true); }
+std::unique_ptr<GameScreen> make_classic_save_dock(Game& game) { return std::make_unique<ClassicSaveScreen>(game, true, true); }
 
 } // namespace nexas

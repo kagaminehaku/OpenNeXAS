@@ -533,7 +533,7 @@ private:
 };
 
 GameScreen* AozoraConfigScreen::make_dock() {
-    return make_dock_for(game_, [this](int d) { move(d); }).release();
+    return make_classic_dock_for(game_, [this](int d) { move(d); }).release();
 }
 
 bool AozoraConfigScreen::bar_pointer(int type, double x, double y, int button) {
