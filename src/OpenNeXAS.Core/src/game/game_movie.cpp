@@ -1,0 +1,330 @@
+#include "game/game_internal.h"
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+
+namespace nexas {
+
+// --- Movies (0x00e) ---
+
+void Game::start_movie(const std::string& file, int volume) {
+    end_movie_quietly_ = false;
+    movie_volume_ = volume;
+    if (profile().generation == Generation::Majikoi && fast()) { // Majikoi 0x44f46a skips on fast; Aozora 0x41f450 does not
+        schedule(1);
+        return;
+    }
+    std::string dir = engine_.game_dir();
+    if (!dir.empty() && dir.back() != '/' && dir.back() != '\\') dir += '/';
+    std::string path = dir + "Movie/" + file;
+    std::error_code ec;
+    if (!std::filesystem::exists(std::filesystem::u8path(path), ec) &&
+        std::filesystem::exists(std::filesystem::u8path(dir + file), ec))
+        path = dir + file;
+    movie_loading_ = std::async(std::launch::async, [path] { return Movie::open(path); });
+}
+
+void Game::update_movie() {
+    if (movie_loading_.valid() && movie_loading_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        movie_ = movie_loading_.get();
+        if (end_movie_quietly_ || waiting_ != WaitKind::Movie) { // skipped while it was opening
+            movie_.reset();
+            return;
+        }
+        if (!movie_) {
+            status("Cannot play Movie/" + engine_.scene().movie_file);
+            schedule(1);
+            return;
+        }
+        engine_.set_movie_sound(&movie_->wave());
+        int start_ms = std::max(0, engine_.scene().movie_start_ms);
+        movie_start_ = now_ - start_ms;
+        if (!movie_->wave().empty()) {
+            Json j = Json::object();
+            j["Op"] = "play";
+            j["Channel"] = "movie";
+            j["Archive"] = "@movie";
+            j["File"] = engine_.scene().movie_file;
+            // Aozora (0x425330) & Parfait (0x434730): movie volume is vol/100 directly (no bgm_volume factor).
+            double mv = profile().generation == Generation::Majikoi
+                ? static_cast<double>(settings_.bgm_volume * movie_volume_ / 100.0)
+                : static_cast<double>(movie_volume_ / 100.0);
+            j["Volume"] = mv;
+            j["Loop"] = false;
+            j["FadeMs"] = 0;
+            request(j);
+            if (start_ms > 0) audio_.seek_ms("movie", start_ms);
+        }
+    }
+    if (!movie_) return;
+    movie_->advance(now_ - movie_start_);
+    if (movie_->ended()) end_movie();
+}
+
+void Game::end_movie() {
+    if (movie_loading_.valid()) { // still opening: dropped when it is ready
+        end_movie_quietly_ = true;
+    }
+    if (movie_) {
+        Json j = Json::object();
+        j["Op"] = "stop";
+        j["Channel"] = "movie";
+        j["FadeMs"] = 0;
+        request(j);
+        engine_.set_movie_sound(nullptr);
+        movie_.reset();
+    }
+    movie_start_ = -1;
+    if (waiting_ == WaitKind::Movie) continue_vm();
+}
+
+// Black, and the picture as large as it fits (1280 x 720 → 800 x 450 in the middle).
+void Game::draw_movie(DrawList& list) {
+    fill(list, 0, 0, ScreenWidth, ScreenHeight, 0xFF000000, DrawWorld);
+    if (!movie_ || movie_->serial() == 0) return;
+    double scale = std::min(static_cast<double>(ScreenWidth) / movie_->width(), static_cast<double>(ScreenHeight) / movie_->height());
+    double w = movie_->width() * scale, h = movie_->height() * scale;
+    DrawItem& item = list.add(DrawKind::Sprite);
+    item.texture = MovieTexture;
+    item.flags = DrawWorld;
+    item.sx = 0; item.sy = 0;
+    item.sw = static_cast<float>(movie_->width());
+    item.sh = static_cast<float>(movie_->height());
+    item.x = static_cast<float>((ScreenWidth - w) / 2);
+    item.y = static_cast<float>((ScreenHeight - h) / 2);
+    item.w = static_cast<float>(w);
+    item.h = static_cast<float>(h);
+    item.opacity = 1;
+}
+
+bool Game::movie_frame(const uint8_t** bgra, int* width, int* height, int* serial) const {
+    if (!movie_ || movie_->serial() == 0) return false;
+    *bgra = movie_->bgra().data();
+    *width = movie_->width();
+    *height = movie_->height();
+    *serial = movie_->serial();
+    return true;
+}
+
+const DrawList& Game::draw() {
+    list_.clear();
+    if (!engine_.is_open()) {
+        draw_overlay(list_);
+        return list_;
+    }
+    if (panic_mode_) {
+        std::string bmp = profile().text(7, "PanicMode.bmp");
+        AssetRef ref = engine_.find(bmp, {"System"});
+        if (!ref.valid()) ref = engine_.find("Fake.bmp", {"System"}); // Parfait Re-order (0x411810)
+        if (ref.valid()) {
+            draw_texture(list_, {ref.archive, ref.file, false, {}}, 0, 0, ScreenWidth, ScreenHeight, 1.0);
+        } else {
+            fill(list_, 0, 0, ScreenWidth, ScreenHeight, 0xFFFFFFFF);
+        }
+        if (profile().generation != Generation::Majikoi && panic_blink_ < 32)
+            fill(list_, 3, 41, 1, 18, 0xFF000000); // Aozora 0x410750 / Parfait 0x411c00: Notepad blinking caret (3, 41..58)
+        return list_;
+    }
+    if (waiting_ == WaitKind::Movie) {
+        draw_movie(list_);
+        draw_overlay(list_);
+        if (profile().generation == Generation::Majikoi) draw_cursor(list_); // Aozora 0x4107c0 / Parfait: no cursor over movie
+        return list_;
+    }
+    draw_world(list_);
+    draw_second_pass(list_, false);
+    draw_message(list_);
+    draw_second_pass(list_, true);
+    draw_notice_box(list_);
+    if (profile().generation == Generation::Aozora)
+        aozora_draw_event_chip(*this, list_, engine_.scene().aozora_event_chip, engine_.scene().aozora_event_chip_x,
+                               engine_.scene().aozora_event_chip_y);
+    if (system_slide_ > 0) draw_bar(list_, system_bar_x(), 54, active_system_buttons(), system_hover_, static_cast<double>(system_slide_) / BarFrames());
+    if (save_bar_slide_ > 0) draw_save_bar(list_);
+    draw_backdrop(list_);
+    draw_backlog(list_);
+    draw_choices(list_);
+    for (auto& s : closing_screens_) s->draw(list_);
+    if (screen_) screen_->draw(list_);
+    draw_confirm(list_);
+    draw_overlay(list_);
+    if (exiting_) draw_exit(list_);
+    else draw_cursor(list_);
+    return list_;
+}
+
+void Game::begin_exit() {
+    engine_.save_global();
+    save_settings();
+    if (profile().generation == Generation::Majikoi || !engine_.is_open()) {
+        finish_exit();
+        return;
+    }
+    if (exiting_) return;
+    exiting_ = true;
+    exit_sent_ = false;
+    exit_c_ = 0;
+    exit_step_ = 64; // Aozora 0x40b890 / Parfait 0x40e030: 64-frame decelerating counter (total 0x820 = 2080)
+    exit_frame_ = -1;
+    hide_help();
+    audio_.stop("voice", 0);
+    int fade_ms = profile().generation == Generation::Parfait ? 2000 : 1500;
+    audio_.stop("bgm", fade_ms);
+    audio_.stop("bgm2", fade_ms);
+    if (profile().generation == Generation::Aozora) play_system_voice(15);       // Aozora.exe 0x411c40 / 0x41f3f0
+    else if (profile().generation == Generation::Parfait) play_system_voice(14); // Parfait.exe 0x4125fa / 0x428977
+}
+
+void Game::finish_exit() {
+    if (exit_sent_) return;
+    exit_sent_ = true;
+    Json q = Json::object();
+    q["Op"] = "quit";
+    request(q);
+}
+
+void Game::draw_exit(DrawList& list) {
+    double frac = std::clamp(exit_c_ / 2080.0, 0.0, 1.0);
+    fill(list, 0, 0, ScreenWidth, ScreenHeight, static_cast<uint32_t>(std::lround(frac * 255.0)) << 24);
+    if (profile().generation == Generation::Aozora) {
+        // Aozora CExit::Draw (0x40b8e0): Exit.png at (W - w * c / 2080 - 6, H - h - 6), alpha c / 2080.
+        AssetRef ref = engine_.find("Exit.png", {"System"});
+        int w = 0, h = 0;
+        if (ref.valid() && engine_.size_of(ref, w, h)) {
+            double x = ScreenWidth - w * frac - 6.0;
+            double y = ScreenHeight - h - 6.0;
+            draw_asset(list, "Exit.png", "", x, y, frac, 0x80);
+        }
+    } else if (profile().generation == Generation::Parfait) {
+        // Parfait CExit::Draw (0x40e0f0): Exit.bmp at (0x318 - w * t / 2080, 0x250 - h), shadow (+2,+2) 0x200 + main 0x100.
+        AssetRef ref = engine_.find("Exit.bmp", {"System"});
+        int w = 0, h = 0;
+        if (ref.valid() && engine_.size_of(ref, w, h)) {
+            double x = 0x318 - w * frac;
+            double y = 0x250 - h;
+            draw_asset(list, "Exit.bmp", "", x + 2.0, y + 2.0, frac, 0x200, 0, true);
+            draw_asset(list, "Exit.bmp", "", x, y, frac, 0x100, 0, true);
+        }
+    }
+}
+
+void Game::request(Json event) {
+    const Json& e = event; // read without adding keys
+    const std::string op = e["Op"].as_string();
+    if (op == "sysse") {
+        play_system_se(e["Id"].as_int());
+        return;
+    }
+    const std::string channel = e["Channel"].as_string();
+    int fade = e["FadeMs"].as_int();
+    if (op == "play") {
+        // Voice mute switch per character: Majikoi (0x46c3b0: rows 244+sw), Aozora (0x42fe60: rows 199..210),
+        // Parfait (0x427080:764: 0xa640 + sw*4, default 1). Returns before releasing the previous voice.
+        if (int sw = e["VoiceSwitch"].is_null() ? -1 : e["VoiceSwitch"].as_int(); sw >= 0) {
+            bool muted = false;
+            if (profile().generation == Generation::Aozora) {
+                auto it = settings_.options.find(0x20000 + 199 + sw);
+                muted = (it != settings_.options.end() && it->second == 0);
+            } else if (profile().generation == Generation::Parfait) {
+                auto it = settings_.options.find(0x40000 + 0xa640 + sw * 4);
+                muted = (it != settings_.options.end() && it->second == 0);
+            } else {
+                muted = (settings_.option(244 + sw) == 0);
+            }
+            if (muted) return;
+        }
+        if (e["IfIdle"].as_bool() && audio_.is_playing(channel)) return; // Aozora 0x0bc (0x41e790)
+        auto data = engine_.read_file(e["Archive"].as_string(), e["File"].as_string());
+        int64_t loop_start = e["LoopStart"].is_null() ? 0 : static_cast<int64_t>(e["LoopStart"].as_int());
+        int64_t start_sample = e["StartSample"].is_null() ? 0 : static_cast<int64_t>(e["StartSample"].as_int());
+        float start_vol = e["StartVolume"].is_null() ? -1.0f : static_cast<float>(e["StartVolume"].as_double(-1.0));
+        if (!data || !audio_.play(channel, std::move(*data), static_cast<float>(e["Volume"].as_double(1)),
+                                  e["Loop"].as_bool(), fade, static_cast<float>(e["Pitch"].as_int(100)) / 100.0f,
+                                  loop_start, start_sample, start_vol))
+            fprintf(stderr, "[Audio] cannot play %s/%s on %s\n", e["Archive"].as_string().c_str(),
+                    e["File"].as_string().c_str(), channel.c_str());
+    } else if (op == "stop") {
+        audio_.stop(channel, fade);
+    } else if (op == "stopall") {
+        audio_.stop_all();
+    } else if (op == "setvolume") {
+        audio_.set_volume(channel, static_cast<float>(e["Volume"].as_double(1)), fade);
+    } else if (op == "pause") {
+        audio_.set_paused(channel, true);
+    } else if (op == "resume") {
+        audio_.set_paused(channel, false);
+    } else if (op == "master") {
+        audio_.set_master(static_cast<float>(e["Volume"].as_double(1)));
+    } else {
+        events_.push_back(std::move(event));
+    }
+}
+
+Json Game::take_events() {
+    Json out = Json::array();
+    for (auto& e : events_) out.push_back(std::move(e));
+    events_.clear();
+    return out;
+}
+
+// Commands from the frontend's menus: {"Op": ...}. Anything else goes to the engine (engine_call.cpp).
+Json Game::call(const Json& r) {
+    const std::string& op = r["Op"].as_string();
+    Json ok = Json::object();
+    ok["Ok"] = true;
+    if (op == "StartScript") { start_script(r["File"].as_string(), r["Function"].as_int()); return ok; }
+    if (op == "ToggleAuto") { toggle_auto(); return ok; }
+    if (op == "ToggleSkip") { toggle_skip(); return ok; }
+    if (op == "Backlog") { open_backlog(); return ok; }
+    if (op == "OpenScreen") { // "Save", "Load" or "Config", as the bar buttons open them; "Extras" (Mode 0-3)
+        std::string which = r["Screen"].as_string();
+        if (which == "Save" && can_save()) screen_ = make_save_screen(*this, true);
+        else if (which == "Load") screen_ = make_save_screen(*this, false);
+        else if (which == "Config") screen_ = make_config_screen(*this);
+        else if (which == "Extras") screen_ = make_extras_screen(*this, std::clamp(r["Mode"].as_int(0), 0, 3), 0xf, nullptr);
+        return screen_ ? ok : Json();
+    }
+    if (op == "SaveSlot") { save_slot(r["Slot"].as_int()); return ok; }
+    if (op == "Fonts") { // the frontend's system fonts, for rows 135 / 136
+        fonts_.clear();
+        for (const auto& f : r["List"].items()) fonts_.push_back(f.as_string());
+        return ok;
+    }
+    if (op == "EditDone") { // the frontend's text box closed: {"Ok": entered, "Text": its text}
+        auto done = std::move(edit_done_);
+        edit_done_ = nullptr;
+        if (done) done(r["Ok"].as_bool(), r["Text"].as_string());
+        return ok;
+    }
+    if (op == "LoadSlot") { load_slot(r["Slot"].as_int()); return ok; }
+    if (op == "SkipUnread") {
+        settings_.options[Settings::SkipModeRow] = r["On"].as_bool() ? 0 : 1;
+        save_settings();
+        return ok;
+    }
+    if (op == "State") {
+        Json j = Json::object();
+        j["Open"] = engine_.is_open();
+        j["Auto"] = auto_;
+        j["Skip"] = skip_;
+        j["SkipUnread"] = settings_.skip_unread();
+        j["CanSave"] = can_save();
+        return j;
+    }
+    if (op == "SupportReport") { // the support check's result; {"Pending": true} while it runs
+        poll_support_check();
+        if (support_report_.is_null()) {
+            Json p = Json::object();
+            p["Pending"] = support_future_.valid();
+            return p;
+        }
+        return support_report_;
+    }
+    if (op == "SaveSettings") { save_settings(); return ok; }
+    if (op == "ApplySettings") { apply_settings(); return ok; }
+    if (op == "ScriptNames") return engine_.script_names();
+    if (op == "Events") return engine_.events();
+    return engine_.call(r);
+}
+
+} // namespace nexas

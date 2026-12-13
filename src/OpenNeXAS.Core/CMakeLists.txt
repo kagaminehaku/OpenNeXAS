@@ -68,6 +68,20 @@ add_library(nexas_core_obj OBJECT
     src/media/image_ops.cpp
     src/game/text_layout.cpp
     src/game/game.cpp
+    src/game/game_textures.cpp
+    src/game/game_vm.cpp
+    src/game/game_transitions.cpp
+    src/game/game_line_effects.cpp
+    src/game/game_text.cpp
+    src/game/game_modes.cpp
+    src/game/game_saves.cpp
+    src/game/game_choices.cpp
+    src/game/game_bars.cpp
+    src/game/game_backlog.cpp
+    src/game/game_input.cpp
+    src/game/game_draw_world.cpp
+    src/game/game_draw_ui.cpp
+    src/game/game_movie.cpp
     src/game_ui.cpp
     src/game_ui_aozora.cpp
     src/games/majikoi/script_vm_majikoi.cpp
