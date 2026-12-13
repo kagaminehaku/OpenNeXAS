@@ -284,10 +284,13 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         }
         return start_effect(Busy::Layer, id0, 6, ms, I(4) == 1, wait);
     }
-    case 0x03e: { // PulseLayer(id, period, max, min)
+    case 0x03e: { // PulseLayer(id, period, max, min) — Aozora 0x41bdc0 → 0x429e40 / draw 0x428a6b
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
             Pulse& p = it->second.pulse;
-            p = Pulse{I(2) / 100.0, I(3) / 100.0, I(1) > 0 ? time_ms(I(1)) : 0, p.serial + 1};
+            // Draw 0x428a6b skips multiplying by pulse when +0x18c < 1 (period <= 0), so factor is 1.
+            int ms = I(1) > 0 ? time_ms(I(1)) : 0;
+            p = ms > 0 ? Pulse{I(2) / 100.0, I(3) / 100.0, ms, p.serial + 1}
+                       : Pulse{1.0, 1.0, 0, p.serial + 1};
         }
         break;
     }
