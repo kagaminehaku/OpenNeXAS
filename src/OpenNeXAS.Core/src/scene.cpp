@@ -435,6 +435,8 @@ void SceneState::reset() {
     curtain_color = 0;
     no_fast_forward = skip_jump = false;
     skip_jump_func = -1;
+    parfait_staff_lock = false;
+    parfait_ending_skip = false;
     movie_file.clear();
     movie_volume = 100;
     movie_start_ms = 0;

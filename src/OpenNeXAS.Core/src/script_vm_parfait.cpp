@@ -330,7 +330,8 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
                  : (id >= 0x03b && id <= 0x03e) ? SceneState::TransitionWave
                  : cross ? SceneState::TransitionCross : SceneState::TransitionFade;
         int rule = (id >= 0x036 && id <= 0x03a) ? I(1) : 0;
-        int ms = I(0) > 0 ? screen_ms(I(0)) : 0;
+        // Parfait 0x4166f0..0x417c30: when sys_vars[21] (DAT_00e99504) != 0, force non-instant transition timing.
+        int ms = I(0) > 0 ? (scene_.parfait_staff_lock ? time_ms(I(0)) : screen_ms(I(0))) : 0;
         int no_wait_idx = ((id >= 0x024 && id <= 0x027) || id == 0x02e) ? 4
                         : ((id >= 0x02f && id <= 0x033) || (id >= 0x036 && id <= 0x03a)) ? 2 : 1;
         bool no_wait = I(no_wait_idx) != 0;
@@ -546,7 +547,11 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         break;
 
     // --- Variables, flags, events & unlocks (0x051..0x05c) ---
-    case 0x051: sys_vars_[I(0)] = I(1); break;
+    case 0x051:
+        sys_vars_[I(0)] = I(1);
+        if (I(0) == 21) scene_.parfait_staff_lock = (I(1) != 0);
+        else if (I(0) == 23) scene_.parfait_ending_skip = (I(1) != 0);
+        break;
     case 0x052: {
         auto it = sys_vars_.find(I(0));
         r_[0] = it == sys_vars_.end() ? 0 : it->second;

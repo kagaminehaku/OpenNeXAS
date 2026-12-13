@@ -3426,7 +3426,13 @@ public:
             it.x = static_cast<float>(x), it.y = static_cast<float>(y);
             it.w = static_cast<float>(w * scale), it.h = static_cast<float>(h * scale);
             it.opacity = static_cast<float>(a);
+            size_t cb_first = list.items.size();
             game_.draw_spm(list, "CheckButton.ani", !asks() ? 1 : 0, x + 0x36 * scale, y + 0x5e * scale, a);
+            // Parfait 0x407270: CheckButton.ani is stamped onto CheckWindow surface before zooming, so scale w/h too.
+            for (size_t i = cb_first; i < list.items.size(); ++i) {
+                list.items[i].w = static_cast<float>(list.items[i].w * scale);
+                list.items[i].h = static_cast<float>(list.items[i].h * scale);
+            }
             if (state_ == 2) {
                 static const double bx[3] = {0x12d, 0x195, 0x11f};
                 static const double by[3] = {0x12a, 0x12a, 0x147};
@@ -3486,6 +3492,45 @@ public:
         else set_asks(!asks());   // the check flips its setting at once (0x45a19f)
     }
 
+    // Keyboard navigation (Parfait CheckWindow_Update 0x406f00:778-899 & Aozora CCheckWindow):
+    // Left/Right toggle Yes(0)/No(1), Up/Down toggle Yes/No <-> Checkbox(2), A/Enter confirms, B/Esc cancels.
+    void key(const std::string& name) {
+        if (state_ != 2) return;
+        auto focus = [&](int idx) {
+            if (idx == hovered_) return;
+            if (hovered_ >= 0) buttons_[hovered_].hovered = false;
+            hovered_ = idx;
+            if (hovered_ >= 0) {
+                buttons_[hovered_].hovered = true;
+                if (hovered_ == 0 || hovered_ == 1) last_yn_ = hovered_;
+                game_.play_system_se(0);
+            }
+        };
+        if (name == "Left" || name == "Right") {
+            if (hovered_ == 0) focus(1);
+            else if (hovered_ == 1) focus(0);
+            else focus(name == "Left" ? 0 : 1);
+            return;
+        }
+        if (name == "Up" || name == "Down") {
+            if (hovered_ == 2) focus(last_yn_);
+            else focus(2);
+            return;
+        }
+        if (name == "Escape" || name == "Back" || name == "Backspace" || name == game_.settings().key(Settings::KeyB)) {
+            game_.play_system_se(2);
+            close(false);
+            return;
+        }
+        if (name == "Return" || name == "Enter" || name == "Space" || name == game_.settings().key(Settings::KeyA)) {
+            if (hovered_ < 0) focus(0);
+            game_.play_system_se(1);
+            if (hovered_ == 0) close(true);
+            else if (hovered_ == 1) close(false);
+            else set_asks(!asks());
+        }
+    }
+
     // Whether the setting of this type asks (the variable the ctor gives row 67: Button.dat rows
     // 96-117 in ON / OFF pairs, ON first; 0x459cce).
     // Types 0 / 1 (save / load) take rows 96 / 98 only inside the save list (game mode 0x40) and
@@ -3542,7 +3587,7 @@ private:
     std::function<void()> yes_, no_;
     ExeButton buttons_[3];
     Mode2Counter fade_;
-    int state_ = 3, alpha_ = 0, hovered_ = -1;
+    int state_ = 3, alpha_ = 0, hovered_ = -1, last_yn_ = 0;
     int pf_c_ = 0, pf_step_ = 6;
     int pf_on_[3] = {}, pf_pulse_[3] = {}, pf_dir_[3] = {2, 2, 2};
     bool pf_hov_[3] = {};
@@ -3589,6 +3634,10 @@ void Game::draw_confirm(DrawList& list) {
 
 void Game::confirm_pointer(int type, double x, double y, int button) {
     if (confirm_) confirm_->pointer(type, x, y, button);
+}
+
+void Game::confirm_key(const std::string& name) {
+    if (confirm_) confirm_->key(name);
 }
 
 std::unique_ptr<GameScreen> make_aozora_save_screen(Game& game, bool save); // game_ui_aozora.cpp

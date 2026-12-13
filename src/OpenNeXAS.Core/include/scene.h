@@ -601,6 +601,8 @@ public:
     // (0x6311ba), and a skip jump 0x027 / 0x026 (0x6311b9).
     bool no_fast_forward = false, skip_jump = false;
     int skip_jump_func = -1;     // 0x027: target function in current script when skip is pressed (-1 = none)
+    bool parfait_staff_lock = false;  // Parfait sys_vars[21] (DAT_00e99504): blocks skip/instant-transition, click jumps to label 4
+    bool parfait_ending_skip = false; // Parfait sys_vars[23] (DAT_00e9950c): click jumps to label 1
     std::string system_table;    // 0x000: another System.dat to load (the engine takes and clears it)
     std::string save_caption;    // 0x021: a slot's text without message window or choices (0x630cb8)
     int date_month = 0, date_day = 0, date_weekday = 0; // 0x01a: the story's date (0x6323cc …), weekday 0-6

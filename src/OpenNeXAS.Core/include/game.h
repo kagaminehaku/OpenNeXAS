@@ -238,6 +238,7 @@ public:
     void play_voice(const std::string& voice);
     std::string thumbnail_path(int slot) const;
     void continue_vm(std::optional<int> result = std::nullopt);
+    bool playing_extra() const { return playing_extra_; }
     void set_playing_extra(bool on) { playing_extra_ = on; }
 
     // Bar layout (System.dat / Button.dat): control bar at (195,570), system bar at (505,570).
@@ -260,7 +261,7 @@ public:
     // Skipping that fast-forwards: toggle skip, hold-to-skip (Aozora/Parfait), or Aozora click-fast (0x10870).
     // Blocked by no_fast_forward / skip_jump, and hold-to-skip / click-fast respect unread-skip setting.
     bool fast() const {
-        if (engine_.scene().no_fast_forward || engine_.scene().skip_jump) return false;
+        if (engine_.scene().no_fast_forward || engine_.scene().skip_jump || engine_.scene().parfait_staff_lock) return false;
         if (skip_) return true;
         if (hold_skip_) return skip_all_ || settings_.skip_unread() || engine_.scene().message_was_read;
         if (click_fast_) return engine_.scene().message_was_read;
@@ -279,6 +280,7 @@ public:
     // Aozora's bars move 5 px a frame over their 30 (CControlBar 0x409b50, CAutoModeBar 0x401110).
     int BarFrames() const { return profile().generation != Generation::Majikoi ? 6 : menu_frames(8, 16); } // Parfait 0x403634: 5 px/frame over 30 px
     int aozora_mode_hover_ = -1; // the auto bar's row under the pointer (28-30)
+    bool mode_bar_dragging_ = false; // Parfait/Aozora AutoModeBar speed slider drag (0x412da0:1297)
     int control_slide_ = 0, system_slide_ = 0, mode_slide_ = 0;
     int64_t bar_frame_ = -1;
     bool mode_bar_skip_ = false; // the mode bar sliding out is the skip one
@@ -792,6 +794,7 @@ private:
     void step_confirm();
     void draw_confirm(DrawList& list);
     void confirm_pointer(int type, double x, double y, int button);
+    void confirm_key(const std::string& name);
 
     std::string help_text_;
     double help_x_ = 0, help_y_ = 0;

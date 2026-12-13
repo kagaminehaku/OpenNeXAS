@@ -143,6 +143,7 @@ public:
     // first, 20 * 20 * 3 bytes; empty when the game has none.
     const std::vector<uint8_t>& curtain_tile();
     void play_bgm(int row);
+    int bgm_row() const { return bgm_row_; }
     std::string bgm_title(int row) const;
 
     static Json layer_to_json(const ImageLayer& l);

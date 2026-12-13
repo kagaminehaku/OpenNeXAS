@@ -216,6 +216,11 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
         settings_.voice_volume = 1.0f;
         settings_.system_volume = 1.0f;
     }
+    // Parfait 0x407810:103-104: ControlBar (DAT_00e9a670) and AutoModeBar (DAT_00e9a678) default pinned ON.
+    if (profile.generation == Generation::Parfait) {
+        bar_pinned_ = true;
+        mode_bar_pinned_[0] = true;
+    }
     apply_settings();
     start_support_check(game_dir, save_dir);
     engine_.vm().clock = [this] { return now_; }; // effects the script waits for end on the frame clock
@@ -345,14 +350,18 @@ void Game::step_cursor() {
     bool hidden = engine_.scene().cursor_hidden || panic_mode_;
     bool in_bounds = pointer_seen_ && pointer_x_ >= 0 && pointer_y_ >= 0 && pointer_x_ < ScreenWidth && pointer_y_ < ScreenHeight;
     bool ao = profile().generation == Generation::Aozora;
-    int idle_ms = (ao || profile().generation == Generation::Parfait) ? 5000 : 3000; // Aozora 0x410800 / Parfait 0x412990: 300 frames (5 s)
+    bool pf = profile().generation == Generation::Parfait;
+    int idle_ms = (ao || pf) ? 5000 : 3000; // Aozora 0x410800 / Parfait 0x4128f0: 300 frames (5 s)
+    // Parfait 0x4128f0: auto-hide on 300-frame idle ONLY during Auto Mode (0x10000); key press hides immediately.
     bool auto_hide = ao
         ? (cursor_key_hidden_ || (now_ - last_pointer_move_ > idle_ms))
-        : (settings_.option(Settings::CursorAutoHideRow) == 0 && in_story() && !screen_ && !backlog_open_ &&
-           !confirm_ && (now_ - last_pointer_move_ > idle_ms));
+        : pf
+            ? (cursor_key_hidden_ || (auto_ && !screen_ && !backlog_open_ && !confirm_ && (now_ - last_pointer_move_ > idle_ms)))
+            : (settings_.option(Settings::CursorAutoHideRow) == 0 && in_story() && !screen_ && !backlog_open_ &&
+               !confirm_ && (now_ - last_pointer_move_ > idle_ms));
     bool show = !hidden && in_bounds && !auto_hide;
     cursor_alpha_ = std::clamp(cursor_alpha_ + (show ? 32 : -32), 0, 256);
-    if (!cursor_canvas_ && !hidden && (ao || settings_.option(Settings::CursorAutoHideRow) == 0)) {
+    if (!cursor_canvas_ && !hidden && (ao || pf || settings_.option(Settings::CursorAutoHideRow) == 0)) {
         int want = show ? std::clamp(settings_.option(Settings::CursorRow), 0, 2) : 3;
         if (want != cursor_type_) {
             cursor_type_ = want;
@@ -387,15 +396,14 @@ void Game::draw_cursor(DrawList& list) {
 }
 
 void Game::toggle_panic_mode() {
-    if (!panic_mode_ && engine_.is_open() && profile().generation == Generation::Aozora && waiting_ == WaitKind::Movie)
-        return; // Aozora 0x411e00:1072: cannot enter Panic Mode during Movie
+    bool legacy = engine_.is_open() && profile().generation != Generation::Majikoi;
+    if (!panic_mode_ && legacy && waiting_ == WaitKind::Movie)
+        return; // Aozora 0x411e00:1072 / Parfait 0x411810: cannot enter Panic Mode during Movie
     panic_mode_ = !panic_mode_;
     panic_blink_ = 0;
     panic_blink_ms_ = 0;
-    bool ao = engine_.is_open() && profile().generation == Generation::Aozora;
-    bool no_master = engine_.is_open() && profile().generation != Generation::Majikoi;
-    if (ao) {
-        // Aozora 0x411e00:1080-1109: pause BGM & all SE channels, kill voice on enter; resume on exit.
+    if (legacy) {
+        // Aozora 0x411e00:1080-1109 / Parfait 0x411810:325-378: pause BGM & all SE channels, stop voice on enter; resume on exit.
         audio_.set_paused("bgm", panic_mode_);
         audio_.set_paused("bgm2", panic_mode_);
         for (int ch = 0; ch < 16; ++ch) audio_.set_paused("se" + std::to_string(ch), panic_mode_);
@@ -404,7 +412,7 @@ void Game::toggle_panic_mode() {
             audio_.stop("sysvoice", 0);
         }
     } else {
-        audio_.set_master(panic_mode_ ? 0.0f : (no_master ? 1.0f : settings_.master_volume));
+        audio_.set_master(panic_mode_ ? 0.0f : settings_.master_volume);
     }
     Json t = Json::object();
     t["Op"] = "title";
@@ -847,8 +855,8 @@ bool Game::in_story() const {
 }
 
 bool Game::can_save() const {
-    if (engine_.is_open() && profile().generation == Generation::Aozora && playing_extra_)
-        return false; // Aozora 0x4130f0:2035: Save/Load blocked in Replay/Event Mode
+    if (engine_.is_open() && profile().generation != Generation::Majikoi && playing_extra_)
+        return false; // Aozora 0x4130f0:2035 / Parfait 0x4143c0:2743: Save/Load blocked in Replay/Event Mode
     return engine_.is_open() && waiting_ &&
            (*waiting_ == WaitKind::Click || *waiting_ == WaitKind::Choice ||
             (*waiting_ == WaitKind::SystemMenu && engine_.scene().in_select_map)) &&
@@ -3120,8 +3128,8 @@ void Game::step_hold() {
 }
 
 void Game::step(int dt_ms) {
-    if (panic_mode_ && engine_.is_open() && profile().generation == Generation::Aozora) {
-        // Aozora 0x411e00:1098: Panic Mode freezes the entire game loop and only steps the 64-frame caret blink.
+    if (panic_mode_ && engine_.is_open() && profile().generation != Generation::Majikoi) {
+        // Aozora 0x411e00:1098 / Parfait 0x411810:360: Panic Mode freezes the entire game loop and only steps the 64-frame caret blink.
         panic_blink_ms_ += std::max(0, dt_ms);
         while (panic_blink_ms_ >= 16) {
             panic_blink_ms_ -= 16;
@@ -3265,7 +3273,12 @@ void Game::step(int dt_ms) {
     if (bgm_toast_frame_ < 0) bgm_toast_frame_ = now_ * 60 / 1000;
     for (int64_t frame = now_ * 60 / 1000; bgm_toast_frame_ < frame; ++bgm_toast_frame_) {
         step_bgm_toast();
-        bool show_day = engine_.scene().day_window_visible && in_story() && !window_hidden_;
+        bool pf_day_on = true;
+        if (profile().generation == Generation::Parfait) {
+            auto it = settings_.options.find(0x40000 + 0xa6a4); // Parfait Config 0xb4/0xb5: DayWindow ON/OFF
+            if (it != settings_.options.end() && it->second == 0) pf_day_on = false;
+        }
+        bool show_day = pf_day_on && engine_.scene().day_window_visible && in_story() && !window_hidden_;
         if (show_day && day_window_alpha_ == 0 && fast()) day_window_alpha_ = 256; // made while skipping: state 1, no fade (0x45c000)
         day_window_alpha_ = std::clamp(day_window_alpha_ + (show_day ? 32 : -32), 0, 256);
     }
@@ -3424,16 +3437,14 @@ void Game::hover_button(int id) {
 
 void Game::run_input_function(int row, bool released) {
     auto function = settings_.function(row);
-    bool ao = profile().generation == Generation::Aozora;
     bool legacy = profile().generation != Generation::Majikoi;
-    // Aozora 0x4108d0: ALL 6 rows (RightClick, Wheel, B, C, Ctrl, Shift) use hold-to-skip when assigned Skip (4),
-    // keeping Auto Mode intact (hold_skip_ separate from toggle skip_, 0x410a20:262).
-    bool hold = ao || row == Settings::CtrlRow || row == Settings::ShiftRow ||
-                (legacy && (row == Settings::WheelRow || row == Settings::CButtonRow));
+    // Aozora 0x4108d0 / Parfait 0x4129d0: ALL 6 rows (RightClick, Wheel, B, C, Ctrl, Shift) use hold-to-skip
+    // when assigned Skip (4), keeping Auto Mode intact (hold_skip_ separate from toggle skip_).
+    bool hold = legacy || row == Settings::CtrlRow || row == Settings::ShiftRow;
     bool skip_fn = function == Settings::InputFunction::ReadSkip || function == Settings::InputFunction::AllSkip;
     if (released) {
         if (hold && skip_fn) {
-            if (ao) {
+            if (legacy) {
                 if (hold_skip_) {
                     hold_skip_ = false;
                     if (!skip_) skip_all_ = false;
@@ -3446,10 +3457,10 @@ void Game::run_input_function(int row, bool released) {
         }
         return;
     }
-    // Aozora 0x410f90:736-745: right-click or B button exits auto mode instead of hiding the window.
-    if (ao && auto_ && (row == Settings::RightClickRow || row == Settings::BButtonRow)) {
-        toggle_auto();
-        return;
+    // Aozora 0x410f90:736 / Parfait 0x411c90:659-706: right-click or B button exits Auto or Skip Mode instead of hiding window.
+    if (legacy && (row == Settings::RightClickRow || row == Settings::BButtonRow)) {
+        if (auto_) { toggle_auto(); return; }
+        if (skip_) { skip_ = false; skip_all_ = false; timer_at_ = -1; return; }
     }
     switch (function) {
     case Settings::InputFunction::CloseWindow:
@@ -3465,7 +3476,7 @@ void Game::run_input_function(int row, bool released) {
         break;
     case Settings::InputFunction::ReadSkip:
     case Settings::InputFunction::AllSkip:
-        if (ao && hold) {
+        if (legacy && hold) {
             if (hold_skip_) return;
             hold_skip_ = true;
             skip_all_ = function == Settings::InputFunction::AllSkip;
@@ -3497,6 +3508,10 @@ void Game::save_slot(int slot) {
         t["Op"] = "thumbnail";
         t["Path"] = thumbnail_path(slot);
         request(t);
+        if (profile().generation != Generation::Majikoi && slot > 0) {
+            play_system_se(5); // Parfait 0x411c90:858 / Aozora: SystemSE_Save
+            info(std::to_string(slot) + "番にセーブしました");
+        }
     }
     status(ok ? (slot == 0 ? "Quick saved" : "Saved to slot " + std::to_string(slot)) : "Save failed");
 }
@@ -3615,6 +3630,10 @@ void Game::load_slot(int slot) {
         return;
     }
     show_restored(!engine_.scene().choices.empty());
+    if (profile().generation != Generation::Majikoi && slot > 0) {
+        info(slot >= 100 ? ("AUTO " + std::to_string(slot - 99) + "番をロードしました")
+                         : (std::to_string(slot) + "番をロードしました"));
+    }
     status(slot == 0 ? "Quick loaded" : "Loaded slot " + std::to_string(slot));
 }
 
@@ -4196,6 +4215,10 @@ bool Game::save_bar_allowed() const {
         if (playing_extra_) return false;
         auto it = settings_.options.find(0x10848); // Aozora 0x426d20 (DAT_00a86848): Quick Save bar ON/OFF
         if (it != settings_.options.end() && it->second == 0) return false;
+    } else if (engine_.is_open() && profile().generation == Generation::Parfait) {
+        if (playing_extra_) return false;
+        auto it = settings_.options.find(0x40000 + 0xa684); // Parfait 0x407810 (DAT_00e9a684): Quick Save bar ON/OFF
+        if (it != settings_.options.end() && it->second == 0) return false;
     }
     return in_story() && !screen_ && !backlog_open_ && !confirm_ && !editing();
 }
@@ -4291,66 +4314,72 @@ void Game::run_bar_action(BarAction action) {
     system_bar_ = false;
     hide_help();
     bool ao = profile().generation == Generation::Aozora;
-    auto ao_err = [&](const char* msg) {
+    bool pf = profile().generation == Generation::Parfait;
+    bool legacy = ao || pf;
+    auto err = [&](const char* msg) {
         info(msg, false, true);
         play_system_se(3);
     };
     switch (action) {
     case BarAction::Pin:
-        if (ao) play_system_se(1);
+        if (legacy) play_system_se(1);
         bar_pinned_ = !bar_pinned_;
         break;
     case BarAction::HideWindow:
-        if (ao) play_system_se(1);
+        if (legacy) play_system_se(1);
         window_hidden_ = true;
         break;
     case BarAction::Voice:
         if (last_voice_.empty()) {
-            if (ao) ao_err("ボイスがありません");
+            if (legacy) err("ボイスがありません");
         } else {
-            if (ao) play_system_se(1);
+            if (legacy) play_system_se(1);
             play_voice(last_voice_);
         }
         break;
     case BarAction::PrevChoice: // confirmation 5 (0x42971b); none to go back to: an info line (0x429648)
         if (choice_points_.empty()) {
-            if (ao) ao_err("これ以上戻れません");
+            if (legacy) err("これ以上戻れません");
             else info("これ以上戻れません");
         } else {
-            if (ao) play_system_se(1);
+            if (legacy) play_system_se(1);
             confirm(5, [this] { go_to_previous_choice(); });
         }
         break;
     case BarAction::Backlog:
-        if (ao && engine_.scene().history.empty()) {
-            ao_err("バックログが存在しません");
+        if (legacy && engine_.scene().history.empty()) {
+            err("バックログが存在しません");
         } else {
-            if (ao) play_system_se(1);
+            if (legacy) play_system_se(1);
             open_backlog();
         }
         break;
     case BarAction::Auto:
-        if (ao && waiting_ == WaitKind::Choice) {
-            ao_err("選択肢では使用できません");
+        if (pf && engine_.scene().in_select_map) {
+            err("マップ選択では使用できません");
+        } else if (legacy && waiting_ == WaitKind::Choice) {
+            err("選択肢では使用できません");
         } else {
-            if (ao) play_system_se(1);
+            if (legacy) play_system_se(1);
             toggle_auto();
         }
         break;
     case BarAction::Skip:
-        if (ao && waiting_ == WaitKind::Choice) {
-            ao_err("選択肢では使用できません");
-        } else if (ao && !settings_.skip_unread() && !engine_.scene().message_was_read) {
-            ao_err("未読文はスキップできません");
+        if (pf && engine_.scene().in_select_map) {
+            err("マップ選択では使用できません");
+        } else if (legacy && waiting_ == WaitKind::Choice) {
+            err("選択肢では使用できません");
+        } else if (legacy && !settings_.skip_unread() && !engine_.scene().message_was_read) {
+            err("未読文はスキップできません");
         } else {
-            if (ao) play_system_se(1);
+            if (legacy) play_system_se(1);
             if (!skip_) toggle_skip();
         }
         break;
     case BarAction::NextChoice: // skips read text until the next choice, after confirmation 6 (0x429c53)
         if (ao) {
-            if (waiting_ == WaitKind::Choice) { ao_err("選択肢では使用できません"); break; }
-            if (!engine_.scene().message_was_read) { ao_err("未読文はスキップできません"); break; }
+            if (waiting_ == WaitKind::Choice) { err("選択肢では使用できません"); break; }
+            if (!engine_.scene().message_was_read) { err("未読文はスキップできません"); break; }
             play_system_se(1);
             confirm(6, [this] { run_next_choice_jump(); });
         } else {
@@ -4358,45 +4387,48 @@ void Game::run_bar_action(BarAction action) {
         }
         break;
     case BarAction::Save:
-        if (ao && playing_extra_) {
-            ao_err(extra_mode_ == 3 ? "ｲﾍﾞﾝﾄﾓｰﾄﾞでは使用できません" : "回想モードでは使用できません");
+        if (legacy && playing_extra_) {
+            err((ao && extra_mode_ == 3) ? "ｲﾍﾞﾝﾄﾓｰﾄﾞでは使用できません" : "回想モードでは使用できません");
             break;
         }
         if (can_save()) {
-            if (ao) play_system_se(1);
+            if (legacy) play_system_se(1);
             if (ao) play_system_voice(7);
-            else if (profile().generation == Generation::Parfait) play_system_voice(8);
+            else if (pf) play_system_voice(8);
             screen_ = make_save_screen(*this, true);
         }
         break;
     case BarAction::Load:
-        if (ao && playing_extra_) {
-            ao_err(extra_mode_ == 3 ? "ｲﾍﾞﾝﾄﾓｰﾄﾞでは使用できません" : "回想モードでは使用できません");
+        if (legacy && playing_extra_) {
+            err((ao && extra_mode_ == 3) ? "ｲﾍﾞﾝﾄﾓｰﾄﾞでは使用できません" : "回想モードでは使用できません");
             break;
         }
-        if (ao) play_system_se(1);
+        if (legacy) play_system_se(1);
         if (ao) play_system_voice(8);
-        else if (profile().generation == Generation::Parfait) play_system_voice(8);
+        else if (pf) play_system_voice(8);
         screen_ = make_save_screen(*this, false);
         break;
     case BarAction::Event:
-        if (ao) play_system_se(1);
-        if (ao || profile().generation == Generation::Parfait)
-            play_system_voice(9);
+        if (pf && playing_extra_) {
+            err("回想モードでは使用できません");
+            break;
+        }
+        if (legacy) play_system_se(1);
+        if (legacy) play_system_voice(9);
         info("Event Sheet");
         break;
     case BarAction::Config:
-        if (ao) play_system_se(1);
+        if (legacy) play_system_se(1);
         if (ao) play_system_voice(11);
-        else if (profile().generation == Generation::Parfait) play_system_voice(10);
+        else if (pf) play_system_voice(10);
         screen_ = make_config_screen(*this);
         break;
     case BarAction::Title:
-        if (ao) play_system_se(1);
+        if (legacy) play_system_se(1);
         confirm(7, [this] { return_to_title(); }); // 0x42a40c
         break;
     case BarAction::Exit:                          // 0x42a6f0
-        if (ao) play_system_se(1);
+        if (legacy) play_system_se(1);
         confirm(8, [this] {
             if (profile().generation == Generation::Aozora) play_system_voice(15);       // Aozora.exe 0x411c40
             else if (profile().generation == Generation::Parfait) play_system_voice(14); // Parfait.exe 0x4125fa
@@ -4406,7 +4438,7 @@ void Game::run_bar_action(BarAction action) {
         });
         break;
     case BarAction::CloseMenu:
-        if (ao) play_system_se(1);
+        if (legacy) play_system_se(1);
         break;
     }
     control_bar_ = false;
@@ -4488,13 +4520,14 @@ bool Game::handle_mode_bar_click(double px, double py) {
         if (px < aozora_bar_x(*this, 2) || py < ScreenHeight - bar_height() * c) return false;
         int row = aozora_bar_row_at(*this, 2, c, px, py);
         if (row == 28) {
-            if (profile().generation == Generation::Aozora) play_system_se(1);
+            play_system_se(1);
             mode_bar_pinned_[0] = !mode_bar_pinned_[0];
         } else if (row == 29) {
-            if (profile().generation == Generation::Aozora) play_system_se(1);
+            play_system_se(1);
             auto_ = skip_ = false;
             timer_at_ = -1;
         } else if (row == 30) {
+            mode_bar_dragging_ = true; // Parfait 0x412da0:1297 / Aozora: drag AutoModeBar speed slider
             settings_.auto_speed = aozora_bar_speed_at(*this, c, px);
         }
         return true;
@@ -4675,7 +4708,11 @@ void Game::backlog_pointer(int type, double x, double y, int button) {
 
 void Game::pointer(int type, double x, double y, int button) {
     if (button == 0 && (type == 1 || type == 2)) left_held_ = type == 1; // for the hold (0x43a090)
-    if (button == 1 && type == 2 && engine_.is_open() && profile().generation == Generation::Aozora)
+    if (button == 0 && type == 2 && mode_bar_dragging_) {
+        mode_bar_dragging_ = false;
+        save_settings();
+    }
+    if (button == 1 && type == 2 && engine_.is_open() && profile().generation != Generation::Majikoi)
         run_input_function(Settings::RightClickRow, true);
     if (button == 2 && type == 2 && profile().generation != Generation::Majikoi)
         run_input_function(Settings::WheelRow, true);
@@ -4686,6 +4723,11 @@ void Game::pointer(int type, double x, double y, int button) {
     cursor_key_hidden_ = false;
     mouse_used_ = true, mouse_idle_ = 0;
     if (!engine_.is_open() || panic_mode_) return;
+    if (mode_bar_dragging_ && type == 0 && auto_ && mode_slide_ > 0) {
+        double c = static_cast<double>(mode_slide_) / BarFrames();
+        settings_.auto_speed = aozora_bar_speed_at(*this, c, x);
+        return;
+    }
     if (confirm_) { // the confirmation window takes all input while it is up
         confirm_pointer(type, x, y, button);
         return;
@@ -4751,17 +4793,35 @@ void Game::pointer(int type, double x, double y, int button) {
         }
         return;
     }
+    // Parfait 0x411810:447-476 (sys_vars[21] Staff Roll -> label 4, sys_vars[23] Ending -> label 1):
+    // Left-click skips credits when already read, clearing layers/stands/effects and fading audio 50 frames (833 ms).
+    if (profile().generation == Generation::Parfait && button == 0 &&
+        (engine_.scene().parfait_staff_lock || engine_.scene().parfait_ending_skip) &&
+        (engine_.scene().message_was_read || playing_extra_)) {
+        int target = engine_.scene().parfait_staff_lock ? 4 : 1;
+        engine_.scene().parfait_staff_lock = false;
+        engine_.scene().parfait_ending_skip = false;
+        engine_.scene().images.clear();
+        engine_.scene().stands.clear();
+        engine_.scene().parfait_effects.clear();
+        engine_.scene().background_row = -1;
+        audio_.stop("bgm", 833);
+        audio_.stop("bgm2", 833);
+        audio_.stop("voice", 0);
+        if (engine_.vm().jump_to_function(target)) continue_vm();
+        return;
+    }
 
     // In-game (not on the title or character select): right-click runs its KEY page function,
     // and any click brings a hidden message window back.
     click_fast_ = false;
     if (window_hidden_) {
         window_hidden_ = false;
-        if (profile().generation == Generation::Aozora) play_system_se(1); // Aozora 0x410f90:920
+        if (profile().generation != Generation::Majikoi) play_system_se(1); // Aozora 0x410f90:920 / Parfait 0x411c90:875
         return;
     }
-    // Aozora 0x410f90:687: Left-click or Right-click during toggle Skip Mode cancels Skip instead of advancing/hiding.
-    if (profile().generation == Generation::Aozora && skip_ && (button == 0 || button == 1)) {
+    // Aozora 0x410f90:687 / Parfait 0x411c90:659: Left-click or Right-click during toggle Skip Mode cancels Skip.
+    if (profile().generation != Generation::Majikoi && skip_ && (button == 0 || button == 1)) {
         skip_ = false;
         skip_all_ = false;
         timer_at_ = -1;
@@ -4844,23 +4904,48 @@ void Game::wheel(double dy) {
 }
 
 bool Game::handle_bound_key(const std::string& name) {
+    bool ao = profile().generation == Generation::Aozora;
+    bool pf = profile().generation == Generation::Parfait;
+    bool legacy = ao || pf;
+    bool menu_ok = !legacy || (!auto_ && !skip_ && !window_hidden_ && waiting_ != WaitKind::Time);
+    // Parfait (0x411810 / 0x412da0:1529-1612): F3=Screenshot, F4=Fullscreen, F5=Save, F6=Load, F7=EventSheet, F8=Config, F9=Ganbare.
+    if (pf) {
+        if (name == "F3") {
+            Json s = Json::object();
+            s["Op"] = "screenshot";
+            s["Dir"] = engine_.save_dir() + "/ScreenShot";
+            request(s);
+            info("画面を保存しました");
+            return true;
+        }
+        if (name == "F4") {
+            if (!keys_down_.count("LeftAlt") && !keys_down_.count("RightAlt") && waiting_ != WaitKind::Movie) {
+                settings_.options[Settings::ScreenModeRow] = settings_.option(Settings::ScreenModeRow) == 2 ? 0 : 2;
+                apply_settings();
+                save_settings();
+            }
+            return true;
+        }
+        if (name == "F5") { if (in_story() && menu_ok) run_bar_action(BarAction::Save); return true; }
+        if (name == "F6") { if (in_story() && menu_ok) run_bar_action(BarAction::Load); return true; }
+        if (name == "F7") { if (in_story() && menu_ok) run_bar_action(BarAction::Event); return true; }
+        if (name == "F8") { if (in_story() && menu_ok) run_bar_action(BarAction::Config); return true; }
+    }
     const int rows[] = {Settings::KeyA, Settings::KeyB, Settings::KeyC, Settings::KeyPanic, Settings::KeyFast,
                         Settings::KeyScreenshot, Settings::KeyScreenMode, Settings::KeySave, Settings::KeyLoad,
                         Settings::KeyConfig};
-    int limit = profile().generation == Generation::Parfait ? 4 : 10; // Parfait (0x409470 / 0x411810): A/B/C + F1 panic only
+    int limit = pf ? 4 : 10;
     int row = -1;
     for (int i = 0; i < limit; ++i)
         if (settings_.key(rows[i]) == name) { row = rows[i]; break; }
     if (row < 0) return false;
-    bool ao = profile().generation == Generation::Aozora;
-    bool ao_menu_ok = !ao || (!auto_ && !skip_ && !window_hidden_ && waiting_ != WaitKind::Time);
     switch (row) {
     case Settings::KeyA: advance(); break;
     case Settings::KeyB: run_input_function(Settings::BButtonRow); break;
     case Settings::KeyC: run_input_function(Settings::CButtonRow); break;
     case Settings::KeyPanic: toggle_panic_mode(); break;
     case Settings::KeyFast:
-        if (!ao) toggle_skip(); // Aozora 0x410f90 has no F2 toggle-skip
+        if (!legacy) toggle_skip(); // Aozora 0x410f90 & Parfait have no F2 toggle-skip
         break;
     case Settings::KeyScreenshot: {
         // 画面保存: the exe writes ScreenShot\%04d.bmp; the frontend writes the next free PNG.
@@ -4868,7 +4953,7 @@ bool Game::handle_bound_key(const std::string& name) {
         s["Op"] = "screenshot";
         s["Dir"] = engine_.save_dir() + "/ScreenShot";
         request(s);
-        info(ao ? "画面を保存しました" : "スクリーンショットを保存しました"); // Aozora 0x411e00:1113
+        info(legacy ? "画面を保存しました" : "スクリーンショットを保存しました"); // Aozora 0x411e00:1113
         break;
     }
     case Settings::KeyScreenMode:
@@ -4879,7 +4964,7 @@ bool Game::handle_bound_key(const std::string& name) {
         save_settings();
         break;
     case Settings::KeySave:
-        if (in_story() && ao_menu_ok) {
+        if (in_story() && menu_ok) {
             if (ao && playing_extra_) {
                 info(extra_mode_ == 3 ? "ｲﾍﾞﾝﾄﾓｰﾄﾞでは使用できません" : "回想モードでは使用できません", false, true);
                 play_system_se(3);
@@ -4890,7 +4975,7 @@ bool Game::handle_bound_key(const std::string& name) {
         }
         break;
     case Settings::KeyLoad:
-        if (in_story() && ao_menu_ok) {
+        if (in_story() && menu_ok) {
             if (ao && playing_extra_) {
                 info(extra_mode_ == 3 ? "ｲﾍﾞﾝﾄﾓｰﾄﾞでは使用できません" : "回想モードでは使用できません", false, true);
                 play_system_se(3);
@@ -4901,7 +4986,7 @@ bool Game::handle_bound_key(const std::string& name) {
         }
         break;
     case Settings::KeyConfig:
-        if (in_story() && ao_menu_ok) {
+        if (in_story() && menu_ok) {
             if (ao) { play_system_se(1); play_system_voice(11); }
             screen_ = make_config_screen(*this);
         }
@@ -4931,12 +5016,12 @@ void Game::key(const std::string& name, bool down) {
     }
     if (down) {
         mouse_used_ = false; // a pad / key bit clears [0x57eecb] (0x4270d3)
-        if (engine_.is_open() && profile().generation == Generation::Aozora &&
+        if (engine_.is_open() && profile().generation != Generation::Majikoi &&
             (name == "Up" || name == "Down" || name == "Left" || name == "Right" ||
              name == settings_.key(Settings::KeyA) || name == settings_.key(Settings::KeyB) ||
              name == settings_.key(Settings::KeyC) || name == "Return" || name == "Enter" ||
              name == "Space" || name == "Escape" || name == "Back" || name == "Backspace"))
-            cursor_key_hidden_ = true; // Aozora 0x410800:165
+            cursor_key_hidden_ = true; // Aozora 0x410800:165 / Parfait 0x4128f0:1027
     }
     if (name == settings_.key(Settings::KeyA) || name == "Return" || name == "Enter" || name == "Space")
         key_a_held_ = down; // pad A (0x57ef0c & 0x100), for the hold
@@ -4945,10 +5030,14 @@ void Game::key(const std::string& name, bool down) {
     bool arrow = name == "Up" || name == "Down" || name == "Left" || name == "Right";
     if (!down) keys_down_.erase(name);
     else if (!arrow && !keys_down_.insert(name).second) return;
-    if (!engine_.is_open() || confirm_ || edit_done_) return;
+    if (!engine_.is_open() || edit_done_) return;
+    if (confirm_) {
+        if (down) confirm_key(name); // Parfait 0x406f00 / Aozora CheckWindow keyboard nav
+        return;
+    }
     if (panic_mode_) {
         bool exit_panic = name == settings_.key(Settings::KeyPanic) ||
-                          (profile().generation != Generation::Aozora && name == "Escape");
+                          (profile().generation == Generation::Majikoi && name == "Escape");
         if (down && exit_panic) toggle_panic_mode();
         return;
     }
@@ -4971,26 +5060,44 @@ void Game::key(const std::string& name, bool down) {
             run_input_function(Settings::ShiftRow, true);
         } else if (profile().generation != Generation::Majikoi && name == settings_.key(Settings::KeyC)) {
             run_input_function(Settings::CButtonRow, true);
-        } else if (profile().generation == Generation::Aozora &&
+        } else if (profile().generation != Generation::Majikoi &&
                    (name == settings_.key(Settings::KeyB) || name == "Escape" || name == "Back" || name == "Backspace")) {
             run_input_function(Settings::BButtonRow, true);
         }
         return;
     }
-    // Aozora F9 Ganbare / SystemVoice 0x10 easter egg (CMain_00411e00:1136-1159).
-    if (profile().generation == Generation::Aozora && name == "F9") {
+    // Aozora (0x411e00:1136) & Parfait (0x411810:429) F9 Ganbare easter egg.
+    if (profile().generation != Generation::Majikoi && name == "F9") {
         audio_.stop("voice", 0);
-        auto it = settings_.options.find(0x10000 + 0x978);
-        int sv_ch = it != settings_.options.end() ? it->second : -1;
-        if (sv_ch >= 1) {
-            play_system_voice(0x10);
-        } else {
-            play_voice("Ganbare");
+        if (profile().generation == Generation::Aozora) {
+            auto it = settings_.options.find(0x10000 + 0x978);
+            int sv_ch = it != settings_.options.end() ? it->second : -1;
+            if (sv_ch >= 1) { play_system_voice(0x10); return; }
         }
+        play_voice("Ganbare");
         return;
     }
     if (screen_) {
         screen_->key(name);
+        return;
+    }
+    // Parfait 0x411810:447-476 (sys_vars[21] Staff Roll -> label 4, sys_vars[23] Ending -> label 1):
+    // Button A skips credits when already read.
+    if (profile().generation == Generation::Parfait &&
+        (engine_.scene().parfait_staff_lock || engine_.scene().parfait_ending_skip) &&
+        (engine_.scene().message_was_read || playing_extra_) &&
+        (name == settings_.key(Settings::KeyA) || name == "Return" || name == "Enter" || name == "Space")) {
+        int target = engine_.scene().parfait_staff_lock ? 4 : 1;
+        engine_.scene().parfait_staff_lock = false;
+        engine_.scene().parfait_ending_skip = false;
+        engine_.scene().images.clear();
+        engine_.scene().stands.clear();
+        engine_.scene().parfait_effects.clear();
+        engine_.scene().background_row = -1;
+        audio_.stop("bgm", 833);
+        audio_.stop("bgm2", 833);
+        audio_.stop("voice", 0);
+        if (engine_.vm().jump_to_function(target)) continue_vm();
         return;
     }
     // Aozora 0x024 SetSkipJump (CMain_00411e00:1160): locks normal gameplay keys; Button A jumps if eligible.
@@ -5021,11 +5128,11 @@ void Game::key(const std::string& name, bool down) {
         return;
     }
     click_fast_ = false;
-    // Hidden message window (Aozora 0x410f90:915): A/B/C/Enter/Space/Esc/Backspace or CloseWindow restores with SE 1,
+    // Hidden message window (Aozora 0x410f90:915 / Parfait 0x411c90:867): A/B/C/Enter/Space/Esc/Backspace or CloseWindow restores with SE 1,
     // blocking all other gameplay input (except system hotkeys F1/F3/F4).
     if (window_hidden_) {
         if (name == settings_.key(Settings::KeyPanic) || name == settings_.key(Settings::KeyScreenshot) ||
-            name == settings_.key(Settings::KeyScreenMode)) {
+            name == settings_.key(Settings::KeyScreenMode) || name == "F3" || name == "F4") {
             handle_bound_key(name);
             return;
         }
@@ -5037,13 +5144,13 @@ void Game::key(const std::string& name, bool down) {
             (shift && settings_.function(Settings::ShiftRow) == Settings::InputFunction::CloseWindow);
         if (is_restore) {
             window_hidden_ = false;
-            if (profile().generation == Generation::Aozora) play_system_se(1);
+            if (profile().generation != Generation::Majikoi) play_system_se(1);
             return;
         }
-        if (profile().generation == Generation::Aozora) return;
+        if (profile().generation != Generation::Majikoi) return;
     }
-    // Aozora 0x410f90:687: A/B/Enter/Space/Esc/Backspace during toggle Skip Mode cancels Skip.
-    if (profile().generation == Generation::Aozora && skip_ &&
+    // Aozora 0x410f90:687 / Parfait 0x411c90:659: A/B/Enter/Space/Esc/Backspace during toggle Skip Mode cancels Skip.
+    if (profile().generation != Generation::Majikoi && skip_ &&
         (name == settings_.key(Settings::KeyA) || name == settings_.key(Settings::KeyB) ||
          name == "Space" || name == "Return" || name == "Enter" || name == "Escape" ||
          name == "Back" || name == "Backspace")) {
@@ -5064,17 +5171,17 @@ void Game::key(const std::string& name, bool down) {
             run_input_function(Settings::ShiftRow);
         }
     } else if (name == "Space" || name == "Return" || name == "Enter" ||
-               (name == "Down" && profile().generation != Generation::Aozora)) {
+               (name == "Down" && profile().generation == Generation::Majikoi)) {
         advance();
-    } else if (profile().generation == Generation::Aozora && in_story() && !auto_ && !skip_ &&
+    } else if (profile().generation != Generation::Majikoi && in_story() && !auto_ && !skip_ &&
                waiting_ != WaitKind::Choice && name == "Up") {
         if (!engine_.scene().history.empty()) {
             play_system_se(1);
-            open_backlog(); // Aozora 0x4142e0:2794: Up opens Backlog
+            open_backlog(); // Aozora 0x4142e0:2794 / Parfait 0x415500: Up opens Backlog
         }
-    } else if (profile().generation == Generation::Aozora && in_story() && !auto_ && !skip_ &&
+    } else if (profile().generation != Generation::Majikoi && in_story() && !auto_ && !skip_ &&
                waiting_ != WaitKind::Choice && name == "Down") {
-        control_bar_ = true; // Aozora 0x4142e0:2819: Down opens ControlBar
+        control_bar_ = true; // Aozora 0x4142e0:2819 / Parfait 0x415500: Down opens ControlBar
     } else if (!in_story()) {
         return; // the function below is one the scripts can switch off (0x014)
     } else if (name == "Escape" || name == "Back" || name == "Backspace") {
@@ -6756,8 +6863,8 @@ const DrawList& Game::draw() {
         } else {
             fill(list_, 0, 0, ScreenWidth, ScreenHeight, 0xFFFFFFFF);
         }
-        if (profile().generation == Generation::Aozora && panic_blink_ < 32)
-            fill(list_, 3, 41, 1, 18, 0xFF000000); // Aozora 0x410750: Notepad blinking caret (3, 41..58)
+        if (profile().generation != Generation::Majikoi && panic_blink_ < 32)
+            fill(list_, 3, 41, 1, 18, 0xFF000000); // Aozora 0x410750 / Parfait 0x411c00: Notepad blinking caret (3, 41..58)
         return list_;
     }
     if (waiting_ == WaitKind::Movie) {

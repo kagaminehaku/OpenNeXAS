@@ -725,31 +725,35 @@ public:
         if (type != 1) return;
         if (button == 0 && tab >= 0) { // rows 35-39 (0x413f60): the first row 0, 24, 49, 74, 99
             static const int firsts[5] = {0, 24, 49, 74, 99};
+            game_.play_system_se(1);
             page() = std::clamp(firsts[tab - 35], 0, Rows - Shown);
             panel_close(), panel_item_ = -1;
             return;
         }
         if (button == 0 && sys >= 0) { // rows 25 / 26: confirmation 4 / 5; 27 closes the menu
+            game_.play_system_se(1);
             if (sys == 25) game_.run_bar_action(Game::BarAction::Title);
             else if (sys == 26) game_.run_bar_action(Game::BarAction::Exit);
             else close();
             return;
         }
         if (button == 0) {
-            if (hit_button == 0) return scroll(-2); // row 12, a left click: 0x412bb0
-            if (hit_button == 1) return scroll(2);  // row 23: 0x412ec0
-            if (hit_button == 2) return game_.toggle_save_bar_pin(); // row 24: 0x426b50
+            if (hit_button == 0) { game_.play_system_se(1); return scroll(-2); } // row 12, a left click: 0x412bb0
+            if (hit_button == 1) { game_.play_system_se(1); return scroll(2); }  // row 23: 0x412ec0
+            if (hit_button == 2) { game_.play_system_se(1); return game_.toggle_save_bar_pin(); } // row 24: 0x426b50
             if (hit_item >= 0) return click_item(page() + hit_item);
         } else if (button == 1) {
             if (docked_) {
                 if (hit_item >= 0) load_item(page() + hit_item); // 0x414080
             } else {
+                game_.play_system_se(2); // Parfait 0x411c90:576 / Aozora: SystemSE_Cancel on close
                 close();
             }
-        } else if (button == 2) { // the third button (0x412190): pages of 10, protection
-            if (hit_button == 0) return scroll(-10);
-            if (hit_button == 1) return scroll(10);
+        } else if (button == 2 && !s.parfait) { // Aozora third button (0x412190): pages of 10, protection (Parfait has no protect)
+            if (hit_button == 0) { game_.play_system_se(1); return scroll(-10); }
+            if (hit_button == 1) { game_.play_system_se(1); return scroll(10); }
             if (hit_item >= 0) {
+                game_.play_system_se(1);
                 int slot = page() + hit_item + 1;
                 game_.engine().set_slot_protected(slot, !game_.engine().slot_protected(slot));
             }
@@ -1132,7 +1136,17 @@ private:
     // saves (below 99), a right click loads (0x414080).
     void click_item(int slot) {
         if (docked_ || save_) {
-            if (slot > 0x62 || !game_.can_save()) return;
+            if (slot > 0x62) {
+                game_.info("オートセーブ専用です", false, true);
+                game_.play_system_se(3);
+                return;
+            }
+            if (!game_.can_save()) {
+                if (game_.playing_extra()) game_.info("回想モードでは使用できません", false, true);
+                game_.play_system_se(3);
+                return;
+            }
+            game_.play_system_se(1);
             game_.confirm(0, [this, slot] {
                 game_.save_slot(slot + 1);
                 newest_ = slot;
@@ -1144,12 +1158,19 @@ private:
     }
 
     void load_item(int slot) {
-        if (game_.engine().save_info(slot + 1).is_null()) {
-            game_.info(slot < 99 ? std::to_string(slot + 1) + "番にはセーブされていません"
-                                 : "AUTO " + std::to_string(slot - 0x62) + "番にはセーブされていません");
+        if (game_.playing_extra()) {
+            game_.info("回想モードでは使用できません", false, true);
             game_.play_system_se(3);
             return;
         }
+        if (game_.engine().save_info(slot + 1).is_null()) {
+            game_.info(slot < 99 ? std::to_string(slot + 1) + "番にはセーブされていません"
+                                 : "AUTO " + std::to_string(slot - 0x62) + "番にはセーブされていません",
+                       false, true);
+            game_.play_system_se(3);
+            return;
+        }
+        game_.play_system_se(1);
         Game& game = game_;
         bool docked = docked_;
         game.confirm(1, [this, &game, slot, docked] {
@@ -1917,10 +1938,10 @@ int pf_var(Game& g, int var) {
     case 0xa698: return st.option(Settings::HelpRow) == 0;
     case 0xa69c: return st.option(80) == 0;
     case 0xa6a8: return st.option(Settings::BgmTitleRow) == 0;
-    case 0xa6c4: return st.effect_speed(Settings::ScreenEffectRow) >= 32 ? 0 : 1; // 0 通常表示, 1 瞬間表示
-    case 0xa6c8: return st.effect_speed(Settings::StandEffectRow) >= 32 ? 0 : 1;
-    case 0xa6cc: return st.effect_speed(Settings::WindowEffectRow) >= 32 ? 0 : 1;
-    case 0xa6d0: return st.effect_speed(95) >= 32 ? 0 : 1;
+    case 0xa6c4: return st.effect_speed(Settings::ScreenEffectRow) >= 32 ? 1 : 0; // Parfait 0x407810: 0 通常表示, 1 瞬間表示
+    case 0xa6c8: return st.effect_speed(Settings::StandEffectRow) >= 32 ? 1 : 0;
+    case 0xa6cc: return st.effect_speed(Settings::WindowEffectRow) >= 32 ? 1 : 0;
+    case 0xa6d0: return st.effect_speed(95) >= 32 ? 1 : 0;
     case 0xa688: return st.option(Settings::SkipModeRow) != 0;
     case 0xa6b0: return st.option(Settings::PunctuationWaitRow) == 0;
     case 0xaef0: return st.option(144) > 0 ? 1 : st.option(147) > 0 ? 0 : 2;
@@ -1963,10 +1984,10 @@ void set_pf_var(Game& g, int var, int v) {
     case 0xa698: st.options[Settings::HelpRow] = v ? 0 : 1; break;
     case 0xa69c: st.options[80] = v ? 0 : 1; break;
     case 0xa6a8: st.options[Settings::BgmTitleRow] = v ? 0 : 1; break;
-    case 0xa6c4: st.sliders[Settings::ScreenEffectRow] = v ? 0.5 : 1.0; break;
-    case 0xa6c8: st.sliders[Settings::StandEffectRow] = v ? 0.5 : 1.0; break;
-    case 0xa6cc: st.sliders[Settings::WindowEffectRow] = v ? 0.5 : 1.0; break;
-    case 0xa6d0: st.sliders[95] = v ? 0.5 : 1.0; break;
+    case 0xa6c4: st.sliders[Settings::ScreenEffectRow] = v ? 1.0 : 0.5; break;
+    case 0xa6c8: st.sliders[Settings::StandEffectRow] = v ? 1.0 : 0.5; break;
+    case 0xa6cc: st.sliders[Settings::WindowEffectRow] = v ? 1.0 : 0.5; break;
+    case 0xa6d0: st.sliders[95] = v ? 1.0 : 0.5; break;
     case 0xa688: st.options[Settings::SkipModeRow] = v; break;
     case 0xa6b0: st.options[Settings::PunctuationWaitRow] = v ? 0 : 1; break;
     case 0xaef0:
@@ -2123,17 +2144,26 @@ public:
         hover_glows(game_, sys_.glow, 25, 3, sys);
         bool on_bar = bar_ && static_cast<AozoraSaveScreen*>(bar_.get())->bar_pointer(type, x, y, button);
         const PfRow* row = (tab >= 0 || sys >= 0 || on_bar || state_ != 2) ? nullptr : control_at(x, y);
-        for (auto& [r, gl] : glows_) gl.hover(row && row->row == r);
+        for (auto& [r, gl] : glows_) {
+            bool on = row && row->row == r;
+            if (on && !gl.hovered) game_.play_system_se(0); // Parfait 0x413840: hover plays SystemSE_Cursor
+            gl.hover(on);
+        }
         if (type == 0 && !on_bar) game_.hide_help();
         if (type != 1 || on_bar) return;
-        if (button == 1) return close();
+        if (button == 1) {
+            game_.play_system_se(2); // Parfait 0x411c90:970: right-click closes with SystemSE_Cancel
+            return close();
+        }
         if (button != 0) return;
         if (tab >= 0) { // rows 0x96-0x99: the scroll from 0x478190 (0 / 720 / 1440 / 1920)
+            game_.play_system_se(1);
             static const int top[4] = {0, 720, 1440, 1920};
             scroll() = std::clamp(top[tab - 31], 0, std::max(0, total_ - Shown));
             return;
         }
         if (sys >= 0) {
+            game_.play_system_se(1);
             if (sys == 25) game_.run_bar_action(Game::BarAction::Title);
             else if (sys == 26) game_.run_bar_action(Game::BarAction::Exit);
             else close();
@@ -2316,18 +2346,21 @@ private:
             drag_to(r, mx);
             return;
         }
-        if (r.row == 0x113 || r.row == 0x114) { // the font list from its one end / the other
-            game_.cycle_font(r.row == 0x113 ? 1 : -1);
+        if (r.row == 0x113 || r.row == 0x114) { // Parfait 0x4143c0:2436-2570: 0x113 left=prev (-1), 0x114 right=next (+1)
+            game_.play_system_se(1);
+            game_.cycle_font(r.row == 0x113 ? -1 : 1);
             game_.apply_settings();
             return;
         }
         if (r.row >= 0xed && r.row <= 0xf5) { // デフォルト: 0x407ce0 puts 0x460450's colour back
+            game_.play_system_se(1);
             int g = r.row - 0xed;
             for (int k = 0; k < 3; ++k) game_.settings().sliders.erase(200 + 4 * g + k);
             game_.apply_settings();
             return;
         }
         if (r.row >= 0xf6 && r.row <= 0xfb) {
+            game_.play_system_se(1);
             static const char* const prompts[6] = {
                 "Ａボタンに割り当てるキーを押してください@n（右クリック、ＥＳＣキーでキャンセル）",
                 "Ｂボタンに割り当てるキーを押してください@n（右クリック、ＥＳＣキーでキャンセル）",
@@ -2339,21 +2372,23 @@ private:
             box_text_ = prompts[r.row - 0xf6];
             return;
         }
-        if (r.type == 0xb) return set_value(r, value_of(r) == 0); // *var = *var == 0
+        if (r.type == 0xb) { game_.play_system_se(1); return set_value(r, value_of(r) == 0); } // *var = *var == 0
         if (r.var == 0 || value_of(r) == r.value) return;
         // A system voice (0x10c-0x112) needs its global flag (value - 1, [0xe9aaf8 + value × 4], 0x414d84).
         if (r.type == 0xc && r.value > 0) {
             if (game_.engine().vm().read_global_flag(r.value - 1) == 0) {
-                game_.info("クリアしないと使用できません");
+                game_.info("クリアしないと使用できません", false, true);
                 game_.play_system_se(3);
                 return;
             }
         }
         set_value(r, r.value);
-        if (r.type == 0xc) {
-            game_.play_system_se(1);
-            if (r.value > 0) game_.play_system_voice(0);
+        game_.play_system_se(1);
+        if (r.var == 0xa6b8 && game_.engine().bgm_row() >= 0) {
+            // Parfait 0x4143c0:2359: switching Arrange/Classic BGM restarts active track in the new bank.
+            game_.play_bgm_row(game_.engine().bgm_row());
         }
+        if (r.type == 0xc && r.value > 0) game_.play_system_voice(0);
     }
 
     int total_ = 2460;
