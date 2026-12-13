@@ -252,6 +252,7 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     case 0x01e: { // Background(row, effect, v1, v2, v3)
         int row = I(0);
         scene_.background_row = row;
+        scene_.background_drawn = false; // Parfait.exe CVisual +0x60 = 0 until first draw/open
         if (row >= 0) {
             global_.seen_visuals.insert(row);
             global_.lists[0x162][row] = 1;
@@ -275,6 +276,7 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     }
     case 0x01f: // ClearBackground
         scene_.background_row = -1;
+        scene_.background_drawn = false;
         scene_.background_effect = ImageEffect{};
         scene_.screen.legacy_brightness = 100.0;
         scene_.screen.legacy_brightness_ms = 0;
@@ -380,59 +382,78 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     }
 
     // --- Stands (0x045..0x04a) ---
-    case 0x045: { // ShowStand(row=I(0), slot=I(1), slide=I(2), time=I(3), noWait=I(4))
+    case 0x045: { // ShowStand(row=I(0), slot=I(1), slide=I(2), time=I(3), noWait=I(4)) — Parfait.exe 0x41c6b0 / 0x425bf0
         int row = I(0), slot = I(1);
-        int ms = I(3) > 0 ? stand_ms(I(3)) : 0;
+        bool still = stands_still();
+        auto existing = scene_.stands.find(slot);
+        bool replacing = existing != scene_.stands.end();
+        int ms = 0;
+        if (!still && I(3) > 0) {
+            if (replacing) {
+                // Parfait.exe 0x045 passes (t*3)/5 to CStand_Sub_00425bf0 (0x425c59), which clamps <2 -> 2 and multiplies by 3/5 again.
+                int frames = (std::max(2, (I(3) * 3) / 5) * 3) / 5;
+                ms = frames * 1000 / 60;
+            } else {
+                ms = stand_ms(I(3));
+            }
+        }
         scene_.stand_offsets.erase(slot);
         forget_stand_motion(slot);
         if (row < 0) {
             scene_.stands.erase(slot);
-        } else {
-            StandState st;
-            st.row = row;
-            st.slot = slot;
-            st.fade_ms = ms;
-            st.opacity = 1;
-            st.slide_mode = I(2); // 0=fade, 1=left(-50), 2=right(+50) — NOT ImageEffect
-            // Parfait.exe CStand_CompositeBodyAndFace_00425db0 (0x425db0:231-336): unconditionally inherits
-            // BG colour effect 1..9 (11 = negative) without copying BG flip flags or Blur/Dusk.
-            int bg_kind = scene_.background_effect.kind();
-            if (bg_kind != 0 && bg_kind != ImageEffect::ParfaitBlur && bg_kind != ImageEffect::ParfaitDusk) {
-                st.effect = scene_.background_effect;
-                st.effect.flags &= 0xffff;
-            }
-            scene_.stands[slot] = st;
+            break;
         }
+        StandState st;
+        st.row = row;
+        st.slot = slot;
+        st.fade_ms = ms;
+        st.opacity = 1;
+        // Parfait.exe 0x045: replacing an existing stand crossfades in place (ignores slide arg2) and keeps its creation order.
+        st.slide_mode = (still || replacing) ? 0 : I(2); // 0=fade, 1=left(-50), 2=right(+50)
+        st.spawn_order = replacing ? existing->second.spawn_order : ++scene_.stand_spawn_serial;
+        // Parfait.exe CStand_CompositeBodyAndFace_00425db0 (0x425db0:231-336): unconditionally inherits
+        // BG colour effect 1..9 (11 = negative) without copying BG flip flags or Blur/Dusk.
+        int bg_kind = scene_.background_effect.kind();
+        if (bg_kind != 0 && bg_kind != ImageEffect::ParfaitBlur && bg_kind != ImageEffect::ParfaitDusk) {
+            st.effect = scene_.background_effect;
+            st.effect.flags &= 0xffff;
+        }
+        scene_.stands[slot] = st;
+        if (still) break;
         return start_effect(Busy::Stand, slot, 0, ms, I(4) == 0, wait);
     }
-    case 0x046: { // HideStand(slot, effect, time, noWait)
-        int slot = I(0), ms = I(2) > 0 ? stand_ms(I(2)) : 0;
+    case 0x046: { // HideStand(slot, effect, time, noWait) — Parfait.exe 0x41c790 / 0x425ab0
+        int slot = I(0);
+        if (slot >= 0 ? !scene_.stands.count(slot) : scene_.stands.empty()) break; // empty slot: no-op, no wait
+        bool still = stands_still();
+        int ms = (!still && I(2) > 0) ? stand_ms(I(2)) : 0;
         scene_.stand_hide_ms = ms;
         // Parfait.exe 0x425ab0: effect 1 / 2 slide the sprite 50 px left / right while it fades.
-        if (ms > 0 && (I(1) == 1 || I(1) == 2)) scene_.stand_hide_slides[slot] = I(1);
+        if (!still && ms > 0 && (I(1) == 1 || I(1) == 2)) scene_.stand_hide_slides[slot] = I(1);
         if (slot < 0) {
             scene_.stands.clear();
             scene_.stand_offsets.clear();
+            forget_stand_motion(-1);
         } else {
             scene_.stands.erase(slot);
             scene_.stand_offsets.erase(slot);
             forget_stand_motion(slot);
         }
+        if (still) break;
         return start_effect(Busy::Stand, slot, 0, ms, I(3) == 0, wait);
     }
-    case 0x047: { // MoveStand(from, to, time, noWait)
-        // Parfait.exe 0x425b40: the sprite itself glides from its place to the new slot's over
-        // time × 3 / 5 frames (state 5) and is filed under the new slot.
-        int from = I(0), to = I(1), ms = I(2) > 0 ? stand_ms(I(2)) : 0;
+    case 0x047: { // MoveStand(from, to, time, noWait) — Parfait.exe 0x425b40
+        int from = I(0), to = I(1);
         auto it = scene_.stands.find(from);
-        if (it != scene_.stands.end()) {
-            StandState st = it->second;
-            scene_.stands.erase(it);
-            st.slot = to;
-            st.fade_ms = 0;
-            scene_.stands[to] = st;
-            scene_.stand_swaps.push_back({from, to}); // the view goes with it
-        }
+        if (it == scene_.stands.end()) break; // empty source slot: no-op, no wait
+        bool still = stands_still();
+        int ms = (!still && I(2) > 0) ? stand_ms(I(2)) : 0;
+        StandState st = it->second;
+        scene_.stands.erase(it);
+        st.slot = to;
+        st.fade_ms = 0;
+        scene_.stands[to] = st;
+        scene_.stand_swaps.push_back({from, to}); // the view goes with it
         StandOffset off;
         if (auto oit = scene_.stand_offsets.find(from); oit != scene_.stand_offsets.end()) {
             off = oit->second;
@@ -442,6 +463,7 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         off.easing = 2;
         off.queued = false;
         scene_.stand_offsets[to] = off;
+        if (still) break;
         return start_effect(Busy::Stand, to, 1, ms, I(3) == 0, wait);
     }
     case 0x048: // StandJump(slot, noWait)
@@ -486,14 +508,16 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
             scene_.autosave = true;
         }
         int face_row = I(1);
-        // Parfait.exe 0x41a11c: auto-update matching on-screen stand's expression to face_row.
-        if (face_row >= 0 && stand_char_id) {
+        // Parfait.exe 0x41a530:1818-1853 -> CStand_Sub_00425bf0(face_row, 20): when the message window
+        // is open, auto-update matching on-screen stands with a 12-frame (20*3/5 = 200 ms) crossfade.
+        if (scene_.window_visible && face_row >= 0 && stand_char_id) {
             int fch = stand_char_id(face_row);
+            int ms = stands_still() ? 0 : stand_ms(20);
             if (fch >= 0) {
                 for (auto& [slot, st] : scene_.stands) {
                     if (st.row != face_row && stand_char_id(st.row) == fch) {
                         st.row = face_row;
-                        st.fade_ms = 0;
+                        st.fade_ms = ms;
                     }
                 }
             }

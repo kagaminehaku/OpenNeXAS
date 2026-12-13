@@ -193,6 +193,8 @@ struct StandState {
     // The slot 0x120 / 0x121 made the sprite in, this step (until the next frame): a 0x123 of the
     // same step glides it from there (walk-ins from the off-screen slots).
     int spawn_slot = -1;
+    // Parfait CObjectManager::Commit (0x4216d0): stands share priority layer 2 and sort by creation order.
+    int spawn_order = 0;
 };
 
 // Per-slot stand offset from builtin 0x127 (the exe's table at 0x6286ac).
@@ -292,6 +294,7 @@ struct ImageLayer {
     int value081_a = 0, value081_b = 0; // 0x081 (sprite +0x158 / +0x15c): added to the position (0x4737ca)
     int depth = 100; // stands: StandState::depth
     int depth_ms = 0, depth_easing = 0; // 0x128
+    int spawn_order = 0; // stands: StandState::spawn_order (Parfait CObjectManager draw order)
     std::string mask_file;  // Aozora / Parfait: .fil or -msk.bmp alpha mask
     std::string patch_file; // Aozora: keyed BMP expression patch on a stand
     int patch_x = 0, patch_y = 0;
@@ -475,6 +478,7 @@ public:
     std::map<int, std::pair<std::string, int>> looping_se; // channel → (name, volume): kept for saves
     std::map<int, Turn3d> stand_turns;         // slot → 3D turn (0x12e)
     int next_sprite_serial = 0; // ImageLayer::sprite_serial
+    int stand_spawn_serial = 0; // StandState::spawn_order (Parfait CObjectManager creation order)
     std::vector<StandShake> layer_shakes;      // 0x05b, slot = image layer; started since the last render
     std::vector<QueuedSpriteAction> queued_actions; // queued=1 actions of 0x064/0x065/0x130/0x13a/0x13b
     std::map<int, ImageLayer> images;          // layer → image

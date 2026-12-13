@@ -440,6 +440,7 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     case 0x063: { // Background(row, effect, v1, v2, v3) — Aozora.exe CMain_0041cc90 resets scroll & overlays
         int row = I(0);
         scene_.background_row = row;
+        scene_.background_drawn = false; // Aozora.exe CVisual +0x68 = 0 until first draw/open
         if (row >= 0) {
             global_.seen_visuals.insert(row);
             global_.lists[0x162][row] = 1;
@@ -464,6 +465,7 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     }
     case 0x064: // ClearBackground (CMain_0041cd70)
         scene_.background_row = -1;
+        scene_.background_drawn = false;
         scene_.background_effect = ImageEffect{};
         scene_.screen.bg_blit = 0;
         scene_.screen.bg_value = 1;

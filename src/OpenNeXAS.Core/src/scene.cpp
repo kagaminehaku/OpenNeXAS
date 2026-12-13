@@ -389,6 +389,7 @@ void SceneState::reset() {
     stand_offset_snaps.clear();
     stand_hide_slides.clear();
     background_drawn = false;
+    stand_spawn_serial = 0;
     shake_flags = shake_amp = shake_period = 0;
     all_text_read = false;
     stop_auto = stop_skip = false;

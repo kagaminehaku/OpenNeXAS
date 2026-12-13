@@ -1271,7 +1271,7 @@ void Game::update_stands(bool instant) {
         if (stands.count(it->first)) { ++it; continue; }
         if (hide_ms > 0) {
             Ghost g{it->second.layer, it->second.x.at(now_), it->second.y.at(now_), it->second.angle.at(now_), {}};
-            g.z = stand_z(it->first, it->second.layer.depth);
+            g.z = stand_z(it->first, it->second.layer.depth, it->second.layer.spawn_order);
             g.opacity.set(it->second.opacity.at(now_));
             g.opacity.go(0, now_, hide_ms);
             // 0x4220b0: マジこい！'s slide-out goes from where the sprite is to its place moved by
@@ -1321,7 +1321,7 @@ void Game::update_stands(bool instant) {
         if (changed && fade > 0) {
             // Crossfade: the old sprite fades out on top of the new one.
             Ghost g{old, view.x.at(now_), view.y.at(now_), view.angle.at(now_), {}};
-            g.z = stand_z(slot, old.depth);
+            g.z = stand_z(slot, old.depth, old.spawn_order);
             g.opacity.set(view.opacity.at(now_));
             g.opacity.go(0, now_, fade);
             ghosts_.push_back(g);
@@ -4626,7 +4626,7 @@ void Game::step_afterimages(int slot, LayerView& v) {
         Ghost g{v.layer, v.x.at(t), v.y.at(t), v.angle.at(t), {}};
         g.layer.blit = v.after.blit;
         g.layer.wave = {};
-        g.z = stand_z(slot, v.layer.depth) + v.after.order - 1;
+        g.z = stand_z(slot, v.layer.depth, v.layer.spawn_order) + v.after.order - 1;
         int life = std::max(1, v.after.life) * 1000 / 60;
         g.opacity.set(p / 256);
         g.opacity.go(0, t, life, v.after.life_easing);
@@ -4927,7 +4927,12 @@ int64_t Game::layer_z(int id, int flags) {
     return id + 2;
 }
 
-int64_t Game::stand_z(int slot, int depth) {
+int64_t Game::stand_z(int slot, int depth, int spawn_order) const {
+    if (profile().generation == Generation::Parfait) {
+        // Parfait.exe CStand::Init (0x425410) + CObjectManager::Commit (0x4216d0): all stands
+        // share layer 2 and draw in creation order (later spawns draw on top of earlier ones).
+        return static_cast<int64_t>(spawn_order) + 1002;
+    }
     // 0x4217b2 (made) / 0x421c44 (every frame): (999 - depth counter, at most 999) × 100 + slot + 1002;
     // the counter is the depth × 256 / 100 (0x44b27e).
     int counter = depth * 256 / 100;
@@ -5018,10 +5023,10 @@ void Game::draw_world(DrawList& list) {
         int key;
     };
     std::vector<Entry> order;
-    for (const auto& [slot, v] : stand_views_) order.push_back({stand_z(slot, v.layer.depth), 0, slot});
+    for (const auto& [slot, v] : stand_views_) order.push_back({stand_z(slot, v.layer.depth, v.layer.spawn_order), 0, slot});
     for (size_t i = 0; i < ghosts_.size(); ++i) order.push_back({ghosts_[i].z, 1, static_cast<int>(i)});
     for (size_t i = 0; i < dying_stands_.size(); ++i)
-        order.push_back({stand_z(dying_stands_[i].first, dying_stands_[i].second.layer.depth), 4, static_cast<int>(i)});
+        order.push_back({stand_z(dying_stands_[i].first, dying_stands_[i].second.layer.depth, dying_stands_[i].second.layer.spawn_order), 4, static_cast<int>(i)});
     for (size_t i = 0; i < dying_layers_.size(); ++i)
         if (!second_pass(dying_layers_[i].second.layer.sort_flags()))
             order.push_back({layer_z(dying_layers_[i].first, dying_layers_[i].second.layer.sort_flags()), 3, static_cast<int>(i)});

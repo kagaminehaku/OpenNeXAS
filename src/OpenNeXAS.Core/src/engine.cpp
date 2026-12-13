@@ -827,8 +827,9 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
                 x = ScreenWidth / 2 + kAozoraCols[col] * ScreenWidth / 8;
             } else {
                 // Parfait.exe CStand: 14 slots (0..13), X offset table @ 0x460d78.
-                static const int kParfaitX[14] = {0, -200, 200, -300, 300, -100, 100, 0, -200, 200, -300, 300, -100, 100};
-                int idx = ((s.slot % 14) + 14) % 14;
+                // Parfait.exe CStand (0x461d80 / 0x461d9c): 7 stand slots (0..6).
+                static const int kParfaitX[7] = {0, -200, 200, -300, 300, -100, 100};
+                int idx = ((s.slot % 7) + 7) % 7;
                 x = ScreenWidth / 2 + kParfaitX[idx];
             }
             const SpmFile* ani = !spm.empty() ? load_spm(spm) : nullptr;
@@ -873,7 +874,9 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
         layer.fade_ms = s.fade_ms;
         layer.effect = s.effect;
         if ((profile_.generation == Generation::Aozora || profile_.generation == Generation::Parfait) &&
-            layer.effect.kind() == 0 && visual_ && scene_.background_row >= 0 && scene_.background_row < visual_->count()) {
+            layer.effect.kind() == 0 &&
+            (profile_.generation != Generation::Parfait || scene_.background_effect.kind() == 0) &&
+            visual_ && scene_.background_row >= 0 && scene_.background_row < visual_->count()) {
             int r = visual_->get_int(scene_.background_row, 0);
             int g = visual_->get_int(scene_.background_row, 1);
             int b = visual_->get_int(scene_.background_row, 2);
@@ -887,6 +890,7 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
         layer.pulse = s.pulse;
         layer.depth = s.depth;
         layer.depth_ms = s.depth_ms, layer.depth_easing = s.depth_easing;
+        layer.spawn_order = s.spawn_order;
         layer.blit = s.blit;
         layer.wave = s.wave;
         result.emplace_back(s.slot, layer);

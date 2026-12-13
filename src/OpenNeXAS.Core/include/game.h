@@ -493,7 +493,7 @@ private:
     // The exe's draw order (sprite +0x98, smallest first): background 1, image layers by number
     // and flags (0x47fbc0), stands by depth and slot (0x4217b2), the message window 103011.
     static int64_t layer_z(int id, int flags);
-    static int64_t stand_z(int slot, int depth);
+    int64_t stand_z(int slot, int depth, int spawn_order = 0) const;
     void draw_layer(DrawList& list, const ImageLayer& layer, double x, double y, double opacity, double angle,
                     double scale_x, double scale_y, bool hovered, bool around_center = false,
                     const LayerView* view = nullptr, double yaw = 0, double pitch = 0);
