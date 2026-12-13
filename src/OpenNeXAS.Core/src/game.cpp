@@ -1632,16 +1632,18 @@ void Game::begin_transition(const TransitionStart& s, Picture old) {
     t.angle = s.angle;
     t.easing = s.easing;
     t.closes = s.closes;
-    if (s.kind == SceneState::TransitionRule) {
-        // 0x496e3b: Rule%02d.fil with (argument & 0xffff) + 1; bits 0x10000 / 0x20000 / 0x40000 flip
-        // x / y and invert the mask (0x514360), the last toggled for the white modes 1 and 3.
+    if (s.kind == SceneState::TransitionRule || s.kind == SceneState::TransitionRuleCross) {
+        // 0x496e3b / Parfait 0x401e10 / 0x4020f0: Rule%02d.fil / FadeFilter%02d.fil with (arg & 0xffff) + 1;
+        // bits 0x10000 / 0x20000 / 0x40000 flip x / y and invert the mask, the last toggled for white modes 1 and 3.
         t.rule_file = (s.rule & 0xffff) + 1;
-        t.rule_flags = ((s.rule >> 16) & 7) ^ ((s.mode & 1) ? 4 : 0);
+        bool white_invert = s.kind == SceneState::TransitionRule && (s.mode & 1);
+        t.rule_flags = ((s.rule >> 16) & 7) ^ (white_invert ? 4 : 0);
         if (rule_mask(t.rule_file, t.rule_flags).empty()) t.kind = SceneState::TransitionPlain;
     }
     if (t.kind == SceneState::TransitionPlain) {
         t.picture = std::move(old);
-    } else if (t.kind == SceneState::TransitionCross || t.kind == SceneState::TransitionScrollCross) {
+    } else if (t.kind == SceneState::TransitionCross || t.kind == SceneState::TransitionScrollCross ||
+               t.kind == SceneState::TransitionRuleCross) {
         t.picture = take_picture();
         t.second = std::move(old);
     } else {
@@ -1850,6 +1852,24 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
             int k = (mask.empty() ? 255 : mask[i]) + 2 * v - 256;
             if (white) put(i, blit_white(s[0], k), blit_white(s[1], k), blit_white(s[2], k));
             else put(i, blit_black(s[0], k), blit_black(s[1], k), blit_black(s[2], k));
+        }
+        break;
+    }
+    case SceneState::TransitionRuleCross: {
+        // Parfait CFilterCrossFade (0x401e10 / 0x402020) & Aozora CFilterCrossFade (0x08b):
+        // draws old scene, then blends new scene over it through FadeFilter%02d.fil mask.
+        const std::vector<uint8_t>& mask = rule_mask(aux & 0xff, (aux >> 8) & 7);
+        for (int i = 0; i < n; ++i) {
+            int m = i < static_cast<int>(mask.size()) ? mask[i] : 0;
+            int k = std::clamp(m + 2 * cut - 256, 0, 256);
+            uint8_t* d = dst + static_cast<size_t>(i) * 4;
+            const uint8_t* p = pic + static_cast<size_t>(i) * 4;
+            const uint8_t* o = old ? old + static_cast<size_t>(i) * 4 : nullptr;
+            for (int c = 0; c < 3; ++c) {
+                int ov = o ? o[c] : 0;
+                d[c] = static_cast<uint8_t>(ov + (((p[c] - ov) * k) >> 8));
+            }
+            d[3] = 255;
         }
         break;
     }
@@ -5137,7 +5157,8 @@ void Game::draw_world(DrawList& list) {
         counter.easing = transition_->easing;
         int cut = static_cast<int>(counter.at(now_));
         int second = 0;
-        if (transition_->kind == SceneState::TransitionCross || transition_->kind == SceneState::TransitionScrollCross) {
+        if (transition_->kind == SceneState::TransitionCross || transition_->kind == SceneState::TransitionScrollCross ||
+            transition_->kind == SceneState::TransitionRuleCross) {
             add_picture(list, transition_->second_id, transition_->second, 0, 0, 0, 0); // cached, not shown
             second = transition_->second_id;
         }

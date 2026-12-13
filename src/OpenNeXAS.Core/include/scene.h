@@ -536,7 +536,7 @@ public:
     enum {
         TransitionPlain = 0, TransitionRule = 1, TransitionScroll = 2, TransitionCurtain = 3,
         TransitionFade = 4, TransitionCross = 5, TransitionWave = 6, TransitionScrollCross = 7,
-        TransitionMosaic = 8, TransitionTurn = 9
+        TransitionMosaic = 8, TransitionTurn = 9, TransitionRuleCross = 10
     };
     // transition_dir is also CWaveFade's first argument / CScrollCrossFade's direction of the new
     // picture, transition_arg2 the second / the direction of the old one.

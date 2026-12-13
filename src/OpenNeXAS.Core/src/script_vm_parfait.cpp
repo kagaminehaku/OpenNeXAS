@@ -236,14 +236,20 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         bool white = (id == 0x022 || id == 0x023 || id == 0x026 || id == 0x027 ||
                       id == 0x02a || id == 0x02b || id == 0x031 || id == 0x032 ||
                       id == 0x038 || id == 0x039 || id == 0x03d || id == 0x03e);
+        // Parfait.exe 0x4171a0..0x417c30:
+        //   0x02f..0x032 = CScrollFade (dir 0..7 -> 1..8), 0x033 = CScrollCrossFade (dir 0..7 -> 1..8)
+        //   0x034..0x035 = CCurtainFade
+        //   0x036..0x039 = CFilterFade/CRuleFade (FadeFilter%02d.fil), 0x03a = CFilterCrossFade/CRuleCrossFade
+        //   0x03b..0x03e = CWaveFade
         bool cross = (id == 0x02d || id == 0x02e || id == 0x033 || id == 0x03a);
-        int kind = (id >= 0x02f && id <= 0x033) ? SceneState::TransitionRule
+        int kind = (id >= 0x02f && id <= 0x032) ? SceneState::TransitionScroll
+                 : (id == 0x033) ? SceneState::TransitionScrollCross
                  : (id == 0x034 || id == 0x035) ? SceneState::TransitionCurtain
-                 : (id >= 0x036 && id <= 0x039) ? SceneState::TransitionScroll
-                 : (id == 0x03a) ? SceneState::TransitionScrollCross
-                 : (id >= 0x03b && id <= 0x03e) ? SceneState::TransitionMosaic
+                 : (id >= 0x036 && id <= 0x039) ? SceneState::TransitionRule
+                 : (id == 0x03a) ? SceneState::TransitionRuleCross
+                 : (id >= 0x03b && id <= 0x03e) ? SceneState::TransitionWave
                  : cross ? SceneState::TransitionCross : SceneState::TransitionFade;
-        int rule = (id >= 0x02f && id <= 0x033) ? I(1) : 0;
+        int rule = (id >= 0x036 && id <= 0x03a) ? I(1) : 0;
         int ms = I(0) > 0 ? screen_ms(I(0)) : 0;
         int no_wait_idx = ((id >= 0x024 && id <= 0x027) || id == 0x02e) ? 4
                         : ((id >= 0x02f && id <= 0x033) || (id >= 0x036 && id <= 0x03a)) ? 2 : 1;
@@ -252,7 +258,9 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         scene_.transition_rule = rule;
         scene_.transition_kind = kind;
         scene_.transition_mode = (closes ? 2 : 0) + (white ? 1 : 0);
-        scene_.transition_dir = (id >= 0x036 && id <= 0x03a) ? I(1) : 0;
+        int pdir = (id >= 0x02f && id <= 0x033 && I(1) >= 0 && I(1) <= 7) ? (I(1) + 1) : 0;
+        scene_.transition_dir = pdir;
+        scene_.transition_arg2 = (id == 0x033) ? pdir : 0;
         scene_.transition_easing = fade_easing(I(0));
         scene_.transition_closes = closes;
         scene_.curtain_closed = scene_.screen_covered = closes;
