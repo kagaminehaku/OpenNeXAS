@@ -990,6 +990,7 @@ std::unique_ptr<GameScreen> make_parfait_title_screen(Game& game);
 std::unique_ptr<GameScreen> make_parfait_select_map_screen(Game& game, const std::vector<Choice>& choices, bool is_map,
                                                            std::function<void(int)> pick);
 std::unique_ptr<GameScreen> make_parfait_day_effect_screen(Game& game);
+std::unique_ptr<GameScreen> make_parfait_event_sheet_screen(Game& game);
 // The play list's next entry after the one played last in that mode (-1: none; 0x48e980).
 int extras_next_listed(int mode);
 

@@ -96,6 +96,7 @@ public:
     const DatTable* visual_table() const { return visual_.get(); }
     const DatTable* stand_table() const { return stand_.get(); }
     const DatTable* bgm_table() const { return bgm_.get(); }
+    const DatTable* event_table() const { return event_table_.get(); }
     // The background is an event CG: a Visual.dat row CGMode.dat lists (for the simple window).
     bool background_is_cg() const { return cg_visuals_.count(scene_.background_row) != 0; }
 

@@ -104,6 +104,10 @@ public:
         }
         return v;
     }
+    int read_sys_var(int id) const {
+        auto it = sys_vars_.find(id);
+        return it == sys_vars_.end() ? 0 : it->second;
+    }
     int read_global_list(int list_id, int index) const {
         int v = 0;
         if (auto l = global_.lists.find(list_id); l != global_.lists.end()) {

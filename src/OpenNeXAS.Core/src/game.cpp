@@ -4681,7 +4681,8 @@ void Game::run_bar_action(BarAction action) {
         }
         if (legacy) play_system_se(1);
         if (legacy) play_system_voice(9);
-        info("Event Sheet");
+        if (pf) screen_ = make_parfait_event_sheet_screen(*this);
+        else info("Event Sheet");
         break;
     case BarAction::Config:
         if (legacy) play_system_se(1);

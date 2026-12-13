@@ -553,11 +553,13 @@ static std::unique_ptr<DatTable> parse_parfait_table(const std::string& lower_na
         return DatTable::parse_fixed(data, size, 136, {S(0, 64), S(64, 64), I(128), I(132)});
     }
     if (lower_name == "event.dat") {
-        // EventInfo.dat (224B = 0xe0): month(0), day(4), x(8), y(12), ?(16), char0(20), char1(24), type(28),
-        // title[64](32), script[64](96), cond[6] pairs at 176..223 -> cols 0..9 + 10..21 (cond_type/param).
+        // EventInfo.dat (224B = 0xe0): month(0), day(4), x(8), y(12), icon(16), char0(20), char1(24), type(28),
+        // title[64](32), script[64](96), route_hints[2] at 160..175, cond[6] pairs at 176..223.
+        // Cols 0..9 + 10..21 (cond[6]) + 22..28 (sheet_x, sheet_y, icon, hint0_type, hint0_char, hint1_type, hint1_char).
         return DatTable::parse_fixed(data, size, 224, {
             I(28), S(32, 64), S(32, 64), C(0), S(96, 64), C(0), I(0), I(4), I(20), I(24),
-            I(176), I(180), I(184), I(188), I(192), I(196), I(200), I(204), I(208), I(212), I(216), I(220)
+            I(176), I(180), I(184), I(188), I(192), I(196), I(200), I(204), I(208), I(212), I(216), I(220),
+            I(8), I(12), I(16), I(160), I(164), I(168), I(172)
         });
     }
     if (lower_name == "cgmode.dat" || lower_name == "replaymode.dat") {
