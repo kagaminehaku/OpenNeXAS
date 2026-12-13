@@ -62,11 +62,8 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     case 0x00d: // Wait(time, canSkip)
         if (I(0) > 0) { wait = {WaitKind::Time, time_ms(I(0))}; return true; }
         break;
-    case 0x00f: // ResetScene
-        scene_.reset();
-        busy_.clear();
-        break;
-    case 0x010: break; // RefreshDisplay (Aozora.exe 0x420853 case 0x10)
+    case 0x00f: scene_.cursor_hidden = false; break; // ShowCursor (Aozora.exe CMouseCursor 0x4252b0)
+    case 0x010: scene_.cursor_hidden = true; break;  // HideCursor (Aozora.exe CMouseCursor 0x4252c0)
     case 0x011: scene_.menus_enabled = true; break;
     case 0x012: scene_.menus_enabled = false; break;
     case 0x015: // MessageBox(text): a CMessageBox notice ("…のシステムボイスが使用可能になりました")
@@ -135,8 +132,8 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         break;
     case 0x02b:
     case 0x02c: r_[0] = replay ? 1 : 0; break;
-    case 0x02d: scene_.cursor_hidden = false; break; // Aozora.exe DAT_00a8641c = 0
-    case 0x02e: scene_.cursor_hidden = true; break;  // Aozora.exe DAT_00a8641c = 1
+    case 0x02d: scene_.backlog_face_hidden = false; break; // Aozora.exe DAT_00a8641c = 0 (0x41c9e0)
+    case 0x02e: scene_.backlog_face_hidden = true; break;  // Aozora.exe DAT_00a8641c = 1 (0x41c9e0)
 
     // --- Image / .ani layers (0x02f..0x04d) ---
     case 0x02f: { // ShowImage(id, file, x, y, flags)

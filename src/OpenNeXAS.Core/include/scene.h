@@ -547,8 +547,9 @@ public:
     // frames at 0x6322e8 / 0x6322ec / 0x6322f0; a load starts that shake again (0x452068).
     int shake_flags = 0, shake_amp = 0, shake_period = 0;
     ScreenView screen;
-    bool menus_enabled = true;   // 0x013 / 0x014: right-click menu, bars and shortcut keys
-    bool cursor_hidden = false;  // 0x012 / 0x011
+    bool menus_enabled = true;       // 0x013 / 0x014: right-click menu, bars and shortcut keys
+    bool cursor_hidden = false;      // Majikoi 0x012/0x011, Aozora 0x010/0x00f (0x4252c0/0x4252b0), Parfait 0x009/0x008
+    bool backlog_face_hidden = false; // Aozora 0x02e/0x02d: DAT_00a8641c (0x41c9e0: suppress face icon in backlog)
     // Aozora 0x04b (0x41c130): every sprite's +0x1dc and every emitter's +0x1c4 — their frame
     // stops (0x42a090 / 0x42abf0 return at once).
     bool sprites_paused = false;
