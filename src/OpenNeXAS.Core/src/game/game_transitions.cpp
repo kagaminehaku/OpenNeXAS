@@ -308,7 +308,7 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
         int ox = opening ? fx - fx * cut / 256 : fx * cut / 256;
         int oy = opening ? fy - fy * cut / 256 : fy * cut / 256;
         int v = (mode == 0 || mode == 3) ? cut : 256 - cut;
-        int bgc = (white && profile().generation == Generation::Parfait) ? 255 : 0;
+        int bgc = white ? profile().rules.white_transition_fill : 0;
         for (int i = 0; i < n; ++i) {
             int sx = i % w - ox, sy = i / w - oy;
             if (sx < 0 || sy < 0 || sx >= w || sy >= h) { put(i, bgc, bgc, bgc); continue; }

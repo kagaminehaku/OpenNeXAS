@@ -410,14 +410,14 @@ int Game::resolve_legacy_interface(int anim, int64_t ticks) {
 
     // Backlog box & voice button (BackLog.ani)
     if (const SpmFile* bl = engine_.load_spm("BackLog.ani"); bl && bl->frames.size() >= 11) {
-        bool is_parfait = profile().generation == Generation::Parfait;
         if (anim == l.backlog_top_anim || anim == l.backlog_cursor_top_anim)
             return virtual_frame_for("BackLog.ani", 0);
         if (anim == l.backlog_middle_anim || anim == l.backlog_cursor_middle_anim)
-            return virtual_frame_for("BackLog.ani", is_parfait ? 6 : 1);
+            return virtual_frame_for("BackLog.ani", profile().rules.backlog_middle_frame);
         if (anim == l.backlog_bottom_anim || anim == l.backlog_cursor_bottom_anim)
-            return virtual_frame_for("BackLog.ani", is_parfait ? 1 : 2);
+            return virtual_frame_for("BackLog.ani", profile().rules.backlog_bottom_frame);
         if (anim == l.backlog_voice_anim) {
+            bool is_parfait = profile().generation == Generation::Parfait;
             int f = spm_frame("BackLog.ani", is_parfait ? 1 : 3, ticks);
             return virtual_frame_for("BackLog.ani", f >= 0 ? f : (is_parfait ? 7 : 3));
         }

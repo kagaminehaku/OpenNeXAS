@@ -346,7 +346,7 @@ void Game::step_cursor() {
     bool in_bounds = pointer_seen_ && pointer_x_ >= 0 && pointer_y_ >= 0 && pointer_x_ < ScreenWidth && pointer_y_ < ScreenHeight;
     bool ao = profile().generation == Generation::Aozora;
     bool pf = profile().generation == Generation::Parfait;
-    int idle_ms = (ao || pf) ? 5000 : 3000; // Aozora 0x410800 / Parfait 0x4128f0: 300 frames (5 s)
+    int idle_ms = profile().rules.cursor_idle_hide_ms; // Aozora 0x410800 / Parfait 0x4128f0: 300 frames (5 s)
     // Parfait 0x4128f0: auto-hide on 300-frame idle ONLY during Auto Mode (0x10000); key press hides immediately.
     bool auto_hide = ao
         ? (cursor_key_hidden_ || (now_ - last_pointer_move_ > idle_ms))
@@ -424,7 +424,7 @@ void Game::show_bgm_toast(const std::string& title) {
     t.frame = 0;
     t.fade = 0;
     t.closing = false;
-    t.note_y = profile().generation == Generation::Aozora ? 3 : 4;
+    t.note_y = profile().rules.bgm_toast_note_y;
     bgm_toast_ = std::move(t);
 }
 

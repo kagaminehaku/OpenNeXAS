@@ -259,7 +259,7 @@ void Game::step(int dt_ms) {
     drop_left_stands();
     // 0x0f6's and 0x0f8's phases move by speed << 6 every frame (0x4277d1, 0x42785b), wrapping
     // at a full turn.
-    int wave_shift = (profile().generation == Generation::Parfait) ? 3 : 6;
+    int wave_shift = profile().rules.wave_shift;
     for (int64_t frame = now_ * 60 / 1000; view_.wave_frame < frame; ++view_.wave_frame) {
         if (ao_fx_paused) continue;
         view_.wave_phase += static_cast<int>(view_.wave_speed.at(view_.wave_frame * 1000 / 60)) << wave_shift;

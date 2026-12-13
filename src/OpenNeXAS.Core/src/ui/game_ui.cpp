@@ -19,7 +19,7 @@ uint32_t ui_colour(const GameProfile& p, int i) {
         switch (i) {
         case 1: return 0xFFE8A0u;
         case 2: return 0xFFFFFFu;
-        case 7: return p.generation == Generation::Aozora ? 0xD8F0FFu : 0xFFFFFFu;
+        case 7: return p.rules.ui_save_comment_color;
         case 8: return 0xFFE840u; // warm yellow-gold dates & chapter caption (Aozora/Parfait)
         case 9: return 0xFFFFFFu;
         case 10: return 0xFFE880u;
@@ -194,8 +194,7 @@ std::string ScrollBar::help(double px, double py, double c) {
 }
 
 int ScrollBar::width() const {
-    const GameProfile& p = game_.profile();
-    return p.generation == Generation::Majikoi ? p.number(42, 30) : p.layout.scroll_bar_width;
+    return game_.profile().layout.scroll_bar_width;
 }
 double ScrollBar::x(double c) const { return Game::ScreenWidth - width() * c; }
 int ScrollBar::track() const {
@@ -336,10 +335,11 @@ public:
             if (fade_ < 10) ++fade_;
         double a = fade_ / 10.0;
         bool parfait = game_.profile().generation == Generation::Parfait;
-        uint32_t panel_bg = parfait ? 0x0A2812u : 0x0D1E38u;
-        uint32_t border = parfait ? 0xC8A848u : 0x38BDF8u;
-        uint32_t track_bg = parfait ? 0x164420u : 0x1A3458u;
-        uint32_t track_fill = parfait ? 0x48B858u : 0x38BDF8u;
+        const GameProfile::Rules& rules = game_.profile().rules;
+        uint32_t panel_bg = rules.legacy_config_panel_bg;
+        uint32_t border = rules.legacy_config_border;
+        uint32_t track_bg = rules.legacy_config_track_bg;
+        uint32_t track_fill = rules.legacy_config_track_fill;
 
         // Top TitleBar ("CONFIG MENU")
         game_.draw_spm(list, "TitleBar.ani", 2, 0.0, 35.0 * a - 35.0, a);
