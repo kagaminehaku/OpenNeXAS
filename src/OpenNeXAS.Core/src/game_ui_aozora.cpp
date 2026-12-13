@@ -1288,6 +1288,7 @@ int ao_var(Game& g, int var) {
     case 0x940: return fn(Settings::CtrlRow);
     case 0x944: return fn(Settings::ShiftRow);
     case 0x908: return stored(0x40);
+    case 0x978: return stored(-1); // Aozora.exe 0x408680:957: SystemVoice char defaults to -1 (OFF)
     case 0x848: case 0x864: case 0x898: case 0x89c: case 0x8a0: case 0x8a4: case 0x8a8: case 0x8ac:
     case 0x8b0: case 0x8b4: return stored(1);
     default: return stored(0);
@@ -1351,9 +1352,7 @@ public:
         const AoSystem& s = ao_system(game);
         // The four pages (0x408e50): ConfigMenu01-04.png one below the other; ConfigMenu03_.png
         // while global flag 6 ([0xa33f74] +0x18) is 0 (0x409440 swaps 03 back in once it is set).
-        auto& flags = game.engine().vm().global().flags;
-        auto f6 = flags.find(6);
-        flag6_ = f6 != flags.end() && f6->second != 0;
+        flag6_ = game.engine().vm().read_global_flag(6) != 0;
         static const int fallback[4] = {590, 770, 450, 430};
         for (int k = 0; k < 4; ++k) {
             pages_[k] = page_name(k);
@@ -1555,6 +1554,15 @@ private:
         game_.play_system_se(2);
     }
 
+    // Aozora.exe 0x409440: SystemVoice.dat (val, flag) pairs; when flag 6 == 0, row 217 is patched to (-1, -1) (OFF).
+    std::pair<int, int> sv_entry(int row) const {
+        if (!flag6_ && row == 217) return {-1, -1};
+        if (auto d = game_.engine().read_any("SystemVoice.dat")) {
+            size_t off = static_cast<size_t>(row - 211) * 8;
+            if (off + 8 <= d->size()) return {le32(*d, off), le32(*d, off + 4)};
+        }
+        return row == 218 ? std::pair<int, int>{-1, -1} : std::pair<int, int>{row - 210, row - 211};
+    }
     int value_of(int row) const {
         if (row >= 147 && row <= 198) { // FontColor slider: 0-16 of channel (row - 147) % 4
             int g = (row - 147) / 4, k = (row - 147) % 4;
@@ -1565,15 +1573,12 @@ private:
             if (g >= static_cast<int>(colors.size())) return 16;
             return k == 0 ? colors[g].r : k == 1 ? colors[g].g : colors[g].b;
         }
-        if (row >= 199) { // the voice checks and the system voice (kept, not acted on)
+        if (row >= 199 && row <= 210) {
             auto& o = game_.settings().options;
-            if (row <= 210) {
-                auto it = o.find(0x20000 + row);
-                return it != o.end() ? it->second : 1;
-            }
-            auto it = o.find(0x20000 + 211);
-            return it != o.end() ? it->second : 0;
+            auto it = o.find(0x20000 + row);
+            return it != o.end() ? it->second : 1;
         }
+        if (row >= 211) return ao_var(const_cast<Game&>(game_), 0x978);
         const AoBinding* b = binding_of(row);
         return b ? ao_var(const_cast<Game&>(game_), b->var) : 0;
     }
@@ -1583,7 +1588,7 @@ private:
         return b ? b->value : 1;
     }
     bool selected(int row) const {
-        if (row >= 211) return value_of(row) == row - 211;
+        if (row >= 211) return value_of(row) == sv_entry(row).first;
         if (row >= 199) return value_of(row) == 1;
         const AoBinding* b = binding_of(row);
         return !b || value_of(row) == b->value;
@@ -1668,8 +1673,10 @@ private:
         if (row >= 147 && row <= 198) {
             int g = (row - 147) / 4, k = (row - 147) % 4;
             game_.settings().sliders[200 + 4 * g + k] = v / 16.0;
-        } else if (row >= 199) {
-            game_.settings().options[0x20000 + (row <= 210 ? row : 211)] = v;
+        } else if (row >= 199 && row <= 210) {
+            game_.settings().options[0x20000 + row] = v;
+        } else if (row >= 211) {
+            set_ao_var(game_, 0x978, v);
         } else if (const AoBinding* b = binding_of(row)) {
             set_ao_var(game_, b->var, v);
         }
@@ -1708,18 +1715,19 @@ private:
             box_text_ = prompts[row - 123];
             return;
         }
-        if (row >= 211) { // 0x413ed3: a system voice whose SystemVoice.dat flag is still 0 is locked
-            if (auto d = game_.engine().read_any("SystemVoice.dat")) {
-                int flag = le32(*d, static_cast<size_t>(row - 211) * 8 + 4);
-                auto& flags = game_.engine().vm().global().flags;
-                auto f = flags.find(flag);
-                if (f == flags.end() || f->second == 0) {
-                    game_.info("クリアしないと使用できません");
-                    game_.play_system_se(3);
-                    return;
-                }
+        if (row >= 211) { // Aozora.exe 0x413ec3..0x413f14: val < 0 (OFF) is always allowed; val >= 0 checks global flag
+            auto [val, flag] = sv_entry(row);
+            if (val >= 0 && flag >= 0 && game_.engine().vm().read_global_flag(flag) == 0) {
+                game_.info("クリアしないと使用できません");
+                game_.play_system_se(3);
+                return;
             }
-            return set_value(row, row - 211);
+            if (value_of(row) != val) {
+                set_value(row, val);
+                game_.play_system_se(1);
+                if (val >= 1) game_.play_system_voice(0);
+            }
+            return;
         }
         if (row >= 199 || toggles(row)) return set_value(row, value_of(row) == 0); // *var = *var == 0
         const AoBinding* b = binding_of(row);
@@ -2106,8 +2114,9 @@ private:
         game_.play_system_se(2);
     }
 
-    // The sliders' ranges (0x408e00): rows 0x115-0x117 0x40, 0x118-0x11b 0x20, the colours 0x10.
-    static int range_of(const PfRow& r) { return r.row <= 0x117 ? 0x40 : r.row <= 0x11b ? 0x20 : 0x10; }
+    // Parfait.exe 0x408e00 has a bug (cmp esi, 0x476bb4) giving rows 0x118/0x119 (SystemSE/SystemVoice)
+    // range 0x20 even though their defaults & volume formulas use 0x40 (>> 6). Use 0x40 so 0..100% works cleanly.
+    static int range_of(const PfRow& r) { return r.row <= 0x119 ? 0x40 : r.row <= 0x11b ? 0x20 : 0x10; }
 
     // A colour slider's value: 0-16 of group (row - 0x11c) / 3's channel, the exe's default (0x460450).
     int colour_value(int g, int k) const {
@@ -2259,16 +2268,19 @@ private:
         }
         if (r.type == 0xb) return set_value(r, value_of(r) == 0); // *var = *var == 0
         if (r.var == 0 || value_of(r) == r.value) return;
-        // A system voice (0x10c-0x112) needs its global flag (value - 1, [0xe9aaf8 + value × 4]).
+        // A system voice (0x10c-0x112) needs its global flag (value - 1, [0xe9aaf8 + value × 4], 0x414d84).
         if (r.type == 0xc && r.value > 0) {
-            auto& flags = game_.engine().vm().global().flags;
-            auto f = flags.find(r.value - 1);
-            if (f == flags.end() || f->second == 0) {
+            if (game_.engine().vm().read_global_flag(r.value - 1) == 0) {
                 game_.info("クリアしないと使用できません");
+                game_.play_system_se(3);
                 return;
             }
         }
         set_value(r, r.value);
+        if (r.type == 0xc) {
+            game_.play_system_se(1);
+            if (r.value > 0) game_.play_system_voice(0);
+        }
     }
 
     int total_ = 2460;
@@ -2849,8 +2861,10 @@ private:
         scroll_bar_.shown = std::min(rows(), scroll_bar_.total);
         page() = std::clamp(page(), 0, scroll_bar_.total - scroll_bar_.shown);
         items_.assign(cols() * rows(), Item{});
-        if (parfait_)
+        if (parfait_) {
             for (auto& it : items_) it.glow.top = 0x80; // 0x40fed0: +0x20 to 0xc0, pulse 0 <-> 0x80
+            if (mode_ >= 0 && mode_ <= 2) game_.play_system_voice(4 + mode_); // Parfait.exe 0x414c8d/4cbc/4ceb
+        }
         fill();
     }
 

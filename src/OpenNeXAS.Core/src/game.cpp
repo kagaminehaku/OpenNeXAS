@@ -245,12 +245,26 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
 void Game::apply_settings() {
     set_menu_speed(settings_.effect_speed(95));
     bool pf = engine_.is_open() && profile().generation == Generation::Parfait;
+    bool ao = engine_.is_open() && profile().generation == Generation::Aozora;
     if (pf) {
         auto it = settings_.options.find(0x40000 + 0xa6b8);
         bool bank0 = (it == settings_.options.end() || it->second != 0);
         engine_.set_bgm_bank_offset(bank0 ? 0 : 39);
+        auto ch_it = settings_.options.find(0x40000 + 0xaf3c);
+        int sv_ch = ch_it != settings_.options.end() ? ch_it->second : 0;
+        auto vol_it = settings_.options.find(0x40000 + 0xaed0);
+        float sv_vol = std::clamp(vol_it != settings_.options.end() ? vol_it->second : 0x40, 0, 0x40) / 64.0f;
+        engine_.set_system_voice(sv_ch > 0 ? sv_ch : -1, sv_vol);
+    } else if (ao) {
+        engine_.set_bgm_bank_offset(0);
+        auto ch_it = settings_.options.find(0x10000 + 0x978);
+        int sv_ch = ch_it != settings_.options.end() ? ch_it->second : -1;
+        auto vol_it = settings_.options.find(0x10000 + 0x908);
+        float sv_vol = std::clamp(vol_it != settings_.options.end() ? vol_it->second : 0x40, 0, 0x40) / 64.0f;
+        engine_.set_system_voice(sv_ch >= 1 ? sv_ch : -1, sv_vol);
     } else {
         engine_.set_bgm_bank_offset(0);
+        engine_.set_system_voice(-1, 1.0f);
     }
     Json master = Json::object();
     master["Op"] = "master";
@@ -1031,9 +1045,20 @@ void Game::open_system_menu(int id) {
         screen_ = make_parfait_day_effect_screen(*this);
         if (screen_) screen_->on_close = resume;
         return;
-    case builtin::OpenSaveMenu: screen_ = make_save_screen(*this, true); break;
-    case builtin::OpenLoadMenu: screen_ = make_save_screen(*this, false); break;
-    case builtin::OpenConfig: screen_ = make_config_screen(*this); break;
+    case builtin::OpenSaveMenu:
+        if (profile().generation == Generation::Aozora) play_system_voice(7); // Aozora.exe 0x41aeb5
+        screen_ = make_save_screen(*this, true);
+        break;
+    case builtin::OpenLoadMenu:
+        if (profile().generation == Generation::Aozora) play_system_voice(8);      // Aozora.exe 0x41aee5
+        else if (profile().generation == Generation::Parfait) play_system_voice(8); // Parfait.exe 0x42886a
+        screen_ = make_save_screen(*this, false);
+        break;
+    case builtin::OpenConfig:
+        if (profile().generation == Generation::Aozora) play_system_voice(11);       // Aozora.exe 0x41af15
+        else if (profile().generation == Generation::Parfait) play_system_voice(10); // Parfait.exe 0x428900
+        screen_ = make_config_screen(*this);
+        break;
     case builtin::OpenCgMode:
     case builtin::OpenMusicMode:
     case builtin::OpenReplayMode:
@@ -3405,6 +3430,48 @@ void Game::play_voice(const std::string& voice) {
     request(j);
 }
 
+void Game::play_system_voice(int event_id) {
+    if (!engine_.is_open() || fast()) return;
+    int ch = -1;
+    float vol = 1.0f;
+    if (profile().generation == Generation::Aozora) {
+        auto it = settings_.options.find(0x10000 + 0x978);
+        ch = it != settings_.options.end() ? it->second : -1;
+        auto vit = settings_.options.find(0x10000 + 0x908);
+        vol = std::clamp(vit != settings_.options.end() ? vit->second : 0x40, 0, 0x40) / 64.0f;
+    } else if (profile().generation == Generation::Parfait) {
+        auto it = settings_.options.find(0x40000 + 0xaf3c);
+        ch = it != settings_.options.end() ? it->second : 0;
+        auto vit = settings_.options.find(0x40000 + 0xaed0);
+        vol = std::clamp(vit != settings_.options.end() ? vit->second : 0x40, 0, 0x40) / 64.0f;
+    } else {
+        return;
+    }
+    if (ch < 1) return;
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "SystemVoice%02d%02d", ch, event_id + 1);
+    AssetRef ref = engine_.find(std::string(buf) + ".ogg", {"System"});
+    if (!ref.valid()) ref = engine_.find(std::string(buf) + ".wav", {"System"});
+    if (!ref.valid()) {
+        for (const char* a : {"Update", "Update2", "Update3", "Update4", "Update5", "Voice", "Voice2", "Voice3", "Voice4"}) {
+            ref = engine_.find(std::string(buf) + ".ogg", {a});
+            if (ref.valid()) break;
+            ref = engine_.find(std::string(buf) + ".wav", {a});
+            if (ref.valid()) break;
+        }
+    }
+    if (!ref.valid()) return;
+    Json j = Json::object();
+    j["Op"] = "play";
+    j["Channel"] = "sysvoice";
+    j["Archive"] = ref.archive;
+    j["File"] = ref.file;
+    j["Volume"] = static_cast<double>(vol);
+    j["Loop"] = false;
+    j["FadeMs"] = 0;
+    request(j);
+}
+
 // --- Choices (CSelectMenu items; the menu 0x463bc0 / 0x463ff0) ---
 
 // The six frames of a choice item: System.dat columns 245-250 hold Interface animations 80-85 (the
@@ -3978,13 +4045,33 @@ void Game::run_bar_action(BarAction action) {
     case BarAction::NextChoice: // skips read text until the next choice, after confirmation 6 (0x429c53)
         confirm(6, [this] { if (!skip_) toggle_skip(); });
         break;
-    case BarAction::Save: if (can_save()) screen_ = make_save_screen(*this, true); break;
-    case BarAction::Load: screen_ = make_save_screen(*this, false); break;
-    case BarAction::Event: info("Event Sheet"); break;
-    case BarAction::Config: screen_ = make_config_screen(*this); break;
+    case BarAction::Save:
+        if (can_save()) {
+            if (profile().generation == Generation::Aozora) play_system_voice(7);
+            else if (profile().generation == Generation::Parfait) play_system_voice(8);
+            screen_ = make_save_screen(*this, true);
+        }
+        break;
+    case BarAction::Load:
+        if (profile().generation == Generation::Aozora) play_system_voice(8);
+        else if (profile().generation == Generation::Parfait) play_system_voice(8);
+        screen_ = make_save_screen(*this, false);
+        break;
+    case BarAction::Event:
+        if (profile().generation == Generation::Aozora || profile().generation == Generation::Parfait)
+            play_system_voice(9);
+        info("Event Sheet");
+        break;
+    case BarAction::Config:
+        if (profile().generation == Generation::Aozora) play_system_voice(11);
+        else if (profile().generation == Generation::Parfait) play_system_voice(10);
+        screen_ = make_config_screen(*this);
+        break;
     case BarAction::Title: confirm(7, [this] { return_to_title(); }); break; // 0x42a40c
     case BarAction::Exit:                                                       // 0x42a6f0
         confirm(8, [this] {
+            if (profile().generation == Generation::Aozora) play_system_voice(15);       // Aozora.exe 0x411c40
+            else if (profile().generation == Generation::Parfait) play_system_voice(14); // Parfait.exe 0x4125fa
             Json q = Json::object();
             q["Op"] = "quit";
             request(q);

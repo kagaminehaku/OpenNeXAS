@@ -233,12 +233,8 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         set_event_date(cur);
         break;
     }
-    case 0x01b: { // PlaySystemVoice(event_id): SystemVoice<char 01..06><event 01..15>.ogg in System.pac
-        random_seed = random_seed * 0x343fd + 0x269ec3;
-        int ch = static_cast<int>((random_seed >> 16) & 0x7fff) % 6 + 1;
-        char buf[32];
-        snprintf(buf, sizeof(buf), "SystemVoice%02d%02d", ch, std::max(1, I(0)));
-        scene_.pending_audio.push_back({AudioKind::SystemVoice, 0, true, buf, 100, false, 0});
+    case 0x01b: { // PlaySystemVoice(event_id) — Parfait.exe 0x41bdb8 -> 0x4085f0: SystemVoice<DAT_00e9af3c><id+1>
+        scene_.pending_audio.push_back({AudioKind::SystemVoice, I(0), false, "", 100, false, 0});
         break;
     }
     case 0x01c: { // CreateEffect(slot, type, a, b, c, d, ...) (Parfait.exe 0x41bd90)

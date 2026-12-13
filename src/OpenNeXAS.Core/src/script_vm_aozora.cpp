@@ -99,10 +99,8 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     case 0x01d: // PlaySystemSE(id) — Aozora.exe CMain_0041b220 -> CChar_00405000(id)
         scene_.pending_audio.push_back({AudioKind::SystemSe, I(0), true, "", 100, false, 0});
         break;
-    case 0x01e: { // PlaySystemVoice(id)
-        char buf[32];
-        snprintf(buf, sizeof(buf), "SystemVoice%02d00", I(0));
-        scene_.pending_audio.push_back({AudioKind::SystemVoice, 0, true, buf, 100, false, 0});
+    case 0x01e: { // PlaySystemVoice(id) — Aozora.exe 0x41b240 -> CChar_00405010(id): SystemVoice<char><id+1>
+        scene_.pending_audio.push_back({AudioKind::SystemVoice, I(0), false, "", 100, false, 0});
         break;
     }
     case 0x01f: // ShowInfoMessage(text, color_mode) (Aozora.exe CMain_0041a7e0 -> CInfoMessage)

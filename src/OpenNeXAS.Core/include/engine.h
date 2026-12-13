@@ -156,6 +156,8 @@ public:
     float set_volumes(float bgm, float se, float voice);
     // Parfait BGM bank offset (Parfait.exe 0x405253: DAT_00e9a6b8 == 0 -> +39 Classic bank, 1 -> +0 default).
     void set_bgm_bank_offset(int offset) { bgm_bank_offset_ = offset; }
+    // SystemVoice character ID (Aozora DAT_00a86978: -1=OFF, 1..7; Parfait DAT_00e9af3c: 0=OFF, 1..6) and volume (0..1).
+    void set_system_voice(int ch, float vol) { sysvoice_char_ = ch; sysvoice_volume_ = vol; }
 
     // --- Saves (JSON files in save_dir) ---
     Json capture(bool at_choice);
@@ -230,6 +232,8 @@ private:
     std::vector<int> char_voice_switch_; // Char.dat column 2 per row (Majikoi voice switches)
     bool voice_switches_built_ = false;
     float bgm_volume_ = 1, se_volume_ = 1, voice_volume_ = 1; // set from the settings (the exe starts them at 16 / 32, 0x4083bf)
+    int sysvoice_char_ = -1;
+    float sysvoice_volume_ = 1;
 };
 
 } // namespace nexas

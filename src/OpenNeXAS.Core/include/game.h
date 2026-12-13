@@ -166,6 +166,9 @@ public:
     // A system sound (0x409590): 0 SystemSE_Cursor, 1 Select, 2 Cancel, 3 Fail, 4 Menu, 5 Save,
     // 6 Start, 7 Mascot.
     void play_system_se(int k);
+    // Aozora CChar_00405010(event_id) / Parfait CConfig_PlaySystemVoice_004085f0(event_id):
+    // plays SystemVoice<char%02d><event_id+1%02d>.ogg at the configured SystemVoice volume.
+    void play_system_voice(int event_id);
     void draw_texture(DrawList& list, const TextureKey& key, double x, double y, double w, double h,
                       double opacity = 1, int32_t flags = 0);
     void fill(DrawList& list, double x, double y, double w, double h, uint32_t argb, int32_t flags = 0);

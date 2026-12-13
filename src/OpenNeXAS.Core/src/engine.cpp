@@ -1559,8 +1559,11 @@ AssetRef Engine::audio_file(const AudioRequest& request) const {
         for (const char* a : kVoiceArchives)
             if (AssetRef ref = find_audio(request.name, {a}); ref.valid()) return ref;
         return {};
-    case AudioKind::SystemVoice: // .ogg, else .wav (exe 0x4095d0 formats both)
-        return find_audio(request.name, {"System"});
+    case AudioKind::SystemVoice: // .ogg, else .wav (exe 0x4095d0 / 0x405010 / 0x4085f0)
+        if (AssetRef ref = find_audio(request.name, {"System"}); ref.valid()) return ref;
+        for (const char* a : kVoiceArchives)
+            if (AssetRef ref = find_audio(request.name, {a}); ref.valid()) return ref;
+        return {};
     case AudioKind::BgmVolume:
     case AudioKind::Bgm2Volume:
     case AudioKind::SeVolume:
@@ -1738,13 +1741,22 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
             }
             break;
         }
-        case AudioKind::SystemVoice: { // one channel (exe object 0x640910), not while skipping
+        case AudioKind::SystemVoice: { // one channel (exe object 0x640910 / Aozora 0x405010 / Parfait 0x4085f0)
             if (skipping) { stop("sysvoice", 0); break; }
-            AssetRef ref = audio_file(request);
-            // Its volume is [0x632974] / 32 (0x4097e3): 32 from the start (0x408111), and no
-            // config row sets it (row 157 has no control), so only master scales it.
-            if (ref.valid()) play("sysvoice", ref, 1.0f, false, 0);
-            else fprintf(stderr, "[audio] %s not found\n", request.name.c_str());
+            AudioRequest req = request;
+            if (!req.has_name || req.name.empty()) {
+                // Aozora 0x01e (CChar_00405010) & Parfait 0x01b (CConfig_PlaySystemVoice_004085f0):
+                // SystemVoice<char%02d><id+1%02d>.ogg when character >= 1.
+                if (sysvoice_char_ < 1) break;
+                char buf[32];
+                std::snprintf(buf, sizeof(buf), "SystemVoice%02d%02d", sysvoice_char_, req.channel + 1);
+                req.name = buf;
+                req.has_name = true;
+            }
+            AssetRef ref = audio_file(req);
+            float vol = profile_.generation == Generation::Majikoi ? 1.0f : sysvoice_volume_;
+            if (ref.valid()) play("sysvoice", ref, vol, false, 0);
+            else fprintf(stderr, "[audio] %s not found\n", req.name.c_str());
             break;
         }
         case AudioKind::SystemSe: { // Aozora 0x01d (CMain_0041b220 -> CChar_00405000)

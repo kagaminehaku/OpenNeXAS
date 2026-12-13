@@ -3560,6 +3560,17 @@ void Game::confirm(int type, std::function<void()> yes, std::function<void()> no
         return;
     }
     hide_help();
+    if (profile().generation == Generation::Aozora) {
+        // Aozora.exe: 0x4042c0 (save/load -> 0x0c), 0x41358f (title -> 0x0d), 0x4135ee (exit -> 0x0e).
+        if (type == 0 || type == 1) play_system_voice(12);
+        else if (type == 7) play_system_voice(13);
+        else if (type == 8) play_system_voice(14);
+    } else if (profile().generation == Generation::Parfait) {
+        // Parfait.exe: 0x406c22 (save/load -> 0x0b), 0x4147e8 (title -> 0x0c), 0x41484f (exit -> 0x0d).
+        if (type == 0 || type == 1) play_system_voice(11);
+        else if (type == 7) play_system_voice(12);
+        else if (type == 8) play_system_voice(13);
+    }
     confirm_.reset(new ConfirmWindow(*this, type, std::move(yes), std::move(no), in_list));
 }
 

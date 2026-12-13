@@ -192,7 +192,13 @@ private:
     struct Snow { double x, y, vx, vy, alpha; };
 
     void step_one() {
-        if (intro_t_ < 24) ++intro_t_;
+        if (intro_t_ < 24) {
+            ++intro_t_;
+            if (intro_t_ == 24 && !intro_voiced_) {
+                intro_voiced_ = true;
+                game_.play_system_voice(0); // Parfait.exe 0x428704: title call once menu finishes intro
+            }
+        }
         if (menu_fade_ < 12) ++menu_fade_;
         bg_tick_ += 0.35;
         for (auto& s : snow_) {
@@ -228,6 +234,7 @@ private:
                 return;
             }
             game_.play_system_se(6); // SystemSE_Start
+            game_.play_system_voice(3); // Parfait.exe 0x428e56
             static const char* const kBins[3] = {"reorder1.bin", "reorder2.bin", "reorder3.bin"};
             game_.start_parfait_scenario(kBins[std::clamp(idx, 0, 2)]);
             return;
@@ -241,6 +248,7 @@ private:
         switch (logical) {
         case 0: // START
             game_.play_system_se(6);
+            game_.play_system_voice(3); // Parfait.exe 0x42878c
             game_.start_parfait_scenario("プロローグ.bin");
             break;
         case 1: // LOAD
@@ -272,6 +280,7 @@ private:
         case 7: // EXIT
             game_.play_system_se(1);
             game_.confirm(8, [g = &game_] {
+                g->play_system_voice(14); // Parfait.exe 0x428979
                 g->engine().save_global();
                 Json q = Json::object();
                 q["Op"] = "quit";
@@ -288,6 +297,7 @@ private:
     bool in_submenu_ = false;
     int hovered_ = -1;
     int intro_t_ = 0;
+    bool intro_voiced_ = false;
     int menu_fade_ = 12;
     int64_t stepped_ = -1;
     double bg_tick_ = 0;
