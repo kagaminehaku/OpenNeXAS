@@ -57,7 +57,8 @@ public sealed class NativeGame : IDisposable
     public void SetUnlockAll(bool on) =>
         NativeApi.nexas_game_set_unlock_all(_handle, on ? 1 : 0);
 
-    public void Step(int dtMs) => NativeApi.nexas_game_step(_handle, dtMs);
+    /// <summary>One frame; false when the core threw (the message: <see cref="NativeApi.GetLastError"/>).</summary>
+    public bool Step(int dtMs) => NativeApi.nexas_game_step(_handle, dtMs) == 0;
 
     /// <summary>The game's mixed sound (interleaved 44.1 kHz stereo); called from the audio thread.</summary>
     public unsafe void ReadAudio(Span<float> buffer)

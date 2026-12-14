@@ -161,7 +161,8 @@ NEXAS_API void nexas_game_destroy(NexasGame* game);
 NEXAS_API int32_t nexas_game_open(NexasGame* game, const char* game_dir, const char* save_dir, const char* settings_path);
 // Enables/disables the non-destructive "Unlock All" overlay (call before nexas_game_open).
 NEXAS_API void nexas_game_set_unlock_all(NexasGame* game, int32_t on);
-NEXAS_API void nexas_game_step(NexasGame* game, int32_t dt_ms);
+// 0, or -1 when the step threw (the message in nexas_last_error).
+NEXAS_API int32_t nexas_game_step(NexasGame* game, int32_t dt_ms);
 // The game's sound, decoded and mixed by the core: fills `count` floats of interleaved 44.1 kHz
 // stereo and returns count. Called from the frontend's audio thread; the game must outlive it.
 NEXAS_API int32_t nexas_game_audio_read(NexasGame* game, float* out, int32_t count);

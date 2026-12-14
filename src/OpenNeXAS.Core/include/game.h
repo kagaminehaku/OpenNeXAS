@@ -300,7 +300,14 @@ public:
     void hover_bar_buttons(const std::vector<BarButton>& buttons, int hover);
     void run_bar_action(BarAction action);
 
+    // Debug mode (the frontend's Settings > Debug): every builtin the scripts call ("C id args")
+    // and the VM's own notes ("~ text") go to `path`, which turns over to `path.1` past 32 MB.
+    // An empty path stops it (game_debug.cpp).
+    void set_debug_log(const std::string& path);
+
 private:
+    struct DebugLogFile;
+    std::shared_ptr<DebugLogFile> debug_log_;
     // A sprite's shake (CActionObject +0x57c-+0x5c0, 0x477b90 / 0x472470).
     struct SpriteShake {
         int flags = 0, period = 1, countdown = 0, fixed = 0;

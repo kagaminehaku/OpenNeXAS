@@ -396,12 +396,14 @@ NEXAS_API void nexas_game_set_unlock_all(NexasGame* g, int32_t on) {
     if (g) g->game.set_unlock_all(on != 0);
 }
 
-NEXAS_API void nexas_game_step(NexasGame* g, int32_t dt_ms) {
-    if (!g) return;
+NEXAS_API int32_t nexas_game_step(NexasGame* g, int32_t dt_ms) {
+    if (!g) return -1;
     try {
         g->game.step(dt_ms);
+        return 0;
     } catch (const std::exception& e) {
         set_error(e.what());
+        return -1;
     }
 }
 

@@ -46,6 +46,10 @@ public partial class MainView : UserControl
     private bool _attached;
     private bool _isFullscreen;
     private bool _showFps;
+    private string _saveDir = "";
+    private DebugLog.Perf? _perf;
+    private string _lastCoreError = "";
+    private readonly System.Diagnostics.Stopwatch _stepWatch = new();
     private int _fpsFrames;
     private double _fpsElapsedMs;
     private readonly Dictionary<int, Cursor?> _cursors = new();
@@ -315,8 +319,27 @@ public partial class MainView : UserControl
         _lastFrame = time;
         if (_game != null)
         {
-            _game.Step(dt);
-            HandleEvents();
+            _stepWatch.Restart();
+            if (!_game.Step(dt))
+            {
+                // The core threw: written once per message to crash.log (DebugLog), the game goes on.
+                string error = NativeApi.GetLastError();
+                if (error != _lastCoreError)
+                {
+                    _lastCoreError = error;
+                    DebugLog.Crash(_saveDir, "core step", error);
+                    Console.Error.WriteLine($"[core] {error}");
+                }
+            }
+            _perf?.Frame(dt, _stepWatch.Elapsed.TotalMilliseconds);
+            try
+            {
+                HandleEvents();
+            }
+            catch (Exception ex)
+            {
+                DebugLog.Crash(_saveDir, "events", ex.ToString());
+            }
             Canvas.InvalidateVisual();
 
             if (_showFps)
@@ -497,6 +520,10 @@ public partial class MainView : UserControl
 
             _game = game;
             _gamePath = path;
+            _saveDir = saveDir;
+            _lastCoreError = "";
+            DebugLog.StartSession(game, path, saveDir);
+            _perf = DebugLog.Enabled ? new DebugLog.Perf(saveDir) : null;
             _sessionStart = DateTime.UtcNow;
             _fpsFrames = 0;
             _fpsElapsedMs = 0;
@@ -574,6 +601,7 @@ public partial class MainView : UserControl
         Canvas.Cursor = Cursor.Default;
         _game.Dispose(); // saves global data
         _game = null;
+        _perf = null;
     }
 
     public void LoadSlot(int slot) => Command(new JsonObject { ["Op"] = "LoadSlot", ["Slot"] = slot });

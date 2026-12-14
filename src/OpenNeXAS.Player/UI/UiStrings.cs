@@ -158,6 +158,11 @@ public static class UiStrings
 
     // Updates (AppUpdater, from OpenShiina)
     public static string GroupOnline => T("Trực tuyến", "Online", "オンライン");
+    public static string GroupDebug => T("Gỡ lỗi", "Debug", "デバッグ");
+    public static string DebugLogs => T("Ghi log gỡ lỗi", "Write debug logs", "デバッグログを書き出す");
+    public static string DebugLogsHelp => T("debug.log, script.log và perf.log trong thư mục save của game, để gửi kèm khi báo lỗi. Áp dụng từ lần mở game sau.",
+        "debug.log, script.log and perf.log in the game's save folder, for bug reports. Takes effect when a game is opened.",
+        "ゲームのセーブフォルダに debug.log・script.log・perf.log を書き出します（不具合報告用）。次にゲームを開いたときから有効。");
     public static string CheckGitHub => T("Tìm bản cập nhật trên GitHub", "Look for updates on GitHub", "GitHubで更新を確認");
     public static string CheckGitHubHelp => T("Phiên bản mới của OpenNeXAS. Tắt: OpenNeXAS không kết nối mạng.",
         "New versions of OpenNeXAS. Off: OpenNeXAS does not go online.", "OpenNeXASの新しいバージョン。オフ：OpenNeXASはネットに接続しません。");

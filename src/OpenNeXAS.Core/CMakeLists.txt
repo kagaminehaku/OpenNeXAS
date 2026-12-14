@@ -73,6 +73,7 @@ add_library(nexas_core_obj OBJECT
     src/media/image_ops.cpp
     src/game/text_layout.cpp
     src/game/game.cpp
+    src/game/game_debug.cpp
     src/game/game_textures.cpp
     src/game/game_vm.cpp
     src/game/game_transitions.cpp

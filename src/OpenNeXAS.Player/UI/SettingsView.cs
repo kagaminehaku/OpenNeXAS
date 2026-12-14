@@ -300,11 +300,13 @@ public sealed class SettingsView : UserControl
         };
 
         var github = Toggle(_settings.CheckGitHub, v => { _settings.CheckGitHub = v; _settings.Save(); });
+        var debug = Toggle(_settings.DebugLogs, v => { _settings.DebugLogs = v; _settings.Save(); });
 
         return
         [
             Group(UiStrings.GroupData, Row(UiStrings.SaveRoot, PlayerUiSettings.AppDataDir, open)),
             Group(UiStrings.GroupOnline, Row(UiStrings.CheckGitHub, UiStrings.CheckGitHubHelp, github)),
+            Group(UiStrings.GroupDebug, Row(UiStrings.DebugLogs, UiStrings.DebugLogsHelp, debug)),
         ];
     }
 

@@ -57,7 +57,7 @@ public static partial class NativeApi
     public static partial void nexas_game_set_unlock_all(nint game, int on);
 
     [LibraryImport(Lib)]
-    public static partial void nexas_game_step(nint game, int dtMs);
+    public static partial int nexas_game_step(nint game, int dtMs);
 
     [LibraryImport(Lib)]
     public static unsafe partial int nexas_game_audio_read(nint game, float* output, int count);

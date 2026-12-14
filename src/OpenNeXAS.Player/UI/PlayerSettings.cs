@@ -34,6 +34,8 @@ public sealed class PlayerUiSettings
     public bool CheckGitHub { get; set; } = true;
     /// <summary>The release the user chose to skip: not told of again.</summary>
     public string SkippedRelease { get; set; } = "";
+    /// <summary>Settings &gt; Debug: debug.log, script.log and perf.log in the game's save folder (DebugLog).</summary>
+    public bool DebugLogs { get; set; }
 
     public static string AppDataDir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenNeXAS");

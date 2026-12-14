@@ -320,6 +320,7 @@ Json Game::call(const Json& r) {
         return support_report_;
     }
     if (op == "SaveSettings") { save_settings(); return ok; }
+    if (op == "DebugLog") { set_debug_log(r["Path"].as_string()); return ok; } // "" stops it
     if (op == "ApplySettings") { apply_settings(); return ok; }
     if (op == "ScriptNames") return engine_.script_names();
     if (op == "Events") return engine_.events();

@@ -129,6 +129,15 @@ int main() {
         nexas_game_destroy(g);
         return 2;
     }
+    // Debug mode on for the frames below: script.log gets the builtin calls ("C id args").
+    std::string debug_path = game_saves + "/script.log";
+    std::remove(debug_path.c_str());
+    std::string debug_json;
+    for (char c : debug_path) {
+        if (c == '\\' || c == '"') debug_json += '\\';
+        debug_json += c;
+    }
+    nexas_game_call(g, ("{\"Op\":\"DebugLog\",\"Path\":\"" + debug_json + "\"}").c_str());
     std::vector<float> buffer(44100 * 2 * 16 / 1000);
     int frames = 0, sounding = 0, first = -1;
     float peak = 0;
@@ -150,6 +159,15 @@ int main() {
         peak = std::max(peak, frame_peak);
     }
     printf("game audio: %d of %d frames with sound (first at %d ms), peak %.3f\n", sounding, frames, first, peak);
+    nexas_game_call(g, R"({"Op":"DebugLog","Path":""})");
+    int debug_calls = 0;
+    if (std::FILE* f = std::fopen(debug_path.c_str(), "rb")) {
+        char line[512];
+        while (std::fgets(line, sizeof(line), f))
+            if (line[0] == 'C' && line[1] == ' ') ++debug_calls;
+        std::fclose(f);
+    }
+    printf("debug log: %d builtin calls\n", debug_calls);
 
     // The support check started by open: it ran on its own thread during the frames above (or
     // came from support_check.json); wait for it if it still runs.
@@ -252,5 +270,5 @@ int main() {
     }
     printf("backlog: %d items drawn\n", backlog_drawn);
     nexas_game_destroy(g);
-    return sounding > 0 && drawn > 0 ? 0 : 2;
+    return sounding > 0 && drawn > 0 && debug_calls > 0 ? 0 : 2;
 }

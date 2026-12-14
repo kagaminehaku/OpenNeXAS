@@ -14,6 +14,7 @@ public partial class App : Avalonia.Application
 
     public override void Initialize()
     {
+        DebugLog.InstallGlobalHandlers();
         AvaloniaXamlLoader.Load(this);
         var settings = PlayerUiSettings.Load();
         UiStrings.Apply(settings.Language);
