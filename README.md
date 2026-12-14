@@ -26,7 +26,7 @@ Download the package for your system from
 | System | Package | Notes |
 |---|---|---|
 | Windows x64 | `-windows-x64.zip` | |
-| macOS | `-macos-arm64.tar.gz` (Apple Silicon), `-macos-x64.tar.gz` (Intel) | not notarized: the first time, allow it in *System Settings → Privacy & Security → Open Anyway* |
+| macOS | `-macos-arm64.tar.gz` (Apple Silicon), `-macos-x64.tar.gz` (Intel) | only in 0.1.0 for now; not notarized: the first time, allow it in *System Settings → Privacy & Security → Open Anyway* |
 | Linux x64 | `-linux-x64.tar.gz` | needs a Japanese font (`fonts-noto-cjk`) and PulseAudio or PipeWire |
 | Android | `-android.apk` | put each game in `/sdcard/OpenNeXAS/<game>` |
 

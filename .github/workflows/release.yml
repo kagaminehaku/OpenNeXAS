@@ -136,6 +136,9 @@ jobs:
           path: build/release/OpenNeXAS-*-android.apk
 
   macos:
+    # Off for now: GitHub's macOS runners have been queuing for a long time. Remove the `if` to
+    # build the macOS packages again (and add macos back to publish-release's needs).
+    if: false
     needs: version
     runs-on: macos-latest
     steps:
@@ -172,7 +175,7 @@ jobs:
           path: build/release/OpenNeXAS-*-macos-*.tar.gz
 
   publish-release:
-    needs: [version, windows-x64, linux-x64, macos, android]
+    needs: [version, windows-x64, linux-x64, android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
