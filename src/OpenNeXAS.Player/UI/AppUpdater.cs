@@ -121,6 +121,8 @@ public static class AppUpdater
         OperatingSystem.IsAndroid() ? "-android.apk"
         : OperatingSystem.IsWindows()
             ? (RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "-windows-arm64.zip" : "-windows-x64.zip")
+        : OperatingSystem.IsMacOS()
+            ? (RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "-macos-arm64.tar.gz" : "-macos-x64.tar.gz")
         : "-linux-x64.tar.gz";
 
     /// <summary>
@@ -130,6 +132,9 @@ public static class AppUpdater
     /// </summary>
     public static async Task<bool> InstallAsync(ReleaseInfo release, IProgress<long>? progress = null, CancellationToken cancel = default)
     {
+        // macOS: files swapped inside a signed .app would break its seal; the release's page instead.
+        if (OperatingSystem.IsMacOS())
+            return false;
         string folder = UpdateFolder;
         if (Directory.Exists(folder))
             Directory.Delete(folder, recursive: true);

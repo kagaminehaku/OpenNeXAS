@@ -55,6 +55,18 @@
     <PackageReference Include="NAudio.WinMM" Version="3.3.0" />
   </ItemGroup>
 
+  <!-- macOS: sound through SDL3 (SdlAudioOutput.cs, as OpenShiina), the core's dylib next to the
+       program (no single file: self-extracted dylibs would be unsigned). -->
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('osx'))">
+    <DefineConstants>$(DefineConstants);OPENNEXAS_SDL_AUDIO</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('osx'))">
+    <PackageReference Include="ppy.SDL3-CS" Version="2026.1002.1" />
+  </ItemGroup>
+  <ItemGroup Condition="!$(RuntimeIdentifier.StartsWith('osx'))">
+    <Compile Remove="SdlAudioOutput.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\OpenNeXAS.Interop\OpenNeXAS.Interop.csproj" />
     <ProjectReference Include="..\OpenNeXAS.Player\OpenNeXAS.Player.csproj" />

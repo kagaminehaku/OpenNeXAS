@@ -17,6 +17,7 @@ What plays, per game and per platform. Re-check a game with `tests\newgame.ps1 -
 |---|---|---|---|
 | Windows x64 | `build.ps1` (auto-detects VS / vcpkg) | yes (Debug and Release) | sound through NAudio WaveOut |
 | Linux x64 | `build.ps1 -Linux` (CMake in WSL) / GitHub Actions | engine checked headless in WSL only | sound through libpulse-simple; no local WSL distro on current dev box |
+| macOS arm64 / x64 | GitHub Actions (`.app`, ad-hoc signed, `tools/package-macos.sh`) | not yet runtime-tested | sound through SDL3 (`SdlAudioOutput.cs`); updates open the release page instead of replacing the app |
 | Android arm64 / x86_64 | `build.ps1 -Android` / GitHub Actions (verified signed APK, 52.8 MB) | not yet runtime-tested | sound through AudioTrack; game folder in `/sdcard/OpenNeXAS/<game>` |
 
 ### Updates (from OpenShiina)
