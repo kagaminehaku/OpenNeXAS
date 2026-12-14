@@ -20,6 +20,16 @@ jobs:
       ver: ${{ steps.v.outputs.ver }}
       tag: ${{ steps.v.outputs.tag }}
     steps:
+      # A tag's release text is .github/release-notes/<tag>.md, a short summary written for it
+      # (what is new, what is fixed). Checked here so a missing one stops the run before building.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/release-notes
+      - name: Release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          notes=".github/release-notes/${GITHUB_REF_NAME}.md"
+          if [ ! -s "$notes" ]; then echo "::error::$notes is missing: write the release's summary first"; exit 1; fi
       - id: v
         shell: bash
         run: |
@@ -179,6 +189,9 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/release-notes
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -187,5 +200,5 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.version.outputs.tag }}
-          generate_release_notes: true
+          body_path: .github/release-notes/${{ needs.version.outputs.tag }}.md
           files: dist/*
