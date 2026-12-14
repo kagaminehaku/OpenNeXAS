@@ -100,6 +100,39 @@ The folder is a NeXAS game of a generation that does not play yet. To make one p
 
 Then give the profile what it needs and let `GameProfile::playable()` say yes for it.
 
+### A later game of a series that already plays: map its builtin ids
+
+A sequel or fan disc on a newer exe (for example Majikoi S after マジこい！) usually renumbers its
+builtins but keeps most of their handlers. In that case, do not write a new dispatcher from
+scratch. Give the new generation an **id map**: new id → the id of the game that already plays.
+Only the builtins with no counterpart get their own `case`. This is how
+[cintaiakureader](https://github.com/FiqriAulia/cintaiakureader) (Swift, MIT) runs Majikoi S:
+`callS()` in `PlayerEngine+MajikoiS.swift` translates most S ids and passes them to the first
+game's `callCore`.
+
+Build the map from the exe, not from names:
+
+1. Find both dispatchers (`exeinfo`). List each case's handler (`tools/re/findswitch.py`).
+2. Match the handlers. Run `bsim_export.ps1 -Exe <new exe>,<old exe>`, then
+   `bsim_match.py <out> <old> --list <new> map.tsv` (tools.md, "Comparing exes"). A *mutual* best
+   match with high similarity is a candidate pair.
+3. For each candidate pair, compare what the case reads and passes: the argument count and order
+   (`param_3[i]`), the units (frames or ms, ×3/5), and the globals it writes.
+   - If they match, it is a map entry.
+   - If they differ only in argument order or units, write a small adapter: reorder and convert,
+     then call the old handler.
+   - Anything else gets its own `case`.
+4. Keep the map in the new generation's VM file, one row per id, with both exe addresses:
+   `{new id, old id, new handler, old handler}`. The new dispatcher looks an id up in the map
+   first and falls through to its own `case`s.
+5. Teach the support check about mapped ids. `cmake/vm_cases.cmake` only reads `case` labels, so a
+   mapped id would otherwise show as unhandled.
+6. Check with the sweep and `tests/builtins.ps1` as for any builtin.
+
+This saves most of the work within a series. It helps far less across generations: the UI
+screens, the effect objects and the save layouts change much more than the builtins do. The
+`vtable_match.py` report shows how many classes two exes share before you start.
+
 ## 2. Archives
 
 Every entry of every .pac is read and decompressed; `FAILED` names the entries that come out
