@@ -3,6 +3,7 @@
 #include "ui/classic/classic_kit.h"
 
 #include <cstdio>
+#include <cstring>
 #include <map>
 
 namespace nexas {
