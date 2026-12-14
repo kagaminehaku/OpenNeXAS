@@ -108,3 +108,18 @@ Parfait Re-order 181 / 181 scenes (39,306 lines).
 - Android APK on a real device or emulator (signed APK with `arm64-v8a` + `x86_64` builds cleanly; runtime test pending)
 - ~~Aozora generation (.ani sprites, 0x80-byte System.dat — native UI screens, `CHelpChip`, `@` codes, layout & input from `Aozora.exe`)~~
 - ~~Parfait generation (Table.pac, *Info.dat records — native UI screens, `0x01c` effects, `@` codes, 20×30 font/wrap/shadow, bg modes 9–11, audio & input from `Parfait.exe`)~~
+
+## Planned
+
+- A Vulkan renderer of its own (as OpenShiina's, MoltenVK on macOS) in place of Avalonia's Skia:
+  the per-pixel effects (rule, mosaic, wave, tinting, masks) computed on the GPU instead of the
+  CPU, and room for upscalers (FSR 1, Anime4K). Today the core's draw list is drawn by
+  `GameCanvas` through Avalonia (Skia on OpenGL ES / ANGLE / OpenGL) and the effects are computed
+  on the CPU.
+- Importing the original games' saves into OpenNeXAS's JSON saves (one way):
+  1. the shared data first: unlocked CGs and music, read lines, global variables, config;
+  2. then the slots: the original keeps the position as a label, a line and a call counter, so
+     the scene is rebuilt by running the script from the label to the saved message.
+  Needs real save files from each game to check against, byte by byte. Aozora's `Save%03d.dat`
+  layout is already described by its exe audit (A3); cintaiakureader did the slot part for
+  Majikoi S.
