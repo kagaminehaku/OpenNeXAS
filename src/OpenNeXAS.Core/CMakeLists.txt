@@ -4,6 +4,10 @@ project(OpenNeXAS_Core LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+# Windows: the C/C++ runtime linked in (/MT) and zlib from vcpkg's x64-windows-static, so
+# nexas_core.dll and the tools need no DLL besides the system's: no Visual C++ Redistributable,
+# no zlib DLL (whose name differs between vcpkg versions: zlib1.dll, libz.dll).
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 find_package(ZLIB REQUIRED)
 if(UNIX AND NOT ANDROID)

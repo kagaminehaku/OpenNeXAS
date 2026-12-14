@@ -73,7 +73,7 @@ $cmakeArgs = @("-S", $CppSrc, "-B", $CppBuild)
 if ($Generator) { $cmakeArgs += @("-G", $Generator, "-A", "x64") }
 elseif (-not (Test-Path "$CppBuild\CMakeCache.txt")) { $cmakeArgs += @("-A", "x64") }
 if ($VcpkgToolchain) {
-    $cmakeArgs += @("-DCMAKE_TOOLCHAIN_FILE=$VcpkgToolchain", "-DVCPKG_TARGET_TRIPLET=x64-windows")
+    $cmakeArgs += @("-DCMAKE_TOOLCHAIN_FILE=$VcpkgToolchain", "-DVCPKG_TARGET_TRIPLET=x64-windows-static")
 }
 & $CMake @cmakeArgs
 if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
@@ -101,16 +101,7 @@ if ($LASTEXITCODE -ne 0) { throw "dotnet build failed" }
 if ($DllPath) {
     Copy-Item $DllPath.FullName "$DotnetOut\nexas_core.dll" -Force
     Write-Host "Copied nexas_core.dll to $DotnetOut" -ForegroundColor Green
-
-    # zlib DLL is copied next to nexas_core.dll by vcpkg (zlibd1.dll for Debug, zlib1.dll for Release)
-    $VcpkgBin = $DllPath.DirectoryName
-    foreach ($dep in @("zlib1.dll", "zlibd1.dll")) {
-        $depPath = Join-Path $VcpkgBin $dep
-        if (Test-Path $depPath) {
-            Copy-Item $depPath "$DotnetOut\$dep" -Force
-            Write-Host "Copied $dep to $DotnetOut" -ForegroundColor Green
-        }
-    }
+    # zlib and the C++ runtime are linked into nexas_core.dll (x64-windows-static, /MT)
 }
 
 # --- 3b. Publish single-file standalone Windows EXE ---

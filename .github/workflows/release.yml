@@ -44,7 +44,7 @@ jobs:
       - name: Install zlib via vcpkg
         shell: pwsh
         run: |
-          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install zlib:x64-windows
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install zlib:x64-windows-static
       - name: Build and package Windows x64
         shell: pwsh
         run: |
