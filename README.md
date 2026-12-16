@@ -5,18 +5,20 @@ reads the games' original files (`.pac` archives, scripts, tables) and runs thei
 engine rewritten from the original executables. There is no emulator and no Windows compatibility
 layer.
 
+[Releases](https://github.com/kagaminehaku/OpenNeXAS/releases) ·
+[Compatibility (4 games)](docs/compatibility.md) ·
+[Engine notes](docs/engine-notes.md) ·
+[Tools](docs/tools.md)
+
+- **Cross-platform:** Windows, Linux, macOS and Android, on one C++ engine core
+  (`src/OpenNeXAS.Core`).
+- **Original behaviour:** the games' own scripts, menus, effects and settings, read from the
+  original executables.
+- **Compatibility:** **3 games play through**, one for each NeXAS generation from 2005 to 2009.
+  Majikoi S (2012) is in progress. Full list:
+  [docs/compatibility.md](docs/compatibility.md).
+
 > OpenNeXAS contains no game data: you need your own copy of the game.
-
-## Supported games
-
-| Game | Year | Status |
-|---|---|---|
-| 真剣で私に恋しなさい！ (Majikoi, Ver1.01.0) | 2009 | plays to the end |
-| この青空に約束を― (Kono Aozora ni Yakusoku o) | 2006 | plays to the end |
-| パルフェ ～ショコラ second brew～ Re-order | 2005 | plays to the end |
-
-Details, and how each was checked: [docs/compatibility.md](docs/compatibility.md). Other NeXAS
-games are not supported yet. Opening one shows what is missing.
 
 ## Install
 
@@ -57,6 +59,7 @@ publishes them (`.github/workflows/release.yml`).
 
 | Document | Contents |
 |---|---|
+| [docs/compatibility.md](docs/compatibility.md) | Every game tried, its status and how it was checked; platforms |
 | [docs/architecture.md](docs/architecture.md) | How the C++ core and the Avalonia player fit together |
 | [docs/engine-notes.md](docs/engine-notes.md) | NeXAS formats and behaviour, with the exe addresses they were read from |
 | [docs/adding-a-game.md](docs/adding-a-game.md) | Checking a new game and adding a generation |
