@@ -322,22 +322,22 @@ static void read_majikoi_s_system_dat(GameProfile& p, const DatTable& t) {
     auto str = [&](int col) { return col < t.columns() && t.is_string(col) ? t.get_str(0, col) : std::string(); };
     auto num = [&](int col, int fallback) { return col < t.columns() && !t.is_string(col) ? t.get_int(0, col) : fallback; };
 
-    // DATA (System.dat 740-column dump, 2026-12-16): identity & version strings
-    p.exe = str(0);
-    p.id = str(1);
-    p.title = str(2);
-    p.version = str(3);
-    // DATA: col 22/23 = 800/600 (preceding window-size list 24-37); exe use UNVERIFIED until Phase B
+    // EXE 0x514e80 / 0x51d660: System.dat loaded into 0x0083a680..0x0083bd08.
+    p.exe = str(0);      // EXE 0x514f76
+    p.id = str(1);       // EXE 0x5139ce / 0x51d8cc
+    p.title = str(2);    // EXE 0x50d1d8 / 0x51d8cc
+    p.version = str(3);  // EXE 0x447790
+    // EXE 0x42f52f / 0x51d7e0: base screen size 800x600
     p.width = num(22, 800);
     p.height = num(23, 600);
-    // DATA: col 199 = "ＭＳ ゴシック"
+    // EXE 0x56dcc7 / 0x57ccc0: default font face "ＭＳ ゴシック"
     p.font = str(199);
-    // UNVERIFIED: cols 54/55 precede boot script col 57 (analogous to Majikoi cols 63/64); values are 0/0
-    p.weekday_base = num(54, 0);
-    p.leap_year = num(55, 0) != 0;
+    // Majikoi S has no CDayWindow (cols 45-56 are all 12 camera defaults, EXE 0x50bdb0 / 0x55b3f0).
+    p.weekday_base = 0;
+    p.leap_year = false;
 
-    // DATA: cols 57-68 are six (script, function) pairs for System.bin (0, 1, 2, 3, 4, 11).
-    // Col 57/58 = boot (System.bin #0); col 67/68 = return-to-title (System.bin #11, UNVERIFIED exe use).
+    // EXE 0x51db07 (57/58 boot), 0x51662e (59/60 title/reset), 0x51db1a (61/62 alt boot),
+    // 0x516ab5/0x516ae8 (63-66 preloaded slots), 0x55d48a (67/68 return-to-title).
     if (ends_with(str(57), ".bin")) {
         p.boot_script = str(57);
         p.boot_function = num(58, 0);
@@ -349,8 +349,7 @@ static void read_majikoi_s_system_dat(GameProfile& p, const DatTable& t) {
         p.title_function = num(68, 11);
     }
 
-    // DATA: cols 73-88 patch archives (Update8..Update, pairs with type 0) and cols 89-112 base archives
-    // (Config, System, Script, Voice, Stand, Face, Thumbnail, Bgm, Visual, Se, Movie, Effect).
+    // EXE 0x514f94: cols 73-88 patch archives (Update8..Update) and cols 89-112 base archives.
     p.patch_archives.clear();
     p.archive_order.clear();
     for (int c = 73; c <= 112; c += 2) {
@@ -361,7 +360,7 @@ static void read_majikoi_s_system_dat(GameProfile& p, const DatTable& t) {
         }
     }
 
-    // DATA: cols 242-265 (.dat tables, 24 entries) and cols 266-276 (.spm sprites, 11 entries).
+    // EXE 0x515108..0x5155e0 / 0x51c550..0x53cd01: cols 242-265 (.dat tables, 24) & 266-276 (.spm sprites, 11).
     p.tables.clear();
     p.sprites.clear();
     for (int c = 242; c < t.columns() && t.is_string(c); ++c) {
@@ -377,55 +376,59 @@ static void read_majikoi_s_system_dat(GameProfile& p, const DatTable& t) {
         if (!t.is_string(c)) p.numbers[c] = t.get_int(0, c);
         else p.texts[c] = t.get_str(0, c);
 
-    // Layout positions below are UNVERIFIED until Phase B (column contents are DATA, exe usage is not yet read);
-    // Interface.spm animation IDs are DATA (verified 1-to-1 against Interface.spm animation names).
+    // Every layout column below is verified against majikois_mem.exe (Task B4).
     GameProfile::Layout& l = p.layout;
-    l.window_x = num(286, l.window_x);      // UNVERIFIED (data: 0)
-    l.window_y = num(287, l.window_y);      // UNVERIFIED (data: 425)
-    l.text_x = num(288, l.text_x);          // UNVERIFIED (data: 170)
-    l.text_y = num(289, l.text_y);          // UNVERIFIED (data: 40)
-    l.text_width = num(290, l.text_width);  // UNVERIFIED (data: 600)
-    l.row_inset = num(291, l.row_inset);    // UNVERIFIED (data: 0)
-    l.wait_anim = num(292, l.wait_anim);            // DATA: Interface.spm anim 10
-    l.wait_anim_read = num(293, l.wait_anim_read);  // DATA: Interface.spm anim 11
-    l.enter_mark_anim = num(294, l.enter_mark_anim); // DATA: Interface.spm anim 12
-    l.wait_anim_x = num(295, l.wait_anim_x);        // UNVERIFIED (data: 760)
-    l.wait_anim_y = num(296, l.wait_anim_y);        // UNVERIFIED (data: 140)
-    l.read_mark_anim = num(297, l.read_mark_anim);  // DATA: Interface.spm anim 13
-    l.wait_icon_x = num(298, l.wait_icon_x);        // UNVERIFIED (data: 750)
-    l.wait_icon_y = num(299, l.wait_icon_y);        // UNVERIFIED (data: -10)
-    l.face_x = num(302, l.face_x);                  // UNVERIFIED (data: -30)
-    l.face_y = num(303, l.face_y);                  // UNVERIFIED (data: 50)
-    l.notice_box_x = num(345, l.notice_box_x);      // UNVERIFIED (data: 200; anim 28 at col 344)
-    l.notice_box_y = num(346, l.notice_box_y);      // UNVERIFIED (data: 260)
-    if (std::string s = str(347); !s.empty()) l.name_open = s;  // DATA: "【"
-    if (std::string s = str(348); !s.empty()) l.name_close = s; // DATA: "】"
-    l.backlog_voice_anim = num(355, l.backlog_voice_anim); // DATA: Interface.spm anim 41
-    l.backlog_voice_x = num(356, l.backlog_voice_x);       // UNVERIFIED (data: 9)
-    l.backlog_voice_y = num(357, l.backlog_voice_y);       // UNVERIFIED (data: 0)
-    l.backlog_top_anim = num(362, l.backlog_top_anim);     // DATA: Interface.spm anim 35
-    l.backlog_middle_anim = num(363, l.backlog_middle_anim); // DATA: Interface.spm anim 36
-    l.backlog_bottom_anim = num(364, l.backlog_bottom_anim); // DATA: Interface.spm anim 37
-    l.backlog_cursor_top_anim = num(365, l.backlog_cursor_top_anim);       // DATA: Interface.spm anim 38
-    l.backlog_cursor_middle_anim = num(366, l.backlog_cursor_middle_anim); // DATA: Interface.spm anim 39
-    l.backlog_cursor_bottom_anim = num(367, l.backlog_cursor_bottom_anim); // DATA: Interface.spm anim 40
-    l.backlog_text_x = num(368, l.backlog_text_x);         // UNVERIFIED (data: 135)
-    l.scroll_bar_width = num(371, l.scroll_bar_width);     // UNVERIFIED (data: 30; scrollbar anims 42-45 at 373-376)
-    l.control_bar_x = num(378, l.control_bar_x);           // UNVERIFIED (data: 195; anim 46 at col 377)
-    l.system_bar_x = num(381, l.system_bar_x);             // UNVERIFIED (data: 505; anim 48 at col 380)
-    l.auto_bar_anim = num(382, l.auto_bar_anim);           // DATA: Interface.spm anim 49
-    l.mode_bar_x = num(383, l.mode_bar_x);                 // UNVERIFIED (data: 430)
-    l.skip_bar_anim = num(384, l.skip_bar_anim);           // DATA: Interface.spm anim 50
-    l.skip_bar_x = num(385, l.skip_bar_x);                 // UNVERIFIED (data: 430)
-    // UNVERIFIED: cols 158-162 match backdrop defaults (0,0,0,16,16); cint says S reads backdrop from config sliders.
+    l.kinsoku = num(278, 1) != 0;            // EXE 0x4ffd98 / 0x502547
+    l.hang_indent = num(279, 1) != 0;        // EXE 0x5006e4 / 0x5019d0
+    l.window_x = num(286, l.window_x);       // EXE 0x53f453 / 0x56a0db / 0x58697b (0)
+    l.window_y = num(287, l.window_y);       // EXE 0x53f45f / 0x56a0cd / 0x586985 (425)
+    l.text_x = num(288, l.text_x);           // EXE 0x5590a8 / 0x56a0d5 (170)
+    l.text_y = num(289, l.text_y);           // EXE 0x559098 / 0x56a0c8 (40)
+    l.text_width = num(290, l.text_width);   // EXE 0x559087 / 0x56a0c2 (600)
+    l.row_inset = num(291, l.row_inset);     // EXE 0x502b3d (0)
+    l.wait_anim = num(292, l.wait_anim);             // EXE 0x586cc8 (Interface.spm anim 10)
+    l.wait_anim_read = num(293, l.wait_anim_read);   // EXE 0x586d0a (Interface.spm anim 11)
+    l.enter_mark_anim = num(294, l.enter_mark_anim); // EXE 0x586af9 (Interface.spm anim 12)
+    l.wait_anim_x = num(295, l.wait_anim_x);         // EXE 0x5869a9 (760)
+    l.wait_anim_y = num(296, l.wait_anim_y);         // EXE 0x5869a3 (140)
+    l.read_mark_anim = num(297, l.read_mark_anim);   // EXE 0x586b61 (Interface.spm anim 13)
+    l.wait_icon_x = num(298, l.wait_icon_x);         // EXE 0x586a0f (750)
+    l.wait_icon_y = num(299, l.wait_icon_y);         // EXE 0x586a0a (-10)
+    l.face_x = num(301, l.face_x);                   // EXE 0x50aba3 (0; cols 303-305 are mascot bounds EXE 0x53f64f)
+    l.face_y = num(302, l.face_y);                   // EXE 0x50abbc (-30)
+    l.name_x = num(314, l.name_x);                   // EXE 0x542193 (120)
+    l.name_y = num(315, l.name_y);                   // EXE 0x54219f (425)
+    l.name_text_x = num(320, l.name_text_x);         // EXE 0x55938d (108, centered when col 318/319 != 0)
+    l.name_text_y = num(321, l.name_text_y);         // EXE 0x559397 (24)
+    l.notice_box_x = num(345, l.notice_box_x);       // EXE 0x5030e1 (200; anim 28 at col 344 EXE 0x50316f)
+    l.notice_box_y = num(346, l.notice_box_y);       // EXE 0x5030ec (260)
+    if (std::string s = str(347); !s.empty()) l.name_open = s;  // EXE 0x50cf90 ("【")
+    if (std::string s = str(348); !s.empty()) l.name_close = s; // EXE 0x50cfa0 ("】")
+    l.backlog_voice_anim = num(355, l.backlog_voice_anim); // EXE 0x5051a7 (Interface.spm anim 41)
+    l.backlog_voice_x = num(358, l.backlog_voice_x);       // EXE 0x504bd2 (14; col 356=9 is anim id EXE 0x505106)
+    l.backlog_voice_y = num(359, l.backlog_voice_y);       // EXE 0x504bbe (-1 = vertically centered)
+    l.backlog_top_anim = num(362, l.backlog_top_anim);     // EXE 0x50628f (Interface.spm anim 35)
+    l.backlog_middle_anim = num(363, l.backlog_middle_anim); // EXE 0x5062e7 (Interface.spm anim 36)
+    l.backlog_bottom_anim = num(364, l.backlog_bottom_anim); // EXE 0x50633f (Interface.spm anim 37)
+    l.backlog_cursor_top_anim = num(365, l.backlog_cursor_top_anim);       // EXE 0x506397 (anim 38)
+    l.backlog_cursor_middle_anim = num(366, l.backlog_cursor_middle_anim); // EXE 0x5063f6 (anim 39)
+    l.backlog_cursor_bottom_anim = num(367, l.backlog_cursor_bottom_anim); // EXE 0x506455 (anim 40)
+    l.backlog_text_x = num(368, 135) + num(369, 10);       // EXE 0x5056a3 (135) + EXE 0x50655e (10) = 145
+    l.scroll_bar_width = num(371, l.scroll_bar_width);     // EXE 0x4ef4eb (30; anims 42-45 at 373-376 EXE 0x4ef150)
+    l.control_bar_x = num(378, l.control_bar_x);           // EXE 0x568902 (195; anim 46 at col 377)
+    l.system_bar_x = num(381, l.system_bar_x);             // EXE 0x566de2 (505; anim 48 at col 380)
+    l.auto_bar_anim = num(382, l.auto_bar_anim);           // EXE 0x568d43 (Interface.spm anim 49)
+    l.mode_bar_x = num(383, l.mode_bar_x);                 // EXE 0x568cd2 (430)
+    l.skip_bar_anim = num(384, l.skip_bar_anim);           // EXE 0x5678e9 (Interface.spm anim 50)
+    l.skip_bar_x = num(385, l.skip_bar_x);                 // EXE 0x567882 (430)
+    // EXE 0x57cde0..0x57ce0d / 0x5291b3: menu backdrop RGB (cols 158-160), alpha (161), interlace alpha (162).
     l.back_red = num(158, l.back_red);
     l.back_green = num(159, l.back_green);
     l.back_blue = num(160, l.back_blue);
     l.back_alpha = num(161, l.back_alpha);
     l.interlace_alpha = num(162, l.interlace_alpha);
-    // DATA: font size groups cols 642-677 (stride 4: w, h, spacing, gap); group 2 (650-653) = 22x30 gap 4;
-    // group 6 (666-669) = 10x10 ruby; group 7 (670-673) = 22x30 name; group 8 (674-677) = 22x30 choices.
-    // Exe group-index mapping is UNVERIFIED until Phase B.
+    // EXE 0x56dcd4 (group 2: 22x30 gap 4), 0x5018fb (group 6: 10x10 ruby),
+    // 0x5593a7 (group 7: 22x30 name), 0x50801b (group 8: 22x30 choice).
     l.font_width = num(650, l.font_width);
     l.font_height = num(651, l.font_height);
     l.font_spacing = num(652, l.font_spacing);
@@ -438,7 +441,8 @@ static void read_majikoi_s_system_dat(GameProfile& p, const DatTable& t) {
     l.name_font_spacing = num(672, l.name_font_spacing);
     l.choice_char_width = num(674, l.choice_char_width);
 
-    // UNVERIFIED: cols 51-53 = (100, 400, 150) match Majikoi camera cols 54-56 shifted -3.
+    // EXE 0x50bdb0 / 0x55b3f0: cols 45-56 are camera defaults (99999 leaves counter unchanged);
+    // cols 51-53 = zoom (100), eye_x (400), eye_y (150).
     auto cam = [&](int col, int& v) { if (int n = num(col, 99999); n != 99999) v = n; };
     cam(51, p.camera.zoom);
     cam(52, p.camera.eye_x);

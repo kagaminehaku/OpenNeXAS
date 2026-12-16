@@ -1672,57 +1672,52 @@ All 33 task batches derived from the full 14-report exe audit (`Aozora.exe` `A1`
 
 ## Majikoi S (2012, `Generation::MajikoiS`)
 
-Phase A analysis from data only (`E:\NeXAS\MajikoiS`, `まじこいＳ.exe` packed with `.text` entropy 7.93).
-Labels: `DATA` (proven directly from `.dat` / `.spm` / `.bin` / `.pac` files) and `UNVERIFIED` (column contents checked in dump, but exe usage awaits unpacked Phase B).
+Phase B analysis from the unpacked memory dump (`E:\NeXAS\MajikoiS\まじこいＳ.DMP`, base `0x400000`, `System.dat` struct at `0x0083a680..0x0083bd08`).
+Labels: `EXE <addr>` (verified from decompiled code in the dump) and `DATA` (from game `.dat`/`.spm`/`.bin`/`.pac` files).
 
-### System.dat column map (`Config.pac/System.dat`: 1 row × 740 columns)
+### System.dat column map (`Config.pac/System.dat`: 1 row × 740 columns, loaded into `0x0083a680..0x0083bd08` at `EXE 0x514e80`)
 
 | S columns | Dump contents | Majikoi 1 equivalent | Label |
 |---|---|---|---|
-| 0–6 | `まじこいＳ.exe`, `MAJIKOI_S`, `真剣で私に恋しなさい！Ｓ`, `1.00`, disc id, disc prompt, company path | 0–6 | `DATA` (col 1 + 740-col shape detects `MajikoiS`) |
-| 7–14 | empty strings `""` | — | `DATA` |
-| 15–16 | auto-update prompt and update-failed message | — | `DATA` |
-| 17–18 | `PanicMode.bmp`, `無題 - メモ帳` | 7–8 | `DATA` (exe use `UNVERIFIED`) |
-| 19–21 | `0`, `"00000000000000000000"`, `1` | — | `UNVERIFIED` |
-| 22–23 | `800`, `600` (base screen size) | 11–12 | `DATA` (values); exe use `UNVERIFIED` |
-| 24–37 | `1024,1024, 320,240, 640,480, 800,600, 1024,768, 1280,960, 1600,1200` (window size list) | — | `DATA` (values); exe use `UNVERIFIED` |
-| 38–42 | `-1, -1, -1, -1, 0` | — | `UNVERIFIED` |
-| 43–53 | `150, 600, 0, 0, 100, 100, 400, 300, 100, 400, 150` (camera zoom/eye at 51–53 = `100, 400, 150`) | 46–56 (shifted −3) | `UNVERIFIED` (matches Majikoi 1 values shifted −3) |
-| 54–56 | `0, 0, 0` (preceding boot script; analogous to weekday_base / leap_year) | 63–64 | `UNVERIFIED` |
-| 57–68 | 6 `(script, func)` pairs: `System.bin` #0, #1, #2, #3, #4, #11 (57/58 = boot, 67/68 = title) | 65–70 | `DATA` (all 6 entries exist in `System.bin`); slot roles `UNVERIFIED` |
-| 69–72 | `ReplayMode.bin` #0, `EventMode.bin` #0 | 71–72 | `DATA` (scripts exist in `Script.pac`) |
-| 73–88 | Patch archive pairs `(name, 0)`: `Update8`, `Update7`, `Update6`, `Update5`, `Update4`, `Update3`, `Update2`, `Update` | 73–80 | `DATA` (archive names; override order checked in Task A3) |
-| 89–112 | Base archive pairs `(name, type)`: `Config`(1), `System`(1), `Script`(1), `Voice`(2), `Stand`(2), `Face`(2), `Thumbnail`(2), `Bgm`(2), `Visual`(2), `Se`(2), `Movie`(3), `Effect`(3) | — | `DATA` (matches all `.pac` / folder names in game dir) |
-| 113–136 | 12 empty archive slots `("", 0)` | — | `DATA` |
-| 137–198 | Config default ints (incl. 158–162 = `0, 0, 0, 16, 16` backdrop; 164 = `16`, 165 = `24` window speed) | 14–26 | `UNVERIFIED` (exe variable mapping needs Phase B) |
-| 199 | `"ＭＳ ゴシック"` (font) | 13 | `DATA` |
-| 200–220 | Config default ints (incl. 209–215 = `32, 24, 32, 32, 32, 32, 32` volume defaults) | — | `UNVERIFIED` |
-| 221–241 | Key labels `Ｚ, Ｘ, Ｃ, Ｖ`, `0..3`, `Ｆ１..Ｆ７`, and 6 input-function defaults `1, 4, 1, 4, 4, 2` | — | `DATA` (labels); mapping `UNVERIFIED` |
-| 242–265 | 24 `.dat` table filenames (`Visual.dat` … `WatchFlg.dat`, adding `ButtonEx.dat`, `SystemVoiceFileName.dat`, `Key.dat`) | 81–102 | `DATA` (all present in `Config.pac` / `Update2.pac`) |
-| 266–276 | 11 `.spm` sprite filenames (`Interface.spm` … `CharaModeBG.spm`) | 103–113 | `DATA` (all present in `System.pac`) |
-| 277–285 | `""`, `1, 1, 3, 0, -1, 2, -1, 4` (message window anim ids 0..4?) | 114–116 | `UNVERIFIED` |
-| 286–291 | Message window `(0, 425)`, text box `(+170, +40)` width `600`, row inset `0` | 117–122 | `UNVERIFIED` (positions need Phase B exe check) |
-| 292–294 | Click-wait / read / enter-mark anims `10, 11, 12` | 123–125 | `DATA` (`Interface.spm` anims 10–12 by name) |
-| 295–296 | Click-wait position `(+760, +140)` | 126–127 | `UNVERIFIED` |
-| 297 | Read mark anim `13` | 128 | `DATA` (`Interface.spm` anim 13 "既読マーク") |
-| 298–299 | Read mark position `(+750, -10)` | 129–130 | `UNVERIFIED` |
-| 300–305 | `-1, 0, -30, 50, -58, 0` (face offset/bounds) | 133–134 | `UNVERIFIED` |
-| 306–323 | Name window anim/pos settings (`120, 425`, `108, 24`) | 138–149 | `UNVERIFIED` |
-| 324–331 | Voice gauge anims `14, 15` (`19, 576`), auto-wait gauge anims `16, 17` (`200, 576`) | — | `DATA` (anims 14–17 in `Interface.spm`); positions `UNVERIFIED` |
-| 332–343 | Confirmation window anims `18..27` (10 types), pos `(185, 245)` | 154–164 | `DATA` (anims 18–27 in `Interface.spm`); pos `UNVERIFIED` |
-| 344–346 | MessageBox anim `28`, pos `(200, 260)` | — | `DATA` (anim 28 in `Interface.spm`); pos `UNVERIFIED` |
-| 347–348 | Name brackets `"【"`, `"】"` | 36–37 | `DATA` |
-| 349–361 | Backlog voice-part anims `29..34`, voice icon anim `41` (`9, 0`) | 174–176 | `DATA` (anims 29–34, 41 in `Interface.spm`); pos `UNVERIFIED` |
-| 362–370 | Backlog text-part anims `35..40`, text x `135`, margins `10, 12` | 168–173, 179 | `DATA` (anims 35–40 in `Interface.spm`); layout `UNVERIFIED` |
-| 371–376 | Scrollbar width `30`, min thumb `64`, anims `42..45` | 42–43, 180–183 | `DATA` (anims 42–45 in `Interface.spm`); width/min `UNVERIFIED` |
-| 377–392 | Bar anims & x: control `46`/`195`, save `47`, system `48`/`505`, auto `49`/`430`, skip `50`/`430`, quick `275`, extras `55`/`368`, sound `53`/`480`, slideshow `54`/`380` | 187–194 | `DATA` (anims 46–55 in `Interface.spm`); x positions `UNVERIFIED` |
-| 393–442 | TabBar anims `51, 52` (`535`), SaveMenu/SaveNo anims `56..83`, thumb sizes `48×36` & `144×108`, panel metrics | 203–236 | `DATA` (anims 51–80 in `Interface.spm`); metrics `UNVERIFIED` |
-| 443–447 | Config sample message lines (`"これはサンプルメッセージです。"`, `"オートモード時の間隔で表示しています。速度調整にご利用下さい。"`) | 27–28 | `DATA` |
-| 448–536 | Extra/title/button/page grid parameters (e.g. 494–517: 5×4 CG/Replay & 2×13 Music/Event grids) | 237–318 | `UNVERIFIED` |
-| 537–578 | 7×3 `(x, y)` object positions (`650/540/760`, `y = 140..530`) | 319–360 | `UNVERIFIED` |
-| 579–641 | RGB colour table (`0..255` triplets) | 364–419 | `UNVERIFIED` |
-| 642–729 | Font size groups (stride 4: `w, h, spacing, gap`): groups 0–5 `(18,24)..(32,48)` gap `4`; group 6 `(10,10)` ruby; group 7 `(22,30)` name; group 8 `(22,30)` choice; plus UI groups 9–21 | 420–497 | `DATA` (table values); exe group index mapping `UNVERIFIED` |
-| 730–739 | Flags + `738 = 76`, `739 = 102` (button table counts?) | — | `UNVERIFIED` |
+| 0–6 | `まじこいＳ.exe`, `MAJIKOI_S`, `真剣で私に恋しなさい！Ｓ`, `1.00`, disc id, disc prompt, company path | 0–6 | `EXE 0x514f76`, `0x51d660` (`0x51c76f` disc, `0x51d6d3` save path) |
+| 7–14 | empty strings `""` | — | `EXE 0x4478f8` (col 7 URL/patch) |
+| 15–16 | auto-update prompt and update-failed message | — | `EXE 0x51ba80`, `0x449d90` |
+| 17–18 | `PanicMode.bmp`, `無題 - メモ帳` | 7–8 | `EXE 0x5517bd`, `0x5518c4` |
+| 19–21 | `0`, `"00000000000000000000"`, `1` | — | `EXE 0x513bc7`, `0x52b6e6`, `0x51d72e` |
+| 22–23 | `800`, `600` (base screen size) | 11–12 | `EXE 0x42f52f`, `0x51d7e0` (167 / 174 xrefs) |
+| 24–41 | `1024,1024` (surface cap), `320×240 .. 1600×1200`, `-1,-1,-1,-1` (window size list) | — | `EXE 0x4f1fa1` (24–25), `0x514549` / `0x51d7ee` (26–41) |
+| 43–44 | `150`, `600` (stand base X / Y offset) | — | `EXE 0x54d1e2`, `0x54d1fe` |
+| 45–56 | Camera defaults (`99999` = keep): pan X/Y (`0,0`), scale X/Y % (`100,100`), center X/Y (`400,300`), zoom % (`100`), eye X/Y (`400,150`), rot X/Y/Z deg (`0,0,0`) | 46–56 | `EXE 0x50bdb0`, `0x55b3f0` (S has no `CDayWindow`) |
+| 57–68 | 6 `(script, func)` pairs: `57/58` boot (`#0`), `59/60` title/reset (`#1`), `61/62` alt boot (`#2`), `63/64` preload A (`#3`), `65/66` preload B (`#4`), `67/68` return-to-title (`#11`) | 65–70 | `EXE 0x51db07`, `0x51662e`, `0x51db1a`, `0x516ab5`, `0x516ae8`, `0x55d48a` |
+| 69–72 | `ReplayMode.bin` #0, `EventMode.bin` #0 | 71–72 | `EXE 0x570781`, `0x5707be`, `0x58eb74`, `0x58ec75` |
+| 73–136 | 32 archive pairs `(name, type)` (stride `0x20`): `Update8..Update` (0), `Config..Script` (1), `Voice..Se` (2), `Movie, Effect` (3), + 12 empty | 73–80 | `EXE 0x514f94`, `0x51c8be` |
+| 137–198 | Config default ints copied to `0x82a0d0..0x82a1c4`: incl. `158–162` (`0,0,0,16,16`) backdrop RGB/alpha/interlace, `165` (`24`) window speed, `179–181` (`1,0,0`) choice auto-save flags (`0x01e`) | 14–26 | `EXE 0x57ccc0` (`0x57ccfe..0x57cf83`), `0x5291b3` (backdrop reset) |
+| 199 | `"ＭＳ ゴシック"` (default font face) | 13 | `EXE 0x57ccc0`, `0x56dcc7` |
+| 200–220 | Config default ints copied to `0x82a1e8..0x82a238`: incl. `207` (`1`) hide-name flag, `208` (`0`) force default color, `209–215` (`32,24,32,32,32,32,32`) Master/BGM/SE/Voice/Movie/SysSE/SysVoice volumes | — | `EXE 0x57ccc0` (`0x57cf8f..0x57d071`), `0x54f570` |
+| 221–241 | Key labels `Ｚ,Ｘ,Ｃ,Ｖ`, pad buttons `0..3`, `Ｆ１..Ｆ７`, and 6 input-function defaults `1,4,1,4,4,2` | — | `EXE 0x57d07d..0x57d1c5` |
+| 242–265 | 24 `.dat` table filenames (`Visual.dat` … `WatchFlg.dat`, adding `ButtonEx.dat`, `SystemVoiceFileName.dat`, `Key.dat`) | 81–102 | `EXE 0x515108..0x5155e0`, `0x5840f9`, `0x53c64e` |
+| 266–276 | 11 `.spm` sprite filenames (`Interface.spm` … `CharaModeBG.spm`) | 103–113 | `EXE 0x51c550`, `0x565f5d`, `0x5873ad`, `0x53ca2f..0x53cd01` |
+| 277–285 | `277` face prefix `""`, `278` kinsoku (`1`), `279` hang-indent (`1`), `280` max mascots (`3`), `281–284` msg window anims (`0,-1,2,-1`), `285` plain/full anim (`4`) | 32–33, 114–116 | `EXE 0x50ac54`, `0x4ffd98`, `0x5006e4`, `0x51dbdb`, `0x53ef80`, `0x502e50` |
+| 286–291 | Message window `(0, 425)`, text box `(+170, +40)` width `600`, row inset `0` | 117–122 | `EXE 0x53f453`, `0x559087`, `0x56a0c2`, `0x502b3d` |
+| 292–296 | Click-wait / read / enter-mark anims `10, 11, 12`, position `(+760, +140)` relative to window | 123–127 | `EXE 0x586970` (`0x5869a3..0x586d0a`) |
+| 297–299 | Read mark anim `13`, position `(+750, -10)` relative to window | 128–130 | `EXE 0x586b61`, `0x586a0a..0x586a0f` |
+| 300–305 | `300` face frame anim (`-1`), `301–302` face offset `(+0, -30)` from msg window; `303–305` mascot X-min (`+50`), X-max (`-58`), Y (`+0`) | 133–134 | `EXE 0x50ab40` (face), `0x512320` / `0x53f64f` (mascot) |
+| 306–323 | `306` separate name window (`1`), `307–308` prefix/suffix (`""`), `309–312` anims (`-1`), `313` centered flag (`1`), `314–317` window pos `(120,425)`, `318–319` center flags (`1,1`), `320–323` text offset `(+108, +24)` | 138–149 | `EXE 0x541f80`, `0x542120`, `0x5592fc..0x55942b` |
+| 324–331 | Voice gauge anims `14, 15` at `(19, 576)`, auto-wait gauge anims `16, 17` at `(200, 576)` | — | `EXE 0x568fc0` |
+| 332–343 | Confirmation window 10 anims `18..27`, pos `(185, 245)` | 154–164 | `EXE 0x527294`, `0x544530` |
+| 344–346 | Notice / MessageBox anim `28`, pos `(200, 260)` | — | `EXE 0x503090` |
+| 347–348 | Backlog name brackets `"【"`, `"】"` | 36–37 | `EXE 0x50cf90` |
+| 349–361 | `CBackLogVoice`: box anims `29..34`, speaker anim `41`, panel anim `9`, box X `0`, voice icon offset `(14, -1)` (`-1` = center), face offset `(-1, -1)` | 174–176 | `EXE 0x504cd0`, `0x505550`, `0x5044f0` |
+| 362–370 | `CBackLog`: box anims `35..40`, box X `135`, text X inset `+10` (text at `145`), vertical pad `12` × 2 | 168–173, 179 | `EXE 0x506070`, `0x5056a3` |
+| 371–376 | `CScrollBar`: width `30`, min thumb `64`, anims `42..45` | 42–43, 180–183 | `EXE 0x4ef150`, `0x4ef480` |
+| 377–395 | Bars: control `46`/`195`, save `47`, system `48`/`505`, auto `49`/`430`, skip `50`/`430`, quick-config anim `275`, extra `55`/`368`, sound `53`/`480`, slideshow `54`/`380`, tab bar `51,52` height `535` | 187–194 | `EXE 0x566a30..0x568ca0` |
+| 396–442 | Save list (`423` = 10/page, `424–426` small thumb X `40` `48×36`, `427–432` num/caption X `100` max `40` B/date X `560`) & preview (`433–441` anims `81,83`, width `400`, thumb `144×108`, 3 lines, comment Y `86`) | 203–236 | `EXE 0x540310`, `0x540a40`, `0x5413f0`, `0x509670`, `0x509ee0` |
+| 443–447 | Config sample message lines (`"これはサンプルメッセージです。"`, `"オートモード時の間隔で表示しています。速度調整にご利用下さい。"`) | 27–28 | `EXE 0x50b5a8` |
+| 448–536 | Choice metrics (`466` min width `300`, `467` row step `50`), Extra grids (`494–499` CG 5×4 `(12,64)` step `152×116`; `500–505` Music 2×13 `(20,45)` step `380×40`; `506–511` Replay 5×4; `512–517` Event 2×13; `518–525` badge offsets) | 237–318 | `EXE 0x507ee0`, `0x53a9e0`, `0x4ed300` |
+| 537–578 | Extra / CharaMode 7×3 `(x, y)` widget positions | 319–360 | `EXE 0x53b043`, `0x53c26a` |
+| 579–641 | 19 RGB interface colours (`579–637`) + 4 text fade alpha levels (`638–641`: `64, 128, 192, 255`) | 364–419 | `EXE 0x5156b6`, `0x4ecef3`, `0x501035` |
+| 642–729 | 22 font groups (stride 4: `w, h, spacing, gap`): 0–5 text sizes (`650–653` = group 2 default `22×30` gap `4`), 6 ruby (`10×10`), 7 name (`22×30`), 8 choice (`22×30`), 10 help (`14×21`), 11 config (`14×17`), 12–15 save slot, 16–19 save preview | 420–497 | `EXE 0x5029cd`, `0x56dcd4`, `0x5018fb`, `0x5593a7`, `0x50801b`, `0x50a8c7`, `0x50b2f1`, `0x540382`, `0x509ee0` |
+| 730–739 | Feature flags (`730–737`) + `738` = `76` (config voice-mute character count) + `739` = `102` (default/narrator character colour index) | — | `EXE 0x5010ed`, `0x543bef`, `0x5840b1`, `0x5064e2`, `0x513ccd` |
 
 ### Archive override order (`DATA`)
 
