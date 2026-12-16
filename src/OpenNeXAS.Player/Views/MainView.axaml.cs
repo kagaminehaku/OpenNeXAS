@@ -372,11 +372,11 @@ public partial class MainView : UserControl
                 _touchExit,
             },
         };
-        _touchBarFold = Make("â€º", () =>
+        _touchBarFold = Make("›", () =>
         {
             _touchBarFolded = !_touchBarFolded;
             if (_touchBarButtons != null) _touchBarButtons.IsVisible = !_touchBarFolded;
-            if (_touchBarFold != null) _touchBarFold.Content = _touchBarFolded ? "â€¹" : "â€º";
+            if (_touchBarFold != null) _touchBarFold.Content = _touchBarFolded ? "‹" : "›";
         });
         _touchBar = new Border
         {
@@ -704,7 +704,7 @@ public partial class MainView : UserControl
         small.Save(path);
     }
 
-    /// <summary>ç”»é¢ä¿å­˜: the exe writes ScreenShot\%04d.bmp; this writes the next free %04d.png.</summary>
+    /// <summary>画面保存: the exe writes ScreenShot\%04d.bmp; this writes the next free %04d.png.</summary>
     private void SaveScreenshot(string dir)
     {
         using var full = Canvas.RenderWorld();
@@ -777,7 +777,7 @@ public partial class MainView : UserControl
 
             GameLibrary.RecordLaunch(path);
 
-            // System fonts for the in-game config font list (matches ã¾ã˜ã“ã„.exe 0x454ad0 / 0x454b00).
+            // System fonts for the in-game config font list (matches まじこい.exe 0x454ad0 / 0x454b00).
             var fonts = new JsonArray();
             foreach (var name in EnumerateConfigFonts()) fonts.Add(name);
             _game.Call(new JsonObject { ["Op"] = "Fonts", ["List"] = fonts }.ToJsonString());
@@ -786,7 +786,7 @@ public partial class MainView : UserControl
             GameLayer.IsVisible = true;
             ApplyUiSettings();
 
-            _defaultTitle = $"OpenNeXAS â€” {title}";
+            _defaultTitle = $"OpenNeXAS — {title}";
             TitleChanged?.Invoke(_defaultTitle);
             GameActiveChanged?.Invoke(true);
             KeepAwake(true);
@@ -947,7 +947,7 @@ public partial class MainView : UserControl
         return Directory.Exists(path) ? path : null;
     }
 
-    // Matches ã¾ã˜ã“ã„.exe 0x436b6f â†’ 0x454ad0 / 0x454b00: FIXED_PITCH (lfPitchAndFamily & 1),
+    // Matches まじこい.exe 0x436b6f → 0x454ad0 / 0x454b00: FIXED_PITCH (lfPitchAndFamily & 1),
     // SHIFTJIS_CHARSET (0x80), TRUETYPE_FONTTYPE (4), < 30 cp932 bytes, not '@'-prefixed.
     private delegate int EnumFontFamProc(IntPtr lpelf, IntPtr lpntm, uint fontType, IntPtr lParam);
 
