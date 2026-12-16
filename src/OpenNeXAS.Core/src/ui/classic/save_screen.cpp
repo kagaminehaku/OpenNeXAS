@@ -70,6 +70,9 @@ public:
     // Hosted in another menu (the config): the bar's up / down buttons and the wheel move that
     // menu instead, and the items take no input.
     std::function<void(int)> bar_scroll;
+    void start_items_at(double x) {
+        for (auto& it : items_) it.x = x;
+    }
 
     void begin_close() override {
         if (closing_) return;
@@ -117,9 +120,15 @@ public:
         g_decoration = text_decoration(game_);
         const ClassicSystem& s = ao_system(game_);
         bar_x_ = x;
-        for (auto& it : items_) it.x = x;
+        // In play the items follow the bar. Hosted in another menu (config, backlog, extras…),
+        // they leave it: CSaveMenu's state 0 (Aozora 0x427b90 with mode & 0x1fc0f004, Parfait
+        // 0x4222f0 with & 0x39cf004) moves them 5 px a frame to x 800 while only CSaveBar
+        // (the bar and its 3 buttons) comes in under the menu's scroll bar.
+        if (!bar_scroll)
+            for (auto& it : items_) it.x = x;
         draw_bar(list, x, static_cast<int>(256 * alpha));
-        for (int i = 0; i < Shown; ++i) draw_item(list, s, i, x, alpha);
+        for (int i = 0; i < Shown; ++i)
+            if (items_[i].x < W) draw_item(list, s, i, items_[i].x, alpha);
         draw_new_icons(list);
         if (!bar_scroll) draw_panels(list, s);
     }
@@ -314,6 +323,9 @@ private:
         for (int i = 0; i < Shown; ++i) {
             Item& it = items_[i];
             switch (it.state) { // 0x427b90
+            case 0: // docked; in a menu (bar_scroll) out to x 800, 5 px a frame (at once: [0xa86894])
+                if (bar_scroll) it.x = instant ? W : std::min<double>(W, it.x + 5);
+                break;
             case 1:
                 if (it.p < 1) it.state = 2, it.p = 0, it.step = 12; // 0x427b10
                 else --it.p;
@@ -753,6 +765,7 @@ private:
 std::unique_ptr<GameScreen> make_classic_dock_for(Game& game, std::function<void(int)> scroll) {
     auto* dock = new ClassicSaveScreen(game, true, true);
     dock->bar_scroll = std::move(scroll);
+    dock->start_items_at(game.save_bar_left()); // where the play bar's items were
     return std::unique_ptr<GameScreen>(dock);
 }
 
