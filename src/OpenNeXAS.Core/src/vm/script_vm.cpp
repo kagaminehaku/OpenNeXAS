@@ -52,8 +52,17 @@ bool ScriptVm::start(const std::string& file, int function) {
     if (it == program->functions.end()) return false;
 
     calls_.clear();
+    user_calls_.clear();
     expr_stack_.clear();
     args_.clear();
+    if (generation == Generation::MajikoiS) {
+        // EXE 0x58ef70 -> 0x55c1c0 -> 0x4e67e0: CScript::Load clears local int_vars/str_vars
+        // and re-runs init_codes for the newly loaded file.
+        dyn_strings_.clear();
+        vars_by_program_.erase(program);
+        str_vars_by_program_.erase(program);
+        initialized_programs_.erase(program);
+    }
     enter(program);
     pc_ = it->second + 1;
     ended_ = false;
@@ -67,7 +76,10 @@ void ScriptVm::reset_state() {
     str_vars_by_program_.clear();
     no_program_str_vars_.clear();
     str_vars_ = &no_program_str_vars_;
+    global_int_vars_.clear();
+    global_str_vars_.clear();
     dyn_strings_.clear();
+    user_calls_.clear();
     initialized_programs_.clear();
     sys_vars_.clear();
     std::fill(std::begin(r_), std::end(r_), 0);
@@ -88,6 +100,7 @@ bool ScriptVm::jump_to_function(int function) {
     auto it = program_->functions.find(function);
     if (it == program_->functions.end()) return false;
     calls_.clear();
+    user_calls_.clear();
     expr_stack_.clear();
     args_.clear();
     pc_ = it->second + 1;
@@ -156,6 +169,7 @@ bool ScriptVm::restore(const VmSnapshot& s) {
 
     sys_vars_ = s.sys_vars;
     calls_ = std::move(frames);
+    user_calls_.clear();
     expr_stack_ = s.expr_stack;
     args_.clear();
     std::copy(std::begin(s.registers), std::end(s.registers), r_);
@@ -177,12 +191,11 @@ void ScriptVm::enter(const ScriptProgram* program) {
     }
 }
 
-// DATA (Majikoi S): each .bin starts with an init_codes block initializing script variables
-// using arithmetic/store opcodes {0, 4, 6, 8, 9, 11, 14, 29, 46} before main_codes run.
+// EXE 0x4e67e0:1272-1286 (Majikoi S): CScript::Load runs init_codes through the VM switch
+// before main_codes start (observed opcodes: {0, 4, 6, 8, 9, 11, 14, 29, 46}, plus string/indirect ops).
 void ScriptVm::run_init_codes(const ScriptProgram* program) {
     int r[4] = {};
     std::vector<int> st;
-    auto& vars = *vars_;
     for (size_t i = 0; i < program->init_ops.size(); ++i) {
         uint32_t op = program->init_ops[i];
         int v = static_cast<int>(program->init_operands[i]);
@@ -192,40 +205,109 @@ void ScriptVm::run_init_codes(const ScriptProgram* program) {
         case op::Pop:
             if (!st.empty()) { r[v & 3] = st.back(); st.pop_back(); }
             break;
-        case op::LoadVar: {
-            auto it = vars.find(r[v & 3]);
-            r[v & 3] = it == vars.end() ? 0 : it->second;
+        case op::LoadVar: r[v & 3] = get_var(r[v & 3]); break;
+        case op::Add:
+            if (v == 1) r[0] = alloc_str(resolve_str(*program, r[1]) + resolve_str(*program, r[0]));
+            else r[0] = r[1] + r[0];
             break;
-        }
-        case op::Add: r[0] = r[1] + r[0]; break;
         case op::Sub: r[0] = r[1] - r[0]; break;
         case op::Mul: r[0] = r[1] * r[0]; break;
         case op::Shl: r[0] = static_cast<int>(static_cast<uint32_t>(r[1]) << (r[0] & 31)); break;
-        case op::StoreVar: vars[v] = r[0]; break;
+        case op::StoreVar: {
+            int idx = v, val = r[0];
+            if (v == -1) { idx = r[0]; val = r[1]; }
+            if (idx < 0) str_var_ref(idx) = resolve_str(*program, val);
+            else int_var_ref(idx) = val;
+            break;
+        }
         default: break;
         }
     }
 }
 
+// Majikoi S string handle resolution (EXE 0x4e4bd0 / 0x4e4750 / 0x4e4910):
+// - 0xA0000000..0xBFFFFFFF: temp/dynamic string pool (EXE uses negative ring slots -1..-3 at tail of str_vars)
+// - 0xC0000000..0xDFFFFFFF: bit 31 | bit 30 = __GLOBAL.bin global string vars (EXE 0x4e4791)
+// - 0x80000000..0x9FFFFFFF: bit 31 = current script or active user-function local string vars (EXE 0x4e47d1/0x4e47ff)
+// - non-negative: literal string index in current script or active user function (EXE 0x4e4bee)
 const std::string& ScriptVm::resolve_str(const ScriptProgram& prog, int handle) const {
     static const std::string empty;
     uint32_t u = static_cast<uint32_t>(handle);
-    if (u & 0x80000000u) {
-        int idx = static_cast<int>(u & 0x7fffffffu);
-        auto it = str_vars_->find(idx);
-        return it == str_vars_->end() ? empty : it->second;
-    }
-    if (u & 0x40000000u) {
-        size_t idx = u & 0x3fffffffu;
+    if ((u & 0xE0000000u) == 0xA0000000u) {
+        size_t idx = u & 0x1fffffffu;
         return idx < dyn_strings_.size() ? dyn_strings_[idx] : empty;
     }
+    if ((u & 0xC0000000u) == 0xC0000000u) {
+        int idx = static_cast<int>(u & 0x3fffffffu);
+        auto it = global_str_vars_.find(idx);
+        return it == global_str_vars_.end() ? empty : it->second;
+    }
+    if (u & 0x80000000u) {
+        int idx = static_cast<int>(u & 0x7fffffffu);
+        const auto& tbl = user_calls_.empty() ? *str_vars_ : user_calls_.back().str_vars;
+        auto it = tbl.find(idx);
+        return it == tbl.end() ? empty : it->second;
+    }
     return prog.str(handle);
+}
+
+std::string& ScriptVm::str_var_ref(int handle) {
+    uint32_t u = static_cast<uint32_t>(handle);
+    if ((u & 0xC0000000u) == 0xC0000000u)
+        return global_str_vars_[static_cast<int>(u & 0x3fffffffu)];
+    auto& tbl = user_calls_.empty() ? *str_vars_ : user_calls_.back().str_vars;
+    return tbl[static_cast<int>(u & 0x7fffffffu)];
+}
+
+int& ScriptVm::int_var_ref(int idx) {
+    if (generation == Generation::MajikoiS) {
+        uint32_t u = static_cast<uint32_t>(idx);
+        if (u & 0x40000000u) return global_int_vars_[static_cast<int>(u & 0x3fffffffu)];
+        if (!user_calls_.empty()) return user_calls_.back().int_vars[idx];
+    }
+    return (*vars_)[idx];
 }
 
 int ScriptVm::alloc_str(std::string s) {
     uint32_t idx = static_cast<uint32_t>(dyn_strings_.size());
     dyn_strings_.push_back(std::move(s));
-    return static_cast<int>(0x40000000u | idx);
+    return static_cast<int>(0xA0000000u | (idx & 0x1fffffffu));
+}
+
+// Majikoi S op 66 StrToInt (EXE 0x4e6530 -> 0x434dc0 -> 0x413790/0x4138b0):
+// - If len > 2 && "0x" prefix (lowercase 'x' only): hex digits (isdigit -> c-'0', islower -> c-'a'+10, else c-'A'+10).
+// - Else strict boost::lexical_cast<int>: no whitespace, optional '+'/'-', 1+ ASCII digits, strict int32 range.
+// - On failure or overflow, returns false and SEH at 0x4e6564 leaves the target register unchanged.
+static bool majikoi_s_str_to_int(const std::string& s, int& out) {
+    if (s.size() > 2 && s[0] == '0' && s[1] == 'x') {
+        uint32_t acc = 0;
+        for (size_t i = 2; i < s.size(); ++i) {
+            unsigned char c = static_cast<unsigned char>(s[i]);
+            int d;
+            if (c >= '0' && c <= '9') d = c - '0';
+            else if (c >= 'a' && c <= 'z') d = c - 0x57;
+            else d = c - 0x37;
+            acc = acc * 16u + static_cast<uint32_t>(d);
+        }
+        out = static_cast<int>(acc);
+        return true;
+    }
+    if (s.empty()) return false;
+    size_t i = 0;
+    bool neg = false;
+    if (s[i] == '-') { neg = true; ++i; }
+    else if (s[i] == '+') { ++i; }
+    if (i >= s.size()) return false;
+    uint64_t acc = 0;
+    const uint64_t limit = neg ? 0x80000000ull : 0x7fffffffull;
+    for (; i < s.size(); ++i) {
+        unsigned char c = static_cast<unsigned char>(s[i]);
+        if (c < '0' || c > '9') return false;
+        acc = acc * 10u + static_cast<uint64_t>(c - '0');
+        if (acc > limit) return false;
+    }
+    out = neg ? static_cast<int>(0u - static_cast<uint32_t>(acc)) : static_cast<int>(acc);
+    return true;
 }
 
 void ScriptVm::call_function(const ScriptProgram* program, int function, const std::vector<Arg>& args, size_t first_arg) {
@@ -291,6 +373,18 @@ VmWait ScriptVm::end() {
 }
 
 int ScriptVm::get_var(int index) const {
+    if (generation == Generation::MajikoiS) {
+        uint32_t u = static_cast<uint32_t>(index);
+        if (u & 0x40000000u) {
+            auto it = global_int_vars_.find(static_cast<int>(u & 0x3fffffffu));
+            return it == global_int_vars_.end() ? 0 : it->second;
+        }
+        if (!user_calls_.empty()) {
+            const auto& uvars = user_calls_.back().int_vars;
+            auto it = uvars.find(index);
+            return it == uvars.end() ? 0 : it->second;
+        }
+    }
     auto it = vars_->find(index);
     return it == vars_->end() ? 0 : it->second;
 }
@@ -309,15 +403,21 @@ VmWait ScriptVm::run() {
     if (ended_ || !program_) return {WaitKind::Ended, 0};
 
     for (int steps = 0; steps < StepsPerSlice; ++steps) {
-        const ScriptProgram& prog = *program_;
-        if (pc_ < 0 || pc_ >= static_cast<int>(prog.ops.size())) {
+        const bool in_user = !user_calls_.empty();
+        const ScriptProgram& prog = in_user ? *user_calls_.back().program : *program_;
+        int& cur_pc = in_user ? user_calls_.back().pc : pc_;
+        if (cur_pc < 0 || cur_pc >= static_cast<int>(prog.ops.size())) {
+            if (in_user) {
+                user_calls_.pop_back();
+                continue;
+            }
             if (!return_from_function()) return end();
             continue;
         }
 
-        uint32_t op = prog.ops[pc_];
-        int v = static_cast<int>(prog.operands[pc_]);
-        int pc = pc_++;
+        uint32_t op = prog.ops[cur_pc];
+        int v = static_cast<int>(prog.operands[cur_pc]);
+        int pc = cur_pc++;
         auto& vars = *vars_;
 
         switch (op) {
@@ -325,7 +425,14 @@ VmWait ScriptVm::run() {
         case op::Jump: jump_local(prog, pc, static_cast<uint32_t>(v)); break;
         case op::JumpIfZero: if (r_[0] == 0) jump_local(prog, pc, static_cast<uint32_t>(v)); break;
         case op::Push: expr_stack_.push_back(r_[v & 3]); break;
-        case op::PushArg: args_.push_back({r_[0], v == 1}); break;
+        case op::PushArg:
+            // EXE 0x4e5b1a: when pushing a string arg inside a user function (or from a local str var),
+            // resolve it in the caller's context immediately so callee/builtin reads the right string.
+            if (generation == Generation::MajikoiS && v == 1 && in_user)
+                args_.push_back({alloc_str(resolve_str(prog, r_[0])), true});
+            else
+                args_.push_back({r_[0], v == 1});
+            break;
         case op::Pop:
             if (!expr_stack_.empty()) {
                 r_[v & 3] = expr_stack_.back();
@@ -333,25 +440,44 @@ VmWait ScriptVm::run() {
             }
             break;
         case op::Call: {
+            uint32_t id = static_cast<uint32_t>(v) & 0xffffu;
+            size_t argc = std::min<size_t>(static_cast<uint32_t>(v) >> 16, args_.size());
+            if (generation == Generation::MajikoiS && (id & 0x8000u)) {
+                // EXE 0x4e5c45..0x4e5d40 / 0x4e5710: call user-defined function (0x8000 | uid).
+                // Args bind sequentially into callee's local int_vars / str_vars by is_string flag.
+                size_t first = args_.size() - argc;
+                std::vector<Arg> call_args(args_.begin() + first, args_.end());
+                args_.resize(first);
+                uint32_t uid = id ^ 0x8000u;
+                auto it = program_->user_functions.find(uid);
+                if (it != program_->user_functions.end() && !it->second->ops.empty()) {
+                    UserFrame uf;
+                    uf.program = it->second.get();
+                    uf.pc = 0;
+                    int int_i = 0, str_i = 0;
+                    for (const auto& a : call_args) {
+                        if (a.is_string) uf.str_vars[str_i++] = resolve_str(prog, a.value);
+                        else uf.int_vars[int_i++] = a.value;
+                    }
+                    user_calls_.push_back(std::move(uf));
+                }
+                break;
+            }
             VmWait wait;
             if (on_builtin) {
-                size_t argc = std::min<size_t>(static_cast<uint32_t>(v) >> 16, args_.size());
                 std::vector<int> a;
                 for (size_t k = args_.size() - argc; k < args_.size(); ++k) a.push_back(args_[k].value);
-                on_builtin(static_cast<uint32_t>(v) & 0xffff, a);
+                on_builtin(id, a);
             }
-            if (call_builtin(prog, static_cast<uint32_t>(v) & 0xffff, static_cast<int>(static_cast<uint32_t>(v) >> 16), wait)) {
+            if (call_builtin(prog, id, static_cast<int>(static_cast<uint32_t>(v) >> 16), wait)) {
                 if (wait.kind == WaitKind::Time) own_clock_ += wait.ms;
                 return wait;
             }
             break;
         }
         case op::LoadVar:
-            if (generation == Generation::MajikoiS && (static_cast<uint32_t>(r_[v & 3]) & 0x80000000u)) {
-                r_[v & 3] = alloc_str(resolve_str(prog, r_[v & 3]));
-            } else {
-                r_[v & 3] = get_var(r_[v & 3]);
-            }
+            // EXE 0x4e5dcc: LoadVar only calls int-var lookup (0x4e4870); string var handles are loaded via LoadImm.
+            r_[v & 3] = get_var(r_[v & 3]);
             break;
         case op::Add:
             if (generation == Generation::MajikoiS && v == 1)
@@ -364,10 +490,15 @@ VmWait ScriptVm::run() {
         case op::Div: r_[0] = r_[0] == 0 ? 0 : r_[1] / r_[0]; break;
         case op::Mod: r_[0] = r_[0] == 0 ? 0 : r_[1] % r_[0]; break;
         case op::StoreVar:
-            if (generation == Generation::MajikoiS && (static_cast<uint32_t>(v) & 0x80000000u))
-                (*str_vars_)[static_cast<int>(static_cast<uint32_t>(v) & 0x7fffffffu)] = resolve_str(prog, r_[0]);
-            else
+            if (generation == Generation::MajikoiS) {
+                // EXE 0x4e5ef5: v == -1 uses indirect index R0 and value R1; idx < 0 writes str_var.
+                int idx = v, val = r_[0];
+                if (v == -1) { idx = r_[0]; val = r_[1]; }
+                if (idx < 0) str_var_ref(idx) = resolve_str(prog, val);
+                else int_var_ref(idx) = val;
+            } else {
                 vars[v] = r_[0];
+            }
             break;
         case op::LogicOr: r_[0] = (r_[0] != 0 || r_[1] != 0) ? 1 : 0; break;
         case op::LogicAnd: r_[0] = (r_[0] != 0 && r_[1] != 0) ? 1 : 0; break;
@@ -397,8 +528,22 @@ VmWait ScriptVm::run() {
             break;
         case op::JumpGlobal: jump_search(prog, 0, op::GlobalLabel, static_cast<uint32_t>(v)); break;
         case op::JumpFwdIfZero: if (r_[0] == 0) jump_search(prog, pc + 1, op::FwdLabel, static_cast<uint32_t>(v)); break;
-        case op::IncVar: vars[v] = get_var(v) + 1; break;
-        case op::DecVar: vars[v] = get_var(v) - 1; break;
+        case op::IncVar:
+            if (generation == Generation::MajikoiS) {
+                int idx = (v == -1) ? r_[0] : v;
+                int_var_ref(idx) = get_var(idx) + 1;
+            } else {
+                vars[v] = get_var(v) + 1;
+            }
+            break;
+        case op::DecVar:
+            if (generation == Generation::MajikoiS) {
+                int idx = (v == -1) ? r_[0] : v;
+                int_var_ref(idx) = get_var(idx) - 1;
+            } else {
+                vars[v] = get_var(v) - 1;
+            }
+            break;
         case op::Jump36: jump_search(prog, 0, op::Label36, static_cast<uint32_t>(v)); break;
         case op::JumpFwd38IfZero: if (r_[0] == 0) jump_search(prog, pc + 1, op::Label38, static_cast<uint32_t>(v)); break;
         case op::Jump41: jump_search(prog, 0, op::Label41, static_cast<uint32_t>(v)); break;
@@ -407,46 +552,128 @@ VmWait ScriptVm::run() {
         case op::Shr: r_[0] = r_[1] >> (r_[0] & 31); break;
         case op::Shl: r_[0] = static_cast<int>(static_cast<uint32_t>(r_[1]) << (r_[0] & 31)); break;
         case op::AddVar:
-            if (generation == Generation::MajikoiS && (static_cast<uint32_t>(v) & 0x80000000u))
-                (*str_vars_)[static_cast<int>(static_cast<uint32_t>(v) & 0x7fffffffu)] += resolve_str(prog, r_[0]);
-            else
+            if (generation == Generation::MajikoiS) {
+                // EXE 0x4e6233: v == -1 uses indirect index R0 and value R1; idx < 0 appends str_var.
+                int idx = v, val = r_[0];
+                if (v == -1) { idx = r_[0]; val = r_[1]; }
+                if (idx < 0) str_var_ref(idx) += resolve_str(prog, val);
+                else int_var_ref(idx) = get_var(idx) + val;
+            } else {
                 vars[v] = get_var(v) + r_[0];
+            }
             break;
-        case op::SubVar: vars[v] = get_var(v) - r_[0]; break;
-        case op::MulVar: vars[v] = get_var(v) * r_[0]; break;
-        case op::DivVar: vars[v] = r_[0] == 0 ? 0 : get_var(v) / r_[0]; break;
-        case op::ModVar: vars[v] = r_[0] == 0 ? 0 : get_var(v) % r_[0]; break;
-        case op::OrVar: vars[v] = get_var(v) | r_[0]; break;
-        case op::AndVar: vars[v] = get_var(v) & r_[0]; break;
-        case op::XorVar: vars[v] = get_var(v) ^ r_[0]; break;
-        case op::ShrVar: vars[v] = get_var(v) >> (r_[0] & 31); break;
-        case op::ShlVar: vars[v] = static_cast<int>(static_cast<uint32_t>(get_var(v)) << (r_[0] & 31)); break;
+        case op::SubVar:
+            if (generation == Generation::MajikoiS) {
+                int idx = (v == -1) ? r_[0] : v, val = (v == -1) ? r_[1] : r_[0];
+                int_var_ref(idx) = get_var(idx) - val;
+            } else {
+                vars[v] = get_var(v) - r_[0];
+            }
+            break;
+        case op::MulVar:
+            if (generation == Generation::MajikoiS) {
+                int idx = (v == -1) ? r_[0] : v, val = (v == -1) ? r_[1] : r_[0];
+                int_var_ref(idx) = get_var(idx) * val;
+            } else {
+                vars[v] = get_var(v) * r_[0];
+            }
+            break;
+        case op::DivVar:
+            if (generation == Generation::MajikoiS) {
+                int idx = (v == -1) ? r_[0] : v, val = (v == -1) ? r_[1] : r_[0];
+                if (val != 0) int_var_ref(idx) = get_var(idx) / val;
+            } else {
+                vars[v] = r_[0] == 0 ? 0 : get_var(v) / r_[0];
+            }
+            break;
+        case op::ModVar:
+            if (generation == Generation::MajikoiS) {
+                int idx = (v == -1) ? r_[0] : v, val = (v == -1) ? r_[1] : r_[0];
+                if (val != 0) int_var_ref(idx) = get_var(idx) % val;
+            } else {
+                vars[v] = r_[0] == 0 ? 0 : get_var(v) % r_[0];
+            }
+            break;
+        case op::OrVar:
+            if (generation == Generation::MajikoiS) {
+                int idx = (v == -1) ? r_[0] : v, val = (v == -1) ? r_[1] : r_[0];
+                int_var_ref(idx) = get_var(idx) | val;
+            } else {
+                vars[v] = get_var(v) | r_[0];
+            }
+            break;
+        case op::AndVar:
+            if (generation == Generation::MajikoiS) {
+                int idx = (v == -1) ? r_[0] : v, val = (v == -1) ? r_[1] : r_[0];
+                int_var_ref(idx) = get_var(idx) & val;
+            } else {
+                vars[v] = get_var(v) & r_[0];
+            }
+            break;
+        case op::XorVar:
+            if (generation == Generation::MajikoiS) {
+                int idx = (v == -1) ? r_[0] : v, val = (v == -1) ? r_[1] : r_[0];
+                int_var_ref(idx) = get_var(idx) ^ val;
+            } else {
+                vars[v] = get_var(v) ^ r_[0];
+            }
+            break;
+        case op::ShrVar:
+            if (generation == Generation::MajikoiS) {
+                int idx = (v == -1) ? r_[0] : v, val = (v == -1) ? r_[1] : r_[0];
+                int_var_ref(idx) = get_var(idx) >> (val & 31);
+            } else {
+                vars[v] = get_var(v) >> (r_[0] & 31);
+            }
+            break;
+        case op::ShlVar:
+            if (generation == Generation::MajikoiS) {
+                int idx = (v == -1) ? r_[0] : v, val = (v == -1) ? r_[1] : r_[0];
+                int_var_ref(idx) = static_cast<int>(static_cast<uint32_t>(get_var(idx)) << (val & 31));
+            } else {
+                vars[v] = static_cast<int>(static_cast<uint32_t>(get_var(v)) << (r_[0] & 31));
+            }
+            break;
         case op::JumpFwd57: jump_search(prog, pc + 1, op::Label57, static_cast<uint32_t>(v)); break;
         case op::JumpFwd38: jump_search(prog, pc + 1, op::Label38, static_cast<uint32_t>(v)); break;
         case op::IntToStr:
+            // EXE 0x4e64e6: converts r_[v] to decimal string in temp slot and stores handle in r_[v].
             if (generation == Generation::MajikoiS)
                 r_[v & 3] = alloc_str(std::to_string(r_[v & 3]));
             break;
         case op::ReturnValue:
+            // EXE 0x4e65a5 / 0x4e5830: if v != 0 copies R0 string to temp pool before popping user frame.
             if (generation == Generation::MajikoiS) {
-                int ret = r_[0];
-                if (!return_from_function()) return end();
-                r_[0] = ret;
-                if (callback_depth_ >= 0 && static_cast<int>(calls_.size()) < callback_depth_) return {WaitKind::Time, 0};
+                if (in_user) {
+                    if (v != 0) r_[0] = alloc_str(resolve_str(prog, r_[0]));
+                    user_calls_.pop_back();
+                } else {
+                    int ret = r_[0];
+                    if (!return_from_function()) return end();
+                    r_[0] = ret;
+                    if (callback_depth_ >= 0 && static_cast<int>(calls_.size()) < callback_depth_) return {WaitKind::Time, 0};
+                }
             }
             break;
         case op::JumpAbs:
-            if (generation == Generation::MajikoiS) pc_ = v + 1;
+            // EXE 0x4e61c3 + 0x4e65ce: sets pc = v, post-step +1 lands at v + 1.
+            if (generation == Generation::MajikoiS) cur_pc = v + 1;
             break;
         case op::JumpAbsIfZero:
-            if (generation == Generation::MajikoiS && r_[0] == 0) pc_ = v + 1;
+            // EXE 0x4e61a4 + 0x4e65ce
+            if (generation == Generation::MajikoiS && r_[0] == 0) cur_pc = v + 1;
             break;
         case op::JumpAbsIfNonZero:
-            if (generation == Generation::MajikoiS && r_[0] != 0) pc_ = v + 1;
+            // EXE 0x4e61b1 + 0x4e65ce
+            if (generation == Generation::MajikoiS && r_[0] != 0) cur_pc = v + 1;
             break;
         case op::StrToInt:
-            if (generation == Generation::MajikoiS)
-                r_[v & 3] = std::atoi(resolve_str(prog, r_[v & 3]).c_str());
+            // EXE 0x4e6530 -> 0x434dc0 / 0x4138b0; SEH at 0x4e6564 leaves r_[v] unchanged on error.
+            if (generation == Generation::MajikoiS) {
+                int parsed = 0;
+                if (majikoi_s_str_to_int(resolve_str(prog, r_[v & 3]), parsed))
+                    r_[v & 3] = parsed;
+            }
             break;
         case op::Line: last_line_ = v; break;
         // 3, 27, 29, 30, 32, 36, 38, 40, 41, 44, 57: labels and line markers

@@ -177,6 +177,14 @@ private:
         const ScriptProgram* program;
         int pc;
     };
+    // Majikoi S user-defined function frame (0x8000+uid, EXE 0x4e5710 / 0x4e5830):
+    // separate stack with its own bytecode, string literal table, local int vars and local str vars.
+    struct UserFrame {
+        const ScriptProgram* program;
+        int pc = 0;
+        std::unordered_map<int, int> int_vars;
+        std::unordered_map<int, std::string> str_vars;
+    };
     struct Arg {
         int value;
         bool is_string;
@@ -185,6 +193,8 @@ private:
     void enter(const ScriptProgram* program);
     void run_init_codes(const ScriptProgram* program);
     const std::string& resolve_str(const ScriptProgram& prog, int handle) const;
+    std::string& str_var_ref(int handle);
+    int& int_var_ref(int idx);
     int alloc_str(std::string s);
     void call_function(const ScriptProgram* program, int function, const std::vector<Arg>& args, size_t first_arg);
     bool return_from_function();
@@ -222,11 +232,15 @@ private:
     std::unordered_map<const ScriptProgram*, std::unordered_map<int, int>> vars_by_program_;
     std::unordered_map<int, int> no_program_vars_;
     std::unordered_map<int, int>* vars_ = &no_program_vars_;
-    // Majikoi S string variables (bit 31 handles) and dynamic string pool (bit 30 handles).
+    // Majikoi S string variables (bit 31 handles), __GLOBAL.bin vars (bit 30, EXE 0x4e4750/0x4e4870),
+    // temp string pool (0xA0000000 handles), and user-defined function call stack (EXE 0x4e5710).
     std::unordered_map<const ScriptProgram*, std::unordered_map<int, std::string>> str_vars_by_program_;
     std::unordered_map<int, std::string> no_program_str_vars_;
     std::unordered_map<int, std::string>* str_vars_ = &no_program_str_vars_;
+    std::unordered_map<int, int> global_int_vars_;
+    std::unordered_map<int, std::string> global_str_vars_;
     std::vector<std::string> dyn_strings_;
+    std::vector<UserFrame> user_calls_;
     std::unordered_set<const ScriptProgram*> initialized_programs_;
     GlobalData global_;
     std::map<int, int> sys_vars_;

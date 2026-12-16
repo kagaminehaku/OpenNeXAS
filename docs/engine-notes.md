@@ -1734,9 +1734,9 @@ Labels: `DATA` (proven directly from `.dat` / `.spm` / `.bin` / `.pac` files) an
 - `Update3.pac` vs `Update2.pac`: 0 overlapping entries.
 - `Engine::find` / `Engine::read_any` use `profile_.patch_archives` / `profile_.archive_order` for `Generation::MajikoiS`, leaving Majikoi / Aozora / Parfait overlay order unchanged.
 
-### Script `.bin` container layout (`DATA`)
+### Script `.bin` container layout (`EXE 0x4e67e0`)
 
-Every Majikoi S script in `Script.pac` and `Update3.pac` (264/264 files, 28,119,220 main codes, 0 parse failures) uses a two-code-block layout parsed by `Script::parse_majikoi_s` (except 16-byte all-zero `__global.bin`):
+Every Majikoi S script in `Script.pac` and `Update3.pac` (264/264 files, 28,119,220 main codes, 0 parse failures) uses a two-code-block layout parsed by `Script::parse_majikoi_s` (`CScript::Load` `EXE 0x4e67e0`, plus 16-byte all-zero `__GLOBAL.bin` loaded once at `EXE 0x4e685e`):
 ```text
 u32 init_code_count;  init_code_count * {u32 op, u32 val}   // variable initializer block (e.g. 4,583 ops in System.bin)
 u32 main_code_count;  main_code_count * {u32 op, u32 val}   // main bytecode (e.g. 20,705 ops in System.bin)
@@ -1750,22 +1750,26 @@ while (pos < size):
     <same chunk structure>
 ```
 - **English patch quirk (`Update3.pac`, `DATA`)**: In 89/264 files (e.g. `b1_0900_0.bin`, `o2_*.bin`), the English patcher corrupted `int_var_count` from `0x0129` (297) to `0x2029` (8,233) while keeping 297 NUL-terminated names. `Script.pac` has `0x0129` in all 89. `parse_majikoi_s` validates the full chunk tail and falls back from `0x2029` to `0x0129`, giving 264/264 exact-EOF parses on both `Script.pac` and `Update3.pac`.
-- **`init_codes`**: Uses only arithmetic/store opcodes `{0, 4, 6, 8, 9, 11, 14, 29, 46}` (`LoadImm, Push, Pop, LoadVar, Add, Mul, StoreVar, Line, Shl`) to initialize each script's integer variable defaults on first entry.
+- **`init_codes` (`EXE 0x4e67e0:1272-1286`)**: `CScript::Load` clears `int_vars` and `str_vars` for the newly loaded file (including on `JumpFile` `0x03d` → `EXE 0x58ef70` → `0x55c1c0` → `0x4e67e0`; `CallFile`/`CallLocal` `0x040`/`0x041` `EXE 0x58f4c0`/`0x58f320` push and `ReturnCall` `0x042` `EXE 0x58f060` restores them), then runs `init_codes` through the VM switch with jumps/returns disabled (`[this+0x58c] == 0`) before `main_codes` start.
 
-### New opcodes 61–66 and string VM ops (`DATA`)
+### New opcodes 61–66 and string VM ops (`EXE 0x4e5920`, 67-case switch at `0x4e5a89`, jump table `0x4e66c8`)
 
-All 6 opcodes past 59 are proven directly from the 264 scripts (28,119,220 main codes + trailing user functions):
+All 6 opcodes past 59 and all string/variable VM rules are verified directly from `FUN_004e5920`:
 
-| Opcode | Name | Count | Operands | Stack effect | Semantics & `DATA` evidence |
+| Opcode | Name | Count | Operands | Stack effect | Semantics & `EXE` evidence |
 |---|---|---:|---|---|---|
-| 61 | `IntToStr` | 2,202 (+861 in user fns) | `0` (×1,292), `1` (×910) | `0` | Converts integer in `R[op & 3]` to decimal string handle. 100% preceded by `Pop 1` and followed by `Add 1`. Proven in `System.bin @293/324` (`"S" + str(n) + "_Z1_0001.ogg"`), `a1_0607_0.bin @106` (`"M" + str(6) + ".png"`), and `m3_0803_0.bin @1691` / `o2_0926_7.bin @1514` (op `1` converts `R1`). |
-| 62 | `ReturnValue` | 80 (user fns only) | `0` | `0` | Returns from a trailing user-defined function (`0x8000+uid`) keeping `R0`. Proven in `a1_0608_2.bin` uid 0 `@12–13`, `@25–26` (`LoadImm 0; op62 0`). |
-| 63 | `JumpAbs` | 844,442 (+13,022) | target index | `0` | Unconditional direct jump: `pc = operand + 1` (skips the end-of-block sentinel at index `operand`, e.g. `a1_0500_0.bin @31`, `a1_0607_1.bin @40 -> 78`, `System.bin @113/121/217/225 -> 226`). |
-| 64 | `JumpAbsIfZero` | 424,605 (+11,663) | target index | `0` | Conditional direct jump: `if (R0 == 0) pc = operand + 1`. Always follows comparisons/boolean ops (`CmpNe`, `CmpEq`, `CmpGe`, `LogicNot`, `CmpGt`, etc.); skips into `else` block after the `then` block's trailing `JumpAbs` (e.g. `a1_0607_1.bin @30 -> 41`, skipping `40: op63 77`). |
-| 65 | `JumpAbsIfNonZero` | 372,673 (+1,319) | target index | `0` | Conditional direct jump: `if (R0 != 0) pc = operand + 1`. 100% preceded by `CmpEq` (372,673/372,673) in `switch` case ladders (e.g. `System.bin @73 -> 114` case 0, `@76 -> 122` case 9). |
-| 66 | `StrToInt` | 58,534 | `0` | `0` | Parses decimal integer from string handle in `R[op & 3]` (`atoi`-style). 100% preceded by `Call 0x1aa/3` (3-digit character ID substring from `@vS<NNN>...`) and 100% followed by `StoreVar 21 (CHARA)` then `CmpGe 600` / `CmpGe 200`. |
+| 61 | `IntToStr` | 2,202 (+861 in user fns) | `0` (×1,292), `1` (×910) | `0` | `EXE 0x4e64e6`: converts signed int in `R[op & 3]` to decimal string (`FUN_0040dfa0`), stores into a rotating 3-slot temp string (`FUN_004e4910`), writes handle back to `R[op & 3]`. |
+| 62 | `ReturnValue` | 80 (user fns only) | `0` (or non-0 for string) | `0` | `EXE 0x4e65a5` + `0x4e5830`: if `operand != 0`, resolves `R0` in the callee's string table and copies it into a temp string slot (`FUN_004e4910(0)`) before tearing down the user-function frame (`0x4e5830`), leaving `R0` intact for the caller. |
+| 63 | `JumpAbs` | 844,442 (+13,022) | target index | `0` | `EXE 0x4e61c3` + `0x4e65ce`: sets `*pc_ptr = operand`, post-step `+1` executes `operand + 1`. |
+| 64 | `JumpAbsIfZero` | 424,605 (+11,663) | target index | `0` | `EXE 0x4e61a4` + `0x4e65ce`: if `R0 == 0`, sets `*pc_ptr = operand`, post-step `+1` executes `operand + 1`. |
+| 65 | `JumpAbsIfNonZero` | 372,673 (+1,319) | target index | `0` | `EXE 0x4e61b1` + `0x4e65ce`: if `R0 != 0`, sets `*pc_ptr = operand`, post-step `+1` executes `operand + 1`. |
+| 66 | `StrToInt` | 58,534 | `0` | `0` | `EXE 0x4e6530` → `0x434dc0` → `0x413790`/`0x4138b0`: resolves `R[op & 3]`; if `len > 2 && "0x"` (lowercase `'x'`), parses hex digits; else strict `boost::lexical_cast<int>` (no whitespace, optional `+`/`-`, ASCII digits, strict 32-bit signed range `[-2147483648, 2147483647]`). On parse failure or overflow, SEH catch at `EXE 0x4e6564` leaves `R[op & 3]` **unchanged**. |
 
-- **String VM operations (`DATA`, gated to `Generation::MajikoiS`)**: `Add` with operand `1` (11,839 uses: `R1 + R0` string concat), `CmpEq` with operand `1` (64,998 uses: string equality), `CmpNe` with operand `1` (938 uses: string inequality), `StoreVar` / `AddVar` / `LoadVar` with bit 31 (`0x80000000`) addressing per-script string variables (`str_vars_`), and dynamic string handles (`0x40000000 | idx`). Exact edge-case behaviour of `StrToInt` on non-numeric strings or overflow awaits Phase B exe verification (`UNVERIFIED`).
+- **String & variable VM rules (`EXE 0x4e4750`, `0x4e4870`, `0x4e4910`, `0x4e4bd0`, `0x4e5920`)**:
+  - `Add` operand `1` (`EXE 0x4e5dee`): `R1 + R0` string concat into temp string; `CmpEq` / `CmpNe` operand `1` (`EXE 0x4e6066`/`0x4e60bb`): string equality/inequality.
+  - `LoadVar` (`op 8`, `EXE 0x4e5dcc`): integer variables only (`FUN_004e4870`); string variable handles (`bit 31`) are loaded via `LoadImm` and dereferenced by `resolve_str` (`FUN_004e4bd0`).
+  - Indirect variable ops (`operand == -1`, `EXE 0x4e5ef5`, `0x4e6150..0x4e64e0`): `StoreVar`, `IncVar`, `DecVar`, `AddVar..ShlVar` use `R0` as index and `R1` as RHS value; `StoreVar`/`AddVar` with negative index (`bit 31`) write/append `str_vars`.
+  - Variable scopes: `bit 30` (`0x40000000`) addresses `__GLOBAL.bin` global int/string vars (`EXE 0x4e4877`, `0x4e4791`); temp strings use a 3-slot rotating ring at the tail of `str_vars` (`EXE 0x4e4910`, handles `-1..-3`); user-defined functions (`op 7` with `id & 0x8000`, `EXE 0x4e5c45..0x4e5d40`, `0x4e5710`) push a separate frame with its own bytecode, string literal table, and local int/str var slices (args bound sequentially by `is_string`).
 
 ### Other formats (Task A7, read-only)
 
