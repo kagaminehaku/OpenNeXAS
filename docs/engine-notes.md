@@ -1723,3 +1723,13 @@ Labels: `DATA` (proven directly from `.dat` / `.spm` / `.bin` / `.pac` files) an
 | 579–641 | RGB colour table (`0..255` triplets) | 364–419 | `UNVERIFIED` |
 | 642–729 | Font size groups (stride 4: `w, h, spacing, gap`): groups 0–5 `(18,24)..(32,48)` gap `4`; group 6 `(10,10)` ruby; group 7 `(22,30)` name; group 8 `(22,30)` choice; plus UI groups 9–21 | 420–497 | `DATA` (table values); exe group index mapping `UNVERIFIED` |
 | 730–739 | Flags + `738 = 76`, `739 = 102` (button table counts?) | — | `UNVERIFIED` |
+
+### Archive override order (`DATA`)
+
+`System.dat` cols 73–88 list patch archives `Update8` … `Update` in descending priority, followed by base archives cols 89–112 (`Config`, `System`, `Script`, `Voice`, `Stand`, `Face`, `Thumbnail`, `Bgm`, `Visual`, `Se`, `Movie`, `Effect`). Entry-by-entry hash comparison on `E:\NeXAS\MajikoiS`:
+- `Update3.pac` vs `Script.pac`: 264/264 identical filenames; 256 differ in size & SHA-256 hash (`Update3.pac` holds the English-patched scripts, e.g. `a1_0500_0.bin` 1,984,455 B vs 1,980,829 B), 8 are byte-identical (`__global.bin`, `eventmode.bin`, `replaymode.bin`, `system.bin`, `w1_0000_0.bin`, `x1_0000_0.bin`, `大港祭.bin`, `豊田.bin`).
+- `Update2.pac` vs `Config.pac`: 5/5 overlapping tables (`bgm.dat`, `button.dat`, `buttonex.dat`, `eventtype.dat`, `system.dat`) all differ in size & hash (`Update2/system.dat` 6,610 B has English sample text vs `Config/system.dat` 6,856 B Japanese).
+- `Update2.pac` vs `System.pac`: 322/322 overlapping UI assets differ in size & hash.
+- `Update2.pac` vs `Visual.pac`: 16/16 overlapping visuals differ in size & hash, plus 4 unique files in `Update2.pac`.
+- `Update3.pac` vs `Update2.pac`: 0 overlapping entries.
+- `Engine::find` / `Engine::read_any` use `profile_.patch_archives` / `profile_.archive_order` for `Generation::MajikoiS`, leaving Majikoi / Aozora / Parfait overlay order unchanged.

@@ -348,10 +348,14 @@ static void read_majikoi_s_system_dat(GameProfile& p, const DatTable& t) {
 
     // DATA: cols 73-88 patch archives (Update8..Update, pairs with type 0) and cols 89-112 base archives
     // (Config, System, Script, Voice, Stand, Face, Thumbnail, Bgm, Visual, Se, Movie, Effect).
+    p.patch_archives.clear();
     p.archive_order.clear();
     for (int c = 73; c <= 112; c += 2) {
         std::string a = str(c);
-        if (!a.empty()) p.archive_order.push_back(a);
+        if (!a.empty()) {
+            if (c <= 88) p.patch_archives.push_back(a);
+            p.archive_order.push_back(a);
+        }
     }
 
     // DATA: cols 242-265 (.dat tables, 24 entries) and cols 266-276 (.spm sprites, 11 entries).

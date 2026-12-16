@@ -336,19 +336,33 @@ std::optional<std::vector<uint8_t>> Engine::read_file(const std::string& archive
 
 std::optional<std::vector<uint8_t>> Engine::read_any(const std::string& name) const {
     std::string key = lower_ascii(name);
-    // Parfait.exe 0x418820: Update -> Classic -> Reorder -> Reorder2; Aozora 0x418830: Update5..Update.
-    static const char* const kParfaitOverlays[] = {"update", "classic", "reorder", "reorder2"};
-    static const char* const kDefaultOverlays[] = {"update5", "update4", "update3", "update2", "update", "classic", "reorder", "reorder2"};
-    const bool pf = profile_.generation == Generation::Parfait || archives_.count("table") > 0;
-    const char* const* list = pf ? kParfaitOverlays : kDefaultOverlays;
-    size_t count = pf ? 4 : 8;
-    for (size_t i = 0; i < count; ++i) {
-        auto it = archives_.find(list[i]);
-        if (it != archives_.end()) {
-            if (auto e = it->second.by_name.find(key); e != it->second.by_name.end() && it->second.pac)
-                return it->second.pac->read_entry(*e->second);
-            if (auto lf = it->second.loose_files.find(key); lf != it->second.loose_files.end())
-                return read_binary_file(lf->second);
+    if (profile_.generation == Generation::MajikoiS && !profile_.archive_order.empty()) {
+        // DATA (System.dat cols 73-112, hash-checked Update3 vs Script & Update2 vs Config/System/Visual):
+        // patch archives Update8..Update checked first, then base archives in table order.
+        for (const std::string& ord : profile_.archive_order) {
+            auto it = archives_.find(lower_ascii(ord));
+            if (it != archives_.end()) {
+                if (auto e = it->second.by_name.find(key); e != it->second.by_name.end() && it->second.pac)
+                    return it->second.pac->read_entry(*e->second);
+                if (auto lf = it->second.loose_files.find(key); lf != it->second.loose_files.end())
+                    return read_binary_file(lf->second);
+            }
+        }
+    } else {
+        // Parfait.exe 0x418820: Update -> Classic -> Reorder -> Reorder2; Aozora 0x418830: Update5..Update.
+        static const char* const kParfaitOverlays[] = {"update", "classic", "reorder", "reorder2"};
+        static const char* const kDefaultOverlays[] = {"update5", "update4", "update3", "update2", "update", "classic", "reorder", "reorder2"};
+        const bool pf = profile_.generation == Generation::Parfait || archives_.count("table") > 0;
+        const char* const* list = pf ? kParfaitOverlays : kDefaultOverlays;
+        size_t count = pf ? 4 : 8;
+        for (size_t i = 0; i < count; ++i) {
+            auto it = archives_.find(list[i]);
+            if (it != archives_.end()) {
+                if (auto e = it->second.by_name.find(key); e != it->second.by_name.end() && it->second.pac)
+                    return it->second.pac->read_entry(*e->second);
+                if (auto lf = it->second.loose_files.find(key); lf != it->second.loose_files.end())
+                    return read_binary_file(lf->second);
+            }
         }
     }
     for (const auto& [arc_name, arc] : archives_) {
@@ -370,15 +384,23 @@ AssetRef Engine::find(const std::string& name, std::initializer_list<const char*
     if (name.empty()) return {};
     std::string key = lower_ascii(name);
     auto has_key = [&](const Archive& a) { return a.by_name.count(key) || a.loose_files.count(key); };
-    // Parfait.exe 0x418820: Update -> Classic -> Reorder -> Reorder2; Aozora 0x418830: Update5..Update.
-    static const char* const kParfaitOverlays[] = {"Update", "Classic", "Reorder", "Reorder2"};
-    static const char* const kDefaultOverlays[] = {"Update5", "Update4", "Update3", "Update2", "Update", "Classic", "Reorder", "Reorder2"};
-    const bool pf = profile_.generation == Generation::Parfait || archives_.count("table") > 0;
-    const char* const* list = pf ? kParfaitOverlays : kDefaultOverlays;
-    size_t count = pf ? 4 : 8;
-    for (size_t i = 0; i < count; ++i) {
-        auto arc = archives_.find(lower_ascii(list[i]));
-        if (arc != archives_.end() && has_key(arc->second)) return {list[i], name};
+    if (profile_.generation == Generation::MajikoiS && !profile_.patch_archives.empty()) {
+        // DATA (System.dat cols 73-88): Update8..Update checked before requested base archives.
+        for (const std::string& p : profile_.patch_archives) {
+            auto arc = archives_.find(lower_ascii(p));
+            if (arc != archives_.end() && has_key(arc->second)) return {p, name};
+        }
+    } else {
+        // Parfait.exe 0x418820: Update -> Classic -> Reorder -> Reorder2; Aozora 0x418830: Update5..Update.
+        static const char* const kParfaitOverlays[] = {"Update", "Classic", "Reorder", "Reorder2"};
+        static const char* const kDefaultOverlays[] = {"Update5", "Update4", "Update3", "Update2", "Update", "Classic", "Reorder", "Reorder2"};
+        const bool pf = profile_.generation == Generation::Parfait || archives_.count("table") > 0;
+        const char* const* list = pf ? kParfaitOverlays : kDefaultOverlays;
+        size_t count = pf ? 4 : 8;
+        for (size_t i = 0; i < count; ++i) {
+            auto arc = archives_.find(lower_ascii(list[i]));
+            if (arc != archives_.end() && has_key(arc->second)) return {list[i], name};
+        }
     }
     for (const char* a : archives) {
         auto arc = archives_.find(lower_ascii(a));

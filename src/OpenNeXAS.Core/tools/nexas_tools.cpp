@@ -15,6 +15,7 @@
 //
 // Output is UTF-8 text; the exit code is 0 when nothing failed, 2 when something did.
 #include "audio_mixer.h"
+#include "engine.h"
 #include "formats.h"
 #include "movie.h"
 #include "opcodes.h"
@@ -782,6 +783,25 @@ int main(int argc, char** argv) {
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
         printf("%s\n%lld ms\n", r.dump().c_str(), static_cast<long long>(ms));
         return r["Issues"].as_int() > 0 ? 2 : 0;
+    }
+    if (cmd == "resolve" && args.size() > 3) {
+        Engine eng;
+        if (!eng.open(args[2], "")) {
+            printf("cannot open engine in %s\n", args[2].c_str());
+            return 2;
+        }
+        int missing = 0;
+        for (size_t i = 3; i < args.size(); ++i) {
+            AssetRef ref = eng.find(args[i], {"Config", "System", "Script", "Visual", "Voice", "Stand", "Face", "Bgm", "Se", "Effect", "Thumbnail"});
+            if (!ref.valid()) {
+                printf("%s -> (not found)\n", args[i].c_str());
+                ++missing;
+            } else {
+                auto data = eng.read_file(ref.archive, ref.file);
+                printf("%s -> %s (%zu bytes)\n", args[i].c_str(), ref.archive.c_str(), data ? data->size() : 0u);
+            }
+        }
+        return missing ? 2 : 0;
     }
     if (cmd == "dat" && args.size() > 3) return dump_dat(game, args[3]);
     if (cmd == "spm" && args.size() > 3) return dump_spm(game, args[3], args.size() > 4 ? std::stoi(args[4]) : -1);
