@@ -306,7 +306,10 @@ public partial class MainView : UserControl
     // The bar of buttons beside the game on phones and tablets (OpenShiina's GameView.Touch). The
     // buttons call the core's own operations, not keys: the games bind no key to Auto, and the
     // wheel, right click and Ctrl do what the game's KEY page says.
-    private static readonly IBrush TouchBarLit = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
+    // Immutable: a SolidColorBrush (an AvaloniaObject) in a static field is made when Program.Main
+    // first touches MainView (AudioOutputFactory), before the platform starts, and that made the
+    // UI dispatcher without Win32: Dispatcher.MainLoop then threw PlatformNotSupportedException.
+    private static readonly IBrush TouchBarLit = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
     private Button? _touchMenu, _touchAuto, _touchSkip, _touchExit;
     private bool _skipHeld;
     private IDisposable? _exitArmed;
