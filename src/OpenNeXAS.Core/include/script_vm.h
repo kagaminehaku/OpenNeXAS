@@ -46,6 +46,14 @@ struct FrameSnapshot {
     int pc = 0;
 };
 
+struct UserFrameSnapshot {
+    std::string owner;
+    uint32_t uid = 0;
+    int pc = 0;
+    std::map<int, int> int_vars;
+    std::map<int, std::string> str_vars;
+};
+
 // Everything needed to resume the interpreter at a wait point.
 struct VmSnapshot {
     std::string program;
@@ -54,6 +62,11 @@ struct VmSnapshot {
     std::vector<int> expr_stack;
     int registers[4] = {};
     std::map<std::string, std::map<int, int>> vars;
+    std::map<std::string, std::map<int, std::string>> str_vars;
+    std::map<int, int> global_int_vars;
+    std::map<int, std::string> global_str_vars;
+    std::vector<std::string> initialized_programs;
+    std::vector<UserFrameSnapshot> user_calls;
     std::map<int, int> sys_vars;
     int last_line = 0;
     int parfait_choice = 0;
@@ -184,7 +197,9 @@ private:
     // Majikoi S user-defined function frame (0x8000+uid, EXE 0x4e5710 / 0x4e5830):
     // separate stack with its own bytecode, string literal table, local int vars and local str vars.
     struct UserFrame {
-        const ScriptProgram* program;
+        const ScriptProgram* owner = nullptr;
+        uint32_t uid = 0;
+        const ScriptProgram* program = nullptr;
         int pc = 0;
         std::unordered_map<int, int> int_vars;
         std::unordered_map<int, std::string> str_vars;

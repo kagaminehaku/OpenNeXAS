@@ -40,6 +40,18 @@ static std::map<int, int> int_map(const Json& j) {
     return m;
 }
 
+static Json str_map(const std::map<int, std::string>& m) {
+    Json j = Json::object();
+    for (const auto& [k, v] : m) j[std::to_string(k)] = v;
+    return j;
+}
+
+static std::map<int, std::string> str_map(const Json& j) {
+    std::map<int, std::string> m;
+    for (const auto& [k, v] : j.members()) m[key_int(k)] = v.as_string();
+    return m;
+}
+
 void Engine::load_global() {
     GlobalData& g = vm_->global();
     g = GlobalData{};
@@ -147,6 +159,31 @@ Json Engine::capture(bool at_choice) {
     Json vars = Json::object();
     for (const auto& [name, m] : s.vars) vars[name] = int_map(m);
     vm["Vars"] = vars;
+    if (!s.str_vars.empty()) {
+        Json svars = Json::object();
+        for (const auto& [name, m] : s.str_vars) svars[name] = str_map(m);
+        vm["StrVars"] = std::move(svars);
+    }
+    if (!s.global_int_vars.empty()) vm["GlobalIntVars"] = int_map(s.global_int_vars);
+    if (!s.global_str_vars.empty()) vm["GlobalStrVars"] = str_map(s.global_str_vars);
+    if (!s.initialized_programs.empty()) {
+        Json inits = Json::array();
+        for (const auto& name : s.initialized_programs) inits.push_back(name);
+        vm["InitializedPrograms"] = std::move(inits);
+    }
+    if (!s.user_calls.empty()) {
+        Json ucalls = Json::array();
+        for (const auto& uf : s.user_calls) {
+            Json uj = Json::object();
+            uj["Owner"] = uf.owner;
+            uj["Uid"] = static_cast<int>(uf.uid);
+            uj["Pc"] = uf.pc;
+            uj["IntVars"] = int_map(uf.int_vars);
+            uj["StrVars"] = str_map(uf.str_vars);
+            ucalls.push_back(std::move(uj));
+        }
+        vm["UserCalls"] = std::move(ucalls);
+    }
     vm["SysVars"] = int_map(s.sys_vars);
     vm["LastLine"] = s.last_line;
     vm["ParfaitChoice"] = s.parfait_choice;
@@ -384,6 +421,23 @@ bool Engine::restore(const Json& save) {
     for (const auto& e : v["ExprStack"].items()) s.expr_stack.push_back(e.as_int());
     for (size_t i = 0; i < 4 && i < v["Registers"].size(); ++i) s.registers[i] = v["Registers"][i].as_int();
     for (const auto& [name, m] : v["Vars"].members()) s.vars[name] = int_map(m);
+    if (v.has("StrVars"))
+        for (const auto& [name, m] : v["StrVars"].members()) s.str_vars[name] = str_map(m);
+    if (v.has("GlobalIntVars")) s.global_int_vars = int_map(v["GlobalIntVars"]);
+    if (v.has("GlobalStrVars")) s.global_str_vars = str_map(v["GlobalStrVars"]);
+    if (v.has("InitializedPrograms"))
+        for (const auto& item : v["InitializedPrograms"].items()) s.initialized_programs.push_back(item.as_string());
+    if (v.has("UserCalls")) {
+        for (const auto& uj : v["UserCalls"].items()) {
+            UserFrameSnapshot uf;
+            uf.owner = uj["Owner"].as_string();
+            uf.uid = static_cast<uint32_t>(uj["Uid"].as_int());
+            uf.pc = uj["Pc"].as_int();
+            uf.int_vars = int_map(uj["IntVars"]);
+            uf.str_vars = str_map(uj["StrVars"]);
+            s.user_calls.push_back(std::move(uf));
+        }
+    }
     s.sys_vars = int_map(v["SysVars"]);
     s.last_line = v["LastLine"].as_int();
     s.parfait_choice = v["ParfaitChoice"].as_int();

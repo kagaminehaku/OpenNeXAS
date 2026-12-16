@@ -1768,9 +1768,16 @@ All 6 opcodes past 59 and all string/variable VM rules are verified directly fro
 
 ### Other formats (Task A7, read-only)
 
-- **Saves (`Save\Save%03d.dat`) — `UNVERIFIED`**:
-  - No real save files exist in `E:\NeXAS\MajikoiS` (no `Save\` folder present).
-  - On paper (`cint/save-format-s.md`), S saves differ completely from Majikoi 1: 5 zlib-compressed blocks (`u32 raw_size, u32 comp_size, zlib`: block 0 named metadata, block 1 `48×36` BGRA thumbnail, block 2 `144×108` BGRA thumbnail, block 3 named system/script variables, block 4 `1040 B` backlog records) followed by a `u32 count` vector of named state blocks. Every detail remains `UNVERIFIED` until Phase B exe disassembly and real save samples.
+- **Saves (`Save\Save%03d.dat`) — `EXE 0x555950`, `0x5564a0`, `0x558400`, `0x552e10`, `0x553220`**:
+  - Original exe format (`EXE 0x555950` write / `0x558400` read): 5 zlib blocks (`u32 raw_size, u32 comp_size, zlib`, skipped if `raw == 0`):
+    0. Named metadata container (`FUN_004e42d0` zlib: caption, timestamp, `EventId`, `FontColor` default `col[739] = 102`).
+    1. `48×36` BGRA small thumbnail (`System.dat` cols `425–426`).
+    2. `144×108` BGRA preview thumbnail (`System.dat` cols `436–437`).
+    3. Named system/script state container (`DAT_00829624`, `pc`/`sub_pc`, int/str vars `0x4e8150`, call stack `0x4e79a0`, face, choices, objects, BGM/SE).
+    4. Zlib array of `0x410`-byte (1,040 B) backlog entries.
+    - Trailing undo/backlog-jump section (`EXE 0x556130..0x5562e0`, `0x558400` L1041–1087): `u32 undo_count` (`DAT_0083a4f8`), followed by `undo_count` × 3-part snapshots `(named state container, compressed 0x410-byte backlog entries, compressed u32 int array)`.
+    - **Two corrections vs `cint/save-format-s.md` (`EXE`)**: (1) `Save100.dat` (`EXE 0x5564a0`) is NOT a separate quick-save slot; `Save100..Save120` are 20 rolling auto-saves (`119→120..100→101`) with `Save100` being the newest auto-save (or backup of an overwritten manual slot `1..99` at `0x555950` L414–416). (2) The trailing `u32 0` / small blocks observed by `cint` are the per-snapshot `(backlog, u32 array)` tail of the undo vector, not a separate file trailer.
+  - OpenNeXAS JSON saves (`engine_saves.cpp` / `script_vm.cpp`): persists Majikoi S `StrVars`, `GlobalIntVars`, `GlobalStrVars`, `InitializedPrograms` (preventing `init_codes` re-execution from clobbering restored vars), and `UserCalls` alongside standard `Vars`, `SysVars`, `Images` (incl. `.nmv`), `Stands`, `BgmRow`, `LoopingSe`, and `History`. Backwards-compatible with Majikoi/Aozora/Parfait saves (fields omitted when empty).
 - **`.nmv` overlay animations (`Effect.pac`, 248 files, 7,656 frames) — `EXE 0x4c1ca0`, `0x4c2c50`, `0x4c27e0`, `0x456d53`, `0x4ff020`, `DATA`**:
   - Container framing (`NmvFile` in `include/nmv.h`, `src/formats/nmv.cpp`): `u16 flag`, `'GraF'` (`u32 w, u32 h, u8 bpp, u32 size, payload[size]` at `t = 0`), then `'GraK'` (`u32 time_ms, u32 size, payload[size]`). Variants across all 248 files: `(3, 4)` × 150 (5,336 f), `(3, 3)` × 49 (1,184 f), `(4, 4)` × 41 (1,097 f), `(0, 4)` × 8 (39 f).
   - Exact pixel decoding verified from `まじこいＳ.exe` (all variants output to a bottom-up Windows DIB):

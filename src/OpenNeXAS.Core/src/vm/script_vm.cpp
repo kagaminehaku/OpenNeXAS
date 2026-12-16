@@ -145,6 +145,24 @@ VmSnapshot ScriptVm::capture() const {
     std::copy(std::begin(r_), std::end(r_), s.registers);
     for (const auto& [program, vars] : vars_by_program_)
         s.vars[program->name] = std::map<int, int>(vars.begin(), vars.end());
+    for (const auto& [program, svars] : str_vars_by_program_)
+        if (!svars.empty())
+            s.str_vars[program->name] = std::map<int, std::string>(svars.begin(), svars.end());
+    s.global_int_vars.insert(global_int_vars_.begin(), global_int_vars_.end());
+    s.global_str_vars.insert(global_str_vars_.begin(), global_str_vars_.end());
+    for (const ScriptProgram* p : initialized_programs_)
+        if (p) s.initialized_programs.push_back(p->name);
+    std::sort(s.initialized_programs.begin(), s.initialized_programs.end());
+    for (const auto& uf : user_calls_) {
+        if (!uf.owner) continue;
+        UserFrameSnapshot us;
+        us.owner = uf.owner->name;
+        us.uid = uf.uid;
+        us.pc = uf.pc;
+        us.int_vars.insert(uf.int_vars.begin(), uf.int_vars.end());
+        us.str_vars.insert(uf.str_vars.begin(), uf.str_vars.end());
+        s.user_calls.push_back(std::move(us));
+    }
     s.sys_vars = sys_vars_;
     s.last_line = last_line_;
     s.parfait_choice = static_cast<int>(parfait_choice_);
@@ -167,11 +185,46 @@ bool ScriptVm::restore(const VmSnapshot& s) {
         if (const ScriptProgram* p = loader_(name))
             vars_by_program_[p] = std::unordered_map<int, int>(vars.begin(), vars.end());
 
+    str_vars_by_program_.clear();
+    for (const auto& [name, svars] : s.str_vars)
+        if (const ScriptProgram* p = loader_(name))
+            str_vars_by_program_[p] = std::unordered_map<int, std::string>(svars.begin(), svars.end());
+
+    global_int_vars_.clear();
+    global_int_vars_.insert(s.global_int_vars.begin(), s.global_int_vars.end());
+    global_str_vars_.clear();
+    global_str_vars_.insert(s.global_str_vars.begin(), s.global_str_vars.end());
+
+    initialized_programs_.clear();
+    for (const auto& name : s.initialized_programs)
+        if (const ScriptProgram* p = loader_(name))
+            initialized_programs_.insert(p);
+    // Any program already present in restored vars/str_vars must not re-run init_codes on enter().
+    for (const auto& [p, _] : vars_by_program_) initialized_programs_.insert(p);
+    for (const auto& [p, _] : str_vars_by_program_) initialized_programs_.insert(p);
+    initialized_programs_.insert(program);
+
+    user_calls_.clear();
+    for (const auto& us : s.user_calls) {
+        const ScriptProgram* owner = loader_(us.owner);
+        if (!owner) return false;
+        auto uit = owner->user_functions.find(us.uid);
+        if (uit == owner->user_functions.end()) return false;
+        UserFrame uf;
+        uf.owner = owner;
+        uf.uid = us.uid;
+        uf.program = uit->second.get();
+        uf.pc = us.pc;
+        uf.int_vars.insert(us.int_vars.begin(), us.int_vars.end());
+        uf.str_vars.insert(us.str_vars.begin(), us.str_vars.end());
+        user_calls_.push_back(std::move(uf));
+    }
+
     sys_vars_ = s.sys_vars;
     calls_ = std::move(frames);
-    user_calls_.clear();
     expr_stack_ = s.expr_stack;
     args_.clear();
+    dyn_strings_.clear();
     std::copy(std::begin(s.registers), std::end(s.registers), r_);
     last_line_ = s.last_line;
     parfait_choice_ = static_cast<ParfaitChoice>(s.parfait_choice);
@@ -452,6 +505,8 @@ VmWait ScriptVm::run() {
                 auto it = program_->user_functions.find(uid);
                 if (it != program_->user_functions.end() && !it->second->ops.empty()) {
                     UserFrame uf;
+                    uf.owner = program_;
+                    uf.uid = uid;
                     uf.program = it->second.get();
                     uf.pc = 0;
                     int int_i = 0, str_i = 0;
