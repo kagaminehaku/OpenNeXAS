@@ -413,7 +413,7 @@ MpegSystemStream::MpegSystemStream(const Bytes& file)
     if (videoLength + Mpeg1Video::Padding > size_t(0x7FFFFFC7))
         throw InvalidDataError("Video stream too large");
     VideoPadded.assign(videoLength + Mpeg1Video::Padding, 0);
-    VideoLength = int(videoLength);
+    VideoLength = int64_t(videoLength);
     Audio.resize(audioLength);
     size_t v = 0, a = 0;
     for (const auto& part : parts)
@@ -540,7 +540,7 @@ public:
     explicit SliceDecoder(const Mpeg1Video& video) : v(video) {}
 
     /// The slice whose start code (vertical position code) ends at bit bit.
-    void Decode(int code, int bit)
+    void Decode(int code, int64_t bit)
     {
         m_bit = bit;
         DecodeSlice(code);
@@ -918,7 +918,7 @@ private:
     }
 
     const Mpeg1Video& v;
-    int m_bit = 0;
+    int64_t m_bit = 0;
     int m_quantScale = 0;
     int m_mbAddress = 0, m_mbRow = 0, m_mbCol = 0;
     int m_forwardH = 0, m_forwardV = 0, m_backwardH = 0, m_backwardV = 0;          // predictors, full or half pel
@@ -941,11 +941,11 @@ Bytes Padded(const Bytes& stream)
 
 } // namespace
 
-Mpeg1Video::Mpeg1Video(const Bytes& stream) : Mpeg1Video(Padded(stream), int(stream.size())) {}
+Mpeg1Video::Mpeg1Video(const Bytes& stream) : Mpeg1Video(Padded(stream), int64_t(stream.size())) {}
 
 Mpeg1Video::Mpeg1Video(MpegSystemStream&& system) : Mpeg1Video(std::move(system.VideoPadded), system.VideoLength) {}
 
-Mpeg1Video::Mpeg1Video(Bytes data, int length) : m_data(std::move(data)), m_end(length * 8)
+Mpeg1Video::Mpeg1Video(Bytes data, int64_t length) : m_data(std::move(data)), m_end(length * 8)
 {
     if (!NextStartCode(0xB3))
         throw InvalidDataError("No MPEG-1 sequence header");
@@ -1004,7 +1004,7 @@ bool Mpeg1Video::NextStartCode(int code)
 {
     // Moves just past the next start code (00 00 01 xx) from the next byte boundary; with code >= 0,
     // past the next start code of that value. False at the end
-    int p = (m_bit + 7) >> 3, end = m_end >> 3;
+    int64_t p = (m_bit + 7) >> 3, end = m_end >> 3;
     for (; p + 3 < end; p++)
         if (m_data[size_t(p)] == 0 && m_data[size_t(p) + 1] == 0 && m_data[size_t(p) + 2] == 1 && (code < 0 || m_data[size_t(p) + 3] == code))
         {

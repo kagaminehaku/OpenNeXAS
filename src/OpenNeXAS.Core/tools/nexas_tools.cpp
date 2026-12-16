@@ -669,14 +669,26 @@ int code(const Game& game, const std::string& file, int from, int count) {
     return 0;
 }
 
-// A movie of the Movie folder decoded to its end: size, frames, decoding speed, its sound; with
-// an out folder, frame `at` saved there as a BMP.
-int movie(const Game& game, const std::string& file, int at, const std::string& out) {
-    std::string path = u8str(u8path_of(game.dir) / "Movie" / u8path_of(file));
+// A movie of the Movie folder (or an archive entry with from_entry=true) decoded to its end:
+// size, frames, decoding speed, its sound; with an out folder, frame `at` saved there as a BMP.
+int movie(const Game& game, const std::string& file, int at, const std::string& out, bool from_entry = false) {
     auto t0 = std::chrono::steady_clock::now();
-    auto m = Movie::open(path);
+    std::unique_ptr<Movie> m;
+    std::string label;
+    if (from_entry) {
+        label = file;
+        auto data = game.find(file);
+        if (!data) {
+            printf("%s: archive entry not found\n", file.c_str());
+            return 2;
+        }
+        m = Movie::open_memory(std::move(*data), file);
+    } else {
+        label = u8str(u8path_of(game.dir) / "Movie" / u8path_of(file));
+        m = Movie::open(label);
+    }
     if (!m) {
-        printf("%s: cannot open\n", path.c_str());
+        printf("%s: cannot open\n", label.c_str());
         return 2;
     }
     auto t1 = std::chrono::steady_clock::now();
@@ -820,8 +832,11 @@ int main(int argc, char** argv) {
     if (cmd == "opcheck") return opcheck(game, args.size() > 3 && args[3] == "-a");
     if (cmd == "exeinfo") return exeinfo(game);
     if (cmd == "scenes") return scenes(game);
-    if (cmd == "movie" && args.size() > 3)
-        return movie(game, args[3], args.size() > 4 ? std::stoi(args[4]) : 0, args.size() > 5 ? args[5] : "");
+    if (cmd == "movie" && args.size() > 3) {
+        if (args[3] == "--entry" && args.size() > 4)
+            return movie(game, args[4], args.size() > 5 ? std::stoi(args[5]) : 0, args.size() > 6 ? args[6] : "", true);
+        return movie(game, args[3], args.size() > 4 ? std::stoi(args[4]) : 0, args.size() > 5 ? args[5] : "", false);
+    }
     if (cmd == "code" && args.size() > 4) return code(game, args[3], std::stoi(args[4]), args.size() > 5 ? std::stoi(args[5]) : 40);
     if (cmd == "calls" && args.size() > 3)
         return calls(game, static_cast<uint32_t>(std::stoul(args[3], nullptr, 16)), args.size() > 4 ? std::stoi(args[4]) : 20);

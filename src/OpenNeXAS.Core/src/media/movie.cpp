@@ -97,27 +97,39 @@ std::vector<uint8_t> decode_audio(const Bytes& audio) {
 
 } // namespace
 
+std::unique_ptr<Movie> Movie::open_memory(Bytes file, const std::string& label) {
+    if (file.empty()) return nullptr;
+    try {
+        auto movie = std::unique_ptr<Movie>(new Movie());
+        // Raw MPEG-1 Elementary Video Stream (starts with 00 00 01 B3 sequence header, no pack headers):
+        // used by 3 battle clips in Majikoi S Effect.pac (EXE 0x54f45a opens archive entries via DirectShow).
+        bool raw_es = file.size() >= 4 && file[0] == 0 && file[1] == 0 && file[2] == 1 && file[3] == 0xB3;
+        if (raw_es) {
+            movie->video_ = std::make_unique<Mpeg1Video>(file);
+        } else {
+            MpegSystemStream system(file);
+            file.clear();
+            file.shrink_to_fit();
+            movie->wave_ = decode_audio(system.Audio);
+            system.Audio.clear();
+            movie->video_ = std::make_unique<Mpeg1Video>(std::move(system));
+        }
+        movie->bgra_.assign(static_cast<size_t>(movie->width()) * movie->height() * 4, 0);
+        for (size_t i = 3; i < movie->bgra_.size(); i += 4) movie->bgra_[i] = 255; // black until the first frame
+        return movie;
+    } catch (const std::exception& e) {
+        fprintf(stderr, "[movie] %s: %s\n", label.c_str(), e.what());
+        return nullptr;
+    }
+}
+
 std::unique_ptr<Movie> Movie::open(const std::string& path) {
     std::ifstream in(utf8_path(path), std::ios::binary | std::ios::ate);
     if (!in) return nullptr;
     Bytes file(static_cast<size_t>(in.tellg()));
     in.seekg(0);
     if (!in.read(reinterpret_cast<char*>(file.data()), static_cast<std::streamsize>(file.size()))) return nullptr;
-    try {
-        MpegSystemStream system(file);
-        file.clear();
-        file.shrink_to_fit();
-        auto movie = std::unique_ptr<Movie>(new Movie());
-        movie->wave_ = decode_audio(system.Audio);
-        system.Audio.clear();
-        movie->video_ = std::make_unique<Mpeg1Video>(std::move(system));
-        movie->bgra_.assign(static_cast<size_t>(movie->width()) * movie->height() * 4, 0);
-        for (size_t i = 3; i < movie->bgra_.size(); i += 4) movie->bgra_[i] = 255; // black until the first frame
-        return movie;
-    } catch (const std::exception& e) {
-        fprintf(stderr, "[movie] %s: %s\n", path.c_str(), e.what());
-        return nullptr;
-    }
+    return open_memory(std::move(file), path);
 }
 
 bool Movie::advance(int64_t ms) {

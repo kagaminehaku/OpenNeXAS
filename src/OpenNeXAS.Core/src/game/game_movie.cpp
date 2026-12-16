@@ -10,9 +10,23 @@ namespace nexas {
 void Game::start_movie(const std::string& file, int volume) {
     end_movie_quietly_ = false;
     movie_volume_ = volume;
-    if (profile().generation == Generation::Majikoi && fast()) { // Majikoi 0x44f46a skips on fast; Aozora 0x41f450 does not
+    bool is_majikoi_family = profile().generation == Generation::Majikoi || profile().generation == Generation::MajikoiS;
+    if (is_majikoi_family && fast()) { // Majikoi 0x44f46a skips on fast; Aozora 0x41f450 does not
         schedule(1);
         return;
+    }
+    // Majikoi S 0x003 (EXE 0x54f45a): tries archive manager first (e.g. Effect.pac/*.mpg), then disk Movie/<file>.
+    if (profile().generation == Generation::MajikoiS) {
+        AssetRef ref = engine_.find(file, {"Effect", "Movie"});
+        if (ref.valid()) {
+            if (auto data = engine_.read_file(ref.archive, ref.file)) {
+                Bytes buf = std::move(*data);
+                std::string label = ref.archive + "/" + ref.file;
+                movie_loading_ = std::async(std::launch::async,
+                                            [b = std::move(buf), label]() mutable { return Movie::open_memory(std::move(b), label); });
+                return;
+            }
+        }
     }
     std::string dir = engine_.game_dir();
     if (!dir.empty() && dir.back() != '/' && dir.back() != '\\') dir += '/';
@@ -46,7 +60,8 @@ void Game::update_movie() {
             j["Archive"] = "@movie";
             j["File"] = engine_.scene().movie_file;
             // Aozora (0x425330) & Parfait (0x434730): movie volume is vol/100 directly (no bgm_volume factor).
-            double mv = profile().generation == Generation::Majikoi
+            // Majikoi & Majikoi S (EXE 0x54f570): scaled by bgm_volume (and master).
+            double mv = (profile().generation == Generation::Majikoi || profile().generation == Generation::MajikoiS)
                 ? static_cast<double>(settings_.bgm_volume * movie_volume_ / 100.0)
                 : static_cast<double>(movie_volume_ / 100.0);
             j["Volume"] = mv;

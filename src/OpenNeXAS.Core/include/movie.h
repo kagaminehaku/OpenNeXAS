@@ -16,6 +16,8 @@ class Movie {
 public:
     // The file (path in UTF-8); null when it cannot be read or holds no MPEG-1 video.
     static std::unique_ptr<Movie> open(const std::string& path);
+    // An in-memory MPEG-1 PS or raw MPEG-1 ES stream (e.g. from Effect.pac, Majikoi S 0x003).
+    static std::unique_ptr<Movie> open_memory(Bytes data, const std::string& label);
 
     int width() const { return video_->Width(); }
     int height() const { return video_->Height(); }

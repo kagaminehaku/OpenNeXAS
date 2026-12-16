@@ -26,7 +26,7 @@ public:
 
     /// The first video stream (0xE0-0xEF) followed by Padding zeros, and its length.
     Bytes VideoPadded;
-    int VideoLength = 0;
+    int64_t VideoLength = 0;
     /// The first audio stream (0xC0-0xDF), or empty.
     Bytes Audio;
 };
@@ -96,7 +96,7 @@ public:
 private:
     friend class SliceDecoder;
 
-    Mpeg1Video(Bytes data, int length);
+    Mpeg1Video(Bytes data, int64_t length);
     int Peek(int count) const;
     int Read(int count);
     bool ReadBit() { return Read(1) != 0; }
@@ -106,13 +106,13 @@ private:
     const MpegFrame* DecodePicture();
 
     Bytes m_data;
-    int m_bit = 0, m_end = 0;
+    int64_t m_bit = 0, m_end = 0;
     int m_width = 0, m_height = 0;
     double m_frameRate = 30;
     int m_errors = 0;
     int m_mbWidth = 0, m_mbHeight = 0;
     int m_intraMatrix[64] = {}, m_nonIntraMatrix[64] = {};
-    std::vector<std::pair<int, int>> m_slices;
+    std::vector<std::pair<int, int64_t>> m_slices;
 
     // Anchors (I / P pictures): the older one and the newer one; B pictures go to a third frame
     std::unique_ptr<MpegFrame> m_anchor0, m_anchor1, m_bFrame;
