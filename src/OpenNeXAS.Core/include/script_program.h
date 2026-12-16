@@ -18,9 +18,13 @@ public:
                                                Generation generation = Generation::Majikoi);
 
     std::string name;
+    std::vector<uint32_t> init_ops;
+    std::vector<uint32_t> init_operands;
     std::vector<uint32_t> ops;
     std::vector<uint32_t> operands;
     std::vector<std::string> strings;
+    // Trailing user-defined functions in Majikoi S .bin files (called as builtin 0x8000 + uid).
+    std::map<uint32_t, std::unique_ptr<ScriptProgram>> user_functions;
 
     // Function number (operand of op 27) → code index of that op 27.
     std::map<int, int> functions;

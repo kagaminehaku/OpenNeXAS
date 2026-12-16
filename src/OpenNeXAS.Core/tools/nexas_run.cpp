@@ -117,6 +117,16 @@ int main(int argc, char** argv) {
         return std::nullopt;
     };
     GameProfile profile = GameProfile::detect(game, read_cfg, cfg_names);
+    if (profile.generation == Generation::MajikoiS) {
+        std::vector<std::unique_ptr<PacArchive>> s_overlays;
+        for (const auto& name : profile.patch_archives)
+            if (auto p = PacArchive::open(game + "/" + name + ".pac")) s_overlays.push_back(std::move(p));
+        by_name.clear();
+        for (auto& ov : s_overlays)
+            for (const auto& e : ov->entries()) by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), std::make_pair(ov.get(), &e));
+        for (const auto& e : pac->entries()) by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), std::make_pair(pac.get(), &e));
+        overlays = std::move(s_overlays);
+    }
 
     std::map<std::string, std::unique_ptr<ScriptProgram>> cache;
     auto load = [&](const std::string& name) -> const ScriptProgram* {

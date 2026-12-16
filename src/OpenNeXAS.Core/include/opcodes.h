@@ -66,6 +66,13 @@ constexpr uint32_t ShlVar = 56;
 constexpr uint32_t Label57 = 57;
 constexpr uint32_t JumpFwd57 = 58;
 constexpr uint32_t JumpFwd38 = 59;
+// Majikoi S (2012) opcodes (DATA: 264 scripts in Update3.pac / Script.pac):
+constexpr uint32_t IntToStr = 61;          // R[op & 3] = decimal string of R[op & 3] (DATA: 2,202 uses, op 0/1)
+constexpr uint32_t ReturnValue = 62;       // return from user-defined function keeping R0 (DATA: 80 uses in 0x8000 user funcs)
+constexpr uint32_t JumpAbs = 63;           // pc = operand + 1 (DATA: 844,442 uses)
+constexpr uint32_t JumpAbsIfZero = 64;     // if R0 == 0: pc = operand + 1 (DATA: 424,605 uses)
+constexpr uint32_t JumpAbsIfNonZero = 65;  // if R0 != 0: pc = operand + 1 (DATA: 372,673 uses)
+constexpr uint32_t StrToInt = 66;          // R[op & 3] = atoi(string in R[op & 3]) (DATA: 58,534 uses, op 0)
 } // namespace op
 
 // Builtin ids (op 7) identified in マジこい！ scripts; exe dispatcher 0x43d620 (table 0x440cf0).

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 
 namespace nexas {
@@ -63,6 +64,11 @@ void ScriptVm::reset_state() {
     vars_by_program_.clear();
     no_program_vars_.clear();
     vars_ = &no_program_vars_;
+    str_vars_by_program_.clear();
+    no_program_str_vars_.clear();
+    str_vars_ = &no_program_str_vars_;
+    dyn_strings_.clear();
+    initialized_programs_.clear();
     sys_vars_.clear();
     std::fill(std::begin(r_), std::end(r_), 0);
     calls_.clear();
@@ -164,6 +170,62 @@ bool ScriptVm::restore(const VmSnapshot& s) {
 void ScriptVm::enter(const ScriptProgram* program) {
     program_ = program;
     vars_ = &vars_by_program_[program];
+    if (generation == Generation::MajikoiS) {
+        str_vars_ = &str_vars_by_program_[program];
+        if (program && !program->init_ops.empty() && initialized_programs_.insert(program).second)
+            run_init_codes(program);
+    }
+}
+
+// DATA (Majikoi S): each .bin starts with an init_codes block initializing script variables
+// using arithmetic/store opcodes {0, 4, 6, 8, 9, 11, 14, 29, 46} before main_codes run.
+void ScriptVm::run_init_codes(const ScriptProgram* program) {
+    int r[4] = {};
+    std::vector<int> st;
+    auto& vars = *vars_;
+    for (size_t i = 0; i < program->init_ops.size(); ++i) {
+        uint32_t op = program->init_ops[i];
+        int v = static_cast<int>(program->init_operands[i]);
+        switch (op) {
+        case op::LoadImm: r[0] = v; break;
+        case op::Push: st.push_back(r[v & 3]); break;
+        case op::Pop:
+            if (!st.empty()) { r[v & 3] = st.back(); st.pop_back(); }
+            break;
+        case op::LoadVar: {
+            auto it = vars.find(r[v & 3]);
+            r[v & 3] = it == vars.end() ? 0 : it->second;
+            break;
+        }
+        case op::Add: r[0] = r[1] + r[0]; break;
+        case op::Sub: r[0] = r[1] - r[0]; break;
+        case op::Mul: r[0] = r[1] * r[0]; break;
+        case op::Shl: r[0] = static_cast<int>(static_cast<uint32_t>(r[1]) << (r[0] & 31)); break;
+        case op::StoreVar: vars[v] = r[0]; break;
+        default: break;
+        }
+    }
+}
+
+const std::string& ScriptVm::resolve_str(const ScriptProgram& prog, int handle) const {
+    static const std::string empty;
+    uint32_t u = static_cast<uint32_t>(handle);
+    if (u & 0x80000000u) {
+        int idx = static_cast<int>(u & 0x7fffffffu);
+        auto it = str_vars_->find(idx);
+        return it == str_vars_->end() ? empty : it->second;
+    }
+    if (u & 0x40000000u) {
+        size_t idx = u & 0x3fffffffu;
+        return idx < dyn_strings_.size() ? dyn_strings_[idx] : empty;
+    }
+    return prog.str(handle);
+}
+
+int ScriptVm::alloc_str(std::string s) {
+    uint32_t idx = static_cast<uint32_t>(dyn_strings_.size());
+    dyn_strings_.push_back(std::move(s));
+    return static_cast<int>(0x40000000u | idx);
 }
 
 void ScriptVm::call_function(const ScriptProgram* program, int function, const std::vector<Arg>& args, size_t first_arg) {
@@ -284,13 +346,29 @@ VmWait ScriptVm::run() {
             }
             break;
         }
-        case op::LoadVar: r_[v & 3] = get_var(r_[v & 3]); break;
-        case op::Add: r_[0] = r_[1] + r_[0]; break;
+        case op::LoadVar:
+            if (generation == Generation::MajikoiS && (static_cast<uint32_t>(r_[v & 3]) & 0x80000000u)) {
+                r_[v & 3] = alloc_str(resolve_str(prog, r_[v & 3]));
+            } else {
+                r_[v & 3] = get_var(r_[v & 3]);
+            }
+            break;
+        case op::Add:
+            if (generation == Generation::MajikoiS && v == 1)
+                r_[0] = alloc_str(resolve_str(prog, r_[1]) + resolve_str(prog, r_[0]));
+            else
+                r_[0] = r_[1] + r_[0];
+            break;
         case op::Sub: r_[0] = r_[1] - r_[0]; break;
         case op::Mul: r_[0] = r_[1] * r_[0]; break;
         case op::Div: r_[0] = r_[0] == 0 ? 0 : r_[1] / r_[0]; break;
         case op::Mod: r_[0] = r_[0] == 0 ? 0 : r_[1] % r_[0]; break;
-        case op::StoreVar: vars[v] = r_[0]; break;
+        case op::StoreVar:
+            if (generation == Generation::MajikoiS && (static_cast<uint32_t>(v) & 0x80000000u))
+                (*str_vars_)[static_cast<int>(static_cast<uint32_t>(v) & 0x7fffffffu)] = resolve_str(prog, r_[0]);
+            else
+                vars[v] = r_[0];
+            break;
         case op::LogicOr: r_[0] = (r_[0] != 0 || r_[1] != 0) ? 1 : 0; break;
         case op::LogicAnd: r_[0] = (r_[0] != 0 && r_[1] != 0) ? 1 : 0; break;
         case op::BitOr: r_[0] = r_[1] | r_[0]; break;
@@ -301,8 +379,18 @@ VmWait ScriptVm::run() {
         case op::CmpGe: r_[0] = r_[0] >= r_[1] ? 1 : 0; break;
         case op::CmpLt: r_[0] = r_[0] < r_[1] ? 1 : 0; break;
         case op::CmpGt: r_[0] = r_[0] > r_[1] ? 1 : 0; break;
-        case op::CmpEq: r_[0] = r_[0] == r_[1] ? 1 : 0; break;
-        case op::CmpNe: r_[0] = r_[0] != r_[1] ? 1 : 0; break;
+        case op::CmpEq:
+            if (generation == Generation::MajikoiS && v == 1)
+                r_[0] = resolve_str(prog, r_[0]) == resolve_str(prog, r_[1]) ? 1 : 0;
+            else
+                r_[0] = r_[0] == r_[1] ? 1 : 0;
+            break;
+        case op::CmpNe:
+            if (generation == Generation::MajikoiS && v == 1)
+                r_[0] = resolve_str(prog, r_[0]) != resolve_str(prog, r_[1]) ? 1 : 0;
+            else
+                r_[0] = r_[0] != r_[1] ? 1 : 0;
+            break;
         case op::Return:
             if (!return_from_function()) return end();
             if (callback_depth_ >= 0 && static_cast<int>(calls_.size()) < callback_depth_) return {WaitKind::Time, 0};
@@ -318,7 +406,12 @@ VmWait ScriptVm::run() {
         // Shift counts are masked like the x86 shift instructions the exe uses.
         case op::Shr: r_[0] = r_[1] >> (r_[0] & 31); break;
         case op::Shl: r_[0] = static_cast<int>(static_cast<uint32_t>(r_[1]) << (r_[0] & 31)); break;
-        case op::AddVar: vars[v] = get_var(v) + r_[0]; break;
+        case op::AddVar:
+            if (generation == Generation::MajikoiS && (static_cast<uint32_t>(v) & 0x80000000u))
+                (*str_vars_)[static_cast<int>(static_cast<uint32_t>(v) & 0x7fffffffu)] += resolve_str(prog, r_[0]);
+            else
+                vars[v] = get_var(v) + r_[0];
+            break;
         case op::SubVar: vars[v] = get_var(v) - r_[0]; break;
         case op::MulVar: vars[v] = get_var(v) * r_[0]; break;
         case op::DivVar: vars[v] = r_[0] == 0 ? 0 : get_var(v) / r_[0]; break;
@@ -330,6 +423,31 @@ VmWait ScriptVm::run() {
         case op::ShlVar: vars[v] = static_cast<int>(static_cast<uint32_t>(get_var(v)) << (r_[0] & 31)); break;
         case op::JumpFwd57: jump_search(prog, pc + 1, op::Label57, static_cast<uint32_t>(v)); break;
         case op::JumpFwd38: jump_search(prog, pc + 1, op::Label38, static_cast<uint32_t>(v)); break;
+        case op::IntToStr:
+            if (generation == Generation::MajikoiS)
+                r_[v & 3] = alloc_str(std::to_string(r_[v & 3]));
+            break;
+        case op::ReturnValue:
+            if (generation == Generation::MajikoiS) {
+                int ret = r_[0];
+                if (!return_from_function()) return end();
+                r_[0] = ret;
+                if (callback_depth_ >= 0 && static_cast<int>(calls_.size()) < callback_depth_) return {WaitKind::Time, 0};
+            }
+            break;
+        case op::JumpAbs:
+            if (generation == Generation::MajikoiS) pc_ = v + 1;
+            break;
+        case op::JumpAbsIfZero:
+            if (generation == Generation::MajikoiS && r_[0] == 0) pc_ = v + 1;
+            break;
+        case op::JumpAbsIfNonZero:
+            if (generation == Generation::MajikoiS && r_[0] != 0) pc_ = v + 1;
+            break;
+        case op::StrToInt:
+            if (generation == Generation::MajikoiS)
+                r_[v & 3] = std::atoi(resolve_str(prog, r_[v & 3]).c_str());
+            break;
         case op::Line: last_line_ = v; break;
         // 3, 27, 29, 30, 32, 36, 38, 40, 41, 44, 57: labels and line markers
         default: break;

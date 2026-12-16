@@ -199,6 +199,129 @@ std::unique_ptr<Script> Script::parse(const uint8_t* data, size_t size) {
     return script;
 }
 
+// Majikoi S (2012) script container (DATA: 264/264 files in Script.pac and Update3.pac parse to exact EOF):
+//   u32 init_code_count, init_code_count * {u32 op, u32 val},
+//   u32 main_code_count, main_code_count * {u32 op, u32 val},
+//   u32 str_count, str_count * NUL-terminated CP932 strings,
+//   u32 int_var_count, int_var_count * NUL-terminated names,
+//   u32 str_var_count, str_var_count * NUL-terminated names,
+//   u32 fn_count, fn_count * 68B ScriptFunctionDef,
+//   optional trailing user-defined functions: {u32 uid, <same chunk>} (called as builtin 0x8000 + uid).
+static bool skip_nul_strings(const uint8_t* data, size_t size, size_t& pos, uint32_t count) {
+    if (count > size - pos) return false;
+    size_t p = pos;
+    for (uint32_t i = 0; i < count; ++i) {
+        const void* nul = memchr(data + p, 0, size - p);
+        if (!nul) return false;
+        p = static_cast<size_t>(static_cast<const uint8_t*>(nul) - data) + 1;
+    }
+    pos = p;
+    return true;
+}
+
+static bool parse_majikoi_s_chunk(const uint8_t* data, size_t size, size_t& pos,
+                                  std::vector<ScriptCode>& init_codes,
+                                  std::vector<ScriptCode>& codes,
+                                  std::vector<std::string>& strings,
+                                  std::vector<ScriptFunctionDef>& fn_defs) {
+    if (pos + 4 > size) return false;
+    uint32_t init_count = read_u32(data + pos);
+    pos += 4;
+    if (init_count > (size - pos) / 8) return false;
+    init_codes.reserve(init_count);
+    for (uint32_t i = 0; i < init_count; ++i, pos += 8)
+        init_codes.push_back({read_u32(data + pos), read_u32(data + pos + 4)});
+
+    if (pos + 4 > size) return false;
+    uint32_t main_count = read_u32(data + pos);
+    pos += 4;
+    if (main_count > (size - pos) / 8) return false;
+    codes.reserve(main_count);
+    for (uint32_t i = 0; i < main_count; ++i, pos += 8)
+        codes.push_back({read_u32(data + pos), read_u32(data + pos + 4)});
+
+    if (pos + 4 > size) return false;
+    uint32_t str_count = read_u32(data + pos);
+    pos += 4;
+    if (str_count > size - pos) return false;
+    strings.reserve(str_count);
+    for (uint32_t i = 0; i < str_count; ++i) {
+        const void* nul = memchr(data + pos, 0, size - pos);
+        if (!nul) return false;
+        size_t len = static_cast<const uint8_t*>(nul) - (data + pos);
+        strings.emplace_back(reinterpret_cast<const char*>(data + pos), len);
+        pos += len + 1;
+    }
+
+    // __global.bin is 16 zero bytes (init=0, main=0, str=0, int_var=0).
+    if (pos == size) return true;
+    if (pos + 4 > size) return false;
+    uint32_t int_var_count = read_u32(data + pos);
+    pos += 4;
+    if (pos == size && int_var_count == 0) return true;
+
+    // DATA (Update3.pac English patch quirk): in 89/264 files the patcher wrote int_var_count = 0x2029
+    // instead of Script.pac's 0x0129 while keeping 297 NUL-terminated names.
+    auto try_tail = [&](uint32_t iv_count, size_t& out_pos, std::vector<ScriptFunctionDef>& out_defs) -> bool {
+        size_t p = pos;
+        if (!skip_nul_strings(data, size, p, iv_count)) return false;
+        if (p + 4 > size) return false;
+        uint32_t str_var_count = read_u32(data + p);
+        p += 4;
+        if (!skip_nul_strings(data, size, p, str_var_count)) return false;
+        if (p + 4 > size) return false;
+        uint32_t fn_count = read_u32(data + p);
+        p += 4;
+        if (fn_count > (size - p) / 68) return false;
+        size_t end_p = p + static_cast<size_t>(fn_count) * 68;
+        if (end_p != size && (end_p + 4 > size || read_u32(data + end_p) > 64)) return false;
+        out_defs.clear();
+        out_defs.reserve(fn_count);
+        for (uint32_t i = 0; i < fn_count; ++i, p += 68) {
+            ScriptFunctionDef def;
+            def.id = static_cast<int32_t>(read_u32(data + p));
+            for (int k = 0; k < 8; ++k) {
+                int32_t slot = static_cast<int32_t>(read_u32(data + p + 4 + k * 4));
+                if (slot < 0) break;
+                def.param_vars.push_back(slot);
+                def.param_defaults.push_back(static_cast<int32_t>(read_u32(data + p + 36 + k * 4)));
+            }
+            out_defs.push_back(std::move(def));
+        }
+        out_pos = p;
+        return true;
+    };
+
+    size_t tail_pos = pos;
+    if (!try_tail(int_var_count, tail_pos, fn_defs)) {
+        if (int_var_count != 0x2029u || !try_tail(0x0129u, tail_pos, fn_defs)) return false;
+    }
+    pos = tail_pos;
+    return true;
+}
+
+std::unique_ptr<Script> Script::parse_majikoi_s(const uint8_t* data, size_t size) {
+    if (!data || size < 16) return nullptr;
+
+    auto script = std::unique_ptr<Script>(new Script());
+    size_t pos = 0;
+    if (!parse_majikoi_s_chunk(data, size, pos, script->init_codes_, script->codes_,
+                               script->strings_, script->function_defs_))
+        return nullptr;
+
+    while (pos + 4 <= size) {
+        ScriptUserFunc uf;
+        uf.id = read_u32(data + pos);
+        pos += 4;
+        if (!parse_majikoi_s_chunk(data, size, pos, uf.init_codes, uf.codes,
+                                   uf.strings, uf.function_defs))
+            break;
+        script->user_functions_.push_back(std::move(uf));
+    }
+    script->extract_dialogues();
+    return script;
+}
+
 // Walk the code like the VM does, keeping only pushed literals on a stack,
 // and record builtin calls. The message builtin is the one called most often
 // with (…, speaker string, message string) as its last two arguments

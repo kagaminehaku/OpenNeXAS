@@ -1733,3 +1733,36 @@ Labels: `DATA` (proven directly from `.dat` / `.spm` / `.bin` / `.pac` files) an
 - `Update2.pac` vs `Visual.pac`: 16/16 overlapping visuals differ in size & hash, plus 4 unique files in `Update2.pac`.
 - `Update3.pac` vs `Update2.pac`: 0 overlapping entries.
 - `Engine::find` / `Engine::read_any` use `profile_.patch_archives` / `profile_.archive_order` for `Generation::MajikoiS`, leaving Majikoi / Aozora / Parfait overlay order unchanged.
+
+### Script `.bin` container layout (`DATA`)
+
+Every Majikoi S script in `Script.pac` and `Update3.pac` (264/264 files, 28,119,220 main codes, 0 parse failures) uses a two-code-block layout parsed by `Script::parse_majikoi_s` (except 16-byte all-zero `__global.bin`):
+```text
+u32 init_code_count;  init_code_count * {u32 op, u32 val}   // variable initializer block (e.g. 4,583 ops in System.bin)
+u32 main_code_count;  main_code_count * {u32 op, u32 val}   // main bytecode (e.g. 20,705 ops in System.bin)
+u32 str_count;        str_count * NUL-terminated CP932 strings
+u32 int_var_count;    int_var_count * NUL-terminated names ('SC', 'SC[1]', ...)
+u32 str_var_count;    str_var_count * NUL-terminated names ('NAME', ...)
+u32 fn_count;         fn_count * {i32 id, i32 param_vars[8], i32 param_defaults[8]} (68 B each)
+// Optional trailing user-defined functions (called as builtin 0x8000 + uid; uid in {0, 1, 2}):
+while (pos < size):
+    u32 uid;
+    <same chunk structure>
+```
+- **English patch quirk (`Update3.pac`, `DATA`)**: In 89/264 files (e.g. `b1_0900_0.bin`, `o2_*.bin`), the English patcher corrupted `int_var_count` from `0x0129` (297) to `0x2029` (8,233) while keeping 297 NUL-terminated names. `Script.pac` has `0x0129` in all 89. `parse_majikoi_s` validates the full chunk tail and falls back from `0x2029` to `0x0129`, giving 264/264 exact-EOF parses on both `Script.pac` and `Update3.pac`.
+- **`init_codes`**: Uses only arithmetic/store opcodes `{0, 4, 6, 8, 9, 11, 14, 29, 46}` (`LoadImm, Push, Pop, LoadVar, Add, Mul, StoreVar, Line, Shl`) to initialize each script's integer variable defaults on first entry.
+
+### New opcodes 61–66 and string VM ops (`DATA`)
+
+All 6 opcodes past 59 are proven directly from the 264 scripts (28,119,220 main codes + trailing user functions):
+
+| Opcode | Name | Count | Operands | Stack effect | Semantics & `DATA` evidence |
+|---|---|---:|---|---|---|
+| 61 | `IntToStr` | 2,202 (+861 in user fns) | `0` (×1,292), `1` (×910) | `0` | Converts integer in `R[op & 3]` to decimal string handle. 100% preceded by `Pop 1` and followed by `Add 1`. Proven in `System.bin @293/324` (`"S" + str(n) + "_Z1_0001.ogg"`), `a1_0607_0.bin @106` (`"M" + str(6) + ".png"`), and `m3_0803_0.bin @1691` / `o2_0926_7.bin @1514` (op `1` converts `R1`). |
+| 62 | `ReturnValue` | 80 (user fns only) | `0` | `0` | Returns from a trailing user-defined function (`0x8000+uid`) keeping `R0`. Proven in `a1_0608_2.bin` uid 0 `@12–13`, `@25–26` (`LoadImm 0; op62 0`). |
+| 63 | `JumpAbs` | 844,442 (+13,022) | target index | `0` | Unconditional direct jump: `pc = operand + 1` (skips the end-of-block sentinel at index `operand`, e.g. `a1_0500_0.bin @31`, `a1_0607_1.bin @40 -> 78`, `System.bin @113/121/217/225 -> 226`). |
+| 64 | `JumpAbsIfZero` | 424,605 (+11,663) | target index | `0` | Conditional direct jump: `if (R0 == 0) pc = operand + 1`. Always follows comparisons/boolean ops (`CmpNe`, `CmpEq`, `CmpGe`, `LogicNot`, `CmpGt`, etc.); skips into `else` block after the `then` block's trailing `JumpAbs` (e.g. `a1_0607_1.bin @30 -> 41`, skipping `40: op63 77`). |
+| 65 | `JumpAbsIfNonZero` | 372,673 (+1,319) | target index | `0` | Conditional direct jump: `if (R0 != 0) pc = operand + 1`. 100% preceded by `CmpEq` (372,673/372,673) in `switch` case ladders (e.g. `System.bin @73 -> 114` case 0, `@76 -> 122` case 9). |
+| 66 | `StrToInt` | 58,534 | `0` | `0` | Parses decimal integer from string handle in `R[op & 3]` (`atoi`-style). 100% preceded by `Call 0x1aa/3` (3-digit character ID substring from `@vS<NNN>...`) and 100% followed by `StoreVar 21 (CHARA)` then `CmpGe 600` / `CmpGe 200`. |
+
+- **String VM operations (`DATA`, gated to `Generation::MajikoiS`)**: `Add` with operand `1` (11,839 uses: `R1 + R0` string concat), `CmpEq` with operand `1` (64,998 uses: string equality), `CmpNe` with operand `1` (938 uses: string inequality), `StoreVar` / `AddVar` / `LoadVar` with bit 31 (`0x80000000`) addressing per-script string variables (`str_vars_`), and dynamic string handles (`0x40000000 | idx`). Exact edge-case behaviour of `StrToInt` on non-numeric strings or overflow awaits Phase B exe verification (`UNVERIFIED`).

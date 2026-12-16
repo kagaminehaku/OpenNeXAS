@@ -24,15 +24,25 @@ struct ScriptFunctionDef {
     std::vector<int> param_defaults;
 };
 
+struct ScriptUserFunc {
+    uint32_t id = 0;
+    std::vector<ScriptCode> init_codes;
+    std::vector<ScriptCode> codes;
+    std::vector<std::string> strings;
+    std::vector<ScriptFunctionDef> function_defs;
+};
+
 class Script {
 public:
     static std::unique_ptr<Script> parse(const uint8_t* data, size_t size);
+    static std::unique_ptr<Script> parse_majikoi_s(const uint8_t* data, size_t size);
 
     const std::vector<ScriptCode>& init_codes() const { return init_codes_; }
     const std::vector<ScriptCode>& codes() const { return codes_; }
     const std::vector<std::string>& strings() const { return strings_; }
     const std::vector<ScriptDialogue>& dialogues() const { return dialogues_; }
     const std::vector<ScriptFunctionDef>& function_defs() const { return function_defs_; }
+    const std::vector<ScriptUserFunc>& user_functions() const { return user_functions_; }
 
     const std::string& get_string(uint32_t index) const;
 
@@ -51,6 +61,7 @@ private:
     std::vector<std::string> strings_;
     std::vector<ScriptDialogue> dialogues_;
     std::vector<ScriptFunctionDef> function_defs_;
+    std::vector<ScriptUserFunc> user_functions_;
     static const std::string empty_;
 };
 

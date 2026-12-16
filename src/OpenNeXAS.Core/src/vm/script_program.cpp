@@ -20,11 +20,21 @@ static uint32_t normalize_opcode(uint32_t opcode, Generation generation) {
 
 std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, const uint8_t* data, size_t size,
                                                    Generation generation) {
-    auto script = Script::parse(data, size);
+    auto script = generation == Generation::MajikoiS ? Script::parse_majikoi_s(data, size)
+                                                     : Script::parse(data, size);
     if (!script) return nullptr;
 
     auto program = std::make_unique<ScriptProgram>();
     program->name = name;
+    if (generation == Generation::MajikoiS) {
+        const auto& init_codes = script->init_codes();
+        program->init_ops.reserve(init_codes.size());
+        program->init_operands.reserve(init_codes.size());
+        for (const auto& c : init_codes) {
+            program->init_ops.push_back(c.opcode);
+            program->init_operands.push_back(c.operand);
+        }
+    }
     const auto& codes = script->codes();
     program->ops.reserve(codes.size());
     program->operands.reserve(codes.size());
@@ -37,6 +47,21 @@ std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, cons
     for (const auto& def : script->function_defs()) {
         program->function_params[def.id] = def.param_vars;
         program->function_defaults[def.id] = def.param_defaults;
+    }
+    if (generation == Generation::MajikoiS) {
+        for (const auto& uf : script->user_functions()) {
+            auto sub = std::make_unique<ScriptProgram>();
+            sub->name = name + "#u" + std::to_string(uf.id);
+            sub->ops.reserve(uf.codes.size());
+            sub->operands.reserve(uf.codes.size());
+            for (const auto& c : uf.codes) {
+                sub->ops.push_back(c.opcode);
+                sub->operands.push_back(c.operand);
+            }
+            sub->strings.reserve(uf.strings.size());
+            for (const auto& s : uf.strings) sub->strings.push_back(sjis_to_utf8(s));
+            program->user_functions[uf.id] = std::move(sub);
+        }
     }
     program->analyse(generation);
     return program;

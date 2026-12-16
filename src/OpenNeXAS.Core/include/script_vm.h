@@ -183,6 +183,9 @@ private:
     };
 
     void enter(const ScriptProgram* program);
+    void run_init_codes(const ScriptProgram* program);
+    const std::string& resolve_str(const ScriptProgram& prog, int handle) const;
+    int alloc_str(std::string s);
     void call_function(const ScriptProgram* program, int function, const std::vector<Arg>& args, size_t first_arg);
     bool return_from_function();
     VmWait end();
@@ -218,6 +221,12 @@ private:
     std::unordered_map<const ScriptProgram*, std::unordered_map<int, int>> vars_by_program_;
     std::unordered_map<int, int> no_program_vars_;
     std::unordered_map<int, int>* vars_ = &no_program_vars_;
+    // Majikoi S string variables (bit 31 handles) and dynamic string pool (bit 30 handles).
+    std::unordered_map<const ScriptProgram*, std::unordered_map<int, std::string>> str_vars_by_program_;
+    std::unordered_map<int, std::string> no_program_str_vars_;
+    std::unordered_map<int, std::string>* str_vars_ = &no_program_str_vars_;
+    std::vector<std::string> dyn_strings_;
+    std::unordered_set<const ScriptProgram*> initialized_programs_;
     GlobalData global_;
     std::map<int, int> sys_vars_;
     int last_line_ = 0;

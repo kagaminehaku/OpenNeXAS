@@ -411,10 +411,26 @@ int opcheck(const Game& game, bool all) {
     GameProfile prof = GameProfile::detect(game.dir, [&](const std::string& n) { return game.find(n); }, arc_names);
     int files = 0, failed = 0;
     size_t codes = 0;
-    for (const auto& e : scripts->entries()) {
+    std::vector<const PacArchive*> script_arcs;
+    if (prof.generation == Generation::MajikoiS) {
+        for (const auto& ov : prof.patch_archives)
+            if (const PacArchive* a = game.archive(ov.c_str())) script_arcs.push_back(a);
+    }
+    script_arcs.push_back(scripts);
+    std::set<std::string> seen_bins;
+    auto is_known_op = [](uint32_t o, Generation g) {
+        if (o <= op::JumpFwd38) return true;
+        if (g == Generation::MajikoiS)
+            return o == op::IntToStr || o == op::ReturnValue || o == op::JumpAbs ||
+                   o == op::JumpAbsIfZero || o == op::JumpAbsIfNonZero || o == op::StrToInt;
+        return false;
+    };
+    for (const PacArchive* arc : script_arcs)
+    for (const auto& e : arc->entries()) {
         std::string name = sjis_to_utf8(e.name);
-        if (name.size() < 4 || lower(name.substr(name.size() - 4)) != ".bin") continue;
-        auto data = scripts->read_entry(e);
+        std::string low = lower(name);
+        if (low.size() < 4 || low.substr(low.size() - 4) != ".bin" || !seen_bins.insert(low).second) continue;
+        auto data = arc->read_entry(e);
         auto program = ScriptProgram::load(name, data.data(), data.size(), prof.generation);
         if (!program) {
             if (failed < 10) printf("  %s: cannot load (%zu bytes)\n", name.c_str(), data.size());
@@ -425,16 +441,17 @@ int opcheck(const Game& game, bool all) {
         codes += program->ops.size();
         for (size_t i = 0; i < program->ops.size(); ++i) {
             uint32_t o = program->ops[i];
-            if (o > op::JumpFwd38) ops[o].add(name);
+            if (!is_known_op(o, prof.generation)) ops[o].add(name);
             if (o == op::Call) builtins[program->operands[i] & 0xffff].add(name);
         }
     }
     printf("%d scripts, %zu codes, %d failed to load\n", files, codes, failed);
-    Generation generation = game.profile().generation;
+    Generation generation = prof.generation;
     if (generation != Generation::Majikoi)
         printf("note: builtin names are the Majikoi generation's; %s numbers its builtins differently\n", generation_name(generation));
 
-    if (ops.empty()) printf("opcodes: all known (0-%u)\n", op::JumpFwd38);
+    if (ops.empty())
+        printf("opcodes: all known (%s)\n", generation == Generation::MajikoiS ? "0-59, 61-66" : "0-59");
     else {
         printf("opcodes: %zu unknown\n", ops.size());
         for (const auto& [o, u] : ops) printf("    op %u x%d (first in %s)\n", o, u.count, u.first.c_str());
@@ -535,13 +552,23 @@ int calls(const Game& game, uint32_t id, int max) {
         printf("no Script.pac\n");
         return 2;
     }
+    GameProfile prof = game.profile();
+    std::vector<const PacArchive*> script_arcs;
+    if (prof.generation == Generation::MajikoiS) {
+        for (const auto& ov : prof.patch_archives)
+            if (const PacArchive* a = game.archive(ov.c_str())) script_arcs.push_back(a);
+    }
+    script_arcs.push_back(scripts);
+    std::set<std::string> seen_bins;
     int shown = 0, total = 0;
     std::map<int, int> argcs;
-    for (const auto& e : scripts->entries()) {
+    for (const PacArchive* arc : script_arcs)
+    for (const auto& e : arc->entries()) {
         std::string name = sjis_to_utf8(e.name);
-        if (name.size() < 4 || lower(name.substr(name.size() - 4)) != ".bin") continue;
-        auto data = scripts->read_entry(e);
-        auto p = ScriptProgram::load(name, data.data(), data.size());
+        std::string low = lower(name);
+        if (low.size() < 4 || low.substr(low.size() - 4) != ".bin" || !seen_bins.insert(low).second) continue;
+        auto data = arc->read_entry(e);
+        auto p = ScriptProgram::load(name, data.data(), data.size(), prof.generation);
         if (!p) continue;
         struct Arg {
             bool known;
@@ -576,7 +603,8 @@ int calls(const Game& game, uint32_t id, int max) {
                         if (i + 1 < p->ops.size()) {
                             uint32_t next = p->ops[i + 1];
                             if (next == op::StoreVar) use = " -> var " + std::to_string(p->operands[i + 1]);
-                            else if (next == op::JumpIfZero || next == op::JumpFwdIfZero || next == op::JumpFwd38IfZero) use = " -> if";
+                            else if (next == op::JumpIfZero || next == op::JumpFwdIfZero || next == op::JumpFwd38IfZero ||
+                                     next == op::JumpAbsIfZero || next == op::JumpAbsIfNonZero) use = " -> if";
                             else if (next == op::Push || next == op::Pop) use = " -> expression";
                         }
                         printf("%s #%d @%zu: (%s)%s\n", name.c_str(), function, i, line.c_str(), use.c_str());
@@ -600,8 +628,20 @@ int calls(const Game& game, uint32_t id, int max) {
 // A stretch of one script's code: index, opcode, operand, and for op 7 the builtin and argc,
 // for op 5 with a string the string.
 int code(const Game& game, const std::string& file, int from, int count) {
-    auto data = game.find(file);
-    auto p = data ? ScriptProgram::load(file, data->data(), data->size()) : nullptr;
+    GameProfile prof = game.profile();
+    std::optional<std::vector<uint8_t>> data;
+    if (prof.generation == Generation::MajikoiS) {
+        std::string key = lower(file);
+        for (const auto& ov : prof.patch_archives) {
+            if (const PacArchive* a = game.archive(ov.c_str())) {
+                for (const auto& e : a->entries())
+                    if (lower(sjis_to_utf8(e.name)) == key) { data = a->read_entry(e); break; }
+            }
+            if (data) break;
+        }
+    }
+    if (!data) data = game.find(file);
+    auto p = data ? ScriptProgram::load(file, data->data(), data->size(), prof.generation) : nullptr;
     if (!p) {
         printf("%s: not a script\n", file.c_str());
         return 2;
@@ -680,7 +720,8 @@ int scenes(const Game& game) {
     for (const auto& [n, a] : game.archives) arc_names.push_back(n);
     GameProfile prof = GameProfile::detect(game.dir, [&](const std::string& n) { return game.find(n); }, arc_names);
     uint32_t msg_id = prof.generation == Generation::Aozora ? 0x0a4u
-                    : prof.generation == Generation::Parfait ? 0x04du : builtin::Message;
+                    : prof.generation == Generation::Parfait ? 0x04du
+                    : prof.generation == Generation::MajikoiS ? 0x05du : builtin::Message;
     std::map<std::pair<std::string, int>, std::string> titles;
     if (prof.generation == Generation::Parfait) {
         if (auto data = game.find("EventInfo.dat")) {
@@ -704,8 +745,13 @@ int scenes(const Game& game) {
     int count = 0;
     std::set<std::string> seen_bins;
     std::vector<const PacArchive*> script_arcs;
-    for (const char* ov : {"Update", "Reorder", "Reorder2"})
-        if (const PacArchive* a = game.archive(ov)) script_arcs.push_back(a);
+    if (prof.generation == Generation::MajikoiS) {
+        for (const auto& ov : prof.patch_archives)
+            if (const PacArchive* a = game.archive(ov.c_str())) script_arcs.push_back(a);
+    } else {
+        for (const char* ov : {"Update", "Reorder", "Reorder2"})
+            if (const PacArchive* a = game.archive(ov)) script_arcs.push_back(a);
+    }
     script_arcs.push_back(scripts);
     for (const PacArchive* arc : script_arcs)
     for (const auto& e : arc->entries()) {
