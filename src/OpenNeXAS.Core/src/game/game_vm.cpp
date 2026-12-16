@@ -897,6 +897,9 @@ void Game::update_images() {
             }
             return false;
         };
+        if (created || view.layer.file != layer.file) {
+            view.nmv_start = layer.is_nmv() ? now_ : -1;
+        }
         // 0x084 (0x47b530): another animation restarts the timer only when its length differs.
         if (created || view.anim != layer.frame || view.layer.file != layer.file) {
             bool keep = false;

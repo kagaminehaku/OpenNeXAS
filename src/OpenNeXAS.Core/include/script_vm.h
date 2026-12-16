@@ -158,6 +158,8 @@ public:
     std::function<bool(int, int&, int&, std::string&)> parfait_event_display;
     // Bgm.dat / BGMInfo.dat loop_start sample for track row (< 0 = one-shot, >= 0 = looping).
     std::function<int(int)> bgm_loop_start;
+    // Majikoi S 0x167 / 0x168 (GetLayerWidth / GetLayerHeight): pixel dimensions of an ImageLayer.
+    std::function<std::pair<int, int>(const ImageLayer&)> layer_size;
     std::function<int(int)> stand_char_id;
     // マジこい！ 0x423030: the Char.dat row (speaker) a Stand.dat row belongs to, -1 if none.
     std::function<int(int)> stand_row_speaker;

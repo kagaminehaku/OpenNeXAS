@@ -357,6 +357,7 @@ private:
         // timer +0xc8 steps once a frame (0x472470 -> CAnime_StepFrame 0x529c80).
         int anim = -1;
         int64_t anim_ticks = 0;
+        int64_t nmv_start = -1; // Majikoi S .nmv playback start time (ms)
         double yaw_at(int64_t now) const { return swing ? yaw_swing.at(now - swing_start) : yaw.at(now); }
         double pitch_at(int64_t now) const { return swing ? pitch_swing.at(now - swing_start) : pitch.at(now); }
     };

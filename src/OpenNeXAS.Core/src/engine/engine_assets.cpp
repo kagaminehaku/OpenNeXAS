@@ -16,7 +16,9 @@ bool Engine::stand_place(int slot, int& x, int& y) const {
         y = 0;
         return true;
     }
-    if (profile_.generation != Generation::Majikoi || !stand_pos_ || slot < 0 || slot >= stand_pos_->count()) return false;
+    if ((profile_.generation != Generation::Majikoi && profile_.generation != Generation::MajikoiS) || !stand_pos_ ||
+        slot < 0 || slot >= stand_pos_->count())
+        return false;
     x = stand_pos_->get_int(slot, 0);
     y = stand_pos_->get_int(slot, 1);
     return true;
@@ -122,8 +124,30 @@ std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_fram
     AssetRef mask;
     bool aozora_opaque = profile_.generation == Generation::Aozora && (layer.flags & 1) != 0;
     if (!layer.mask_file.empty() && !aozora_opaque) mask = find(layer.mask_file, {"Stand", "System"});
-    if (!layer.is_spm()) {
-        AssetRef ref = find(layer.file, {"System", "Visual", "Bg", "Stand"});
+    if (layer.is_nmv()) {
+        if (const NmvFile* nmv = load_nmv(layer.file); nmv && !nmv->frames.empty()) {
+            int fi = std::clamp(layer.frame, 0, static_cast<int>(nmv->frames.size()) - 1);
+            AssetRef ref{"@nmv", layer.file + "#" + std::to_string(fi)};
+            pieces.push_back({ref, 0, 0, nmv->width, nmv->height, 0, 0, double(nmv->width), double(nmv->height), effect, {}, false});
+        }
+    } else if (layer.file.rfind("#visual:", 0) == 0 && visual_) {
+        int vrow = std::atoi(layer.file.c_str() + 8);
+        if (vrow >= 0 && vrow < visual_->count()) {
+            AssetRef ref = find(visual_->get_str(vrow, 8), {"Visual", "Bg", "System"});
+            int w = 0, h = 0;
+            if (ref.valid() && size_of(ref, w, h)) {
+                Piece p{ref, 0, 0, w, h, 0, 0, double(w), double(h), effect, mask, false};
+                AssetRef pref = find(visual_->get_str(vrow, 9), {"Visual", "Bg", "System"});
+                if (pref.valid()) {
+                    p.patch = pref;
+                    p.patch_x = visual_->get_int(vrow, 10);
+                    p.patch_y = visual_->get_int(vrow, 11);
+                }
+                pieces.push_back(std::move(p));
+            }
+        }
+    } else if (!layer.is_spm()) {
+        AssetRef ref = find(layer.file, {"System", "Visual", "Bg", "Stand", "Effect"});
         int w, h;
         if (ref.valid() && size_of(ref, w, h)) {
             // Aozora CSurface_VFunc05_0044c5e0 / CScriptObject_004286c0: 24-bit BMP uses #000000 color-key

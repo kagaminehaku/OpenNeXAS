@@ -462,7 +462,16 @@ ImageLayer Game::animated(const LayerView& v) const {
     if (v.depth_set) l.depth = static_cast<int>(std::lround(v.depth.at(now_)));
     // Aozora's .ani sprites run their animation, looping (0x42a090 +0x3c).
     if (profile().generation == Generation::Aozora && l.is_spm()) l.ani_ticks = v.anim_ticks;
-    if (profile().generation != Generation::Majikoi || !l.is_spm()) return l;
+    if (l.is_nmv()) {
+        if (const NmvFile* nmv = engine_.load_nmv(l.file)) {
+            int64_t elapsed = v.nmv_start >= 0 ? std::max<int64_t>(0, now_ - v.nmv_start) : 0;
+            // EXE 0x4ff020: (flags & 0x400) == 0 -> looping, != 0 -> one-shot.
+            int f = nmv->frame_at(elapsed, (l.flags & 0x400) == 0);
+            if (f >= 0) l.frame = f;
+        }
+        return l;
+    }
+    if ((profile().generation != Generation::Majikoi && profile().generation != Generation::MajikoiS) || !l.is_spm()) return l;
     const SpmFile* spm = const_cast<Engine&>(engine_).load_spm(l.file);
     if (!spm || l.frame < 0 || l.frame >= static_cast<int>(spm->animations.size())) return l;
     int f = spm->animations[l.frame].frame_at(v.anim_ticks, (l.flags & 0x400) == 0);

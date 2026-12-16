@@ -36,6 +36,7 @@ public sealed class GameCanvas : Control
 
     private NativeGame? _game;
     private readonly Dictionary<int, Bitmap?> _textures = new();
+    private readonly Queue<int> _nmvTextureIds = new();
     private readonly Dictionary<(string Text, double Size, bool Bold), (Geometry? Geometry, double Em)> _glyphs = new();
     private readonly Dictionary<bool, (double EmRatio, double Ascent)> _cellMetrics = new();
 
@@ -95,6 +96,7 @@ public sealed class GameCanvas : Control
     public void ClearCaches()
     {
         _textures.Clear();
+        _nmvTextureIds.Clear();
         _glyphs.Clear();
         _groups.Clear();
     }
@@ -636,7 +638,17 @@ public sealed class GameCanvas : Control
         }
         else
         {
-            data = _game.ReadFile(info.GetProperty("Archive").GetString() ?? "", info.GetProperty("File").GetString() ?? "");
+            string arc = info.GetProperty("Archive").GetString() ?? "";
+            data = _game.ReadFile(arc, info.GetProperty("File").GetString() ?? "");
+            if (arc == "@nmv")
+            {
+                _nmvTextureIds.Enqueue(id);
+                while (_nmvTextureIds.Count > 96)
+                {
+                    int oldId = _nmvTextureIds.Dequeue();
+                    if (_textures.Remove(oldId, out var oldBmp)) oldBmp?.Dispose();
+                }
+            }
         }
         if (data == null) return null;
         var bitmap = Decode(data, keyed);

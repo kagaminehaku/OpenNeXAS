@@ -26,11 +26,13 @@ add_library(nexas_codecs_obj OBJECT
     src/media/movie.cpp
     src/media/minimp3.cpp
     src/media/audio_mixer.cpp
+    src/formats/nmv.cpp
     third_party/stb_vorbis/stb_vorbis.c
 )
 set_source_files_properties(third_party/stb_vorbis/stb_vorbis.c PROPERTIES
     COMPILE_DEFINITIONS "STB_VORBIS_NO_STDIO;STB_VORBIS_NO_PUSHDATA_API")
 target_include_directories(nexas_codecs_obj PUBLIC include PRIVATE src third_party)
+target_link_libraries(nexas_codecs_obj PUBLIC ZLIB::ZLIB)
 if(MSVC)
     target_compile_options(nexas_codecs_obj PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8> $<$<CONFIG:Debug>:/O2 /Ob2>
                            $<$<COMPILE_LANGUAGE:C>:/wd4244 /wd4245 /wd4456 /wd4457 /wd4701>)

@@ -18,6 +18,7 @@
 #include "engine.h"
 #include "formats.h"
 #include "movie.h"
+#include "nmv.h"
 #include "opcodes.h"
 #include "pac_archive.h"
 #include "profile.h"
@@ -42,6 +43,8 @@
 
 #ifdef _WIN32
 #define NOMINMAX
+#include <fcntl.h>
+#include <io.h>
 #include <windows.h>
 #endif
 
@@ -797,6 +800,81 @@ int scenes(const Game& game) {
 
 } // namespace
 
+int nmvcheck(const Game& game, const std::vector<std::string>& args) {
+    const PacArchive* eff = game.archive("Effect");
+    if (!eff) {
+        fprintf(stderr, "no Effect.pac\n");
+        return 2;
+    }
+    bool stream = args.size() > 3 && args[3] == "--stream";
+    int max_per_file = (stream && args.size() > 4) ? std::stoi(args[4]) : 0;
+#ifdef _WIN32
+    if (stream) _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    auto t0 = std::chrono::steady_clock::now();
+    int files = 0, failed_files = 0;
+    int total_frames = 0, failed_frames = 0;
+    std::map<std::pair<int, int>, int> variants;
+
+    for (const auto& e : eff->entries()) {
+        std::string name = sjis_to_utf8(e.name);
+        std::string low = lower(name);
+        if (low.size() < 4 || low.substr(low.size() - 4) != ".nmv") continue;
+        ++files;
+        auto raw = eff->read_entry(e);
+        auto nmv = NmvFile::parse(std::move(raw));
+        if (!nmv) {
+            ++failed_files;
+            if (!stream) fprintf(stderr, "PARSE FAIL: %s\n", name.c_str());
+            continue;
+        }
+        ++variants[{nmv->flag, nmv->bpp}];
+        int count = static_cast<int>(nmv->frames.size());
+        int limit = (max_per_file > 0 && count > max_per_file) ? max_per_file : count;
+        std::vector<uint8_t> bgra;
+        for (int fi = 0; fi < limit; ++fi) {
+            ++total_frames;
+            if (!nmv->decode_frame(fi, bgra)) {
+                ++failed_frames;
+                if (!stream) fprintf(stderr, "DECODE FAIL: %s frame %d\n", name.c_str(), fi);
+                continue;
+            }
+            if (stream) {
+                uint32_t nlen = static_cast<uint32_t>(name.size());
+                uint32_t flag_bpp = (static_cast<uint32_t>(nmv->flag) << 16) | static_cast<uint32_t>(nmv->bpp);
+                uint32_t w = static_cast<uint32_t>(nmv->width);
+                uint32_t h = static_cast<uint32_t>(nmv->height);
+                uint32_t idx = static_cast<uint32_t>(fi);
+                const NmvFrame& fr = nmv->frames[fi];
+                uint32_t psize = fr.size;
+                uint32_t bsize = static_cast<uint32_t>(bgra.size());
+                fwrite(&nlen, 4, 1, stdout);
+                fwrite(name.data(), 1, nlen, stdout);
+                fwrite(&flag_bpp, 4, 1, stdout);
+                fwrite(&w, 4, 1, stdout);
+                fwrite(&h, 4, 1, stdout);
+                fwrite(&idx, 4, 1, stdout);
+                fwrite(&psize, 4, 1, stdout);
+                fwrite(nmv->data.data() + fr.offset, 1, psize, stdout);
+                fwrite(&bsize, 4, 1, stdout);
+                fwrite(bgra.data(), 1, bsize, stdout);
+            }
+        }
+    }
+    if (stream) {
+        uint32_t zero = 0;
+        fwrite(&zero, 4, 1, stdout);
+        fflush(stdout);
+        return (failed_files || failed_frames) ? 2 : 0;
+    }
+    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    printf("nmvcheck: %d files (%d failed), %d frames (%d failed) in %lld ms\n",
+           files, failed_files, total_frames, failed_frames, static_cast<long long>(ms));
+    for (const auto& [k, v] : variants)
+        printf("  (flag=%d, bpp=%d): %d files\n", k.first, k.second, v);
+    return (failed_files || failed_frames) ? 2 : 0;
+}
+
 int main(int argc, char** argv) {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
@@ -842,6 +920,7 @@ int main(int argc, char** argv) {
         return calls(game, static_cast<uint32_t>(std::stoul(args[3], nullptr, 16)), args.size() > 4 ? std::stoi(args[4]) : 20);
     if (cmd == "arccheck") return arccheck(game);
     if (cmd == "oggcheck") return oggcheck(game);
+    if (cmd == "nmvcheck") return nmvcheck(game, args);
     if (cmd == "list") return list(game, args.size() > 3 ? args[3] : "");
     if (cmd == "datcheck") return datcheck(game);
     if (cmd == "support") { // what the player checks when the game opens (support_check.h)

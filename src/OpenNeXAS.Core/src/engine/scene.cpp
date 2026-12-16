@@ -376,6 +376,13 @@ bool ImageLayer::is_spm() const {
     return ext == ".spm" || ext == ".ani";
 }
 
+bool ImageLayer::is_nmv() const {
+    if (file.size() < 4) return false;
+    std::string ext = file.substr(file.size() - 4);
+    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    return ext == ".nmv";
+}
+
 void SceneState::clear_message() {
     speaker.clear();
     speaker_char = -1;

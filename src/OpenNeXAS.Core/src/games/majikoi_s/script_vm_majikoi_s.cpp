@@ -536,12 +536,16 @@ bool ScriptVm::call_builtin_majikoi_s(const ScriptProgram& prog, uint32_t id, in
         if (I(2) != 0) scene_.buttons.insert(I(0));
         else scene_.buttons.erase(I(0));
         break;
-    case 0x167: // EXE 0x58c4f0: GetLayerWidth(layer) -> obj->width (+0x138)
-        r_[0] = scene_.images.count(I(0)) ? 800 : 0;
+    case 0x167: { // EXE 0x58c4f0: GetLayerWidth(layer) -> obj->width (+0x138)
+        auto it = scene_.images.find(I(0));
+        r_[0] = (it != scene_.images.end() && layer_size) ? layer_size(it->second).first : 0;
         break;
-    case 0x168: // EXE 0x58c400: GetLayerHeight(layer) -> obj->height (+0x13c)
-        r_[0] = scene_.images.count(I(0)) ? 600 : 0;
+    }
+    case 0x168: { // EXE 0x58c400: GetLayerHeight(layer) -> obj->height (+0x13c)
+        auto it = scene_.images.find(I(0));
+        r_[0] = (it != scene_.images.end() && layer_size) ? layer_size(it->second).second : 0;
         break;
+    }
 
     // --- S-specific audio ---
     case 0x17d: // EXE 0x511980: PlayBgm(row, vol, pan, speed, ?) — marks BGM heard in list 0x164

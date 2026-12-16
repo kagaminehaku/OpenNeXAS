@@ -320,6 +320,21 @@ NEXAS_API int32_t nexas_image_decode(const uint8_t* data, uint32_t size, int32_t
                                      uint8_t** out_bgra, int32_t* out_width, int32_t* out_height) {
     if (!data || !out_bgra || !out_width || !out_height) return -1;
     try {
+        // Pre-decoded premultiplied BGRA frame from virtual @nmv archive ("NBGR" + u32 w + u32 h + pixels).
+        if (size >= 12 && std::memcmp(data, "NBGR", 4) == 0) {
+            uint32_t w = 0, h = 0;
+            std::memcpy(&w, data + 4, 4);
+            std::memcpy(&h, data + 8, 4);
+            size_t bytes = static_cast<size_t>(w) * h * 4;
+            if (w > 0 && h > 0 && size == 12 + bytes) {
+                *out_bgra = new uint8_t[bytes];
+                std::memcpy(*out_bgra, data + 12, bytes);
+                *out_width = static_cast<int32_t>(w);
+                *out_height = static_cast<int32_t>(h);
+                return 0;
+            }
+            return -1;
+        }
         int w = 0, h = 0;
         std::vector<uint8_t> pixels;
         if (black_is_transparent) pixels = nexas::decode_keyed_bmp(data, size, w, h);

@@ -312,6 +312,7 @@ struct ImageLayer {
     uint32_t fill_color = 0;
 
     bool is_spm() const;
+    bool is_nmv() const;
 };
 
 struct Choice {

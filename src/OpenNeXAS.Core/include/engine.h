@@ -2,6 +2,7 @@
 
 #include "formats.h"
 #include "json.h"
+#include "nmv.h"
 #include "pac_archive.h"
 #include "profile.h"
 #include "scene.h"
@@ -189,6 +190,10 @@ public:
     const SpmAnimation* spm_animation(const std::string& file, int id);
     // Load an .spm or .ani file by name (cached), or null.
     const SpmFile* load_spm(const std::string& name);
+    // Load a Majikoi S .nmv overlay animation by name (LRU cached), or null.
+    const NmvFile* load_nmv(const std::string& name) const;
+    // Pixel width/height of an ImageLayer (image, SPM, .nmv, or #visual:<row>).
+    std::pair<int, int> layer_size(const ImageLayer& layer);
     // Pixel alpha hit-test on an SPM/ANI piece (Aozora CButton 0x402f10: surface->vt[0x98](sx, sy) != 0).
     bool piece_opaque(const Piece& p, double lx, double ly);
 
@@ -211,6 +216,8 @@ private:
     std::map<std::string, Archive> archives_; // lower-case archive name
     std::map<std::string, std::unique_ptr<ScriptProgram>> programs_;
     std::map<std::string, std::unique_ptr<SpmFile>> spms_;
+    mutable std::map<std::string, std::unique_ptr<NmvFile>> nmvs_;
+    mutable std::vector<std::string> nmv_lru_;
     std::map<std::string, std::pair<int, int>> sizes_;
     struct AlphaMap {
         int w = 0, h = 0;

@@ -194,6 +194,7 @@ Engine::Engine() {
         return sound_length(audio_file(r));
     };
     vm_->file_exists = [this](const std::string& name) { return find(name, {}).valid(); };
+    vm_->layer_size = [this](const ImageLayer& layer) { return layer_size(layer); };
 }
 
 // Ogg: the last page's granule position is the stream's length in samples; the Vorbis
@@ -318,6 +319,8 @@ void Engine::close() {
     rules_.clear();
     visual_.reset(); stand_.reset(); stand_pos_.reset(); bgm_.reset(); event_table_.reset(); event_group_.reset(); buttons_.reset();
     archives_.clear();
+    nmvs_.clear();
+    nmv_lru_.clear();
     profile_ = GameProfile();
     bgm_row_ = -1;
     bgm2_row_ = -1;
@@ -330,6 +333,33 @@ void Engine::close() {
 
 std::optional<std::vector<uint8_t>> Engine::read_file(const std::string& archive, const std::string& name) const {
     if (archive == "@movie") return movie_sound_ ? std::optional<std::vector<uint8_t>>(*movie_sound_) : std::nullopt;
+    if (archive == "@nmv") {
+        size_t hash = name.rfind('#');
+        if (hash == std::string::npos || hash == 0 || hash + 1 >= name.size()) return std::nullopt;
+        std::string file = name.substr(0, hash);
+        int frame = std::atoi(name.c_str() + hash + 1);
+        const NmvFile* nmv = load_nmv(file);
+        if (!nmv) return std::nullopt;
+        std::vector<uint8_t> bgra;
+        if (!nmv->decode_frame(frame, bgra)) return std::nullopt;
+        // Premultiply RGB by alpha for Avalonia WriteableBitmap (AlphaFormat.Premul).
+        const size_t npix = static_cast<size_t>(nmv->width) * nmv->height;
+        for (size_t i = 0; i < npix; ++i) {
+            uint32_t a = bgra[i * 4 + 3];
+            if (a == 255) continue;
+            bgra[i * 4 + 0] = static_cast<uint8_t>((bgra[i * 4 + 0] * a + 127) / 255);
+            bgra[i * 4 + 1] = static_cast<uint8_t>((bgra[i * 4 + 1] * a + 127) / 255);
+            bgra[i * 4 + 2] = static_cast<uint8_t>((bgra[i * 4 + 2] * a + 127) / 255);
+        }
+        std::vector<uint8_t> out(12 + bgra.size());
+        std::memcpy(out.data(), "NBGR", 4);
+        uint32_t w = static_cast<uint32_t>(nmv->width);
+        uint32_t h = static_cast<uint32_t>(nmv->height);
+        std::memcpy(out.data() + 4, &w, 4);
+        std::memcpy(out.data() + 8, &h, 4);
+        std::memcpy(out.data() + 12, bgra.data(), bgra.size());
+        return out;
+    }
     auto arc = archives_.find(lower_ascii(archive));
     if (arc == archives_.end()) return std::nullopt;
     std::string key = lower_ascii(name);
@@ -564,6 +594,38 @@ const SpmAnimation* Engine::spm_animation(const std::string& file, int id) {
     const SpmFile* spm = load_spm(file);
     if (!spm || id < 0 || id >= static_cast<int>(spm->animations.size())) return nullptr;
     return &spm->animations[id];
+}
+
+const NmvFile* Engine::load_nmv(const std::string& name) const {
+    std::string key = lower_ascii(name);
+    auto it = nmvs_.find(key);
+    if (it != nmvs_.end()) return it->second.get();
+    std::unique_ptr<NmvFile> nmv;
+    AssetRef ref = find(name, {"Effect", "System", "Visual", "Bg"});
+    if (ref.valid())
+        if (auto data = read_file(ref.archive, ref.file))
+            nmv = NmvFile::parse(std::move(*data));
+    if (nmv_lru_.size() >= 16) {
+        nmvs_.erase(nmv_lru_.front());
+        nmv_lru_.erase(nmv_lru_.begin());
+    }
+    nmv_lru_.push_back(key);
+    return (nmvs_[key] = std::move(nmv)).get();
+}
+
+std::pair<int, int> Engine::layer_size(const ImageLayer& layer) {
+    if (layer.is_nmv()) {
+        if (const NmvFile* nmv = load_nmv(layer.file)) return {nmv->width, nmv->height};
+        return {0, 0};
+    }
+    auto ps = pieces(layer);
+    if (ps.empty()) return {0, 0};
+    double l = 1e9, t = 1e9, r = -1e9, b = -1e9;
+    for (const auto& p : ps) {
+        l = std::min(l, p.dx); t = std::min(t, p.dy);
+        r = std::max(r, p.dx + p.dw); b = std::max(b, p.dy + p.dh);
+    }
+    return {static_cast<int>(std::lround(r - l)), static_cast<int>(std::lround(b - t))};
 }
 
 bool Engine::size_of(const AssetRef& ref, int& width, int& height) {
