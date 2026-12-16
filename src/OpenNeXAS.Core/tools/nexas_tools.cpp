@@ -486,17 +486,12 @@ uint32_t u32(const std::vector<uint8_t>& b, size_t at) {
 // The .exe's build date and its switch statements compiled to jump tables
 // (cmp reg, N-1 / ja default / jmp [reg*4 + table]): the builtin dispatcher is the largest
 // (まじこい.exe: 0x195 cases at 0x43d620), the VM's opcode switch has 60 (0x51FA10).
-int exeinfo(const Game& game) {
-    GameProfile p = game.profile();
-    if (p.exe.empty()) {
-        printf("no .exe in the folder\n");
-        return 2;
-    }
-    std::ifstream in(u8path_of(game.dir) / u8path_of(p.exe), std::ios::binary);
+int exeinfo_file(const fs::path& exe_path, const std::string& label) {
+    std::ifstream in(exe_path, std::ios::binary);
     std::vector<uint8_t> b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     uint32_t pe = u32(b, 0x3c);
     if (b.size() < 0x40 || b[0] != 'M' || b[1] != 'Z' || pe + 24 > b.size() || memcmp(b.data() + pe, "PE\0\0", 4) != 0) {
-        printf("%s: not a PE file\n", p.exe.c_str());
+        printf("%s: not a PE file\n", label.c_str());
         return 2;
     }
     uint16_t sections = b[pe + 6] | (b[pe + 7] << 8), optional = b[pe + 20] | (b[pe + 21] << 8);
@@ -504,7 +499,7 @@ int exeinfo(const Game& game) {
     time_t stamp = static_cast<time_t>(u32(b, pe + 8));
     char date[32] = "?";
     if (tm* t = gmtime(&stamp)) strftime(date, sizeof(date), "%Y-%m-%d", t);
-    printf("%s: %zu bytes, built %s, image base 0x%08x\n", p.exe.c_str(), b.size(), date, image_base);
+    printf("%s: %zu bytes, built %s, image base 0x%08x\n", label.c_str(), b.size(), date, image_base);
 
     struct Switch {
         uint32_t at, table;
@@ -535,11 +530,20 @@ int exeinfo(const Game& game) {
     for (const auto& s : found) {
         if (s.cases < 40) break;
         printf("    0x%08x  %4d cases  table 0x%08x%s\n", s.at, s.cases, s.table,
-               shown == 0 ? "  <- builtin dispatcher?" : s.cases == 60 ? "  <- VM opcodes?" : "");
+               shown == 0 ? "  <- builtin dispatcher?" : (s.cases == 60 || s.cases == 67) ? "  <- VM opcodes?" : "");
         ++shown;
     }
     if (!shown) printf("    none\n");
     return 0;
+}
+
+int exeinfo(const Game& game) {
+    GameProfile p = game.profile();
+    if (p.exe.empty()) {
+        printf("no .exe in the folder\n");
+        return 2;
+    }
+    return exeinfo_file(u8path_of(game.dir) / u8path_of(p.exe), p.exe);
 }
 
 // Calls of one builtin id with their arguments as the script pushes them: numbers, "strings",
@@ -804,12 +808,14 @@ int main(int argc, char** argv) {
                         "       nexas_tools calls <game> <id hex> [n]  |  nexas_tools code <game> <file> <from> [count]\n");
         return 1;
     }
+    const std::string& cmd = args[1];
+    if (cmd == "exeinfo" && fs::is_regular_file(u8path_of(args[2])))
+        return exeinfo_file(u8path_of(args[2]), u8str(u8path_of(args[2]).filename()));
     Game game;
     if (!game.open(args[2])) {
         printf("no .pac archives in %s\n", args[2].c_str());
         return 2;
     }
-    const std::string& cmd = args[1];
     if (cmd == "probe") return probe(game);
     if (cmd == "opcheck") return opcheck(game, args.size() > 3 && args[3] == "-a");
     if (cmd == "exeinfo") return exeinfo(game);
