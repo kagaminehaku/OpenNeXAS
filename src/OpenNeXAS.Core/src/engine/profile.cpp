@@ -315,7 +315,139 @@ static void read_system_dat(GameProfile& p, const DatTable& t) {
     }
 }
 
-void GameProfile::read_system(const DatTable& table) { read_system_dat(*this, table); }
+static void read_majikoi_s_system_dat(GameProfile& p, const DatTable& t) {
+    auto str = [&](int col) { return col < t.columns() && t.is_string(col) ? t.get_str(0, col) : std::string(); };
+    auto num = [&](int col, int fallback) { return col < t.columns() && !t.is_string(col) ? t.get_int(0, col) : fallback; };
+
+    // DATA (System.dat 740-column dump, 2026-12-16): identity & version strings
+    p.exe = str(0);
+    p.id = str(1);
+    p.title = str(2);
+    p.version = str(3);
+    // DATA: col 22/23 = 800/600 (preceding window-size list 24-37); exe use UNVERIFIED until Phase B
+    p.width = num(22, 800);
+    p.height = num(23, 600);
+    // DATA: col 199 = "ＭＳ ゴシック"
+    p.font = str(199);
+    // UNVERIFIED: cols 54/55 precede boot script col 57 (analogous to Majikoi cols 63/64); values are 0/0
+    p.weekday_base = num(54, 0);
+    p.leap_year = num(55, 0) != 0;
+
+    // DATA: cols 57-68 are six (script, function) pairs for System.bin (0, 1, 2, 3, 4, 11).
+    // Col 57/58 = boot (System.bin #0); col 67/68 = return-to-title (System.bin #11, UNVERIFIED exe use).
+    if (ends_with(str(57), ".bin")) {
+        p.boot_script = str(57);
+        p.boot_function = num(58, 0);
+    } else {
+        p.notes.push_back("System.dat column 57 is not a script: \"" + str(57) + "\"");
+    }
+    if (ends_with(str(67), ".bin")) {
+        p.title_script = str(67);
+        p.title_function = num(68, 11);
+    }
+
+    // DATA: cols 73-88 patch archives (Update8..Update, pairs with type 0) and cols 89-112 base archives
+    // (Config, System, Script, Voice, Stand, Face, Thumbnail, Bgm, Visual, Se, Movie, Effect).
+    p.archive_order.clear();
+    for (int c = 73; c <= 112; c += 2) {
+        std::string a = str(c);
+        if (!a.empty()) p.archive_order.push_back(a);
+    }
+
+    // DATA: cols 242-265 (.dat tables, 24 entries) and cols 266-276 (.spm sprites, 11 entries).
+    p.tables.clear();
+    p.sprites.clear();
+    for (int c = 242; c < t.columns() && t.is_string(c); ++c) {
+        const std::string& s = t.get_str(0, c);
+        if (ends_with(s, ".dat")) p.tables.push_back(s);
+        else if (ends_with(s, ".spm")) p.sprites.push_back(s);
+        else break;
+    }
+
+    p.numbers.assign(t.columns(), std::nullopt);
+    p.texts.assign(t.columns(), std::string());
+    for (int c = 0; c < t.columns(); ++c)
+        if (!t.is_string(c)) p.numbers[c] = t.get_int(0, c);
+        else p.texts[c] = t.get_str(0, c);
+
+    // Layout positions below are UNVERIFIED until Phase B (column contents are DATA, exe usage is not yet read);
+    // Interface.spm animation IDs are DATA (verified 1-to-1 against Interface.spm animation names).
+    GameProfile::Layout& l = p.layout;
+    l.window_x = num(286, l.window_x);      // UNVERIFIED (data: 0)
+    l.window_y = num(287, l.window_y);      // UNVERIFIED (data: 425)
+    l.text_x = num(288, l.text_x);          // UNVERIFIED (data: 170)
+    l.text_y = num(289, l.text_y);          // UNVERIFIED (data: 40)
+    l.text_width = num(290, l.text_width);  // UNVERIFIED (data: 600)
+    l.row_inset = num(291, l.row_inset);    // UNVERIFIED (data: 0)
+    l.wait_anim = num(292, l.wait_anim);            // DATA: Interface.spm anim 10
+    l.wait_anim_read = num(293, l.wait_anim_read);  // DATA: Interface.spm anim 11
+    l.enter_mark_anim = num(294, l.enter_mark_anim); // DATA: Interface.spm anim 12
+    l.wait_anim_x = num(295, l.wait_anim_x);        // UNVERIFIED (data: 760)
+    l.wait_anim_y = num(296, l.wait_anim_y);        // UNVERIFIED (data: 140)
+    l.read_mark_anim = num(297, l.read_mark_anim);  // DATA: Interface.spm anim 13
+    l.wait_icon_x = num(298, l.wait_icon_x);        // UNVERIFIED (data: 750)
+    l.wait_icon_y = num(299, l.wait_icon_y);        // UNVERIFIED (data: -10)
+    l.face_x = num(302, l.face_x);                  // UNVERIFIED (data: -30)
+    l.face_y = num(303, l.face_y);                  // UNVERIFIED (data: 50)
+    l.notice_box_x = num(345, l.notice_box_x);      // UNVERIFIED (data: 200; anim 28 at col 344)
+    l.notice_box_y = num(346, l.notice_box_y);      // UNVERIFIED (data: 260)
+    if (std::string s = str(347); !s.empty()) l.name_open = s;  // DATA: "【"
+    if (std::string s = str(348); !s.empty()) l.name_close = s; // DATA: "】"
+    l.backlog_voice_anim = num(355, l.backlog_voice_anim); // DATA: Interface.spm anim 41
+    l.backlog_voice_x = num(356, l.backlog_voice_x);       // UNVERIFIED (data: 9)
+    l.backlog_voice_y = num(357, l.backlog_voice_y);       // UNVERIFIED (data: 0)
+    l.backlog_top_anim = num(362, l.backlog_top_anim);     // DATA: Interface.spm anim 35
+    l.backlog_middle_anim = num(363, l.backlog_middle_anim); // DATA: Interface.spm anim 36
+    l.backlog_bottom_anim = num(364, l.backlog_bottom_anim); // DATA: Interface.spm anim 37
+    l.backlog_cursor_top_anim = num(365, l.backlog_cursor_top_anim);       // DATA: Interface.spm anim 38
+    l.backlog_cursor_middle_anim = num(366, l.backlog_cursor_middle_anim); // DATA: Interface.spm anim 39
+    l.backlog_cursor_bottom_anim = num(367, l.backlog_cursor_bottom_anim); // DATA: Interface.spm anim 40
+    l.backlog_text_x = num(368, l.backlog_text_x);         // UNVERIFIED (data: 135)
+    l.scroll_bar_width = num(371, l.scroll_bar_width);     // UNVERIFIED (data: 30; scrollbar anims 42-45 at 373-376)
+    l.control_bar_x = num(378, l.control_bar_x);           // UNVERIFIED (data: 195; anim 46 at col 377)
+    l.system_bar_x = num(381, l.system_bar_x);             // UNVERIFIED (data: 505; anim 48 at col 380)
+    l.auto_bar_anim = num(382, l.auto_bar_anim);           // DATA: Interface.spm anim 49
+    l.mode_bar_x = num(383, l.mode_bar_x);                 // UNVERIFIED (data: 430)
+    l.skip_bar_anim = num(384, l.skip_bar_anim);           // DATA: Interface.spm anim 50
+    l.skip_bar_x = num(385, l.skip_bar_x);                 // UNVERIFIED (data: 430)
+    // UNVERIFIED: cols 158-162 match backdrop defaults (0,0,0,16,16); cint says S reads backdrop from config sliders.
+    l.back_red = num(158, l.back_red);
+    l.back_green = num(159, l.back_green);
+    l.back_blue = num(160, l.back_blue);
+    l.back_alpha = num(161, l.back_alpha);
+    l.interlace_alpha = num(162, l.interlace_alpha);
+    // DATA: font size groups cols 642-677 (stride 4: w, h, spacing, gap); group 2 (650-653) = 22x30 gap 4;
+    // group 6 (666-669) = 10x10 ruby; group 7 (670-673) = 22x30 name; group 8 (674-677) = 22x30 choices.
+    // Exe group-index mapping is UNVERIFIED until Phase B.
+    l.font_width = num(650, l.font_width);
+    l.font_height = num(651, l.font_height);
+    l.font_spacing = num(652, l.font_spacing);
+    l.line_gap = num(653, l.line_gap);
+    l.ruby_width = num(666, l.ruby_width);
+    l.ruby_height = num(667, l.ruby_height);
+    l.ruby_gap = num(668, l.ruby_gap);
+    l.name_font_width = num(670, l.name_font_width);
+    l.name_font_height = num(671, l.name_font_height);
+    l.name_font_spacing = num(672, l.name_font_spacing);
+    l.choice_char_width = num(674, l.choice_char_width);
+
+    // UNVERIFIED: cols 51-53 = (100, 400, 150) match Majikoi camera cols 54-56 shifted -3.
+    auto cam = [&](int col, int& v) { if (int n = num(col, 99999); n != 99999) v = n; };
+    cam(51, p.camera.zoom);
+    cam(52, p.camera.eye_x);
+    cam(53, p.camera.eye_y);
+
+    if (p.width <= 0 || p.height <= 0) {
+        p.notes.push_back("System.dat columns 22/23 are not a screen size");
+        p.width = 800;
+        p.height = 600;
+    }
+}
+
+void GameProfile::read_system(const DatTable& table) {
+    if (generation == Generation::MajikoiS) read_majikoi_s_system_dat(*this, table);
+    else read_system_dat(*this, table);
+}
 
 GameProfile GameProfile::detect(const std::string& game_dir,
                                  const std::function<std::optional<std::vector<uint8_t>>(const std::string&)>& read,
@@ -332,10 +464,7 @@ GameProfile GameProfile::detect(const std::string& game_dir,
             // DATA (System.dat dump, 2026-12-16): Majikoi S has 740 columns and col 1 == "MAJIKOI_S" (Majikoi has 498).
             if (table->columns() == 740 && table->is_string(1) && table->get_str(0, 1) == "MAJIKOI_S") {
                 p.generation = Generation::MajikoiS;
-                p.exe = table->is_string(0) ? table->get_str(0, 0) : "";
-                p.id = table->get_str(0, 1);
-                p.title = table->is_string(2) ? table->get_str(0, 2) : "";
-                p.version = table->is_string(3) ? table->get_str(0, 3) : "";
+                read_majikoi_s_system_dat(p, *table);
             } else {
                 p.generation = Generation::Majikoi;
                 read_system_dat(p, *table);

@@ -33,7 +33,8 @@ struct GameProfile {
     int boot_function = 0;
     std::string title_script;                     // Aozora System.dat +0x428 (0x411867): return-to-title script (+0x4a8)
     int title_function = 0;
-    std::vector<std::string> tables, sprites;     // System.dat 81-102 (.dat) and 103-113 (.spm)
+    std::vector<std::string> tables, sprites;     // System.dat 81-102 (.dat) and 103-113 (.spm); S: 242-265 and 266-276
+    std::vector<std::string> archive_order;       // MajikoiS System.dat 73-112: patch archives (Update8..Update) then base archives
     // The message window and bars, from the System.dat columns まじこい.exe reads them from. The
     // exe copies System.dat column by column into one struct at 0x64a658 (strings 0x1c bytes,
     // numbers 4), so each column has a fixed address; the comments name the code that uses it.

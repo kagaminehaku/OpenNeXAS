@@ -366,7 +366,7 @@ int probe(const Game& game) {
     printf("exe         %s\n", p.exe.c_str());
     printf("id          %s\n", p.id.c_str());
     printf("title       %s\n", p.title.c_str());
-    if (p.generation == Generation::Majikoi) {
+    if (p.generation == Generation::Majikoi || p.generation == Generation::MajikoiS) {
         printf("version     %s\n", p.version.c_str());
         printf("screen      %dx%d\n", p.width, p.height);
         printf("font        %s\n", p.font.c_str());
@@ -381,6 +381,7 @@ int probe(const Game& game) {
         printf("camera      zoom %d%%, eye %d, %d\n", p.camera.zoom, p.camera.eye_x, p.camera.eye_y);
         printf("tables      %s\n", join(p.tables).c_str());
         printf("sprites     %s\n", join(p.sprites).c_str());
+        if (!p.archive_order.empty()) printf("order       %s\n", join(p.archive_order).c_str());
     }
     printf("archives    %s\n", join(archives).c_str());
     for (const auto& n : p.notes) printf("note: %s\n", n.c_str());
