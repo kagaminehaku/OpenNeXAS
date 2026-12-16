@@ -70,8 +70,11 @@ GameProfile::Rules GameProfile::rules_for(Generation g) {
         r.legacy_config_track_bg = 0x164420u;
         r.legacy_config_track_fill = 0x48B858u;
         break;
-    case Generation::Majikoi:
     case Generation::MajikoiS:
+        // DATA (Task A5/A6): System.bin calls local subroutines via 0x041 (returning via 0x042).
+        r.call_local_builtin = 0x041u;
+        break;
+    case Generation::Majikoi:
     case Generation::Unknown:
     default:
         break;

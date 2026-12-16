@@ -46,7 +46,7 @@ struct RubySpan {
 class MessageText {
 public:
     static MessageText parse(const std::string& utf8, const std::map<int, int>* vars = nullptr);
-    enum class Dialect { Aozora, Majikoi, Parfait };
+    enum class Dialect { Aozora, Majikoi, Parfait, MajikoiS };
     static void set_size_groups(std::vector<CharSize> groups);
     static void set_dialect(Dialect d);
     static Dialect dialect();

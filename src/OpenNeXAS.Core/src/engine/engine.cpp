@@ -264,6 +264,11 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
             for (int h = 0; h < 15; ++h)
                 groups.push_back(CharSize{profile_.number(420 + 4 * h, 0), profile_.number(421 + 4 * h, 0)});
             MessageText::set_dialect(MessageText::Dialect::Majikoi);
+        } else if (profile_.generation == Generation::MajikoiS) {
+            // DATA: font size groups start at System.dat col 642 (stride 4); exact group index mapping UNVERIFIED.
+            for (int h = 0; h < 15; ++h)
+                groups.push_back(CharSize{profile_.number(642 + 4 * h, 0), profile_.number(643 + 4 * h, 0)});
+            MessageText::set_dialect(MessageText::Dialect::MajikoiS);
         } else if (profile_.generation == Generation::Parfait) {
             // Parfait 0x427080 case 's' (table 0x461db0): HH 0..6 presets.
             groups = {{0, 0}, {16, 24}, {18, 27}, {20, 30}, {24, 36}, {28, 42}, {32, 48}};

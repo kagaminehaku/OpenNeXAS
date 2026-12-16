@@ -50,11 +50,12 @@ template <size_t N> std::set<uint32_t> to_set(const uint32_t (&a)[N]) { return s
 
 const std::set<uint32_t>& vm_cases(Generation g) {
     static const std::set<uint32_t> majikoi = to_set(kMajikoiCases), aozora = to_set(kAozoraCases),
-                                    parfait = to_set(kParfaitCases), none;
+                                    parfait = to_set(kParfaitCases), majikoi_s = to_set(kMajikoiSCases), none;
     switch (g) {
     case Generation::Majikoi: return majikoi;
     case Generation::Aozora: return aozora;
     case Generation::Parfait: return parfait;
+    case Generation::MajikoiS: return majikoi_s;
     default: return none;
     }
 }
@@ -157,7 +158,11 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel)
             ++scripts;
             for (size_t i = 0; i < program->ops.size(); ++i) {
                 uint32_t o = program->ops[i];
-                if (o > op::JumpFwd38) ops[o].add(name);
+                bool known_op = o <= op::JumpFwd38 ||
+                                (profile.generation == Generation::MajikoiS &&
+                                 (o == op::IntToStr || o == op::ReturnValue || o == op::JumpAbs ||
+                                  o == op::JumpAbsIfZero || o == op::JumpAbsIfNonZero || o == op::StrToInt));
+                if (!known_op) ops[o].add(name);
                 else if (o == op::Call && (++calls, !cases.count(program->operands[i] & 0xffff)))
                     builtins[program->operands[i] & 0xffff].add(name);
             }

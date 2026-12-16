@@ -49,7 +49,8 @@ bool MessageText::exe_codes() { return dialect_state() == Dialect::Majikoi; }
 
 MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>* vars) {
     MessageText m;
-    const bool is_majikoi = dialect() == Dialect::Majikoi;
+    const bool is_majikoi_s = dialect() == Dialect::MajikoiS;
+    const bool is_majikoi = dialect() == Dialect::Majikoi || is_majikoi_s;
     const bool is_parfait = dialect() == Dialect::Parfait;
     const bool is_aozora = dialect() == Dialect::Aozora;
     const bool is_legacy = is_aozora || is_parfait;
@@ -86,8 +87,16 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
         switch (s[i + 1]) {
         case U'v': {
             size_t start = i + 2, stop = start;
-            if (stop < s.size() && ascii_upper(s[stop])) ++stop;
-            while (stop < s.size() && (ascii_digit(s[stop]) || (s[stop] >= U'a' && s[stop] <= U'z')) && stop - start < 16) ++stop;
+            if (is_majikoi_s) {
+                // DATA (Majikoi S): 33,122 @v tags across 264 scripts use [A-Za-z0-9_]+ (e.g. S050_A1_0001, S044_A1_0014_2).
+                while (stop < s.size() &&
+                       (ascii_upper(s[stop]) || ascii_digit(s[stop]) || (s[stop] >= U'a' && s[stop] <= U'z') || s[stop] == U'_') &&
+                       stop - start < 24)
+                    ++stop;
+            } else {
+                if (stop < s.size() && ascii_upper(s[stop])) ++stop;
+                while (stop < s.size() && (ascii_digit(s[stop]) || (s[stop] >= U'a' && s[stop] <= U'z')) && stop - start < 16) ++stop;
+            }
             m.voice = ascii(s, start, stop);
             i = stop - 1;
             break;

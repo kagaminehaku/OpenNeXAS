@@ -143,6 +143,8 @@ int main(int argc, char** argv) {
     };
 
     SceneState scene;
+    if (profile.generation == Generation::MajikoiS)
+        MessageText::set_dialect(MessageText::Dialect::MajikoiS);
     ScriptVm vm(load, scene);
     vm.generation = profile.generation;
     vm.result_sys_var = profile.result_sys_var;

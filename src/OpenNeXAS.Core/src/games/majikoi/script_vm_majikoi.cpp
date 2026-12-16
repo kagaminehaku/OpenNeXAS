@@ -15,13 +15,7 @@ namespace nexas {
 bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait) {
     if (generation == Generation::Aozora) return call_builtin_aozora(prog, id, argc, wait);
     if (generation == Generation::Parfait) return call_builtin_parfait(prog, id, argc, wait);
-    if (generation == Generation::MajikoiS) {
-        argc = std::min(argc, static_cast<int>(args_.size()));
-        args_.resize(args_.size() - argc);
-        r_[0] = 0;
-        ++unhandled_[id];
-        return false;
-    }
+    if (generation == Generation::MajikoiS) return call_builtin_majikoi_s(prog, id, argc, wait);
     argc = std::min(argc, static_cast<int>(args_.size()));
     std::vector<Arg> args(args_.end() - argc, args_.end());
     args_.resize(args_.size() - argc);
