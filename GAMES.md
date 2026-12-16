@@ -36,8 +36,8 @@ Cách lọc:
   <br>tải: Sucre ~sweet and charming time for you~ First Press Edition [r14365](https://vndb.org/r14365)
 - [ ] **Koisuru Koto to Mitsuketari!** (恋するコトと見つけたり！) · 2011 · [v7637](https://vndb.org/v7637)
   <br>tải: Koisuru Koto to Mitsuketari! - Download Edition [r28996](https://vndb.org/r28996) · +1 ấn bản Win tương đương đã gộp
-- [ ] **Maji de Watashi ni Koishinasai! S** (真剣で私に恋しなさい！S) · 2012 · [v6245](https://vndb.org/v6245)
-  <br>tải: Maji de Watashi ni Koishinasai! S - Download Edition [r49533](https://vndb.org/r49533) · +2 ấn bản Win tương đương đã gộp
+- [x] **Maji de Watashi ni Koishinasai! S** (真剣で私に恋しなさい！S) · 2012 · [v6245](https://vndb.org/v6245)
+  <br>tải: Maji de Watashi ni Koishinasai! S - Download Edition [r49533](https://vndb.org/r49533) · +2 ấn bản Win tương đương đã gộp · Phase A xong (headless VM chạy 730/741 cảnh, chờ unpack exe cho Phase B)
 - [ ] **Hotch Kiss** (ホチキス) · 2012 · [v7967](https://vndb.org/v7967)
   <br>tải: Hotch Kiss - Regular Edition [r22595](https://vndb.org/r22595) · +1 ấn bản Win tương đương đã gộp · cũng có trên PS4, Switch
 - [ ] **Material Brave** (マテリアルブレイブ) · 2012 · [v7633](https://vndb.org/v7633)

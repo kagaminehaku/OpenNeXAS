@@ -25,22 +25,22 @@ Cả 3 bản **kế thừa trực tiếp từ cùng 1 codebase** (đội dev nâ
 
 ## 2. Bảng đối chiếu điểm vào kỹ thuật 3 thế hệ
 
-| Thành phần | Parfait Re-order (2005) | Aozora (2006) | Majikoi (2009) |
-|---|---|---|---|
-| Tên engine (RTTI) | *(biên dịch `/GR-`, tắt RTTI)* | `CLasys` (124 lớp RTTI) | `CNeXAS` (174 lớp RTTI) |
-| Tổng số hàm | 1,676 | 1,981 | 5,941 |
-| Máy ảo `.bin` | `CDecode_VmStep_0040b110` (**25 opcode** `0x00..0x1a`) | `CDecode_VmStep_0043a270` (**41 opcode** `0x00..0x28`) | `CScript_VmStep_0051fa10` (**60 opcode** `0x00..0x3b`) |
-| Nạp kịch bản `.bin` | `CDecode_LoadBin_0040aca0` | `CDecode_00439e00` | `CScript_LoadBin_0051f6b0` |
-| Builtin dispatcher (`op 7`) | `CMain_DispatchScriptBuiltin_0041b980` (**115 lệnh** `0x000..0x072`) | `CMain_DispatchScriptBuiltin_00420853` (**199 lệnh** `0x000..0x0cd`) | `CMain_DispatchScriptBuiltin_0043d620` (**405 lệnh** `0x000..0x194`) |
-| Bộ phân phối UI trung tâm | `CMain_DispatchMenuAndUI_004143c0` (187 nhánh) | `CMain_DispatchMenuAndUI_004130f0` (144 nhánh) | `CMain` + `Interface.spm` + `Button.dat` |
-| Parser mã chữ `@` | `CString_ParseTextCodes_00427080` (**16 mã**) | `CString_ParseTextCodes_00430560` (**17 mã**) | `CString_ParseTextCodes_00469d80` (**18 mã**) |
-| Tầng đồ họa | Chỉ DIBDraw + soft blitter 32bpp (`0x434af0..0x43a1ff`) | Direct3D9 + DIBDraw + `libpng` | Direct3D9 + DIBDraw + `libpng`/`libjpeg` + `.spm` |
-| Bảng dữ liệu | `Table.pac` (`VisualInfo.dat` 148B, `StandInfo.dat` 268B, `BGMInfo.dat` 136B, `EventInfo.dat`) | `System.dat` (ô 0x80B) + bản ghi cố định (`Visual.dat` 84B, `Stand.dat` 140B, `Bgm.dat` 104B, `Event.dat` 396B) | `Config.pac / System.dat` 1 dòng 498 cột + `DatTable` có header cột |
-| Gói overlay ưu tiên | `Update` → `Reorder2` → `Reorder` → `Classic` (`0x418820`) | `Update.pac` | `Update.pac` .. `Update5.pac` |
-| Con trỏ chuột (`CMouseCursor`) | `Mouse.ani` → `Mouse.bmp` (color-key `#000000`, `0x420650`) | `Mouse.ani` → `Mouse.png` (`0x4250f0`) | `Interface.spm` (col 260/261, `0x41f2f0`) |
-| Boss Key / Panic Mode (`F1`) | `Fake.bmp` (`0x411810`) | `Fake.bmp` | `PanicMode.bmp` (col 7) + tiêu đề col 8 (`無題 - メモ帳`) |
-| Rule filter chuyển cảnh | `FadeFilterNN.fil` (raw 800×600) | `FadeFilterNN.fil` (raw 800×600, không header) | `RuleNN.fil` (header 8B `w, h` + 800×600) |
-| Số khe đứng `CStand` | 14 khe (`0x460d78`), ghép thân + mặt tại `0x425db0` | 33 khe (11 cột × 3 lớp) | Theo `StandPos.dat` |
+| Thành phần | Parfait Re-order (2005) | Aozora (2006) | Majikoi (2009) | Majikoi S (2012, Phase A `DATA`) |
+|---|---|---|---|---|
+| Tên engine (RTTI) | *(biên dịch `/GR-`, tắt RTTI)* | `CLasys` (124 lớp RTTI) | `CNeXAS` (174 lớp RTTI) | `まじこいＳ.exe` bị pack (chờ Phase B giải nén) |
+| Tổng số hàm | 1,676 | 1,981 | 5,941 | *(chưa unpack)* |
+| Máy ảo `.bin` | `CDecode_VmStep_0040b110` (**25 opcode** `0x00..0x1a`) | `CDecode_VmStep_0043a270` (**41 opcode** `0x00..0x28`) | `CScript_VmStep_0051fa10` (**60 opcode** `0x00..0x3b`) | **67 opcode** (`0..59`, thêm `61 IntToStr`, `62 ReturnValue`, `63–65 JumpAbs*`, `66 StrToInt`) + chuỗi VM (`Add 1`, `CmpEq/Ne 1`, bit-31 `str_vars`) |
+| Nạp kịch bản `.bin` | `CDecode_LoadBin_0040aca0` | `CDecode_00439e00` | `CScript_LoadBin_0051f6b0` | 2 khối mã (`init_codes` + `main_codes`), `str_vars`, hàm người dùng đuôi `0x8000..0x8002` (`Script::parse_majikoi_s`) |
+| Builtin dispatcher (`op 7`) | `CMain_DispatchScriptBuiltin_0041b980` (**115 lệnh** `0x000..0x072`) | `CMain_DispatchScriptBuiltin_00420853` (**199 lệnh** `0x000..0x0cd`) | `CMain_DispatchScriptBuiltin_0043d620` (**405 lệnh** `0x000..0x194`) | Đánh số lại: **172 ID** được gọi trong 264 script (hàm chuỗi `0x1a8..0x1ac`, thoại `0x05d`, điều khiển `0x03d..0x042`) |
+| Bộ phân phối UI trung tâm | `CMain_DispatchMenuAndUI_004143c0` (187 nhánh) | `CMain_DispatchMenuAndUI_004130f0` (144 nhánh) | `CMain` + `Interface.spm` + `Button.dat` | `Interface.spm` (437 anim) + `Button.dat` + `ButtonEx.dat` *(UI chờ Phase B)* |
+| Parser mã chữ `@` | `CString_ParseTextCodes_00427080` (**16 mã**) | `CString_ParseTextCodes_00430560` (**17 mã**) | `CString_ParseTextCodes_00469d80` (**18 mã**) | Như Majikoi + `@v` chứa `_` (`S050_A1_0001`, 33,122 thẻ) |
+| Tầng đồ họa | Chỉ DIBDraw + soft blitter 32bpp (`0x434af0..0x43a1ff`) | Direct3D9 + DIBDraw + `libpng` | Direct3D9 + DIBDraw + `libpng`/`libjpeg` + `.spm` | Thêm `.nmv` (248 file, 4 biến thể JPEG/zlib trong `Effect.pac`) + `.mpg` trong `Effect.pac` (24 clip) |
+| Bảng dữ liệu | `Table.pac` (`VisualInfo.dat` 148B, `StandInfo.dat` 268B, `BGMInfo.dat` 136B, `EventInfo.dat`) | `System.dat` (ô 0x80B) + bản ghi cố định (`Visual.dat` 84B, `Stand.dat` 140B, `Bgm.dat` 104B, `Event.dat` 396B) | `Config.pac / System.dat` 1 dòng 498 cột + `DatTable` có header cột | `System.dat` **740 cột** (`MAJIKOI_S`), 24 `.dat` + 11 `.spm` |
+| Gói overlay ưu tiên | `Update` → `Reorder2` → `Reorder` → `Classic` (`0x418820`) | `Update.pac` | `Update.pac` .. `Update5.pac` | `Update8` → … → `Update` (`System.dat` cột 73–88; thực tế có `Update3`/`Update2`) |
+| Con trỏ chuột (`CMouseCursor`) | `Mouse.ani` → `Mouse.bmp` (color-key `#000000`, `0x420650`) | `Mouse.ani` → `Mouse.png` (`0x4250f0`) | `Interface.spm` (col 260/261, `0x41f2f0`) | `Interface.spm` *(cột cụ thể chờ Phase B)* |
+| Boss Key / Panic Mode (`F1`) | `Fake.bmp` (`0x411810`) | `Fake.bmp` | `PanicMode.bmp` (col 7) + tiêu đề col 8 (`無題 - メモ帳`) | `PanicMode.bmp` (col 17) + `無題 - メモ帳` (col 18) |
+| Rule filter chuyển cảnh | `FadeFilterNN.fil` (raw 800×600) | `FadeFilterNN.fil` (raw 800×600, không header) | `RuleNN.fil` (header 8B `w, h` + 800×600) | `RuleNN.fil` *(chỉ số quy tắc chờ Phase B)* |
+| Số khe đứng `CStand` | 14 khe (`0x460d78`), ghép thân + mặt tại `0x425db0` | 33 khe (11 cột × 3 lớp) | Theo `StandPos.dat` | Theo `StandPos.dat` |
 
 ---
 
