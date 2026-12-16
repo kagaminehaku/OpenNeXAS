@@ -21,9 +21,9 @@ namespace {
 // group 14 (columns 480-483), wrapped at the panel's width.
 TextStyle extras_text_style(const GameProfile& p, uint32_t rgb, int width) {
     TextStyle s;
-    s.char_width = p.number(480, 16);
-    s.font_size = p.number(481, 21);
-    s.row_pitch = s.font_size + p.number(483, 0);
+    s.char_width = p.ui_number(480, 16);
+    s.font_size = p.ui_number(481, 21);
+    s.row_pitch = s.font_size + p.ui_number(483, 0);
     s.max_row_width = width;
     s.top = s.bottom = 0xFF000000u | rgb;
     s.gradient = false;
@@ -81,13 +81,13 @@ struct Page {
     int cols, rows, x, y, dx, dy;
 };
 Page page_of(const GameProfile& p, int mode) {
-    if (p.generation != Generation::Majikoi) {
+    if (!p.is_majikoi_family()) {
         if (mode == 1 || mode == 3) return {2, 10, 16, 48, 374, 48};
         return {5, 4, 12, 54, 152, 120};
     }
     int c = 276 + 6 * mode;
-    return {std::max(1, p.number(c, 5)), std::max(1, p.number(c + 1, 4)), p.number(c + 2, 12), p.number(c + 3, 64),
-            p.number(c + 4, 152), p.number(c + 5, 116)};
+    return {std::max(1, p.ui_number(c, 5)), std::max(1, p.ui_number(c + 1, 4)), p.ui_number(c + 2, 12), p.ui_number(c + 3, 64),
+            p.ui_number(c + 4, 152), p.ui_number(c + 5, 116)};
 }
 
 } // namespace extras
@@ -348,7 +348,7 @@ double ExtrasScreen::page_c(int64_t frame) const {
 int ExtrasScreen::box_frame() const {
     const GameProfile& p = game_.profile();
     static const int cols[Modes] = {268, 272, 270, 273}, fallback[Modes] = {231, 235, 233, 236};
-    return game_.interface_frame(p.number(cols[mode_], fallback[mode_]));
+    return game_.interface_frame(p.ui_number(cols[mode_], fallback[mode_]));
 }
 
 void ExtrasScreen::step(int64_t frame) {
@@ -452,7 +452,7 @@ void ExtrasScreen::draw_item(DrawList& list, const Item& it, double x, double y,
     case 0:
     case 2: {
         // The frame (System.dat 269 / 271) under the picture, or the box when nothing was seen.
-        int frame = game_.interface_frame(p.number(mode_ == 0 ? 269 : 271, mode_ == 0 ? 232 : 234));
+        int frame = game_.interface_frame(p.ui_number(mode_ == 0 ? 269 : 271, mode_ == 0 ? 232 : 234));
         game_.draw_frame(list, frame, x, y, alpha);
         if (it.seen) {
             draw_picture(list, it, x, y, cw, ch, a);
@@ -480,7 +480,7 @@ void ExtrasScreen::draw_item(DrawList& list, const Item& it, double x, double y,
         game_.draw_frame(list, box, x, y, alpha);
         bool now = it.seen && it.bgm == playing_bgm_ && game_.bgm_playing();
         if (it.seen) {
-            if (p.generation != Generation::Majikoi) {
+            if (!p.is_majikoi_family()) {
                 const SpmFile* ani = game_.engine().load_spm("ExtraModeBGMName.ani");
                 int f = (ani && ani->animations.size() <= 1) ? it.bgm : game_.spm_frame("ExtraModeBGMName.ani", it.bgm);
                 if (f >= 0) game_.draw_spm(list, "ExtraModeBGMName.ani", f, x + cw / 2, y + ch / 2, alpha);
@@ -490,14 +490,14 @@ void ExtrasScreen::draw_item(DrawList& list, const Item& it, double x, double y,
                 game_.draw_spm(list, spm, game_.spm_frame(spm, it.bgm), x + cw / 2, y + ch / 2, alpha);
             }
         }
-        uint32_t hi = glow ? glow : (now && p.generation != Generation::Majikoi && a >= 256 ? 0x583800u : 0u);
+        uint32_t hi = glow ? glow : (now && !p.is_majikoi_family() && a >= 256 ? 0x583800u : 0u);
         if (hi) game_.draw_frame_blit(list, box, x, y, 0x2000, hi);
         break;
     }
     default: {
         game_.draw_frame(list, box, x, y, alpha);
         if (it.seen) {
-            if (p.generation != Generation::Majikoi) {
+            if (!p.is_majikoi_family()) {
                 if (it.character >= 0) {
                     int icon_f = game_.spm_frame("ExtraModeEventIcon.ani", it.character);
                     if (icon_f >= 0) game_.draw_spm(list, "ExtraModeEventIcon.ani", icon_f, x + 36, y + ch, alpha);
@@ -556,16 +556,16 @@ void ExtrasScreen::draw_page(DrawList& list, int64_t frame) {
     const GameProfile& p = game_.profile();
     Engine& e = game_.engine();
     // The mode's background (0x48f3b0: Visual.dat row from System.dat 264-267; Parfait & Aozora use VISUAL_EXTRAMODE.bmp).
-    if (p.generation != Generation::Majikoi) {
+    if (!p.is_majikoi_family()) {
         AssetRef extra_bg = e.find("VISUAL_EXTRAMODE.bmp", {"Visual", "Bg"});
         if (extra_bg.valid()) {
             game_.draw_texture(list, {extra_bg.archive, extra_bg.file, false, {}}, 0, 0, W, H);
         } else {
-            auto bg = e.background(p.number(264 + mode_, 0), ImageEffect{});
+            auto bg = e.background(p.ui_number(264 + mode_, 0), ImageEffect{});
             if (bg.image.valid()) game_.draw_texture(list, {bg.image.archive, bg.image.file, false, {}}, 0, 0, W, H);
         }
     } else {
-        auto bg = e.background(p.number(264 + mode_, 0), ImageEffect{});
+        auto bg = e.background(p.ui_number(264 + mode_, 0), ImageEffect{});
         if (bg.image.valid()) game_.draw_texture(list, {bg.image.archive, bg.image.file, false, {}}, 0, 0, W, H);
     }
     if (hide_) return;
@@ -584,14 +584,14 @@ void ExtrasScreen::draw_page(DrawList& list, int64_t frame) {
     // from x - (the widths + 2 of all digits but the first) / 2, each the last one's width + 2 on.
     // A new marker fades in by 32 a frame (state 3, blit 0x80), then is drawn plain.
     if (static_cast<int>(extras::g_list_mode) == mode_ || !fading_markers_.empty()) {
-        int marker = game_.interface_frame(p.number(308, 239));
+        int marker = game_.interface_frame(p.ui_number(308, 239));
         auto draw_marker = [&](int x, int y, int num, int fade) {
             if (fade <= 0) return;
             game_.draw_frame(list, marker, x, y, fade / 256.0);
             std::string number = std::to_string(num);
             std::vector<std::pair<int, int>> digits; // frame, width
             for (char d : number) {
-                int f = game_.interface_frame(p.number(309 + (d - '0'), 240 + (d - '0')));
+                int f = game_.interface_frame(p.ui_number(309 + (d - '0'), 240 + (d - '0')));
                 double x0, y0, x1, y1;
                 digits.push_back({f, game_.frame_rect(f, x0, y0, x1, y1) ? static_cast<int>(x1 - x0) : 0});
             }
@@ -607,8 +607,8 @@ void ExtrasScreen::draw_page(DrawList& list, int64_t frame) {
             for (int i = 0; i < static_cast<int>(items_.size()); ++i) {
                 auto at = std::find(extras::g_list.begin(), extras::g_list.end(), items_[i].entry);
                 if (at == extras::g_list.end() || !items_[i].valid) continue;
-                int x = pg.x + (i % pg.cols) * pg.dx + p.number(300 + 2 * mode_, 0);
-                int y = pg.y + (i / pg.cols) * pg.dy + p.number(301 + 2 * mode_, 0);
+                int x = pg.x + (i % pg.cols) * pg.dx + p.ui_number(300 + 2 * mode_, 0);
+                int y = pg.y + (i / pg.cols) * pg.dy + p.ui_number(301 + 2 * mode_, 0);
                 auto made = marked_at_.find(*at);
                 int fade = made == marked_at_.end() ? 256 : static_cast<int>(std::min<int64_t>(256, 32 * (frame - made->second)));
                 draw_marker(x, y, static_cast<int>(at - extras::g_list.begin() + 1), fade);
@@ -622,15 +622,15 @@ void ExtrasScreen::draw_page(DrawList& list, int64_t frame) {
             if (fm.mode != mode_) continue;
             for (int i = 0; i < static_cast<int>(items_.size()); ++i) {
                 if (!items_[i].valid || items_[i].entry != fm.entry) continue;
-                int x = pg.x + (i % pg.cols) * pg.dx + p.number(300 + 2 * mode_, 0);
-                int y = pg.y + (i / pg.cols) * pg.dy + p.number(301 + 2 * mode_, 0);
+                int x = pg.x + (i % pg.cols) * pg.dx + p.ui_number(300 + 2 * mode_, 0);
+                int y = pg.y + (i / pg.cols) * pg.dy + p.ui_number(301 + 2 * mode_, 0);
                 draw_marker(x, y, fm.number, static_cast<int>(256 - 32 * (frame - fm.start)));
             }
         }
     }
 
     // Title bar (CTitleBar 0x484590, type 3 + mode): column 237 + type at (0, 35 c - 35).
-    game_.draw_frame(list, game_.interface_frame(p.number(240 + mode_, 75 + mode_)), 0, 35 * c - 35, c);
+    game_.draw_frame(list, game_.interface_frame(p.ui_number(240 + mode_, 75 + mode_)), 0, 35 * c - 35, c);
 }
 
 void ExtrasScreen::draw_bars(DrawList& list, int64_t frame) {
@@ -639,16 +639,16 @@ void ExtrasScreen::draw_bars(DrawList& list, int64_t frame) {
 
     // Mode bar (CExtraModeBar 0x482200): column 195 at (column 196, h c - h), rows 60-63 on it; a
     // tab shows `on` while its mode may be opened ([0x57ee4c] + 4k = 1).
-    int mbar = game_.interface_frame(p.number(195, 41));
+    int mbar = game_.interface_frame(p.ui_number(195, 41));
     double bx0, by0, bx1, by1;
     if (game_.frame_rect(mbar, bx0, by0, bx1, by1)) {
-        double mx = p.number(196, 448), my = (by1 - by0) * c - (by1 - by0);
+        double mx = p.ui_number(196, 448), my = (by1 - by0) * c - (by1 - by0);
         game_.draw_frame(list, mbar, mx, my, c);
         for (int k = 0; k < Modes; ++k) {
             Json d = game_.button_def(60 + k);
             if (!d.is_null()) mode_buttons_[k].draw(game_, list, mx + d["X"].as_double(), my + d["Y"].as_double(), (allowed_ >> k & 1) != 0, static_cast<int>(256 * c));
         }
-    } else if (p.generation != Generation::Majikoi) {
+    } else if (!p.is_majikoi_family()) {
         if (game_.engine().load_spm("ExtraModeBarButton.ani")) {
             // Aozora: ExtraModeBarButton.ani frames 0..3 (80x30 each = CG, MUSIC, REPLAY, EVENT).
             double mx = 448.0, my = 30.0 * c - 30.0;
@@ -672,15 +672,15 @@ void ExtrasScreen::draw_bars(DrawList& list, int64_t frame) {
         }
     }
     // Sound bar (CSoundBar 0x483e10): column 197 at (column 198, 600 - h c), rows 49-54 on it.
-    int sbar = game_.interface_frame(p.number(197, 39));
+    int sbar = game_.interface_frame(p.ui_number(197, 39));
     if (game_.frame_rect(sbar, bx0, by0, bx1, by1)) {
-        double sx = p.number(198, 480), sy = H - (by1 - by0) * c;
+        double sx = p.ui_number(198, 480), sy = H - (by1 - by0) * c;
         game_.draw_frame(list, sbar, sx, sy, c);
         for (int k = 0; k < 6; ++k) {
             Json d = game_.button_def(49 + k);
             if (!d.is_null()) sound_buttons_[k].draw(game_, list, sx + d["X"].as_double(), sy + d["Y"].as_double(), true, static_cast<int>(256 * c));
         }
-    } else if (p.generation != Generation::Majikoi) {
+    } else if (!p.is_majikoi_family()) {
         // Aozora: SoundBar.png + SoundBarButton.ani (0=<<, 1=>, 2=>>, 3=■, 4=BACK -> sound_buttons_[1..5]).
         // Parfait: SoundBar.bmp + SoundBar-msk.fil (280x32 with all 5 ornate buttons baked in).
         double sx = 520.0, sy = H - 32.0 * c;
@@ -832,9 +832,9 @@ int ExtrasScreen::item_at(double px, double py) {
 std::string ExtrasScreen::help_at(double x, double y) {
     const GameProfile& p = game_.profile();
     double c = bar_c(game_.now() * 60 / 1000), bx0, by0, bx1, by1;
-    int mbar = game_.interface_frame(p.number(195, 41)), sbar = game_.interface_frame(p.number(197, 39));
+    int mbar = game_.interface_frame(p.ui_number(195, 41)), sbar = game_.interface_frame(p.ui_number(197, 39));
     if (game_.frame_rect(mbar, bx0, by0, bx1, by1)) {
-        double mx = p.number(196, 448), my = (by1 - by0) * c - (by1 - by0);
+        double mx = p.ui_number(196, 448), my = (by1 - by0) * c - (by1 - by0);
         for (int k = 0; k < Modes; ++k) {
             Json d = game_.button_def(60 + k);
             bool on = !d.is_null() && mode_buttons_[k].hit(game_, mx + d["X"].as_double(), my + d["Y"].as_double(), x, y);
@@ -842,7 +842,7 @@ std::string ExtrasScreen::help_at(double x, double y) {
             mode_buttons_[k].hovered = on;
             if (on) return d["Help"].as_string();
         }
-    } else if (p.generation != Generation::Majikoi) {
+    } else if (!p.is_majikoi_family()) {
         bool aoz_modes = game_.engine().load_spm("ExtraModeBarButton.ani") != nullptr;
         int count = aoz_modes ? Modes : 3;
         double mx = aoz_modes ? 448.0 : 432.0;
@@ -856,7 +856,7 @@ std::string ExtrasScreen::help_at(double x, double y) {
         }
     }
     if (game_.frame_rect(sbar, bx0, by0, bx1, by1)) {
-        double sx = p.number(198, 480), sy = H - (by1 - by0) * c;
+        double sx = p.ui_number(198, 480), sy = H - (by1 - by0) * c;
         for (int k = 0; k < 6; ++k) {
             Json d = game_.button_def(49 + k);
             bool on = !d.is_null() && sound_buttons_[k].hit(game_, sx + d["X"].as_double(), sy + d["Y"].as_double(), x, y);
@@ -864,7 +864,7 @@ std::string ExtrasScreen::help_at(double x, double y) {
             sound_buttons_[k].hovered = on;
             if (on) return d["Help"].as_string();
         }
-    } else if (p.generation != Generation::Majikoi) {
+    } else if (!p.is_majikoi_family()) {
         double sx = 520.0, sy = H - 32.0 * c;
         static const double kOff[5] = {8, 48, 88, 128, 168};
         static const double kBtnW[5] = {40, 40, 40, 40, 80};
@@ -1416,7 +1416,7 @@ void ExtrasScreen::slideshow_button(int k) {
 // keeping it shown until the mouse is used again).
 void ExtrasScreen::step_slideshow_bar() {
     const GameProfile& p = game_.profile();
-    bool in_strip = mx_ >= p.number(200, 380) && my_ >= H - p.number(42, 30) && my_ < H;
+    bool in_strip = mx_ >= p.ui_number(200, 380) && my_ >= H - p.ui_number(42, 30) && my_ < H;
     if (!ss_shown_) {
         if (in_strip && mouse_used_) ss_shown_ = true;
     } else if (!in_strip && mouse_used_) {
@@ -1437,7 +1437,7 @@ void ExtrasScreen::step_slideshow_bar() {
 
 double ExtrasScreen::slideshow_bar_y() const {
     double x0, y0, x1, y1;
-    int frame = const_cast<Game&>(game_).interface_frame(game_.profile().number(199, 40));
+    int frame = const_cast<Game&>(game_).interface_frame(game_.profile().ui_number(199, 40));
     int h = const_cast<Game&>(game_).frame_rect(frame, x0, y0, x1, y1) ? static_cast<int>(y1 - y0) : 0;
     return H - h * ss_t_ / FadeFrames();
 }
@@ -1446,7 +1446,7 @@ double ExtrasScreen::slideshow_bar_y() const {
 // left of its track to 6 past its end, 12 above and below (0x465200); -1 for none.
 int ExtrasScreen::slideshow_control_at(double x, double y) const {
     if (ss_t_ == 0) return -1;
-    double bx = game_.profile().number(200, 380), by = slideshow_bar_y();
+    double bx = game_.profile().ui_number(200, 380), by = slideshow_bar_y();
     for (int k = 0; k < 5; ++k) {
         Json d = const_cast<Game&>(game_).button_def(55 + k);
         if (d.is_null()) continue;
@@ -1463,7 +1463,7 @@ void ExtrasScreen::drag_speed(double x) {
     Json d = game_.button_def(59);
     int w = d.is_null() ? 0 : d["Width"].as_int(0), m = 32;
     if (w <= 0) return;
-    int track = static_cast<int>(game_.profile().number(200, 380) + d["X"].as_double());
+    int track = static_cast<int>(game_.profile().ui_number(200, 380) + d["X"].as_double());
     int v = (static_cast<int>(std::floor(x)) - track + w / m / 2) * m / w;
     game_.settings().sliders[59] = std::clamp(v, 0, m) / static_cast<double>(m);
 }
@@ -1472,8 +1472,8 @@ void ExtrasScreen::draw_slideshow_bar(DrawList& list) {
     if (ss_t_ == 0) return;
     const GameProfile& p = game_.profile();
     int a = 256 * ss_t_ / FadeFrames(); // +0xd0: the counter's value of 256
-    double bx = p.number(200, 380), by = slideshow_bar_y();
-    game_.draw_frame(list, game_.interface_frame(p.number(199, 40)), bx, by, a / 256.0);
+    double bx = p.ui_number(200, 380), by = slideshow_bar_y();
+    game_.draw_frame(list, game_.interface_frame(p.ui_number(199, 40)), bx, by, a / 256.0);
     bool pinned = game_.settings().option(55) != 0;
     for (int k = 0; k < 4; ++k) {
         Json d = game_.button_def(55 + k);

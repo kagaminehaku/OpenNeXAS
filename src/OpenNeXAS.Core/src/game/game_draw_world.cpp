@@ -842,7 +842,7 @@ void Game::draw_world(DrawList& list) {
 
     // Aozora 0x06c (0x416600) & Parfait 0x02c (0x416db0): brightness 0..200 darkens (<100, blit 0x10)
     // or whitens (>100, blit 0x20) both background and stands before curtain/transitions/message window.
-    if (profile().generation != Generation::Majikoi) {
+    if (!profile().is_majikoi_family()) {
         double b = std::clamp(view_.legacy_brightness.at(now_), 0.0, 200.0);
         if (b < 99.5) {
             uint32_t a = static_cast<uint32_t>(std::clamp((100.0 - b) * 255.0 / 100.0 + 0.5, 0.0, 255.0));

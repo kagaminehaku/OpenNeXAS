@@ -36,6 +36,23 @@ void Settings::set_profile_defaults(const GameProfile& p) {
     profile_options_.clear();
     profile_sliders_.clear();
     default_volume_ = p.rules.default_volume;
+    if (p.generation == Generation::MajikoiS) {
+        // EXE 0x57ccc0: Majikoi S defaults live in cols 137..220 (backdrop RGB/A/interlace in layout.back_* = cols 158..162).
+        profile_options_[CursorRow] = 0;
+        profile_options_[74] = 0; // quick save bar ON
+        profile_options_[HelpRow] = 0; // help ON
+        profile_options_[80] = 0; // info ON
+        profile_options_[82] = 0; // BGM title ON
+        profile_options_[SkipModeRow] = 1; // read text only
+        profile_options_[158] = 0;
+        profile_options_[159] = 0;
+        profile_sliders_[86] = std::clamp(p.layout.back_red, 0, 16) / 16.0;
+        profile_sliders_[87] = std::clamp(p.layout.back_green, 0, 16) / 16.0;
+        profile_sliders_[88] = std::clamp(p.layout.back_blue, 0, 16) / 16.0;
+        profile_sliders_[90] = std::clamp(p.layout.back_alpha, 0, 32) / 32.0;
+        profile_sliders_[91] = std::clamp(p.layout.interlace_alpha, 0, 32) / 32.0;
+        return;
+    }
     // 0x40802c-0x408228: System.dat columns 14-26 copied into settings variables.
     profile_options_[CursorRow] = std::clamp(p.number(14, 0), 0, 2); // 0x632978
     profile_options_[74] = p.number(15, 1) != 0 ? 0 : 1;             // 0x6328d8 (74=1 ON, 75=0 OFF)

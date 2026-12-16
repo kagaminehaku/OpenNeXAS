@@ -48,8 +48,8 @@ public static class UiStrings
     public static string NoGamesYet => T("Chưa có game nào trong thư viện.", "No games in your library yet.", "ライブラリにゲームがありません。");
     public static string NoGamesMatch => T("Không tìm thấy game nào khớp từ khóa.", "No games match your search.", "検索に一致するゲームがありません。");
     public static string WelcomeText => T(
-        "Chọn thư mục chứa game NeXAS (hoặc thư mục cha chứa nhiều game) để thêm vào thư viện. Hỗ trợ đầy đủ các thế hệ Parfait (2005), Aozora (2006) và Majikoi (2009).",
-        "Add a NeXAS game folder — or a parent folder containing multiple games — to begin. Supports Parfait (2005), Aozora (2006), and Majikoi (2009) generations.",
+        "Chọn thư mục chứa game NeXAS (hoặc thư mục cha chứa nhiều game) để thêm vào thư viện. Hỗ trợ đầy đủ các thế hệ Parfait (2005), Aozora (2006), Majikoi (2009) và Majikoi S (2012).",
+        "Add a NeXAS game folder — or a parent folder containing multiple games — to begin. Supports Parfait (2005), Aozora (2006), Majikoi (2009), and Majikoi S (2012) generations.",
         "NeXASゲームのフォルダ（または複数ゲームの親フォルダ）を追加してください。パルフェ(2005)・この青空に約束を―(2006)・まじこい(2009)世代に対応しています。");
     public static string Continue => T("Tiếp tục", "Continue", "つづきから");
     public static string Play => T("Chơi", "Play", "プレイ");

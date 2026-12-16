@@ -11,7 +11,7 @@ They read a game folder (the folder with the .pac files) and never write to it. 
 
 | Command | What it does |
 |---|---|
-| `probe` | The generation (Parfait, Aozora, Majikoi) and the profile the player reads from System.dat: exe, title, screen, font, boot script, tables, sprites, message window and bar layout. Exit 2 when the game does not play or a `note:` was printed. |
+| `probe` | The generation (Parfait, Aozora, Majikoi, MajikoiS) and the profile the player reads from System.dat: exe, title, screen, font, boot script, tables, sprites, message window and bar layout. Exit 2 when the game does not play or a `note:` was printed. |
 | `arccheck` | Every entry of every .pac read and decompressed: entries, compression, size, ok/FAILED. |
 | `oggcheck` | Every .ogg decoded by the core's decoder (stb_vorbis); each must give exactly the samples its last Ogg page's granule position says. Per archive ok/FAILED, then the formats and total length. マジこい！: 56,929 files, 62.5 hours, none failed. |
 | `datcheck` | Every .dat and .spm parsed (a .dat System.dat does not name that is not a table is ignored), then System.dat by column. |
@@ -23,7 +23,8 @@ They read a game folder (the folder with the .pac files) and never write to it. 
 | `calls <id hex> [n]` | The first n calls of one builtin with their arguments as pushed (numbers, "strings", ? for computed values) and what the script does with the result (`-> var`, `-> if`, `-> expression`). |
 | `code <file> <from> [count]` | A stretch of one script's code: index, opcode, operand, builtin names and strings. |
 | `scenes` | Every script function with message lines that is not a subroutine: file, function, lines, Event.dat title. The sweep's list. |
-| `movie <file> [frame out folder]` | A Movie folder file opened as the player does: size, frame rate, sound, time to open, then every frame decoded and the speed (with a frame number and folder, that frame saved as a BMP). |
+| `movie <file> [frame out folder]` | A Movie folder file opened as the player does (or `--entry <name>` for an in-archive `.mpg` such as Majikoi S `Effect.pac`): size, frame rate, sound, time to open, then every frame decoded and the speed (with a frame number and folder, that frame saved as a BMP). |
+| `nmvcheck` | Every `.nmv` animation in the game's archives (`Effect.pac` in Majikoi S) parsed and every frame decoded to BGRA: files/frames ok/FAILED. |
 | `extract <file> <out folder>` | One file as stored in its archive, decompressed. |
 | `list [part of a name]` | The entries of every archive whose name contains it (all without), with their archive and size. |
 
@@ -76,6 +77,8 @@ Reading the game's exe (32-bit PE): `python tools\re\<script>.py <exe> …`.
 | `btnheads.py <exe>` | the heads of Button.dat rows 0-199 as the system init writes them (kind, variable, value / maximum) |
 | `rtti.py <exe> [vtable…]` | the class name of a vtable (MSVC RTTI), or of every vtable: tells what object a handler works on |
 | `imports.py <exe> [iat address…]` | the imported function at an IAT address (`call dword ptr [0x53e058]` → `lstrcmpiA`) |
+| `mdmp_extract.py <dump.dmp> <out.exe>` | reconstruct a read-only PE image from a Windows MiniDump (`.DMP`) of a packed game executable, preserving sections and resolving IAT thunks against dumped DLL exports (`imports.tsv`, `sections.txt`) |
+| `ghidra\ApplyImportLabels.java` | Ghidra post-script that labels resolved IAT slots from `mdmp_extract.py`'s `imports.tsv` so decompiled calls show Win32/Direct3D API names |
 
 System.dat itself: `nexas_tools extract <game> System.dat <folder>`.
 
@@ -98,6 +101,13 @@ classes by name, but inside them only the framework stays (≥ 0.7); the game an
 sprites, fades and menus were rewritten. マジこい！ only: CCounter, CActionObject, CRuleFade,
 CScriptObjectGroup …; Aozora only: CSprite, CScriptObjectSet, CFilterFade, CEventSheet … Parfait
 has no RTTI.
+
+Measured 2026-12-17 against まじこい！ from `majikoi_s.gpr` (`majikois_mem.exe`, 18,340 functions,
+reconstructed via `mdmp_extract.py`): 4,687 non-library functions compared, **675 at ≥ 0.8** (533 at
+≥ 0.9, 464 mutual best, 14.4 %). RTTI reports **170 classes** in Majikoi S vs 146 in Majikoi 1:
+**129 exact-name shared** (plus 5 case renames: `CBgm`, `CBgmName`, `CBgmThumbnail`, `CMenuBg`,
+`CSe`), 41 S-only (`CBackLogVoice`, `CQuickConfigBar`, `CNeXASMovie*`, `CLoopVoice`, `CTimeGauge`,
+`CWaveDecodeNMV`, …), and 17 Majikoi-1-only (`CDayWindow`, `CExit`, `CWaveDecodeADPCM`, …).
 
 ## tests\newgame.ps1
 

@@ -441,6 +441,10 @@ static void read_majikoi_s_system_dat(GameProfile& p, const DatTable& t) {
     l.name_font_spacing = num(672, l.name_font_spacing);
     l.choice_char_width = num(674, l.choice_char_width);
 
+    p.save_comment_bytes = num(431, 40);     // EXE 0x5408e0
+    p.voice_switch_count = num(738, 76);     // EXE 0x543bef / 0x5840b1
+    p.default_save_font_color = num(739, 102); // EXE 0x5064e2 / 0x513ccd
+
     // EXE 0x50bdb0 / 0x55b3f0: cols 45-56 are camera defaults (99999 leaves counter unchanged);
     // cols 51-53 = zoom (100), eye_x (400), eye_y (150).
     auto cam = [&](int col, int& v) { if (int n = num(col, 99999); n != 99999) v = n; };
@@ -458,6 +462,71 @@ static void read_majikoi_s_system_dat(GameProfile& p, const DatTable& t) {
 void GameProfile::read_system(const DatTable& table) {
     if (generation == Generation::MajikoiS) read_majikoi_s_system_dat(*this, table);
     else read_system_dat(*this, table);
+}
+
+int GameProfile::ui_number(int m1_col, int fallback) const {
+    if (generation != Generation::MajikoiS) return number(m1_col, fallback);
+    // Verified 1:1 mapping from Majikoi 1 System.dat columns to Majikoi S System.dat columns (Task B4/B8).
+    if (m1_col >= 19 && m1_col <= 23) return number(158 + (m1_col - 19), fallback);     // menu backdrop RGB/A/interlace
+    if (m1_col == 38) return number(436, fallback);                                      // save preview thumb w (144)
+    if (m1_col == 39) return number(437, fallback);                                      // save preview thumb h (108)
+    if (m1_col == 40) return number(438, fallback);                                      // save preview caption flag (0)
+    if (m1_col == 41) return number(435, fallback);                                      // save preview panel width (400)
+    if (m1_col == 42) return number(371, fallback);                                      // scroll bar width (30)
+    if (m1_col == 43) return number(372, fallback);                                      // scroll bar min thumb (64)
+    if (m1_col == 114) return number(281, fallback);                                     // message window normal anim (0)
+    if (m1_col == 115) return number(283, fallback);                                     // message window simple anim (2)
+    if (m1_col == 116) return number(285, fallback);                                     // message line anim (4)
+    if (m1_col == 138) return number(309, fallback);                                     // name window anim (-1)
+    if (m1_col >= 140 && m1_col <= 149) return number(314 + (m1_col - 140), fallback);   // name window pos/center/text
+    if (m1_col >= 154 && m1_col <= 160) return number(332 + (m1_col - 154), fallback);   // confirm anims 0..6 (18..24)
+    if (m1_col >= 161 && m1_col <= 162) return number(340 + (m1_col - 161), fallback);   // confirm title/quit (26..27; 25=quickjump)
+    if (m1_col >= 163 && m1_col <= 167) return number(342 + (m1_col - 163), fallback);   // confirm pos + notice anim/pos
+    if (m1_col >= 180 && m1_col <= 183) return number(373 + (m1_col - 180), fallback);   // scroll bar anims 42..45
+    if (m1_col == 184 || m1_col == 185) return -1;                                       // S has no separate scroll arrow glow anims
+    if (m1_col >= 186 && m1_col <= 194) return number(377 + (m1_col - 186), fallback);   // control/save/system/auto/skip bars
+    if (m1_col >= 195 && m1_col <= 200) return number(387 + (m1_col - 195), fallback);   // extra/sound/slideshow bars (skip 386 quickcfg)
+    if (m1_col >= 201 && m1_col <= 202) return number(393 + (m1_col - 201), fallback);   // tab bar save/config
+    if (m1_col >= 203 && m1_col <= 227) return number(396 + (m1_col - 203), fallback);   // save box/prot/digits/auto/NEW
+    if (m1_col == 228) return number(433, fallback);                                     // NoData preview anim (81)
+    if (m1_col == 229) return number(431, fallback);                                     // save comment max bytes (40)
+    if (m1_col == 230) return number(427, fallback);                                     // save date X (-1)
+    if (m1_col == 231) return number(430, fallback);                                     // save comment X (100)
+    if (m1_col == 232) return number(432, fallback);                                     // save timestamp X (560)
+    if (m1_col >= 233 && m1_col <= 250) return number(448 + (m1_col - 233), fallback);   // config pages 0..3, title bars, choice box 0..5
+    if (m1_col >= 251 && m1_col <= 259) return number(468 + (m1_col - 251), fallback);   // help chip 9-slice (102..110)
+    if (m1_col >= 260 && m1_col <= 263) return number(477 + (m1_col - 260), fallback);   // mouse cursor anims (111..114)
+    if (m1_col >= 264 && m1_col <= 318) return number(482 + (m1_col - 264), fallback);   // extra BG, thumbs, grids, badges, page digits
+    if (m1_col >= 361 && m1_col <= 417) return number(579 + (m1_col - 361), fallback);   // 19 RGB interface colours
+    if (m1_col >= 424 && m1_col <= 475) return number(642 + (m1_col - 424), fallback);   // font groups 0..12
+    if (m1_col >= 476 && m1_col <= 479) return number(698 + (m1_col - 476), fallback);   // save timestamp font group (18x24)
+    if (m1_col >= 480 && m1_col <= 483) return number(706 + (m1_col - 480), fallback);   // save preview / event info font group (16x21)
+    if (m1_col == 497) return number(739, fallback);                                     // default narrator char ID (102)
+    return fallback;
+}
+
+std::string GameProfile::ui_text(int m1_col, const std::string& fallback) const {
+    if (generation != Generation::MajikoiS) return text(m1_col, fallback);
+    if (m1_col == 13) return text(199, fallback);                                        // default font face
+    if (m1_col >= 27 && m1_col <= 31) return text(443 + (m1_col - 27), fallback);        // config sample message lines
+    if (m1_col == 34) return text(307, fallback);                                        // name prefix
+    if (m1_col == 35) return text(308, fallback);                                        // name suffix
+    if (m1_col == 36) return text(347, fallback);                                        // backlog name open
+    if (m1_col == 37) return text(348, fallback);                                        // backlog name close
+    if (m1_col >= 103 && m1_col <= 113) return text(266 + (m1_col - 103), fallback);     // .spm filenames
+    return fallback;
+}
+
+int GameProfile::ui_button_row(int m1_row) const {
+    if (generation != Generation::MajikoiS) return m1_row;
+    // Majikoi S Button.dat shifts (verified against Button.dat dump):
+    //   0..24  (+0): ScrollBar, ControlBar, SaveBar up, Save items 0..9 (S adds 10 extra slot rows 25..34)
+    //  25..35 (+10): SaveBar down/pin (35..36), SystemBar (37..39), AutoModeBar (40..42), SkipModeBar (43..45)
+    //  36..67 (+20): S adds QuickConfigBar (46..55), shifting TabBars/Sound/Slide/Extra/Confirm to 56..87.
+    if (m1_row >= 0 && m1_row <= 24) return m1_row;
+    if (m1_row >= 25 && m1_row <= 35) return m1_row + 10;
+    if (m1_row >= 36 && m1_row <= 67) return m1_row + 20;
+    return m1_row;
 }
 
 GameProfile GameProfile::detect(const std::string& game_dir,

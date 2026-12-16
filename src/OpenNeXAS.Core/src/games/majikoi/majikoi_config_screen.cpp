@@ -34,10 +34,10 @@ class ConfigScreen : public GameScreen {
 public:
     explicit ConfigScreen(Game& game)
         : GameScreen(game), opened_frame_(game.now() * 60 / 1000), scroll_(game.settings().config_scroll),
-          bar_(game, &scroll_, static_cast<int>(page_top(4)), static_cast<int>(H) - game.profile().number(42, 30) - 70, 40) {
+          bar_(game, &scroll_, static_cast<int>(page_top(4)), static_cast<int>(H) - game.profile().ui_number(42, 30) - 70, 40) {
         config_strings_ = game_.engine().int_table("ConfigString.dat");
         font_colors_ = game_.engine().font_colors();
-        sample_color_group_ = game_.engine().char_color_group(game_.profile().number(497, 476));
+        sample_color_group_ = game_.engine().char_color_group(game_.profile().ui_number(497, 476));
         build();
     }
     bool backdrop() const override { return true; }
@@ -50,12 +50,13 @@ public:
 private:
     enum class Kind { Slider, Radio, Check, Key, Button };
     struct Control {
-        int row;
+        int row;        // canonical Settings key (Majikoi 1 row, or 1000 + S row for S-only controls)
         Json def;
         Kind kind;
         int group;
         int index;
-        double top; // the page's top in the column
+        double top;     // the page's top in the column
+        int max_steps = 0;
         ExeButton button;
         double x() const { return def["X"].as_double(); }
         double y() const { return top + def["Y"].as_double(); }
@@ -77,7 +78,7 @@ private:
     void hover(ExeButton* b);
     int tab_at(double x, double y); // the tab bar's button (rows 44-48) under the point, or -1
     double slider_value(int row) const;
-    void set_slider(int row, double v);
+    void set_slider(int row, double v, int max_steps);
     // 0x465320: value = (x - the track's x + width / maximum / 2) × maximum / width, kept in 0..maximum.
     void drag_slider(const Control& c, double x);
     void press_button(int row);
@@ -179,7 +180,7 @@ void ConfigScreen::step_sample(int64_t frame) {
         }
         return;
     }
-    auto text_of = [&](int i) { return prof.text(27 + i, ""); };
+    auto text_of = [&](int i) { return prof.ui_text(27 + i, ""); };
     if (text_of(sample_next_).empty()) return; // 0x45b885
     Sample next;
     next.text = MessageText::parse(text_of(sample_next_));
@@ -197,9 +198,9 @@ void ConfigScreen::step_sample(int64_t frame) {
 void ConfigScreen::draw_sample(DrawList& list, double x, double y, int64_t frame) {
     const GameProfile& prof = game_.profile();
     TextStyle st;
-    st.char_width = prof.number(428, 20) + prof.number(430, 0);
-    st.font_size = prof.number(429, 27);
-    st.row_pitch = st.font_size + prof.number(431, 14);
+    st.char_width = prof.ui_number(428, 20) + prof.ui_number(430, 0);
+    st.font_size = prof.ui_number(429, 27);
+    st.row_pitch = st.font_size + prof.ui_number(431, 14);
     st.max_row_width = prof.width;
     uint32_t rgb = font_color_rgb(sample_color_group_);
     st.top = st.bottom = 0xFF000000u | rgb;
@@ -268,35 +269,225 @@ int page(int row) {
 }
 } // namespace config_rows
 
-void ConfigScreen::build() {
-    using namespace config_rows;
-    controls_.clear();
-    for (int row = 68; row <= VoiceLast; ++row) {
-        int pg = page(row);
-        if (pg < 0) continue;
-        Json d = game_.button_def(row);
-        if (d.is_null() || (d["On"].as_int(-1) < 0 && d["Extra"].as_int(-1) < 0)) continue;
-        double top = page_top(pg);
-        size_t before = controls_.size();
-        if (slider_max(row) > 0) {
-            controls_.push_back({row, d, Kind::Slider, row, 0, top});
-        } else if (check(row)) {
-            controls_.push_back({row, d, Kind::Check, row, 0, top});
-        } else if (row >= 161 && row <= 175) {
-            controls_.push_back({row, d, Kind::Key, row, 0, top});
-        } else {
-            Kind kind = Kind::Button;
-            int first = row, index = 0;
-            for (const auto& g : radio_groups()) {
-                auto it = std::find(g.begin(), g.end(), row);
-                if (it == g.end()) continue;
-                kind = Kind::Radio;
-                first = g.front();
-                index = static_cast<int>(it - g.begin());
-            }
-            controls_.push_back({row, d, kind, first, index, top});
+// Majikoi S config rows (Button.dat 88..384, verified against Button.dat dump and CConfigMenu 0x4fb930).
+// Shared settings map to Majikoi 1 canonical keys; S-only controls keep 1000 + raw_row.
+namespace config_rows_s {
+struct RowSpec {
+    int page = -1;
+    int key = -1;
+    int group = -1;
+    int index = 0;
+    int slider_max = 0;
+    bool is_check = false;
+    bool is_key = false;
+    bool is_radio = false;
+};
+
+struct RadioDef {
+    int first;
+    int count;
+    int canonical_group;
+};
+
+const std::vector<RadioDef>& radios() {
+    static const std::vector<RadioDef> r = {
+        {88, 3, Settings::ScreenModeRow},  // fullscreen / aspect / window
+        {91, 2, 1091},                     // boot auto-load
+        {93, 2, 1093},                     // quick save panel
+        {95, 2, 1095},                     // quick config panel
+        {97, 2, 1097},                     // NEW icon
+        {99, 2, Settings::HelpRow},        // help chip
+        {101, 2, 80},                      // info messages
+        {103, 2, 1103},                    // voice gauge
+        {105, 2, 1105},                    // auto gauge
+        {107, 2, Settings::BgmTitleRow},   // BGM title toast
+        {109, 2, 1109},                    // loading icon
+        {118, 5, Settings::CursorRow},     // cursor A / B / C / D / OS
+        {123, 3, 1123},                    // wheel scroll speed
+        {137, 2, 96},                      // confirm save
+        {139, 2, 98},                      // confirm load
+        {141, 2, 100},                     // confirm qsave
+        {143, 2, 102},                     // confirm qload
+        {145, 2, 104},                     // confirm move
+        {147, 2, 106},                     // confirm delete
+        {149, 2, 108},                     // confirm defaults
+        {151, 2, 110},                     // confirm prev choice
+        {153, 2, 112},                     // confirm next choice
+        {155, 2, 1155},                    // confirm quick jump
+        {157, 2, 114},                     // confirm title
+        {159, 2, 116},                     // confirm quit
+        {161, 2, 1161},                    // autosave on choice
+        {163, 2, 1163},                    // autosave before load
+        {165, 2, 1165},                    // autosave on overwrite
+        {168, 2, Settings::SkipModeRow},   // all / read-only skip
+        {170, 2, Settings::PunctuationWaitRow},
+        {172, 2, Settings::UnderlineRow},
+        {186, 2, 1186},                    // stop next-choice on unread
+        {191, 4, 137},                     // text gradient
+        {195, 3, 141},                     // text bold
+        {198, 3, 144},                     // text outline
+        {201, 3, 147},                     // text shadow
+        {205, 2, 1205},                    // read icon
+        {207, 2, 1207},                    // wait icon
+        {237, 4, Settings::RightClickRow},
+        {241, 4, Settings::WheelRow},
+        {245, 4, Settings::BButtonRow},
+        {249, 4, Settings::CButtonRow},
+        {253, 4, Settings::CtrlRow},
+        {257, 4, Settings::ShiftRow},
+    };
+    return r;
+}
+
+RowSpec classify(int raw) {
+    RowSpec s;
+    if (raw >= 88 && raw <= 166) s.page = 0;
+    else if ((raw >= 167 && raw <= 210) || (raw >= 261 && raw <= 308)) s.page = 1;
+    else if ((raw >= 211 && raw <= 221) || (raw >= 309 && raw <= 384)) s.page = 2;
+    else if (raw >= 222 && raw <= 260) s.page = 3;
+    else return s;
+
+    // 12 character font colour groups (261..308 -> canonical 200..247).
+    if (raw >= 261 && raw <= 308) {
+        s.key = 200 + (raw - 261);
+        s.group = s.key;
+        s.slider_max = ((raw - 261) % 4 < 3) ? 16 : 0;
+        return s;
+    }
+    // 76 character voice switches (309..384).
+    if (raw >= 309 && raw <= 384) {
+        s.key = 1000 + raw;
+        s.group = s.key;
+        s.is_check = true;
+        return s;
+    }
+    // Sliders
+    switch (raw) {
+    case 127: s.key = 86; s.slider_max = 16; break;
+    case 128: s.key = 87; s.slider_max = 16; break;
+    case 129: s.key = 88; s.slider_max = 16; break;
+    case 131: s.key = 90; s.slider_max = 32; break;
+    case 132: s.key = 91; s.slider_max = 32; break;
+    case 133: s.key = 92; s.slider_max = 32; break;
+    case 134: s.key = 93; s.slider_max = 32; break;
+    case 135: s.key = 94; s.slider_max = 32; break;
+    case 136: s.key = 95; s.slider_max = 32; break;
+    case 167: s.key = 120; s.slider_max = 32; break;
+    case 179: s.key = 130; s.slider_max = 32; break;
+    case 183: s.key = 133; s.slider_max = 8; break;
+    case 204: s.key = 150; s.slider_max = 32; break;
+    case 211: s.key = 152; s.slider_max = 32; break;
+    case 212: s.key = 153; s.slider_max = 32; break;
+    case 213: s.key = 154; s.slider_max = 32; break;
+    case 214: s.key = 155; s.slider_max = 32; break;
+    case 215: s.key = 1215; s.slider_max = 32; break;
+    case 216: s.key = 156; s.slider_max = 32; break;
+    case 217: s.key = 1217; s.slider_max = 32; break;
+    case 220: s.key = 157; s.slider_max = 32; break;
+    default: break;
+    }
+    if (s.slider_max > 0) {
+        s.group = s.key;
+        return s;
+    }
+    // Checkboxes
+    switch (raw) {
+    case 174: s.key = Settings::ReadTextAtOnceRow; s.is_check = true; break;
+    case 175: s.key = 128; s.is_check = true; break;
+    case 180: s.key = 131; s.is_check = true; break;
+    case 181: s.key = 132; s.is_check = true; break;
+    case 184: s.key = 134; s.is_check = true; break;
+    case 209: s.key = Settings::SimpleCgWindowRow; s.is_check = true; break;
+    case 218: s.key = 158; s.is_check = true; break;
+    case 219: s.key = 159; s.is_check = true; break;
+    case 221: s.key = 160; s.is_check = true; break;
+    case 111: case 112: case 113: case 114: case 115: case 116: case 117: case 126:
+    case 176: case 177: case 182: case 185: case 210:
+        s.key = 1000 + raw;
+        s.is_check = true;
+        break;
+    default: break;
+    }
+    if (s.is_check) {
+        s.group = s.key;
+        return s;
+    }
+    // Key bindings (222..236 -> canonical 161..175)
+    if (raw >= 222 && raw <= 236) {
+        s.key = 161 + (raw - 222);
+        s.group = s.key;
+        s.is_key = true;
+        return s;
+    }
+    // Radios
+    for (const auto& r : radios()) {
+        if (raw >= r.first && raw < r.first + r.count) {
+            s.key = r.canonical_group + (raw - r.first);
+            s.group = r.canonical_group;
+            s.index = raw - r.first;
+            s.is_radio = true;
+            return s;
         }
-        if (controls_.size() > before) controls_.back().button = ExeButton::of(d);
+    }
+    // Action buttons
+    switch (raw) {
+    case 130: s.key = 89; break;   // reset backdrop colour
+    case 178: s.key = 129; break;  // sample message toggle
+    case 189: s.key = 135; break;  // previous font
+    case 190: s.key = 136; break;  // next font
+    default: s.key = 1000 + raw; break;
+    }
+    s.group = s.key;
+    return s;
+}
+} // namespace config_rows_s
+
+void ConfigScreen::build() {
+    controls_.clear();
+    if (game_.profile().generation == Generation::MajikoiS) {
+        for (int raw = 88; raw <= 384; ++raw) {
+            auto spec = config_rows_s::classify(raw);
+            if (spec.page < 0) continue;
+            Json d = game_.raw_button_def(raw);
+            if (d.is_null() || (d["On"].as_int(-1) < 0 && d["Extra"].as_int(-1) < 0)) continue;
+            double top = page_top(spec.page);
+            Kind kind = Kind::Button;
+            if (spec.slider_max > 0) kind = Kind::Slider;
+            else if (spec.is_check) kind = Kind::Check;
+            else if (spec.is_key) kind = Kind::Key;
+            else if (spec.is_radio) kind = Kind::Radio;
+            controls_.push_back({spec.key, d, kind, spec.group, spec.index, top, spec.slider_max});
+            controls_.back().button = ExeButton::of(d);
+        }
+    } else {
+        using namespace config_rows;
+        for (int row = 68; row <= VoiceLast; ++row) {
+            int pg = page(row);
+            if (pg < 0) continue;
+            Json d = game_.button_def(row);
+            if (d.is_null() || (d["On"].as_int(-1) < 0 && d["Extra"].as_int(-1) < 0)) continue;
+            double top = page_top(pg);
+            size_t before = controls_.size();
+            if (int m = slider_max(row); m > 0) {
+                controls_.push_back({row, d, Kind::Slider, row, 0, top, m});
+            } else if (check(row)) {
+                controls_.push_back({row, d, Kind::Check, row, 0, top, 0});
+            } else if (row >= 161 && row <= 175) {
+                controls_.push_back({row, d, Kind::Key, row, 0, top, 0});
+            } else {
+                Kind kind = Kind::Button;
+                int first = row, index = 0;
+                for (const auto& g : radio_groups()) {
+                    auto it = std::find(g.begin(), g.end(), row);
+                    if (it == g.end()) continue;
+                    kind = Kind::Radio;
+                    first = g.front();
+                    index = static_cast<int>(it - g.begin());
+                }
+                controls_.push_back({row, d, kind, first, index, top, 0});
+            }
+            if (controls_.size() > before) controls_.back().button = ExeButton::of(d);
+        }
     }
     for (int k = 0; k < 5; ++k) tabs_[k] = ExeButton::of(game_.button_def(44 + k));
     hovered_ = nullptr;
@@ -306,7 +497,7 @@ void ConfigScreen::build() {
 double ConfigScreen::page_top(int page) {
     double top = 0;
     for (int k = 0; k < page; ++k) {
-        const auto& p = game_.frame_pieces(game_.interface_frame(game_.profile().number(233 + k, 68 + k)));
+        const auto& p = game_.frame_pieces(game_.interface_frame(game_.profile().ui_number(233 + k, 68 + k)));
         if (!p.empty()) top += p[0].dh;
     }
     return top;
@@ -324,8 +515,9 @@ double ConfigScreen::slider_value(int row) const {
     case 154: return s.se_volume;
     case 155: return s.voice_volume;
     case 156: return s.system_volume;
-    default:
-        if (row >= 200 && row <= 243) { // FontColor.dat defaults (0x408b80)
+    default: {
+        int color_end = 200 + 4 * static_cast<int>(font_colors_.size());
+        if (row >= 200 && row < color_end) { // FontColor.dat defaults (0x408b80)
             auto it = s.sliders.find(row);
             if (it != s.sliders.end()) return it->second;
             int idx = (row - 200) / 4, ch = (row - 200) % 4;
@@ -337,12 +529,13 @@ double ConfigScreen::slider_value(int row) const {
         }
         return s.slider(row);
     }
+    }
 }
 
-void ConfigScreen::set_slider(int row, double v) {
+void ConfigScreen::set_slider(int row, double v, int max_steps) {
     Settings& s = game_.settings();
     // The exe keeps a slider's value as a whole number from 0 to its maximum (the row's head).
-    if (int m = config_rows::slider_max(row); m > 0) v = std::round(std::clamp(v, 0.0, 1.0) * m) / m;
+    if (max_steps > 0) v = std::round(std::clamp(v, 0.0, 1.0) * max_steps) / max_steps;
     switch (row) {
     case 120: s.text_speed = static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * 32)); break;
     case 130: s.auto_speed = static_cast<int>(std::lround(std::clamp(v, 0.0, 1.0) * 32)); break;
@@ -359,10 +552,10 @@ void ConfigScreen::set_slider(int row, double v) {
 }
 
 void ConfigScreen::drag_slider(const Control& c, double x) {
-    int m = config_rows::slider_max(c.row), w = static_cast<int>(c.width());
+    int m = c.max_steps, w = static_cast<int>(c.width());
     if (m <= 0 || w <= 0) return;
     int v = (static_cast<int>(std::floor(x)) - static_cast<int>(c.x()) + w / m / 2) * m / w;
-    set_slider(c.row, std::clamp(v, 0, m) / static_cast<double>(m));
+    set_slider(c.row, std::clamp(v, 0, m) / static_cast<double>(m), m);
 }
 
 void ConfigScreen::press_button(int row) {
@@ -380,7 +573,8 @@ void ConfigScreen::press_button(int row) {
     // 文字のフォントタイプ (rows 135 / 136, 0x42bfb9 / 0x42bdd2).
     if (row == 135 || row == 136) game_.cycle_font(row == 135 ? -1 : 1);
     // デフォルト after each character's R/G/B sliders (0x408b80).
-    if (row >= 203 && row <= 243 && (row - 203) % 4 == 0)
+    int color_end = 200 + 4 * static_cast<int>(font_colors_.size());
+    if (row >= 203 && row < color_end && (row - 203) % 4 == 0)
         for (int r = row - 3; r < row; ++r) game_.settings().sliders.erase(r);
 }
 
@@ -397,7 +591,7 @@ ConfigScreen::Control* ConfigScreen::control_at(double px, double py) {
 }
 
 int ConfigScreen::slider_steps(const Control& c) const {
-    int m = config_rows::slider_max(c.row);
+    int m = c.max_steps;
     return static_cast<int>(std::lround(std::clamp(slider_value(c.row), 0.0, 1.0) * m));
 }
 
@@ -473,7 +667,7 @@ static std::string key_label(const std::string& key) {
 void ConfigScreen::draw_config_strings(DrawList& list, double left, double top, double c_open) {
     const Settings& s = game_.settings();
     const GameProfile& prof = game_.profile();
-    int cw = prof.number(468, 14), ch = prof.number(469, 17), sp = prof.number(470, 0), gap = prof.number(471, 0);
+    int cw = prof.ui_number(468, 14), ch = prof.ui_number(469, 17), sp = prof.ui_number(470, 0), gap = prof.ui_number(471, 0);
     double msg_top = page_top(1), key_top = page_top(3);
     for (size_t row = 1; row < config_strings_.size(); ++row) {
         if (config_strings_[row].size() < 2 || config_strings_[row][0] < 0) continue;
@@ -482,7 +676,7 @@ void ConfigScreen::draw_config_strings(DrawList& list, double left, double top, 
         std::string text;
         uint32_t rgb = 0xFFFFFFu;
         if (row == 1) {
-            text = s.font.empty() ? prof.text(13, "ＭＳ ゴシック") : s.font;
+            text = s.font.empty() ? prof.ui_text(13, "ＭＳ ゴシック") : s.font;
         } else if (row >= 2 && row <= 5) {
             int btn = 159 + static_cast<int>(row); // Button.dat 161-164 (A-D)
             text = capturing_ == btn ? "キーを押してください" : key_label(s.key(btn));
@@ -530,7 +724,7 @@ void ConfigScreen::draw(DrawList& list) {
     size_t first = list.items.size();
     double top = PageTop - scroll_, left = -48 + 48 * c_open;
     for (int page = 0; page < 4; ++page)
-        game_.draw_frame(list, game_.interface_frame(prof.number(233 + page, 68 + page)), left, top + page_top(page), c_open);
+        game_.draw_frame(list, game_.interface_frame(prof.ui_number(233 + page, 68 + page)), left, top + page_top(page), c_open);
     for (size_t ci = 0; ci < controls_.size(); ++ci) {
         const auto& c = controls_[ci];
         double x = left + c.x(), y = top + c.y();
@@ -539,7 +733,7 @@ void ConfigScreen::draw(DrawList& list) {
             // CSlider (0x464ec0): the knob (column 3) at the track's x + value × width / maximum;
             // shown, drawn and then added in the glow colour, else at the menu's alpha. When grabbed
             // by keyboard (0x465019), draws Button.dat cols 4 / 5 at kx ∓ (24 + pulse 0..16).
-            int m = config_rows::slider_max(c.row);
+            int m = c.max_steps;
             double kx = x + (m > 0 ? slider_steps(c) * static_cast<int>(c.width()) / m : 0);
             if (a < 256) {
                 game_.draw_frame(list, c.on(), kx, y, a / 256.0);
@@ -586,13 +780,13 @@ void ConfigScreen::draw(DrawList& list) {
     // pages' tabs and デフォルトに戻す; the system bar; the title bar (column 237 + 2) at
     // (0, 35 × c - 35).
     double tab_x = 30 * c_open - 30;
-    game_.draw_frame(list, game_.interface_frame(prof.number(202, 38)), tab_x, TabY, c_open);
+    game_.draw_frame(list, game_.interface_frame(prof.ui_number(202, 38)), tab_x, TabY, c_open);
     for (int row = 44; row <= 48; ++row) {
         Json d = game_.button_def(row);
         if (!d.is_null()) tabs_[row - 44].draw(game_, list, tab_x + d["X"].as_double(), TabY, true, a);
     }
-    game_.draw_bar(list, game_.system_bar_x(), 54, Game::system_buttons(), system_hover_);
-    game_.draw_frame(list, game_.interface_frame(prof.number(239, 74)), 0, 35 * c_open - 35, c_open);
+    game_.draw_bar(list, game_.system_bar_x(), game_.interface_frame(prof.ui_number(189, 34)), Game::system_buttons(), system_hover_);
+    game_.draw_frame(list, game_.interface_frame(prof.ui_number(239, 74)), 0, 35 * c_open - 35, c_open);
 }
 
 void ConfigScreen::pointer(int type, double x, double y, int button) {
@@ -600,7 +794,7 @@ void ConfigScreen::pointer(int type, double x, double y, int button) {
     double py = y - PageTop + scroll_; // page coordinates
     // A control of the column takes the pointer between y column 42 and 600 - column 42 - 35
     // (0x459a6e, 0x465244).
-    double edge = game_.profile().number(42, 30);
+    double edge = game_.profile().ui_number(42, 30);
     bool in_page = y >= edge && y < H - edge - 35 && x >= 0 && x < W;
     if (type == 2) {
         dragging_ = nullptr;
@@ -713,10 +907,10 @@ bool ConfigScreen::key(const std::string& name) {
     if (grabbed_ && focus_ >= 0 && focus_ < static_cast<int>(controls_.size())) {
         const Control& c = controls_[focus_];
         if (name == "Left" || name == "Right") {
-            int m = config_rows::slider_max(c.row);
+            int m = c.max_steps;
             if (m > 0) {
                 int v = std::clamp(slider_steps(c) + (name == "Right" ? 1 : -1), 0, m);
-                set_slider(c.row, v / static_cast<double>(m));
+                set_slider(c.row, v / static_cast<double>(m), m);
                 game_.play_system_se(0);
             }
             return true;

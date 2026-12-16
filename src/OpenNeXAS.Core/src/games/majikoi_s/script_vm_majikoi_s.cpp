@@ -587,7 +587,8 @@ bool ScriptVm::call_builtin_majikoi_s(const ScriptProgram& prog, uint32_t id, in
         scene_.pending_audio.push_back({AudioKind::Voice, -1, false, "", 0, false, 0});
         break;
     case 0x1a4: // EXE 0x50c1d0: PlayVoiceFile(filename)
-        scene_.pending_audio.push_back({AudioKind::Voice, 0, true, S(0), 100, false, 0});
+        if (!S(0).empty())
+            scene_.pending_audio.push_back({AudioKind::Voice, 0, true, S(0), 100, false, 0});
         break;
     case 0x1a5: // EXE 0x50c1a0: StopVoice()
         scene_.pending_audio.push_back({AudioKind::Voice, -1, false, "", 0, false, 0});

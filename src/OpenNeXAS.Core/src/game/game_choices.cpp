@@ -9,7 +9,7 @@ namespace nexas {
 // ctor resolves them at 0x462fb0): box left / middle / right, glow left / middle / right.
 static std::array<int, 6> choice_frames(Game& g) {
     std::array<int, 6> f{};
-    for (int k = 0; k < 6; ++k) f[k] = g.interface_frame(g.profile().number(245 + k, 80 + k));
+    for (int k = 0; k < 6; ++k) f[k] = g.interface_frame(g.profile().ui_number(245 + k, 80 + k));
     return f;
 }
 
@@ -31,7 +31,7 @@ void Game::show_choices() {
         width = std::max(width, std::floor(bytes * l.choice_char_width / 2) + 20);
     }
     double centre = ScreenHeight * 180 / 600;
-    if (profile().generation != Generation::Majikoi) {
+    if (!profile().is_majikoi_family()) {
         // Parfait 0x424820 & Aozora 0x42d620: (cp932 bytes + 2) x 10 wide, at least 300, x = (800 - w) / 2;
         // centred on y 260 (0x104), 100 higher (160) while the message window exists.
         width = 300;
@@ -151,7 +151,7 @@ void Game::pick_choice(double x, double y) {
 // 0x464370: every item fades out (0x463910: its counter from where it is to 0 over (32 -
 // [0x632ac8]) frames; its text object hides, 0x469b40) on its own, and the menu lets go of them.
 void Game::close_choices() {
-    bool legacy = profile().generation != Generation::Majikoi;
+    bool legacy = !profile().is_majikoi_family();
     bool legacy_fast = legacy && settings_.effect_speed(95) >= 32;
     for (auto& c : choices_) {
         c.state = legacy_fast ? 0 : 6;
@@ -338,10 +338,10 @@ void Game::draw_choice(DrawList& list, const ChoiceView& c) {
         const GameProfile& p = profile();
         TextStyle s;
         s.char_width = ao ? (p.layout.aozora_size_groups[8][0] > 0 ? p.layout.aozora_size_groups[8][0] : 22)
-                          : pf ? 20 : p.number(456, 22);
+                          : pf ? 20 : p.ui_number(456, 22);
         s.font_size = ao ? (p.layout.aozora_size_groups[8][1] > 0 ? p.layout.aozora_size_groups[8][1] : 30)
-                         : pf ? 30 : p.number(457, 30);
-        s.row_pitch = s.font_size + p.number(459, 0);
+                         : pf ? 30 : p.ui_number(457, 30);
+        s.row_pitch = s.font_size + p.ui_number(459, 0);
         s.max_row_width = ScreenWidth;
         if (ao) {
             // Aozora 0x42d0cf: unread = 0xffff00 (yellow), chosen_before = 0xffffff (white); ty = y + 6.

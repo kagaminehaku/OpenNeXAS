@@ -74,7 +74,7 @@ void Game::hover_button(int id) {
 
 void Game::run_input_function(int row, bool released) {
     auto function = settings_.function(row);
-    bool legacy = profile().generation != Generation::Majikoi;
+    bool legacy = !profile().is_majikoi_family();
     // Aozora 0x4108d0 / Parfait 0x4129d0: ALL 6 rows (RightClick, Wheel, B, C, Ctrl, Shift) use hold-to-skip
     // when assigned Skip (4), keeping Auto Mode intact (hold_skip_ separate from toggle skip_).
     bool hold = legacy || row == Settings::CtrlRow || row == Settings::ShiftRow;

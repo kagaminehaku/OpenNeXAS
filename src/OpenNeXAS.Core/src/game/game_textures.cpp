@@ -298,7 +298,7 @@ void Game::draw_info(DrawList& list) {
         }
         int bytes = 0;
         for (char32_t ch : utf8_to_utf32(in.text)) bytes += ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F) ? 1 : 2;
-        double cw = ao ? 14.0 : p.number(464, 14), ch = ao ? 21.0 : p.number(465, 21);
+        double cw = ao ? 14.0 : p.ui_number(464, 14), ch = ao ? 21.0 : p.ui_number(465, 21);
         double w = cw * bytes / 2 + 12, h = ao ? 28.0 : (ch + 8);
         if (f > 0) {
             double x0 = 32 * f - 32, x1 = w + 32 - 32 * f;

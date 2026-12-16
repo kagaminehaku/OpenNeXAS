@@ -137,7 +137,7 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
     auto bgm_loop_info = [&](int row, bool& loops, int& loop_start) {
         int r = bgm_table_row(row);
         int lp = (r >= 0 && bgm_ && bgm_->columns() >= 3 && !bgm_->is_string(2)) ? bgm_->get_int(r, 2) : 0;
-        if (profile_.generation == Generation::Majikoi) {
+        if (profile_.is_majikoi_family()) {
             loops = true;
             loop_start = std::max(0, lp);
         } else {
@@ -243,7 +243,7 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
                 req.has_name = true;
             }
             AssetRef ref = audio_file(req);
-            float vol = profile_.generation == Generation::Majikoi ? 1.0f : sysvoice_volume_;
+            float vol = profile_.is_majikoi_family() ? 1.0f : sysvoice_volume_;
             if (ref.valid()) play("sysvoice", ref, vol, false, 0);
             else fprintf(stderr, "[audio] %s not found\n", req.name.c_str());
             break;

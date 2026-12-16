@@ -194,7 +194,8 @@ public:
     void start_parfait_scenario(const std::string& bin_file);
     void open_sub_screen(int menu_id, std::function<void()> on_done);
     int virtual_frame_for(const std::string& file, int frame = -1, const std::string& mask_file = "", bool keyed = false);
-    Json button_def(int row) { return engine_.button(row); }
+    Json button_def(int row) { return engine_.button(profile().ui_button_row(row)); }
+    Json raw_button_def(int row) { return engine_.button(row); }
     // The extras' music: a Bgm.dat row played as the exe's 0x408e50 does, its stop, and whether
     // the BGM channel is sounding.
     void play_bgm_row(int row);
@@ -285,7 +286,7 @@ public:
     // The bars' counters in frames (0x481d87 / 0x4840b7 / 0x481857: mode 0, max(1, (32 - [0x632ac8])
     // × 8 / 16) = 8 frames), moved once a frame toward open (state 2) or closed (state 5).
     // Aozora's bars move 5 px a frame over their 30 (CControlBar 0x409b50, CAutoModeBar 0x401110).
-    int BarFrames() const { return profile().generation != Generation::Majikoi ? 6 : menu_frames(8, 16); } // Parfait 0x403634: 5 px/frame over 30 px
+    int BarFrames() const { return !profile().is_majikoi_family() ? 6 : menu_frames(8, 16); } // Parfait 0x403634: 5 px/frame over 30 px
     int aozora_mode_hover_ = -1; // the auto bar's row under the pointer (28-30)
     bool mode_bar_dragging_ = false; // Parfait/Aozora AutoModeBar speed slider drag (0x412da0:1297)
     int control_slide_ = 0, system_slide_ = 0, mode_slide_ = 0;
@@ -800,7 +801,7 @@ private:
     // frames), pinned (+0x100), the up / down / pin buttons (Button.dat 14, 25, 26) and the save
     // list's items docked in it.
     // Aozora's bar moves 5 px a frame over its width (30, System.dat +0x398; CSaveBar 0x426d20).
-    int SaveBarFrames() const { return profile().generation != Generation::Majikoi ? 6 : menu_frames(1, 2); } // Parfait's 0x403950 too
+    int SaveBarFrames() const { return !profile().is_majikoi_family() ? 6 : menu_frames(1, 2); } // Parfait's 0x403950 too
     int save_bar_slide_ = 0;
     bool save_bar_pinned_ = false;
     ExeButton save_bar_buttons_[3];
@@ -811,7 +812,7 @@ private:
     // screen is open, down after (step_backlog); drawn while above 0.
     int backdrop_ = 0;
     void draw_backdrop(DrawList& list);
-    void draw_backlog_box(DrawList& list, int top, int middle, int bottom, double y, double height, double opacity);
+    void draw_backlog_box(DrawList& list, int top, int middle, int bottom, double y, double height, double opacity, double x = 0);
 
     std::unique_ptr<GameScreen> screen_;
     std::vector<std::unique_ptr<GameScreen>> closing_screens_; // drawn until they have slid out

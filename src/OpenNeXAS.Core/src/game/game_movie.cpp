@@ -136,14 +136,14 @@ const DrawList& Game::draw() {
         } else {
             fill(list_, 0, 0, ScreenWidth, ScreenHeight, 0xFFFFFFFF);
         }
-        if (profile().generation != Generation::Majikoi && panic_blink_ < 32)
+        if (!profile().is_majikoi_family() && panic_blink_ < 32)
             fill(list_, 3, 41, 1, 18, 0xFF000000); // Aozora 0x410750 / Parfait 0x411c00: Notepad blinking caret (3, 41..58)
         return list_;
     }
     if (waiting_ == WaitKind::Movie) {
         draw_movie(list_);
         draw_overlay(list_);
-        if (profile().generation == Generation::Majikoi) draw_cursor(list_); // Aozora 0x4107c0 / Parfait: no cursor over movie
+        if (profile().is_majikoi_family()) draw_cursor(list_); // Aozora 0x4107c0 / Parfait: no cursor over movie
         return list_;
     }
     draw_world(list_);
@@ -154,7 +154,10 @@ const DrawList& Game::draw() {
     if (profile().generation == Generation::Aozora)
         aozora_draw_event_chip(*this, list_, engine_.scene().aozora_event_chip, engine_.scene().aozora_event_chip_x,
                                engine_.scene().aozora_event_chip_y);
-    if (system_slide_ > 0) draw_bar(list_, system_bar_x(), 54, active_system_buttons(), system_hover_, static_cast<double>(system_slide_) / BarFrames());
+    if (system_slide_ > 0) {
+        int sb_bg = profile().is_majikoi_family() ? interface_frame(profile().ui_number(189, 34)) : 54;
+        draw_bar(list_, system_bar_x(), sb_bg, active_system_buttons(), system_hover_, static_cast<double>(system_slide_) / BarFrames());
+    }
     if (save_bar_slide_ > 0) draw_save_bar(list_);
     draw_backdrop(list_);
     draw_backlog(list_);
@@ -171,7 +174,7 @@ const DrawList& Game::draw() {
 void Game::begin_exit() {
     engine_.save_global();
     save_settings();
-    if (profile().generation == Generation::Majikoi || !engine_.is_open()) {
+    if (profile().is_majikoi_family() || !engine_.is_open()) {
         finish_exit();
         return;
     }

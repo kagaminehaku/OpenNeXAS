@@ -13,7 +13,7 @@ bool Game::in_story() const {
 }
 
 bool Game::can_save() const {
-    if (engine_.is_open() && profile().generation != Generation::Majikoi && playing_extra_)
+    if (engine_.is_open() && !profile().is_majikoi_family() && playing_extra_)
         return false; // Aozora 0x4130f0:2035 / Parfait 0x4143c0:2743: Save/Load blocked in Replay/Event Mode
     return engine_.is_open() && waiting_ &&
            (*waiting_ == WaitKind::Click || *waiting_ == WaitKind::Choice ||
@@ -336,7 +336,7 @@ void Game::start_extra(int mode, int entry) {
     playing_extra_ = true;
     extra_mode_ = mode;
     last_extra_entry_ = entry;
-    if (mode == 2 && p.generation != Generation::Majikoi) {
+    if (mode == 2 && !p.is_majikoi_family()) {
         start_script(p.generation == Generation::Parfait ? "Replay.bin" : "ReplayMode.bin", entry);
         return;
     }
@@ -621,7 +621,7 @@ void Game::present() {
     if (!scene.message.voice.empty()) {
         last_voice_ = scene.message.voice;
         last_voice_volume_ = scene.message.voice_volume;
-    } else if (profile().generation != Generation::Majikoi && scene.message_serial != typed_serial_) {
+    } else if (!profile().is_majikoi_family() && scene.message_serial != typed_serial_) {
         last_voice_.clear(); // Parfait 0x427080 & Aozora 0x42fe60: voice replay only replays current line's voice
         last_voice_volume_ = 100;
     }
@@ -730,7 +730,7 @@ void Game::update_stands(bool instant) {
         if (walked) {
             double sx = layer.x + (px0 - px1);
             double sy = layer.y + (py0 - py1);
-            if (profile().generation == Generation::Majikoi) {
+            if (profile().is_majikoi_family()) {
                 static const int dx16[9] = {0, -1, 1, 0, 0, -2, 2, -2, 2};
                 static const int dy4[9] = {0, 0, 0, -1, 1, -1, -1, 1, 1};
                 int m = stit->second.slide_mode >= 1 && stit->second.slide_mode <= 8 ? stit->second.slide_mode : 0;
@@ -754,7 +754,7 @@ void Game::update_stands(bool instant) {
             int slide = st == scene.stands.end() ? 0 : st->second.slide_mode;
             double sx = layer.x + (slide == 1 ? -50 : slide == 2 ? 50 : 0);
             double sy = layer.y + (slide == 3 ? 200 : 0);
-            if (profile().generation == Generation::Majikoi) {
+            if (profile().is_majikoi_family()) {
                 // 0x4216a0: 1 / 2 x ∓ W/16, 3 / 4 y ∓ H/4, 5-8 x ∓ W/8 with y ∓ H/4 (5 left up,
                 // 6 right up, 7 left down, 8 right down); then a glide to its place, decelerating
                 // (0x20000), over the fade's frames (0x4218b7).

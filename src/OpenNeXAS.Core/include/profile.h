@@ -152,6 +152,15 @@ struct GameProfile {
         return column >= 0 && column < static_cast<int>(texts.size()) && !texts[column].empty() ? texts[column] : fallback;
     }
 
+    // Shared Majikoi 1 / Majikoi S UI helpers: map Majikoi 1 System.dat columns and Button.dat rows
+    // (0..67) to their verified Majikoi S equivalents (Task B4/B8); pass through unchanged otherwise.
+    bool is_majikoi_family() const {
+        return generation == Generation::Majikoi || generation == Generation::MajikoiS;
+    }
+    int ui_number(int m1_col, int fallback) const;
+    std::string ui_text(int m1_col, const std::string& fallback) const;
+    int ui_button_row(int m1_row) const;
+
     // Aozora System.dat +0x8cc..+0x8ec: sys_var index for choice/button results and CallFile/CallLocal args.
     int result_sys_var = 34;
     int call_arg_sys_vars[8] = {35, 36, 37, 38, 39, 40, 41, 42};
@@ -161,8 +170,8 @@ struct GameProfile {
     int default_save_font_color = 13;
 
     bool playable() const {
-        return (generation == Generation::Majikoi || generation == Generation::Aozora ||
-                generation == Generation::Parfait) && !boot_script.empty();
+        return (generation == Generation::Majikoi || generation == Generation::MajikoiS ||
+                generation == Generation::Aozora || generation == Generation::Parfait) && !boot_script.empty();
     }
 
     // read: a file by name (case-insensitive) from any archive; archives: the .pac names without extension.

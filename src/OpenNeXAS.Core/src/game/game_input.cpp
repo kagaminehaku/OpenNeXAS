@@ -15,9 +15,9 @@ void Game::pointer(int type, double x, double y, int button) {
         mode_bar_dragging_ = false;
         save_settings();
     }
-    if (button == 1 && type == 2 && engine_.is_open() && profile().generation != Generation::Majikoi)
+    if (button == 1 && type == 2 && engine_.is_open() && !profile().is_majikoi_family())
         run_input_function(Settings::RightClickRow, true);
-    if (button == 2 && type == 2 && profile().generation != Generation::Majikoi)
+    if (button == 2 && type == 2 && !profile().is_majikoi_family())
         run_input_function(Settings::WheelRow, true);
     pointer_x_ = x;
     pointer_y_ = y;
@@ -37,7 +37,7 @@ void Game::pointer(int type, double x, double y, int button) {
     }
     if (edit_done_) return; // the text box has the input
     if (waiting_ == WaitKind::Movie) {
-        if (type == 1 && (profile().generation == Generation::Majikoi || button == 0 || button == 1))
+        if (type == 1 && (profile().is_majikoi_family() || button == 0 || button == 1))
             end_movie(); // Aozora 0x41ffb0 / Parfait: Left or Right click skips movie (not Middle-click)
         return;
     }
@@ -54,14 +54,14 @@ void Game::pointer(int type, double x, double y, int button) {
         if (waiting_ == WaitKind::Button) hover_button(engine_.hit_button(x, y));
         else if (waiting_ == WaitKind::Choice) hover_choice(x, y);
         update_control_bar(x, y);
-        if (profile().generation != Generation::Majikoi) {
+        if (!profile().is_majikoi_family()) {
             int row = auto_ && mode_slide_ > 0 ? aozora_bar_row_at(*this, 2, static_cast<double>(mode_slide_) / BarFrames(), x, y) : -1;
             if (row >= 0 && row != aozora_mode_hover_) play_system_se(0);
             aozora_mode_hover_ = row;
             if (row >= 0)
                 show_help(aozora_button_help(*this, row), x, 552.0, profile().generation == Generation::Aozora);
         }
-        if ((auto_ || skip_) && profile().generation == Generation::Majikoi) {
+        if ((auto_ || skip_) && profile().is_majikoi_family()) {
             ModeBar b = mode_bar();
             std::vector<BarButton> mb;
             int hover = -1;
@@ -76,13 +76,13 @@ void Game::pointer(int type, double x, double y, int button) {
             const auto& sbtns = active_system_buttons();
             int prev_sys = system_hover_;
             system_hover_ = bar_button_at(x, y, system_bar_x(), sbtns);
-            if (profile().generation != Generation::Majikoi && system_hover_ >= 0 && system_hover_ != prev_sys)
+            if (!profile().is_majikoi_family() && system_hover_ >= 0 && system_hover_ != prev_sys)
                 play_system_se(0); // Aozora 0x412520 / Parfait: SystemSE 0 on SystemBar hover
             hover_bar_buttons(sbtns, system_hover_);
             std::string help;
             if (system_hover_ >= 0) {
                 bool ao = profile().generation == Generation::Aozora;
-                bool legacy = profile().generation != Generation::Majikoi;
+                bool legacy = !profile().is_majikoi_family();
                 help = legacy ? aozora_button_help(*this, 25 + system_hover_)
                               : engine_.button(sbtns[system_hover_].help_row)["Help"].as_string();
                 if (ao) {
@@ -133,11 +133,11 @@ void Game::pointer(int type, double x, double y, int button) {
     click_fast_ = false;
     if (window_hidden_) {
         window_hidden_ = false;
-        if (profile().generation != Generation::Majikoi) play_system_se(1); // Aozora 0x410f90:920 / Parfait 0x411c90:875
+        if (!profile().is_majikoi_family()) play_system_se(1); // Aozora 0x410f90:920 / Parfait 0x411c90:875
         return;
     }
     // Aozora 0x410f90:687 / Parfait 0x411c90:659: Left-click or Right-click during toggle Skip Mode cancels Skip.
-    if (profile().generation != Generation::Majikoi && skip_ && (button == 0 || button == 1)) {
+    if (!profile().is_majikoi_family() && skip_ && (button == 0 || button == 1)) {
         skip_ = false;
         skip_all_ = false;
         timer_at_ = -1;
@@ -340,7 +340,7 @@ void Game::key(const std::string& name, bool down) {
     }
     if (down) {
         mouse_used_ = false; // a pad / key bit clears [0x57eecb] (0x4270d3)
-        if (engine_.is_open() && profile().generation != Generation::Majikoi &&
+        if (engine_.is_open() && !profile().is_majikoi_family() &&
             (name == "Up" || name == "Down" || name == "Left" || name == "Right" ||
              name == settings_.key(Settings::KeyA) || name == settings_.key(Settings::KeyB) ||
              name == settings_.key(Settings::KeyC) || name == "Return" || name == "Enter" ||
@@ -361,7 +361,7 @@ void Game::key(const std::string& name, bool down) {
     }
     if (panic_mode_) {
         bool exit_panic = name == settings_.key(Settings::KeyPanic) ||
-                          (profile().generation == Generation::Majikoi && name == "Escape");
+                          (profile().is_majikoi_family() && name == "Escape");
         if (down && exit_panic) toggle_panic_mode();
         return;
     }
@@ -382,16 +382,16 @@ void Game::key(const std::string& name, bool down) {
         } else if (shift && held_["shift"]) {
             held_["shift"] = false;
             run_input_function(Settings::ShiftRow, true);
-        } else if (profile().generation != Generation::Majikoi && name == settings_.key(Settings::KeyC)) {
+        } else if (!profile().is_majikoi_family() && name == settings_.key(Settings::KeyC)) {
             run_input_function(Settings::CButtonRow, true);
-        } else if (profile().generation != Generation::Majikoi &&
+        } else if (!profile().is_majikoi_family() &&
                    (name == settings_.key(Settings::KeyB) || name == "Escape" || name == "Back" || name == "Backspace")) {
             run_input_function(Settings::BButtonRow, true);
         }
         return;
     }
     // Aozora (0x411e00:1136) & Parfait (0x411810:429) F9 Ganbare easter egg.
-    if (profile().generation != Generation::Majikoi && name == "F9") {
+    if (!profile().is_majikoi_family() && name == "F9") {
         audio_.stop("voice", 0);
         if (profile().generation == Generation::Aozora) {
             auto it = settings_.options.find(0x10000 + 0x978);
@@ -468,13 +468,13 @@ void Game::key(const std::string& name, bool down) {
             (shift && settings_.function(Settings::ShiftRow) == Settings::InputFunction::CloseWindow);
         if (is_restore) {
             window_hidden_ = false;
-            if (profile().generation != Generation::Majikoi) play_system_se(1);
+            if (!profile().is_majikoi_family()) play_system_se(1);
             return;
         }
-        if (profile().generation != Generation::Majikoi) return;
+        if (!profile().is_majikoi_family()) return;
     }
     // Aozora 0x410f90:687 / Parfait 0x411c90:659: A/B/Enter/Space/Esc/Backspace during toggle Skip Mode cancels Skip.
-    if (profile().generation != Generation::Majikoi && skip_ &&
+    if (!profile().is_majikoi_family() && skip_ &&
         (name == settings_.key(Settings::KeyA) || name == settings_.key(Settings::KeyB) ||
          name == "Space" || name == "Return" || name == "Enter" || name == "Escape" ||
          name == "Back" || name == "Backspace")) {
@@ -495,15 +495,15 @@ void Game::key(const std::string& name, bool down) {
             run_input_function(Settings::ShiftRow);
         }
     } else if (name == "Space" || name == "Return" || name == "Enter" ||
-               (name == "Down" && profile().generation == Generation::Majikoi)) {
+               (name == "Down" && profile().is_majikoi_family())) {
         advance();
-    } else if (profile().generation != Generation::Majikoi && in_story() && !auto_ && !skip_ &&
+    } else if (!profile().is_majikoi_family() && in_story() && !auto_ && !skip_ &&
                waiting_ != WaitKind::Choice && name == "Up") {
         if (!engine_.scene().history.empty()) {
             play_system_se(1);
             open_backlog(); // Aozora 0x4142e0:2794 / Parfait 0x415500: Up opens Backlog
         }
-    } else if (profile().generation != Generation::Majikoi && in_story() && !auto_ && !skip_ &&
+    } else if (!profile().is_majikoi_family() && in_story() && !auto_ && !skip_ &&
                waiting_ != WaitKind::Choice && name == "Down") {
         control_bar_ = true; // Aozora 0x4142e0:2819 / Parfait 0x415500: Down opens ControlBar
     } else if (!in_story()) {

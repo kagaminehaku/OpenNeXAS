@@ -902,7 +902,7 @@ bool ScriptVm::show_message(int char_id, int face_row, const std::string& name, 
 
     // A message does not open the window: without one the exe draws the text alone (0x43ab88).
     int old_face = scene_.face_row;
-    if (generation == Generation::Majikoi) {
+    if (generation == Generation::Majikoi || generation == Generation::MajikoiS) {
         // 0x43a500: face -2 = the row of the first stand on screen that belongs to the speaker.
         if (face_row == -2) {
             face_row = -1;
@@ -913,7 +913,7 @@ bool ScriptVm::show_message(int char_id, int face_row, const std::string& name, 
                 }
         }
     }
-    if (generation == Generation::Majikoi || generation == Generation::Aozora) {
+    if (generation == Generation::Majikoi || generation == Generation::MajikoiS || generation == Generation::Aozora) {
         // Majikoi 0x43a7cc -> 0x422440 & Aozora CMain_0041a910:2328 -> CStand_0042f5d0(face_row, 20):
         // every on-screen stand matching Stand.dat col 0 crossfades to the new face_row.
         if (face_row >= 0 && face_row != old_face && stand_char_id) {

@@ -15,7 +15,7 @@ using namespace screen_ui;
 
 // 7: a save's comment, 8: its date, 9: NO DATA; 1 / 2: a choice's text picked before / not.
 uint32_t ui_colour(const GameProfile& p, int i) {
-    if (p.generation != Generation::Majikoi) {
+    if (!p.is_majikoi_family()) {
         switch (i) {
         case 1: return 0xFFE8A0u;
         case 2: return 0xFFFFFFu;
@@ -29,13 +29,13 @@ uint32_t ui_colour(const GameProfile& p, int i) {
         default: return 0xFFFFFFu;
         }
     }
-    auto ch = [&](int c) { return static_cast<uint32_t>(std::clamp(p.number(c, 255), 0, 255)); };
+    auto ch = [&](int c) { return static_cast<uint32_t>(std::clamp(p.ui_number(c, 255), 0, 255)); };
     return ch(361 + 3 * i) << 16 | ch(362 + 3 * i) << 8 | ch(363 + 3 * i);
 }
 
 uint32_t glow_colour(const GameProfile& p, int on, int pulse) {
     int g = counter_cos(pulse, 64, on, 0);
-    auto ch = [&](int col, int fallback) { return static_cast<uint32_t>(g * p.number(col, fallback) / 255) & 0xff; };
+    auto ch = [&](int col, int fallback) { return static_cast<uint32_t>(g * p.ui_number(col, fallback) / 255) & 0xff; };
     return ch(361, 192) << 16 | ch(362, 128) << 8 | ch(363, 0);
 }
 
@@ -90,7 +90,7 @@ void ScrollBar::draw(DrawList& list, double c, int64_t frames) {
     if (stepped_ < 0) stepped_ = frames;
     for (; stepped_ < frames; ++stepped_)
         for (auto& a : arrows_) a.step();
-    if (p.generation != Generation::Majikoi) {
+    if (!p.is_majikoi_family()) {
         const SpmFile* sb = game_.engine().load_spm("ScrollBar.ani");
         bool aoz = sb && sb->frames.size() >= 8;
         int track_top = TrackTop, track_end = TrackTop + track();
@@ -139,10 +139,10 @@ void ScrollBar::draw(DrawList& list, double c, int64_t frames) {
             arrows_[k].draw(game_, list, x + b["X"].as_int(), b["Y"].as_int(), true, static_cast<int>(256 * c));
         }
     }
-    game_.draw_frame(list, game_.interface_frame(p.number(180, 26)), x, 0, c);
+    game_.draw_frame(list, game_.interface_frame(p.ui_number(180, 26)), x, 0, c);
 
-    int top_frame = game_.interface_frame(p.number(181, 27)), mid_frame = game_.interface_frame(p.number(182, 28)),
-        bottom_frame = game_.interface_frame(p.number(183, 29));
+    int top_frame = game_.interface_frame(p.ui_number(181, 27)), mid_frame = game_.interface_frame(p.ui_number(182, 28)),
+        bottom_frame = game_.interface_frame(p.ui_number(183, 29));
     int len = thumb_length(), y0 = thumb_top(), top_h = height(top_frame), mid_h = height(mid_frame),
         bottom_h = height(bottom_frame);
     game_.draw_frame(list, top_frame, x, y0, c);
@@ -151,8 +151,8 @@ void ScrollBar::draw(DrawList& list, double c, int64_t frames) {
 
     int pulse = static_cast<int>(std::max<int64_t>(0, frames - SlideFrames()) % 64);
     double glow = counter_cos(pulse, 64, 0, 256) / 256.0;
-    if (*pos_ != 0) draw_glow(list, p.number(184, 30), 1, 14, x, glow);
-    if (*pos_ != max()) draw_glow(list, p.number(185, 31), 2, 25, x, glow);
+    if (int up_glow = p.ui_number(184, 30); up_glow >= 0 && *pos_ != 0) draw_glow(list, up_glow, 1, 14, x, glow);
+    if (int dn_glow = p.ui_number(185, 31); dn_glow >= 0 && *pos_ != max()) draw_glow(list, dn_glow, 2, 25, x, glow);
 }
 
 bool ScrollBar::press(double px, double py, double c) {
@@ -198,11 +198,11 @@ int ScrollBar::width() const {
 }
 double ScrollBar::x(double c) const { return Game::ScreenWidth - width() * c; }
 int ScrollBar::track() const {
-    return game_.profile().generation == Generation::Majikoi
+    return game_.profile().is_majikoi_family()
                ? Game::ScreenHeight - width() - 70
                : Game::ScreenHeight - 70;
 }
-int ScrollBar::thumb_length() const { return std::max(game_.profile().number(43, 64), track() * shown_ / total_); }
+int ScrollBar::thumb_length() const { return std::max(game_.profile().ui_number(43, 64), track() * shown_ / total_); }
 int ScrollBar::thumb_top() const { return TrackTop + (max() == 0 ? 0 : (track() - thumb_length()) * *pos_ / max()); }
 
 int ScrollBar::height(int frame) {
@@ -214,7 +214,7 @@ int ScrollBar::height(int frame) {
 bool ScrollBar::in_button(int row, double x, double px, double py) {
     Json b = game_.button_def(row);
     if (!b.is_null()) return arrows_[row - 1].hit(game_, x + b["X"].as_int(), b["Y"].as_int(), px, py);
-    if (game_.profile().generation != Generation::Majikoi) {
+    if (!game_.profile().is_majikoi_family()) {
         double ay = (row == 1) ? 0.0 : (Game::ScreenHeight - 35.0);
         return px >= x && px < x + width() && py >= ay && py < ay + 35.0;
     }
@@ -240,7 +240,7 @@ void draw_help_chip(Game& game_, DrawList& list, const GameProfile& p, double x,
     int f[9];
     double fw[9], fh[9];
     for (int i = 0; i < 9; ++i) {
-        f[i] = game_.interface_frame(p.number(251 + i, 86 + i));
+        f[i] = game_.interface_frame(p.ui_number(251 + i, 86 + i));
         double x0, y0, x1, y1;
         if (game_.frame_rect(f[i], x0, y0, x1, y1)) fw[i] = x1 - x0, fh[i] = y1 - y0;
         else fw[i] = fh[i] = 0;
@@ -249,7 +249,7 @@ void draw_help_chip(Game& game_, DrawList& list, const GameProfile& p, double x,
     size_t first = list.items.size();
     auto put = [&](int i, double px, double py) { game_.draw_frame(list, f[i], x + px, y + py, opacity); };
     // Aozora CHelpChip::Build9Slice (0x40fbe0): right/bottom shadow pieces extend outside w x h to (w+5) x (h+5).
-    bool ext_shadow = p.generation != Generation::Majikoi && (fw[2] > fw[1] || fh[6] > fh[3]);
+    bool ext_shadow = !p.is_majikoi_family() && (fw[2] > fw[1] || fh[6] > fh[3]);
     double rx = ext_shadow ? (w - fw[0]) : (w - fw[2]);
     double by = ext_shadow ? (h - fh[0]) : (h - fh[6]);
     double clip_w = ext_shadow ? (w + (fw[2] - fw[1])) : w;
@@ -302,11 +302,11 @@ std::unique_ptr<GameScreen> make_classic_save_screen(Game& game, bool save); // 
 std::unique_ptr<GameScreen> make_classic_save_dock(Game& game);
 
 std::unique_ptr<GameScreen> make_save_screen(Game& game, bool save) {
-    if (game.profile().generation != Generation::Majikoi) return make_classic_save_screen(game, save); // and Parfait's (same design)
+    if (!game.profile().is_majikoi_family()) return make_classic_save_screen(game, save); // and Parfait's (same design)
     return make_majikoi_save_screen(game, save);
 }
 std::unique_ptr<GameScreen> make_save_dock(Game& game) {
-    if (game.profile().generation != Generation::Majikoi) return make_classic_save_dock(game);
+    if (!game.profile().is_majikoi_family()) return make_classic_save_dock(game);
     return make_majikoi_save_screen(game, true);
 }
 
@@ -650,7 +650,7 @@ std::unique_ptr<GameScreen> make_parfait_config_screen(Game& game); // game_ui_a
 std::unique_ptr<GameScreen> make_config_screen(Game& game) {
     if (game.profile().generation == Generation::Aozora) return make_aozora_config_screen(game);
     if (game.profile().generation == Generation::Parfait) return make_parfait_config_screen(game);
-    if (game.profile().generation != Generation::Majikoi && game.button_def(68).is_null())
+    if (!game.profile().is_majikoi_family() && game.raw_button_def(68).is_null())
         return std::make_unique<LegacyConfigScreen>(game);
     return make_majikoi_config_screen(game);
 }
@@ -658,7 +658,7 @@ std::unique_ptr<GameScreen> make_config_screen(Game& game) {
 std::unique_ptr<GameScreen> make_classic_extras_screen(Game& game, int mode, std::function<void(int, int)> play);
 
 std::unique_ptr<GameScreen> make_extras_screen(Game& game, int mode, int allowed, std::function<void(int, int)> play) {
-    if (game.profile().generation != Generation::Majikoi) return make_classic_extras_screen(game, mode, std::move(play));
+    if (!game.profile().is_majikoi_family()) return make_classic_extras_screen(game, mode, std::move(play));
     return make_majikoi_extras_screen(game, mode, allowed, std::move(play));
 }
 

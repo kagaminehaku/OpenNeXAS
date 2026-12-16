@@ -59,7 +59,7 @@ public:
         double c = bar_counter(frame);
 
         // Title bar (0x484690): column 237 + 0 save / 1 load at (0, 35 × c - 35), alpha c.
-        game_.draw_frame(list, game_.interface_frame(p.number(237 + (save_ ? 0 : 1), 72 + (save_ ? 0 : 1))), 0, 35 * c - 35, c);
+        game_.draw_frame(list, game_.interface_frame(p.ui_number(237 + (save_ ? 0 : 1), 72 + (save_ ? 0 : 1))), 0, 35 * c - 35, c);
 
         // The items (0x460ca0), each at its slide (item_x).
         for (int i = 0; i < Shown; ++i) {
@@ -78,11 +78,11 @@ public:
 
         // Tab bar (0x484510): column 201 at (30 × c - 30, 600 - 30 - 35), its buttons 36-43 on it:
         // the first slot shown becomes 1, 25, 50, 75 or the first autosave.
-        double tab_x = p.number(42, 30) * c - p.number(42, 30), tab_y = H - p.number(42, 30) - 35;
+        double tab_x = p.ui_number(42, 30) * c - p.ui_number(42, 30), tab_y = H - p.ui_number(42, 30) - 35;
         int a = static_cast<int>(256 * c);
         bool has_btn_dat = !game_.button_def(36).is_null();
         if (has_btn_dat) {
-            game_.draw_frame(list, game_.interface_frame(p.number(201, 37)), tab_x, tab_y, c);
+            game_.draw_frame(list, game_.interface_frame(p.ui_number(201, 37)), tab_x, tab_y, c);
             for (int k = 0; k < 8; ++k) {
                 Json d = game_.button_def(36 + k);
                 if (!d.is_null()) tabs_[k].draw(game_, list, tab_x + d["X"].as_double(), tab_y + d["Y"].as_double(), k < 5 || mode_ == k - 4, a);
@@ -98,7 +98,7 @@ public:
             }
         } else {
             // Parfait: TabBar.ani frame 1 (408x32) already has the five green/gold pills baked in.
-            game_.draw_frame(list, game_.interface_frame(p.number(201, 37)), tab_x, tab_y, c);
+            game_.draw_frame(list, game_.interface_frame(p.ui_number(201, 37)), tab_x, tab_y, c);
             for (int k = 0; k < 5; ++k) {
                 if (tabs_[k].hovered)
                     game_.fill(list, tab_x + 80.0 * k + 3, tab_y + 3, 74, 26, 0x40FFE880u);
@@ -106,8 +106,8 @@ public:
         }
 
         // Aozora / Parfait bottom-right SystemBar (TITLE / EXIT / BACK).
-        if (p.generation != Generation::Majikoi)
-            game_.draw_bar(list, game_.system_bar_x(), 54, Game::system_buttons(), system_hover_, c);
+        if (!p.is_majikoi_family())
+            game_.draw_bar(list, game_.system_bar_x(), game_.interface_frame(p.ui_number(189, 34)), Game::system_buttons(), system_hover_, c);
 
         if (closing_ < 0) draw_panel(list, engine, p, frame);
     }
@@ -160,7 +160,7 @@ public:
                 if (on && !tabs_[k].hovered) game_.play_system_se(0);
                 tabs_[k].hovered = on;
             }
-            if (game_.profile().generation != Generation::Majikoi) {
+            if (!game_.profile().is_majikoi_family()) {
                 int sh = game_.bar_button_at(x, y, game_.system_bar_x(), Game::system_buttons());
                 if (sh >= 0 && sh != system_hover_) game_.play_system_se(0);
                 system_hover_ = sh;
@@ -173,7 +173,7 @@ public:
                 press_tab(tab);
                 return;
             }
-            if (game_.profile().generation != Generation::Majikoi) {
+            if (!game_.profile().is_majikoi_family()) {
                 int sb = game_.bar_button_at(x, y, game_.system_bar_x(), Game::system_buttons());
                 if (sb >= 0) {
                     Game::BarAction act = Game::system_buttons()[sb].action;
@@ -232,7 +232,7 @@ private:
     int tab_at(double x, double y) {
         const GameProfile& p = game_.profile();
         double c = bar_counter(game_.now() * 60 / 1000);
-        double tab_x = p.number(42, 30) * c - p.number(42, 30), tab_y = H - p.number(42, 30) - 35;
+        double tab_x = p.ui_number(42, 30) * c - p.ui_number(42, 30), tab_y = H - p.ui_number(42, 30) - 35;
         if (!game_.button_def(36).is_null()) {
             for (int k = 0; k < 8; ++k) {
                 Json d = game_.button_def(36 + k);
@@ -329,9 +329,9 @@ private:
                 panels_.push_back(pn);
             }
         }
-        double w = p.number(41, 340);
-        double tw = p.number(38, 133), th = p.number(39, 100);
-        bool legacy = p.generation != Generation::Majikoi;
+        double w = p.ui_number(41, 340);
+        double tw = p.ui_number(38, 133), th = p.ui_number(39, 100);
+        bool legacy = !p.is_majikoi_family();
         for (const auto& pn : panels_) {
             bool shown = !pn.closing && pn.fade.done();
             double alpha = shown ? 1.0 : pn.fade.value(0, 256) / 256.0;
@@ -339,7 +339,7 @@ private:
             int scale = shown ? 0x100 : pn.fade.value(0x120, 0x100); // 0x45da60
             Json info = engine.save_info(pn.slot);
             std::string caption = !info.is_null() ? info["Caption"].as_string() : "";
-            bool has_cap = (p.number(40, 0) != 0) || (p.generation == Generation::Aozora && !caption.empty());
+            bool has_cap = (p.ui_number(40, 0) != 0) || (p.generation == Generation::Aozora && !caption.empty());
             double h = has_cap ? 140.0 : 110.0; // 0x45f610: 0x6e / 0x8c
             double item_y = 35 + 50.0 * pn.item;
             double left = ItemWidth - w;
@@ -369,7 +369,7 @@ private:
                 game_.draw_texture(list, {"", thumb + "|" + std::to_string(thumb_version_), false, {}}, left + 6, thumb_y,
                                    tw, th, alpha);
             else
-                game_.draw_frame(list, game_.interface_frame(p.number(228, 67)), left + 6, thumb_y, alpha);
+                game_.draw_frame(list, game_.interface_frame(p.ui_number(228, 67)), left + 6, thumb_y, alpha);
 
             if (info.is_null()) {
                 TextStyle s = group_style(p, 9, ui_colour(p, 9));
@@ -386,7 +386,7 @@ private:
             }
             uint32_t cc = game_.char_font_colour(info["FontColor"].as_int(-1), ui_colour(p, 7)); // 0x46002f
             TextStyle comment = group_style(p, 14, cc);
-            comment.max_row_width = p.number(480, 16) * p.number(229, 44) / 4;
+            comment.max_row_width = p.ui_number(480, 16) * p.ui_number(229, 44) / 4;
             double comment_y = top + (has_cap ? 32.0 : 18.0);
             double date_y = top + (has_cap ? 105.0 : 81.0);
             size_t c_first = list.items.size();
@@ -448,7 +448,7 @@ private:
     // 0x100 → 13; group g is columns 424 + 4g (width) and 425 + 4g (height).
     static TextStyle group_style(const GameProfile& p, int group, uint32_t rgb) {
         TextStyle s;
-        if (p.generation != Generation::Majikoi) {
+        if (!p.is_majikoi_family()) {
             // Aozora System.dat (+0x578 + 16*g) / Parfait authentic save-list font groups.
             switch (group) {
             case 9:  s.char_width = 14; s.font_size = 17; s.row_pitch = 21; break; // NO DATA
@@ -464,9 +464,9 @@ private:
             s.outline_color = 0xFF182840u;
             return s;
         }
-        s.char_width = p.number(424 + 4 * group, 22);
-        s.font_size = p.number(425 + 4 * group, 30);
-        s.row_pitch = s.font_size + p.number(427 + 4 * group, 0);
+        s.char_width = p.ui_number(424 + 4 * group, 22);
+        s.font_size = p.ui_number(425 + 4 * group, 30);
+        s.row_pitch = s.font_size + p.ui_number(427 + 4 * group, 0);
         s.max_row_width = W;
         s.top = s.bottom = 0xFF000000u | rgb;
         s.gradient = false;
@@ -479,7 +479,7 @@ private:
     void draw_number(DrawList& list, const GameProfile& p, int first, int n, double y, uint32_t glow) {
         auto digit = [&](int d, double x) {
             int fallback = (first == 215 ? 54 : 44) + d;
-            int f = game_.interface_frame(p.number(first + d, fallback));
+            int f = game_.interface_frame(p.ui_number(first + d, fallback));
             game_.draw_frame(list, f, x, y);
             game_.draw_frame_blit(list, f, x, y, 0x2000, glow);
         };
@@ -501,7 +501,7 @@ private:
         // Box (0x460d16): column 203, or 204 for a protected slot (770 × 50), then added in the
         // glow's colour.
         bool prot = engine.slot_protected(slot);
-        int box = game_.interface_frame(p.number(prot ? 204 : 203, prot ? 43 : 42));
+        int box = game_.interface_frame(p.ui_number(prot ? 204 : 203, prot ? 43 : 42));
         game_.draw_frame(list, box, 0, y);
         game_.draw_frame_blit(list, box, 0, y, 0x2000, glow);
 
@@ -513,12 +513,12 @@ private:
             TextStyle s = group_style(p, 9, ui_colour(p, 9));
             int bytes = 0; // its cp932 length: 1 byte for ASCII and half-width kana, 2 for the rest
             for (char32_t ch : utf8_to_utf32(no_data)) bytes += ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F) ? 1 : 2;
-            double x = (W - 2 * p.number(42, 30) - bytes * s.char_width / 2) / 2 + p.number(42, 30);
+            double x = (W - 2 * p.ui_number(42, 30) - bytes * s.char_width / 2) / 2 + p.ui_number(42, 30);
             draw_text(list, no_data, s, std::floor(x), y + std::floor((box_h - s.font_size) / 2) + Game::GlyphTop);
         } else {
             // The comment at column 231 (group 12, slot's FontColor or colour 7, 0x46152f), the date at column 232 (group 13).
-            int date_x = p.number(232, 560);
-            if (int x = p.number(231, 64); x >= 0) {
+            int date_x = p.ui_number(232, 560);
+            if (int x = p.ui_number(231, 64); x >= 0) {
                 uint32_t cc = game_.char_font_colour(info["FontColor"].as_int(-1), ui_colour(p, 7));
                 TextStyle s = group_style(p, 12, cc);
                 size_t c_first = list.items.size();
@@ -545,7 +545,7 @@ private:
         if (n < FirstAuto) {
             draw_number(list, p, 205, n, y + 25, glow);
         } else {
-            int f = game_.interface_frame(p.number(225, 64));
+            int f = game_.interface_frame(p.ui_number(225, 64));
             game_.draw_frame(list, f, 15, y + 19);
             game_.draw_frame_blit(list, f, 15, y + 19, 0x2000, glow);
             draw_number(list, p, 215, n - (FirstAuto - 1), y + 33, glow);
@@ -556,8 +556,8 @@ private:
         // speech-bubble badge sits at the row's top-left corner (15, y + 2) so the row number stays clear.
         if (slot == newest_) {
             int bob = counter_cos(static_cast<int>(frame_ % 48), 48, -4, 4);
-            double ny = (p.generation != Generation::Majikoi && !docked_) ? (y + 2 + bob) : (y + 25 + bob);
-            game_.draw_frame(list, game_.interface_frame(p.number(227, 66)), 15, ny,
+            double ny = (!p.is_majikoi_family() && !docked_) ? (y + 2 + bob) : (y + 25 + bob);
+            game_.draw_frame(list, game_.interface_frame(p.ui_number(227, 66)), 15, ny,
                              std::min(1.0, new_fade_.t / static_cast<double>(new_fade_.total)));
         }
 
@@ -637,8 +637,8 @@ private:
             Json info = game.engine().save_info(slot);
             if (info.is_null()) return;
             const GameProfile& p = game.profile();
-            int cw = p.number(472, 22), ch = p.number(473, 30), sp = p.number(474, 0), max_bytes = p.number(229, 44);
-            double x = p.number(231, 64) - 2;
+            int cw = p.ui_number(472, 22), ch = p.ui_number(473, 30), sp = p.ui_number(474, 0), max_bytes = p.ui_number(229, 44);
+            double x = p.ui_number(231, 64) - 2;
             double y = 35 + 50.0 * (slot - 1 - g_save_scroll) + (50 - ch) / 2 - 2;
             double w = ((cw + sp) * max_bytes) / 2 + 4, h = ch + 4;
             game.edit_text(x, y, w, h, info["Summary"].as_string(), max_bytes,

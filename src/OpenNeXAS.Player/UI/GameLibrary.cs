@@ -102,6 +102,7 @@ public static class GameLibrary
             var pacs = Directory.EnumerateFiles(folder, "*.pac", SearchOption.TopDirectoryOnly)
                 .Select(p => Path.GetFileName(p).ToLowerInvariant()).ToHashSet();
             if (pacs.Contains("table.pac")) return "NeXAS · Parfait (2005)";
+            if (pacs.Contains("config.pac") && pacs.Contains("effect.pac")) return "NeXAS · Majikoi S (2012)";
             if (pacs.Contains("config.pac")) return "NeXAS · Majikoi (2009)";
             if (pacs.Contains("system.pac")) return "CLasys · Aozora (2006)";
         }

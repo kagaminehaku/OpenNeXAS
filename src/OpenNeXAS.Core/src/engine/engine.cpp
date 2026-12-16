@@ -111,7 +111,7 @@ Engine::Engine() {
     // speaker), each of columns 3-10 that holds a Stand.dat row gives the run of rows around it
     // with the same Stand.dat column 0; the first range holding the row names its speaker.
     vm_->stand_exit_slot = [this](int slot) {
-        return profile_.generation == Generation::Majikoi && stand_pos_ && slot >= 0 && slot < stand_pos_->count() &&
+        return profile_.is_majikoi_family() && stand_pos_ && slot >= 0 && slot < stand_pos_->count() &&
                stand_pos_->columns() >= 3 && stand_pos_->get_int(slot, 2) != 0;
     };
     vm_->stand_row_speaker = [this](int row) -> int {
@@ -267,9 +267,10 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
                 groups.push_back(CharSize{profile_.number(420 + 4 * h, 0), profile_.number(421 + 4 * h, 0)});
             MessageText::set_dialect(MessageText::Dialect::Majikoi);
         } else if (profile_.generation == Generation::MajikoiS) {
-            // DATA: font size groups start at System.dat col 642 (stride 4); exact group index mapping UNVERIFIED.
-            for (int h = 0; h < 15; ++h)
-                groups.push_back(CharSize{profile_.number(642 + 4 * h, 0), profile_.number(643 + 4 * h, 0)});
+            // Verified against System.dat cols 642..701 (stride 4, 1-based @s index matches Majikoi 1 cols 424..479).
+            groups.push_back(CharSize{0, 0});
+            for (int h = 1; h < 15; ++h)
+                groups.push_back(CharSize{profile_.number(638 + 4 * h, 0), profile_.number(639 + 4 * h, 0)});
             MessageText::set_dialect(MessageText::Dialect::MajikoiS);
         } else if (profile_.generation == Generation::Parfait) {
             // Parfait 0x427080 case 's' (table 0x461db0): HH 0..6 presets.

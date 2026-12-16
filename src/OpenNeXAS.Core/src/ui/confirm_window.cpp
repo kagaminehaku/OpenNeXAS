@@ -149,8 +149,8 @@ public:
             }
             return;
         }
-        double x = p.number(163, 185), y = p.number(164, 245);
-        if (alpha_ > 0) game_.draw_frame(list, game_.interface_frame(p.number(154 + type_, 9 + type_)), x, y, a);
+        double x = p.ui_number(163, 185), y = p.ui_number(164, 245);
+        if (alpha_ > 0) game_.draw_frame(list, game_.interface_frame(p.ui_number(154 + type_, 9 + type_)), x, y, a);
         for (int k = 0; k < 3; ++k) {
             Json d = game_.button_def(65 + k);
             if (!d.is_null()) buttons_[k].draw(game_, list, x + d["X"].as_double(), y + d["Y"].as_double(), k != 2 || !asks(), alpha_);
@@ -275,7 +275,7 @@ private:
             }
             return -1;
         }
-        double x = p.number(163, 185), y = p.number(164, 245);
+        double x = p.ui_number(163, 185), y = p.ui_number(164, 245);
         for (int k = 0; k < 3; ++k) {
             Json d = game_.button_def(65 + k);
             if (!d.is_null() && buttons_[k].hit(game_, x + d["X"].as_double(), y + d["Y"].as_double(), px, py)) return k;

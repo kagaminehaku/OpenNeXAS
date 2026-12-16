@@ -19,7 +19,7 @@ namespace nexas {
 std::unique_ptr<GameScreen> make_classic_backlog(Game& game); // game_ui_aozora.cpp
 
 void Game::open_backlog() {
-    if (profile().generation != Generation::Majikoi) { // CBackLogManager: its own screen (Aozora, Parfait)
+    if (!profile().is_majikoi_family()) { // CBackLogManager: its own screen (Aozora, Parfait)
         if (screen_ || engine_.scene().history.empty()) return;
         screen_ = make_classic_backlog(*this);
         return;

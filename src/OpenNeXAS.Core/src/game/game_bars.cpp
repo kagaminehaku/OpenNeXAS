@@ -14,7 +14,7 @@ ExeButton& Game::bar_exe_button(int row) {
 
 // The pointer entering a button plays SystemSE_Cursor (CButton, docs "Buttons").
 void Game::hover_bar_buttons(const std::vector<BarButton>& buttons, int hover) {
-    if (profile().generation != Generation::Majikoi) return;
+    if (!profile().is_majikoi_family()) return;
     for (size_t i = 0; i < buttons.size(); ++i) {
         ExeButton& b = bar_exe_button(buttons[i].help_row);
         bool on = static_cast<int>(i) == hover;
@@ -24,7 +24,7 @@ void Game::hover_bar_buttons(const std::vector<BarButton>& buttons, int hover) {
 }
 
 int Game::bar_button_at(double px, double py, double bar_x, const std::vector<BarButton>& buttons) {
-    if (profile().generation == Generation::Majikoi) {
+    if (profile().is_majikoi_family()) {
         // Inside the button's picture at its Button.dat place (ExeButton::hit).
         for (size_t i = 0; i < buttons.size(); ++i) {
             Json d = button_def(buttons[i].help_row);
@@ -63,13 +63,13 @@ static const char* bar_short_label(Game::BarAction action) {
 
 void Game::draw_bar(DrawList& list, double x, int background, const std::vector<BarButton>& buttons, int hover,
                     double c) {
-    if (profile().generation != Generation::Majikoi && (background == 52 || background == 54)) {
+    if (!profile().is_majikoi_family() && (background == 52 || background == 54)) {
         aozora_draw_bar(*this, list, background == 52 ? 0 : 1, c, bar_pinned_, 0);
         return;
     }
     double bh = bar_height();
     double y = ScreenHeight - bh * c;
-    bool legacy = profile().generation != Generation::Majikoi;
+    bool legacy = !profile().is_majikoi_family();
     bool is_parfait = profile().generation == Generation::Parfait;
     bool legacy_sysbar = legacy && background == 54;
     bool legacy_ctrlbar = legacy && background == 52;
@@ -166,16 +166,16 @@ void Game::update_control_bar(double x, double y) {
     const auto& btns = active_control_buttons();
     int prev = bar_hover_;
     bar_hover_ = show ? bar_button_at(x, y, control_bar_x(), btns) : -1;
-    if (profile().generation != Generation::Majikoi && bar_hover_ >= 0 && bar_hover_ != prev)
+    if (!profile().is_majikoi_family() && bar_hover_ >= 0 && bar_hover_ != prev)
         play_system_se(0); // Aozora 0x412520 / Parfait 0x4124b0: SystemSE 0 on bar hover
     hover_bar_buttons(btns, bar_hover_);
     control_bar_ = show;
     if (!system_bar_) {
         std::string help;
         if (bar_hover_ >= 0) {
-            bool legacy = profile().generation != Generation::Majikoi;
+            bool legacy = !profile().is_majikoi_family();
             help = legacy ? aozora_button_help(*this, bar_hover_ + 1)
-                          : engine_.button(btns[bar_hover_].help_row)["Help"].as_string();
+                          : button_def(btns[bar_hover_].help_row)["Help"].as_string();
             if (ao) {
                 double cx = control_bar_x() + btns[bar_hover_].x + btns[bar_hover_].width * 0.5;
                 show_help(help, cx, 552.0, true); // Aozora 0x412520: ControlBar chip anchored at y=0x228
@@ -202,13 +202,13 @@ bool Game::save_bar_allowed() const {
 }
 
 double Game::save_bar_x() const {
-    return ScreenWidth - profile().number(42, 30) * static_cast<double>(save_bar_slide_) / SaveBarFrames();
+    return ScreenWidth - profile().ui_number(42, 30) * static_cast<double>(save_bar_slide_) / SaveBarFrames();
 }
 
 // Animation column 188 at (800 - 30 × c, 0), alpha c; the save list's items docked at its x; its
 // buttons: Button.dat 14 up, 25 down, 26 pin (its `on` picture while pinned).
 void Game::draw_save_bar(DrawList& list) {
-    if (profile().generation != Generation::Majikoi) { // the bar, its buttons and items: game_ui_aozora.cpp (Aozora, Parfait)
+    if (!profile().is_majikoi_family()) { // the bar, its buttons and items: game_ui_aozora.cpp (Aozora, Parfait)
         if (screen_) return; // an open save list draws the bar itself
         if (!save_dock_) save_dock_ = make_save_dock(*this);
         save_dock_->draw_docked(list, save_bar_x(), static_cast<double>(save_bar_slide_) / SaveBarFrames());
@@ -220,7 +220,7 @@ void Game::draw_save_bar(DrawList& list) {
         save_bar_buttons_made_ = true;
     }
     double c = static_cast<double>(save_bar_slide_) / SaveBarFrames(), x = save_bar_x();
-    draw_frame(list, interface_frame(profile().number(188, 33)), x, 0, c);
+    draw_frame(list, interface_frame(profile().ui_number(188, 33)), x, 0, c);
     if (!save_dock_) save_dock_ = make_save_dock(*this);
     save_dock_->draw_docked(list, x, c);
     for (int k = 0; k < 3; ++k) {
@@ -228,7 +228,7 @@ void Game::draw_save_bar(DrawList& list) {
         if (!d.is_null()) {
             save_bar_buttons_[k].draw(*this, list, x + d["X"].as_double(), d["Y"].as_double(), k < 2 || save_bar_pinned_,
                                       static_cast<int>(256 * c));
-        } else if (profile().generation != Generation::Majikoi) {
+        } else if (!profile().is_majikoi_family()) {
             static const double kY[3] = {2.0, 568.0, 536.0};
             draw_spm(list, "SaveBarButton.ani", k, x, kY[k], c * (save_bar_buttons_[k].hovered || (k == 2 && save_bar_pinned_) ? 1.0 : 0.78));
         }
@@ -240,7 +240,7 @@ void Game::draw_save_bar(DrawList& list) {
 // inside the bar goes no further.
 bool Game::save_bar_pointer(int type, double x, double y, int button) {
     if (save_bar_slide_ <= 0 || !save_dock_) return false;
-    if (profile().generation != Generation::Majikoi) {
+    if (!profile().is_majikoi_family()) {
         save_dock_->pointer(type, x, y, button);
         return type == 1 && x >= save_bar_x();
     }
@@ -252,7 +252,7 @@ bool Game::save_bar_pointer(int type, double x, double y, int button) {
         bool on = false;
         if (!d.is_null()) {
             on = save_bar_buttons_[k].hit(*this, bx + d["X"].as_double(), d["Y"].as_double(), x, y);
-        } else if (profile().generation != Generation::Majikoi) {
+        } else if (!profile().is_majikoi_family()) {
             static const double kY[3] = {2.0, 568.0, 536.0};
             on = (x >= bx && x < bx + 32.0 && y >= kY[k] && y < kY[k] + 30.0);
         }
@@ -272,7 +272,7 @@ bool Game::handle_bar_click(double x, double y) {
     if (system_bar_) {
         const auto& sbtns = active_system_buttons();
         int i = bar_button_at(x, y, system_bar_x(), sbtns);
-        if (i >= 0 && profile().generation == Generation::Majikoi) play_system_se(1); // CButton click (0x42bd3c)
+        if (i >= 0 && profile().is_majikoi_family()) play_system_se(1); // CButton click (0x42bd3c)
         if (i >= 0) run_bar_action(sbtns[i].action);
         else system_bar_ = false;
         return true; // any click while the menu is open only closes it
@@ -281,7 +281,7 @@ bool Game::handle_bar_click(double x, double y) {
         const auto& btns = active_control_buttons();
         int i = bar_button_at(x, y, control_bar_x(), btns);
         if (i >= 0) {
-            if (profile().generation == Generation::Majikoi) play_system_se(1); // CButton click (0x42bd3c)
+            if (profile().is_majikoi_family()) play_system_se(1); // CButton click (0x42bd3c)
             run_bar_action(btns[i].action);
             return true;
         }
@@ -458,7 +458,7 @@ void Game::frame_size(int frame, double& width, double& height) {
 Game::ModeBar Game::mode_bar() {
     const GameProfile::Layout& l = layout();
     ModeBar b;
-    if (profile().generation != Generation::Majikoi) { // CAutoModeBar: Aozora (0x4012d0) / Parfait (0x402e90)
+    if (!profile().is_majikoi_family()) { // CAutoModeBar: Aozora (0x4012d0) / Parfait (0x402e90)
         b.frame = -1;
         b.height = bar_height();
         b.x = aozora_bar_x(*this, 2);
@@ -486,7 +486,7 @@ Game::ModeBar Game::mode_bar() {
 void Game::step_mode_bar_state() {
     if (auto_ || skip_) mode_bar_skip_ = skip_;
     ModeBar b = mode_bar();
-    bool in_strip = pointer_x_ >= b.x && pointer_y_ >= ScreenHeight - profile().number(42, 30) && pointer_y_ < ScreenHeight;
+    bool in_strip = pointer_x_ >= b.x && pointer_y_ >= ScreenHeight - profile().ui_number(42, 30) && pointer_y_ < ScreenHeight;
     bool pinned = mode_bar_pinned_[skip_ ? 1 : 0];
     if (!mode_bar_shown_) {
         if (in_strip && mouse_used_) mode_bar_shown_ = true;
@@ -495,13 +495,13 @@ void Game::step_mode_bar_state() {
     }
     if (pinned) mode_bar_shown_ = true;
     if (!(auto_ || skip_)) mode_bar_shown_ = false;
-    if (profile().generation != Generation::Majikoi && (!auto_ || skip_)) mode_bar_shown_ = false; // only in auto (0x10000: Aozora 0x401110, Parfait 0x403207)
+    if (!profile().is_majikoi_family() && (!auto_ || skip_)) mode_bar_shown_ = false; // only in auto (0x10000: Aozora 0x401110, Parfait 0x403207)
     if (!in_story() || window_hidden_ || screen_ || backlog_open_ || confirm_) mode_bar_shown_ = false; // Aozora 0x401110:41-96
 }
 
 bool Game::handle_mode_bar_click(double px, double py) {
     if (!(auto_ || skip_) || mode_slide_ <= 0) return false; // hidden: its buttons are below the screen
-    if (profile().generation != Generation::Majikoi) {
+    if (!profile().is_majikoi_family()) {
         double c = static_cast<double>(mode_slide_) / BarFrames();
         if (px < aozora_bar_x(*this, 2) || py < ScreenHeight - bar_height() * c) return false;
         int row = aozora_bar_row_at(*this, 2, c, px, py);
@@ -526,9 +526,9 @@ bool Game::handle_mode_bar_click(double px, double py) {
     b.y += b.height * (1 - static_cast<double>(mode_slide_) / BarFrames());
     double x = px - b.x, y = py - b.y;
     if (y < 0 || y >= b.height || x < 0) return false;
-    Json pin = engine_.button(b.row), close = engine_.button(b.row + 1), slider = engine_.button(b.row + 2);
+    Json pin = button_def(b.row), close = button_def(b.row + 1), slider = button_def(b.row + 2);
     double sx = slider["X"].as_double(), sw = slider["Width"].as_double();
-    bool majikoi = profile().generation == Generation::Majikoi;
+    bool majikoi = profile().is_majikoi_family();
     double cw, ch;
     frame_size(close["On"].as_int(-1), cw, ch);
     double cx = close["X"].as_double();

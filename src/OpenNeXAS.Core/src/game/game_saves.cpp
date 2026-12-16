@@ -20,7 +20,7 @@ void Game::save_slot(int slot) {
         t["Op"] = "thumbnail";
         t["Path"] = thumbnail_path(slot);
         request(t);
-        if (profile().generation != Generation::Majikoi && slot > 0) {
+        if (!profile().is_majikoi_family() && slot > 0) {
             play_system_se(5); // Parfait 0x411c90:858 / Aozora: SystemSE_Save
             info(std::to_string(slot) + "番にセーブしました");
             if (profile().generation == Generation::Aozora && slot <= 99) {
@@ -146,7 +146,7 @@ void Game::load_slot(int slot) {
         return;
     }
     show_restored(!engine_.scene().choices.empty());
-    if (profile().generation != Generation::Majikoi && slot > 0) {
+    if (!profile().is_majikoi_family() && slot > 0) {
         info(slot >= 100 ? ("AUTO " + std::to_string(slot - 99) + "番をロードしました")
                          : (std::to_string(slot) + "番をロードしました"));
     }
@@ -181,7 +181,7 @@ void Game::show_restored(bool at_choice) {
     {
         const SceneState& sc = engine_.scene();
         if (sc.shake_flags != 0) {
-            if (profile().generation != Generation::Majikoi) {
+            if (!profile().is_majikoi_family()) {
                 if (sc.shake_amp > 0) ao_shake_ = AozoraShake{sc.shake_amp, 0, 0, sc.shake_flags}; // Aozora 0x423570:8657
             } else {
                 start_exe_shake(sc.shake_flags, 0, sc.shake_amp, sc.shake_period);

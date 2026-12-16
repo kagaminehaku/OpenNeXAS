@@ -37,7 +37,7 @@ Cách lọc:
 - [ ] **Koisuru Koto to Mitsuketari!** (恋するコトと見つけたり！) · 2011 · [v7637](https://vndb.org/v7637)
   <br>tải: Koisuru Koto to Mitsuketari! - Download Edition [r28996](https://vndb.org/r28996) · +1 ấn bản Win tương đương đã gộp
 - [x] **Maji de Watashi ni Koishinasai! S** (真剣で私に恋しなさい！S) · 2012 · [v6245](https://vndb.org/v6245)
-  <br>tải: Maji de Watashi ni Koishinasai! S - Download Edition [r49533](https://vndb.org/r49533) · +2 ấn bản Win tương đương đã gộp · Phase A xong (headless VM chạy 730/741 cảnh, chờ unpack exe cho Phase B)
+  <br>tải: Maji de Watashi ni Koishinasai! S - Download Edition [r49533](https://vndb.org/r49533) · +2 ấn bản Win tương đương đã gộp · **Playable** (Phase B hoàn tất: 172/172 builtin, 248/248 `.nmv`, 47/47 `.mpg`, save/restore, toàn bộ màn hình UI; chờ kiểm tra hình ảnh & âm thanh thực tế)
 - [ ] **Hotch Kiss** (ホチキス) · 2012 · [v7967](https://vndb.org/v7967)
   <br>tải: Hotch Kiss - Regular Edition [r22595](https://vndb.org/r22595) · +1 ấn bản Win tương đương đã gộp · cũng có trên PS4, Switch
 - [ ] **Material Brave** (マテリアルブレイブ) · 2012 · [v7633](https://vndb.org/v7633)

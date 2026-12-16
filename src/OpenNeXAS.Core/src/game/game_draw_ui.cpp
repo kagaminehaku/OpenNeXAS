@@ -40,7 +40,7 @@ void Game::draw_message_items(DrawList& list) {
         if (!is_classic) {
             // Drawn with blit 0x80 of its own, so CAnime 0x52a330 ignores the part's alpha (0
             // for both window frames in Interface.spm); only a caller blit of 0 takes the part's.
-            draw_frame_blit(list, simple ? 1 : 0, wx, wy, 0x80, 0, alpha);
+            draw_frame_blit(list, interface_frame(profile().ui_number(simple ? 115 : 114, simple ? 1 : 0)), wx, wy, 0x80, 0, alpha);
         } else {
             int f = spm_frame("MessageWindow.ani", simple ? 1 : 0);
             if (f < 0 && simple) f = 1; // Parfait MessageWindow.ani keeps frame 0/1 under a single animation
@@ -170,7 +170,8 @@ void Game::draw_message_items(DrawList& list) {
                 ln.color = 0xFF004000u, ln.opacity = static_cast<float>((0xc0 / 256.0) * wf);
             }
         } else {
-            for (const auto& [r, y] : line_y) draw_frame(list, 2, text_x, row_top + y + 2);
+            int ml = interface_frame(profile().ui_number(116, 2));
+            for (const auto& [r, y] : line_y) draw_frame(list, ml, text_x, row_top + y + 2);
         }
     }
     // Speaker name (CNameWindow 0x45f140 / 0x45f270 / 0x43a864-0x43aa6f; Aozora 0x41a910:2267 & Parfait 0x41a530:1762
@@ -200,21 +201,21 @@ void Game::draw_message_items(DrawList& list) {
             double ny = l.name_y + l.name_text_y - ns.font_size / 2.0;
             draw_text(list, scene.speaker, ns, nx, ny + GlyphTop);
         } else {
-        double nw_x = p.number(has_face ? 140 : 142, 140), nw_y = p.number(has_face ? 141 : 143, 410);
-        if (int nf = p.number(138, -1); nf >= 0) draw_frame(list, interface_frame(nf), nw_x, nw_y, frame_alpha);
-        std::string name_text = p.text(34, "") + scene.speaker + p.text(35, "");
+        double nw_x = p.ui_number(has_face ? 140 : 142, 140), nw_y = p.ui_number(has_face ? 141 : 143, 410);
+        if (int nf = p.ui_number(138, -1); nf >= 0) draw_frame(list, interface_frame(nf), nw_x, nw_y, frame_alpha);
+        std::string name_text = p.ui_text(34, "") + scene.speaker + p.ui_text(35, "");
         TextStyle ns;
-        ns.char_width = p.number(452, 22) + p.number(454, 0);
-        ns.font_size = p.number(453, 30);
-        ns.row_pitch = ns.font_size + p.number(455, 0);
+        ns.char_width = p.ui_number(452, 22) + p.ui_number(454, 0);
+        ns.font_size = p.ui_number(453, 30);
+        ns.row_pitch = ns.font_size + p.ui_number(455, 0);
         ns.max_row_width = l.text_width;
         apply_text_gradient(ns, char_font_colour(scene.speaker_char));
-        double nx = nw_x + p.number(has_face ? 146 : 148, 46);
-        double ny = nw_y + p.number(has_face ? 147 : 149, 26);
-        if (p.number(has_face ? 144 : 145, 0) != 0) {
+        double nx = nw_x + p.ui_number(has_face ? 146 : 148, 46);
+        double ny = nw_y + p.ui_number(has_face ? 147 : 149, 26);
+        if (p.ui_number(has_face ? 144 : 145, 0) != 0) {
             int bytes = 0;
             for (char32_t ch : utf8_to_utf32(name_text)) bytes += ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F) ? 1 : 2;
-            nx -= (bytes * p.number(452, 22)) / 4;
+            nx -= (bytes * p.ui_number(452, 22)) / 4;
             ny -= ns.font_size / 2;
         }
         draw_text(list, name_text, ns, nx, ny + GlyphTop);
@@ -225,9 +226,9 @@ void Game::draw_message_items(DrawList& list) {
         style.centered = m.centered || (is_classic && !window);
         style.center_from = m.center_from;
         if (MessageText::exe_codes()) { // ruby size group, System.dat 448-450
-            style.ruby_w = profile().number(448, 10);
-            style.ruby_h = profile().number(449, 10);
-            style.ruby_gap = profile().number(450, 0);
+            style.ruby_w = profile().ui_number(448, 10);
+            style.ruby_h = profile().ui_number(449, 10);
+            style.ruby_gap = profile().ui_number(450, 0);
         }
         if (m.outline_override >= 0) style.outline = m.outline_override;
         // マジこい！ @fNN (0x467380) and Aozora/Parfait default 6 frames / per-glyph @fNN (0x4313e0 / 0x4267e0):
@@ -326,9 +327,9 @@ void Game::draw_message_items(DrawList& list) {
         skip_ = was_skip;
         double c = static_cast<double>(mode_slide_) / BarFrames();
         b.y += b.height * (1 - c);
-        if (profile().generation != Generation::Majikoi) aozora_draw_bar(*this, list, 2, c, mode_bar_pinned_[0], settings_.auto_speed);
+        if (!profile().is_majikoi_family()) aozora_draw_bar(*this, list, 2, c, mode_bar_pinned_[0], settings_.auto_speed);
     }
-    if (mode_slide_ > 0 && profile().generation == Generation::Majikoi) {
+    if (mode_slide_ > 0 && profile().is_majikoi_family()) {
         bool was_skip = skip_;
         skip_ = mode_bar_skip_;
         ModeBar b = mode_bar();
@@ -337,20 +338,23 @@ void Game::draw_message_items(DrawList& list) {
         b.y += b.height * (1 - c);
         draw_frame(list, b.frame, b.x, b.y, c);
         for (int row : {b.row, b.row + 1}) {
-            Json d = engine_.button(row);
-            if (profile().generation == Generation::Majikoi)
+            Json d = button_def(row);
+            if (profile().is_majikoi_family())
                 bar_exe_button(row).draw(*this, list, b.x + d["X"].as_double(), b.y + d["Y"].as_double(),
                                          row != b.row || mode_bar_pinned_[mode_bar_skip_ ? 1 : 0], static_cast<int>(256 * c));
             else
                 draw_frame(list, d["On"].as_int(-1), b.x + d["X"].as_double(), b.y + d["Y"].as_double(), c);
         }
-        Json slider = engine_.button(b.row + 2);
+        Json slider = button_def(b.row + 2);
         // Rows 32 / 35: the auto speed (0..32) or the skip speed (0..8).
         double speed = mode_bar_skip_ ? settings_.skip_speed / 8.0 : settings_.auto_speed / 32.0;
         draw_frame(list, slider["On"].as_int(-1), b.x + slider["X"].as_double() + std::clamp(speed, 0.0, 1.0) * slider["Width"].as_double(),
                    b.y + slider["Y"].as_double(), c);
     }
-    if (control_slide_ > 0) draw_bar(list, control_bar_x(), 52, active_control_buttons(), bar_hover_, static_cast<double>(control_slide_) / BarFrames());
+    if (control_slide_ > 0) {
+        int cb_bg = profile().is_majikoi_family() ? interface_frame(profile().ui_number(186, 32)) : 52;
+        draw_bar(list, control_bar_x(), cb_bg, active_control_buttons(), bar_hover_, static_cast<double>(control_slide_) / BarFrames());
+    }
 }
 
 int Game::virtual_frame_for(const std::string& file, int frame, const std::string& mask_file, bool keyed) {
@@ -381,7 +385,7 @@ int Game::virtual_frame_for(const std::string& file, int frame, const std::strin
 }
 
 int Game::resolve_legacy_interface(int anim, int64_t ticks) {
-    if (profile().generation == Generation::Majikoi) return -1;
+    if (profile().is_majikoi_family()) return -1;
     const auto& p = profile();
     const auto& l = p.layout;
 
@@ -538,16 +542,16 @@ void Game::draw_frame_clipped(DrawList& list, int frame, double x, double y, dou
 // An entry's box as 0x465a10 draws it: the middle frame repeated down from below the top frame to
 // above the bottom frame, the last copy cut there (a clip rectangle, 0x465b92), then the top and
 // bottom frames.
-void Game::draw_backlog_box(DrawList& list, int top, int middle, int bottom, double y, double height, double opacity) {
+void Game::draw_backlog_box(DrawList& list, int top, int middle, int bottom, double y, double height, double opacity, double x) {
     double tw, th, mw, mh, bw, bh;
     frame_size(top, tw, th);
     frame_size(middle, mw, mh);
     frame_size(bottom, bw, bh);
     double from = y + th, to = y + height - bh;
     if (mh > 0)
-        for (double ty = from; ty < to; ty += mh) draw_frame_clipped(list, middle, 0, ty, from, to, opacity);
-    draw_frame(list, top, 0, y, opacity);
-    draw_frame(list, bottom, 0, to, opacity);
+        for (double ty = from; ty < to; ty += mh) draw_frame_clipped(list, middle, x, ty, from, to, opacity);
+    draw_frame(list, top, x, y, opacity);
+    draw_frame(list, bottom, x, to, opacity);
 }
 
 // The system-screen backdrop (0x45ed10): colour from sliders 86-88 ([0x632acc-0x632ad4], default
@@ -595,12 +599,31 @@ void Game::draw_backlog(DrawList& list) {
         const auto& e = backlog_[i];
         double y = e.y - backlog_scroll_;
         if (y >= ScreenHeight || y + e.height < 0) continue; // 0x465a44
-        draw_backlog_box(list, interface_frame(l.backlog_top_anim), interface_frame(l.backlog_middle_anim),
-                         interface_frame(l.backlog_bottom_anim), y, e.height, opacity);
-        if (e.cursor > 0)
-            draw_backlog_box(list, interface_frame(l.backlog_cursor_top_anim), interface_frame(l.backlog_cursor_middle_anim),
-                             interface_frame(l.backlog_cursor_bottom_anim), y, e.height,
-                             static_cast<double>(256 * e.cursor / fade) / 256);
+        if (profile().generation == Generation::MajikoiS) {
+            // Majikoi S splits backlog into CBackLogVoice (left 135 px, anims 29..34, x=col 357)
+            // and CBackLog text box (right 635 px, anims 35..40, x=col 368).
+            const GameProfile& p = profile();
+            double vx = p.number(357, 0);
+            double bx = p.number(368, 135);
+            draw_backlog_box(list, interface_frame(p.number(349, 29)), interface_frame(p.number(350, 30)),
+                             interface_frame(p.number(351, 31)), y, e.height, opacity, vx);
+            draw_backlog_box(list, interface_frame(l.backlog_top_anim), interface_frame(l.backlog_middle_anim),
+                             interface_frame(l.backlog_bottom_anim), y, e.height, opacity, bx);
+            if (e.cursor > 0) {
+                double cop = static_cast<double>(256 * e.cursor / fade) / 256;
+                draw_backlog_box(list, interface_frame(p.number(352, 32)), interface_frame(p.number(353, 33)),
+                                 interface_frame(p.number(354, 34)), y, e.height, cop, vx);
+                draw_backlog_box(list, interface_frame(l.backlog_cursor_top_anim), interface_frame(l.backlog_cursor_middle_anim),
+                                 interface_frame(l.backlog_cursor_bottom_anim), y, e.height, cop, bx);
+            }
+        } else {
+            draw_backlog_box(list, interface_frame(l.backlog_top_anim), interface_frame(l.backlog_middle_anim),
+                             interface_frame(l.backlog_bottom_anim), y, e.height, opacity);
+            if (e.cursor > 0)
+                draw_backlog_box(list, interface_frame(l.backlog_cursor_top_anim), interface_frame(l.backlog_cursor_middle_anim),
+                                 interface_frame(l.backlog_cursor_bottom_anim), y, e.height,
+                                 static_cast<double>(256 * e.cursor / fade) / 256);
+        }
         if (!e.voice.empty() && l.backlog_voice_x >= 0) {
             double vy = l.backlog_voice_y < 0 ? std::trunc(e.height / 2) : l.backlog_voice_y;
             draw_frame(list, interface_frame(l.backlog_voice_anim, ticks), l.backlog_voice_x, y + vy, opacity);

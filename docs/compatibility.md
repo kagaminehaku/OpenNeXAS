@@ -24,7 +24,7 @@ changes (see [Updating](#updating) at the end).
 | Parfait ~Chocolat Second Brew~ Re-order | パルフェ ～ショコラ second brew～ Re-order | 2005-12-22 | [r1360](https://vndb.org/r1360) | Parfait | ✅ Plays through | 2026-12-16 |
 | Kono Aozora ni Yakusoku o | この青空に約束を― | 2006-03-31 | [v182](https://vndb.org/v182) | Aozora | ✅ Plays through | 2026-12-16 |
 | Maji de Watashi ni Koi Shinasai! (Ver1.01.0) | 真剣で私に恋しなさい！ | 2009-08-28 | [v1143](https://vndb.org/v1143) | Majikoi | ✅ Plays through | 2026-12-16 |
-| Maji de Watashi ni Koishinasai! S (English patch) | 真剣で私に恋しなさい！Ｓ | 2012-01-27 | [v6245](https://vndb.org/v6245) | MajikoiS | 🔧 In progress | 2026-12-16 |
+| Maji de Watashi ni Koishinasai! S (English patch) | 真剣で私に恋しなさい！Ｓ | 2012-01-27 | [v6245](https://vndb.org/v6245) | MajikoiS | 🟢 Plays | 2026-12-17 |
 
 Other NeXAS games are not supported yet. Opening one shows what is missing. Try a game with
 `tests\newgame.ps1 -Folder <game>` first ([adding-a-game.md](adding-a-game.md)).
@@ -86,28 +86,33 @@ Other NeXAS games are not supported yet. Opening one shows what is missing. Try 
 ### Maji de Watashi ni Koishinasai! S
 
 Checked with the English patch by Maji Translations installed (`Update2.pac`, `Update3.pac`).
-The player does not open it yet: `GameProfile::playable()` stays false until the exe has been
-read.
+**Playable (`GameProfile::playable() == true`)** — every engine subsystem was verified against an
+unpacked memory dump of `まじこいＳ.exe` (Phase B, Tasks B0–B8); live visual/sound polish by a
+human player is the only step left before promoting to ✅ Plays through.
 
-- Files: every archive checks out.
-  - `arccheck`: 13/13 archives.
-  - `oggcheck`: 34,455/34,455 files.
-  - `datcheck`: 31 tables and 1,312 sprites.
-  - `opcheck`: 264/264 scripts, no unknown opcode (61–66 added).
-- What is in place: its own generation; the 740-column `System.dat`; the `Update*` override
-  order; the S script container; `@v` voice tags.
-- Headless runs:
-  - the boot reaches the title, and the prologue plays 322/322 lines;
-  - the sweep finishes 730 of 741 scenes (523 left to another file, 207 ended); the other 11
-    loop in `y5_0000_0.bin`;
-  - 48 builtins are still unhandled, plus the user functions `0x8000–0x8002` (Future Selection).
-- Movies: `Movie\` 11/13 decode. `ED11` and `ED12` hit a >256 MiB `int` overflow in `Mpeg1Video`.
-- Still to do, read from the exe through a memory dump:
-  - UI layouts;
-  - the remaining builtins;
-  - the S save format;
-  - `.nmv` drawing (all 248 containers parse; the JPEG and alpha pixels are not drawn yet);
-  - `.mpg` playback from `Effect.pac`.
+- Files: every archive checks out (`arccheck` 13/13, `oggcheck` 34,455/34,455, `datcheck` 31 tables
+  and 1,312 sprites, `opcheck` 264/264 scripts, `nmvcheck` 248/248 files / 7,656/7,656 frames).
+- Builtins & VM:
+  - 67-opcode VM (`0..66`, including `61 IntToStr`, `62 ReturnValue`, `63–65 JumpAbs*`, `66 StrToInt`),
+    string variables, `__GLOBAL.bin` globals (`bit 30`), and user functions `0x8000–0x8002` (Future Selection).
+  - **172/172** script-called IDs verified from `まじこいＳ.exe` (`0` unhandled builtins across 631,259 calls).
+- Sweep: 730/741 scenes finish (`523 left`, `207 ended`, **0 unhandled builtins**); the other 11
+  (`y5_0000_0.bin #11..#21`) are the interactive Staff Comments Room where `--sweep` always picks
+  choice 0 ("Choose another staff member") instead of choice 1 ("Return to title").
+- Media:
+  - Movies: **37/37** decode cleanly (`Movie\` 13/13 incl. >256 MiB `ED11.mpg` & `ED12.mpg`, plus
+    `Effect.pac` 24/24 PS and raw ES clips, archive-first playback).
+  - `.nmv` overlay animations: **248/248** files (**7,656/7,656** frames) across all 4 variants
+    `(0,4)`, `(3,3)`, `(3,4)`, `(4,4)` decoded by the standalone baseline JPEG decoder and verified
+    against `.NET System.Drawing`.
+- Saves & UI:
+  - JSON save/restore persists `StrVars`, `GlobalIntVars`, `GlobalStrVars`, `InitializedPrograms`,
+    and `UserCalls`; verified end-to-end on `a1_0500_0.bin` (exact state + 25-line continuation parity).
+  - `nexas_api_test`: OK (`EXIT=0`, `Issues: 0`). Items drawn: Load 535, Config 394, Extras 70–97, Backlog 17.
+  - Headless full-flow check passes cleanly: Boot (`System.bin #0`) → Birthday input + confirm → Title →
+    Start → Prologue (`A1_0500_0.bin`, 322 lines) → Future Selection (`System.bin #21`, `0x8000–0x8002`) →
+    route script (`B1_0900_0.bin`), plus Backlog (split `CBackLogVoice` + `CBackLog`), Save/Load, Config
+    (4 pages, 12 colour groups, 76 voice switches), and Extras 0–3.
 
   More in [engine-notes.md](engine-notes.md), section "Majikoi S".
 

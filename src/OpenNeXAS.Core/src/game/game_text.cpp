@@ -30,7 +30,7 @@ void Game::start_typing() {
     set_click_wait(false);
     bool read_at_once = settings_.option(Settings::ReadTextAtOnceRow) == 1 && engine_.scene().message_was_read;
     typing_read_at_once_ = read_at_once;
-    if (profile().generation == Generation::Majikoi) {
+    if (profile().is_majikoi_family()) {
         if (fast() || m.text.empty() || settings_.text_speed >= 32 || read_at_once) {
             shown_chars_ = static_cast<int>(m.text.size());
             typing_forced_done_ = true;
@@ -81,7 +81,7 @@ void Game::on_typing_done() {
     if (fast()) schedule(skip_interval_ms());
     else if (end == MessageEnd::AfterVoice) schedule(1); // the timer waits for the voice
     else if (auto_ || end == MessageEnd::Auto) {
-        if (profile().generation != Generation::Majikoi)
+        if (!profile().is_majikoi_family())
             schedule(auto_wait_ms()); // Aozora 0x41a070 / Parfait 0x41a2b0: counter starts when last glyph appears
         else
             // The counter runs from the message's start, or from when auto mode was turned on.
@@ -155,7 +155,7 @@ void Game::advance() {
         // Parfait 0x426fc0 (0x427002..0x42703b): clicking during voiced @tNNNN seeks voice to NNNN*10 ms
         // and releases only this hold instead of dumping the rest of the message.
         if (hold_voice_) {
-            if (profile().generation != Generation::Majikoi) {
+            if (!profile().is_majikoi_family()) {
                 int target_ms = engine_.scene().message.holds[hold_next_].voice_ms;
                 if (target_ms >= 0 && audio_.is_playing("voice") && audio_.position_ms("voice") < target_ms)
                     audio_.seek_ms("voice", target_ms);
@@ -205,7 +205,7 @@ void Game::advance() {
 // it. From 61 frames on, the click wait goes on by itself every frame (the text is completed on
 // one frame, the next line comes on the next, 0x469c00).
 void Game::step_hold() {
-    if (profile().generation != Generation::Majikoi) return; // Aozora 0x41a070 / Parfait: no 61-frame left/A hold
+    if (!profile().is_majikoi_family()) return; // Aozora 0x41a070 / Parfait: no 61-frame left/A hold
     const SceneState& scene = engine_.scene();
     bool plain = settings_.option(Settings::SimpleCgWindowRow) == 1 && scene.window_plain;
     bool inside = pointer_x_ >= 0 && pointer_y_ >= 0 && pointer_x_ < ScreenWidth && pointer_y_ < ScreenHeight;
@@ -225,7 +225,7 @@ void Game::step(int dt_ms) {
         if (exit_step_ <= 0 && !audio_.is_playing("sysvoice")) finish_exit();
         return;
     }
-    if (panic_mode_ && engine_.is_open() && profile().generation != Generation::Majikoi) {
+    if (panic_mode_ && engine_.is_open() && !profile().is_majikoi_family()) {
         // Aozora 0x411e00:1098 / Parfait 0x411810:360: Panic Mode freezes the entire game loop and only steps the 64-frame caret blink.
         panic_blink_ms_ += std::max(0, dt_ms);
         while (panic_blink_ms_ >= 16) {
@@ -344,7 +344,7 @@ void Game::step(int dt_ms) {
     if (bar_frame_ < 0) bar_frame_ = now_ * 60 / 1000;
     for (int64_t frame = now_ * 60 / 1000; bar_frame_ < frame; ++bar_frame_) {
         bool ao = profile().generation == Generation::Aozora;
-        bool legacy = profile().generation != Generation::Majikoi;
+        bool legacy = !profile().is_majikoi_family();
         // Aozora DAT_00a86894 / Parfait DAT_00e9a6d0: MenuEffect OFF / 瞬間表示 snaps bars instantaneously.
         bool instant_menu = legacy && settings_.effect_speed(95) >= 32;
         if (ao) {
@@ -368,15 +368,15 @@ void Game::step(int dt_ms) {
         step_mode_bar_state();
         if (instant_menu) mode_slide_ = mode_bar_shown_ ? BarFrames() : 0;
         else mode_slide_ = std::clamp(mode_slide_ + (mode_bar_shown_ ? 1 : -1), 0, BarFrames());
-        if (profile().generation != Generation::Majikoi)
+        if (!profile().is_majikoi_family())
             aozora_bar_step(*this, {bar_hover_ >= 0 ? bar_hover_ + 1 : -1, system_hover_ >= 0 ? 25 + system_hover_ : -1, aozora_mode_hover_});
         // The save bar opens while the pointer is in the screen's right column 42 (30) px and
         // closes otherwise unless pinned; it is closed while a system screen is open (0x482760).
         // Aozora 0x426d20:487-490: pointer trigger requires mouse_used_ (keeps current state when !mouse_used_).
         bool save_bar = save_bar_allowed() &&
                         (save_bar_pinned_ ||
-                         (ao ? (mouse_used_ ? (pointer_x_ >= ScreenWidth - profile().number(42, 30)) : (save_bar_slide_ > 0))
-                             : (pointer_x_ >= ScreenWidth - profile().number(42, 30))));
+                         (ao ? (mouse_used_ ? (pointer_x_ >= ScreenWidth - profile().ui_number(42, 30)) : (save_bar_slide_ > 0))
+                             : (pointer_x_ >= ScreenWidth - profile().ui_number(42, 30))));
         if (instant_menu) save_bar_slide_ = save_bar ? SaveBarFrames() : 0;
         else save_bar_slide_ = std::clamp(save_bar_slide_ + (save_bar ? 1 : -1), 0, SaveBarFrames());
         for (auto& b : save_bar_buttons_) b.step();
@@ -487,7 +487,7 @@ typing_done_check:
     if (timer_at_ >= 0 && now_ >= timer_at_ && !screen_) {
         timer_at_ = -1;
         // Aozora 0x41a070:1767: Auto waits on voice only when the current line actually has a voice (+0xe4); poll every frame (16 ms).
-        bool has_cur_voice = (profile().generation == Generation::Majikoi) || !engine_.scene().message.voice.empty();
+        bool has_cur_voice = (profile().is_majikoi_family()) || !engine_.scene().message.voice.empty();
         if (waiting_ == WaitKind::Click && waits_for_voice() && !fast() && has_cur_voice && audio_.is_playing("voice"))
             schedule(profile().rules.auto_wait_poll_ms);
         else if (waiting_ == WaitKind::Time || waiting_ == WaitKind::Click || waiting_ == WaitKind::BgmPos) {

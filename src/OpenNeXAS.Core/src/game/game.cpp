@@ -194,7 +194,7 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
         return false;
     }
     settings_.set_profile_defaults(profile);
-    if (!had_settings && profile.generation != Generation::Majikoi) {
+    if (!had_settings && !profile.is_majikoi_family()) {
         // Parfait (0x407810) & Aozora (0x408680:945): volume channels default 0x40 (100%), no master slider.
         settings_.master_volume = 1.0f;
         settings_.bgm_volume = 1.0f;
@@ -297,7 +297,8 @@ void Game::apply_settings() {
 void Game::save_settings() { settings_.save(settings_path_); }
 
 void Game::update_cursor() {
-    int type = std::clamp(settings_.option(Settings::CursorRow), 0, 2);
+    int max_custom = (engine_.is_open() && profile().generation == Generation::MajikoiS) ? 4 : 2;
+    int type = std::clamp(settings_.option(Settings::CursorRow), 0, max_custom);
     if (panic_mode_) {
         // Aozora 0x411e00:1080 / Parfait 0x411810: Panic Mode shows the standard OS cursor (ShowCursor(1)).
         cursor_canvas_ = false;
@@ -311,14 +312,14 @@ void Game::update_cursor() {
         }
         return;
     }
-    if (engine_.is_open() && engine_.scene().cursor_hidden) type = 3; // 0x012 (endings)
+    bool hidden_scene = engine_.is_open() && engine_.scene().cursor_hidden;
     // CMouseCursor (Majikoi 0x41f2f0 Interface.spm; Aozora/Parfait Mouse.ani): hide OS cursor
     // and draw the animated cursor in-canvas with smooth fade and idle auto-hide.
     bool anim_avail = false;
     bool use_ani = false;
-    if ((type == 0 || type == 1) && engine_.is_open()) {
-        if (profile().generation == Generation::Majikoi) {
-            int anim_id = profile().number(260 + type, -1);
+    if (!hidden_scene && type < max_custom && engine_.is_open()) {
+        if (profile().is_majikoi_family()) {
+            int anim_id = profile().ui_number(260 + type, -1);
             anim_avail = anim_id >= 0 && engine_.spm_animation(InterfaceSpm, anim_id) != nullptr;
         } else {
             const SpmFile* ani = engine_.load_spm("Mouse.ani");
@@ -330,7 +331,7 @@ void Game::update_cursor() {
     }
     cursor_canvas_ = anim_avail;
     cursor_ani_ = use_ani;
-    int os_type = anim_avail ? 3 : type;
+    int os_type = hidden_scene || anim_avail ? 3 : (type >= max_custom ? 2 : type);
     if (os_type == cursor_type_) return;
     cursor_type_ = os_type;
     Json j = Json::object();
@@ -357,7 +358,9 @@ void Game::step_cursor() {
     bool show = !hidden && in_bounds && !auto_hide;
     cursor_alpha_ = std::clamp(cursor_alpha_ + (show ? 32 : -32), 0, 256);
     if (!cursor_canvas_ && !hidden && (ao || pf || settings_.option(Settings::CursorAutoHideRow) == 0)) {
-        int want = show ? std::clamp(settings_.option(Settings::CursorRow), 0, 2) : 3;
+        int max_custom = profile().generation == Generation::MajikoiS ? 4 : 2;
+        int cur = std::clamp(settings_.option(Settings::CursorRow), 0, max_custom);
+        int want = show ? (cur >= max_custom ? 2 : cur) : 3;
         if (want != cursor_type_) {
             cursor_type_ = want;
             Json j = Json::object();
@@ -370,7 +373,8 @@ void Game::step_cursor() {
 
 void Game::draw_cursor(DrawList& list) {
     if (!cursor_canvas_ || cursor_alpha_ <= 0 || !pointer_seen_ || panic_mode_) return;
-    int type = std::clamp(settings_.option(Settings::CursorRow), 0, 1);
+    int max_custom = profile().generation == Generation::MajikoiS ? 4 : 2;
+    int type = std::clamp(settings_.option(Settings::CursorRow), 0, max_custom - 1);
     if (cursor_ani_) {
         int fi = -1;
         if (const SpmFile* m = engine_.load_spm("Mouse.ani"); m && !m->animations.empty()) {
@@ -385,13 +389,13 @@ void Game::draw_cursor(DrawList& list) {
         draw_spm(list, "Mouse.ani", fi, pointer_x_, pointer_y_, cursor_alpha_ / 256.0);
         return;
     }
-    int anim_id = profile().number(260 + type, -1);
+    int anim_id = profile().ui_number(260 + type, -1);
     if (anim_id < 0) return;
     draw_interface_anim(list, anim_id, cursor_ticks_, pointer_x_, pointer_y_, cursor_alpha_ / 256.0);
 }
 
 void Game::toggle_panic_mode() {
-    bool legacy = engine_.is_open() && profile().generation != Generation::Majikoi;
+    bool legacy = engine_.is_open() && !profile().is_majikoi_family();
     if (!panic_mode_ && legacy && waiting_ == WaitKind::Movie)
         return; // Aozora 0x411e00:1072 / Parfait 0x411810: cannot enter Panic Mode during Movie
     panic_mode_ = !panic_mode_;
@@ -411,7 +415,7 @@ void Game::toggle_panic_mode() {
     }
     Json t = Json::object();
     t["Op"] = "title";
-    t["Title"] = panic_mode_ ? profile().text(8, "無題 - メモ帳") : "";
+    t["Title"] = panic_mode_ ? (profile().generation == Generation::MajikoiS ? profile().text(18, "無題 - メモ帳") : profile().text(8, "無題 - メモ帳")) : "";
     request(t);
     update_cursor();
 }
@@ -449,11 +453,11 @@ void Game::draw_bgm_toast(DrawList& list) {
     const BgmToast& t = *bgm_toast_;
     const GameProfile& p = profile();
     bool ao = p.generation == Generation::Aozora;
-    int char_w = ao ? 14 : p.number(464, 16); // Aozora CBGMName 0x402990: group 10 = 14x21
-    int char_h = ao ? 21 : p.number(465, 18);
+    int char_w = ao ? 14 : p.ui_number(464, 16); // Aozora CBGMName 0x402990: group 10 = 14x21
+    int char_h = ao ? 21 : p.ui_number(465, 18);
     int bytes = 0;
     for (char32_t ch : utf8_to_utf32(t.title)) bytes += (ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F)) ? 1 : 2;
-    double base_x = ScreenWidth - (char_w * bytes) / 2.0 - p.number(42, 30) - 0x38;
+    double base_x = ScreenWidth - (char_w * bytes) / 2.0 - p.ui_number(42, 30) - 0x38;
     base_x = std::clamp(base_x, 8.0, ScreenWidth - 48.0);
     // Aozora CBGMName 0x402820: 8-frame decelerating counter (sum 8+7+...+1 = 36 = 0x24 -> 32 px).
     // Majikoi 0x458450: 36-frame decelerating counter.
