@@ -176,6 +176,8 @@ public:
         if (button == 0 && hit >= 0) play_line(hit);
     }
 
+    bool is_backlog() const override { return true; }
+
     bool key(const std::string& name) override {
         if (closing_) return false;
         if (name == "Escape" || name == "Back" || name == "Backspace" || name == game_.settings().key(Settings::KeyB)) {

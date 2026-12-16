@@ -161,7 +161,8 @@ void Game::update_control_bar(double x, double y) {
     bool ao = profile().generation == Generation::Aozora;
     bool over = x >= control_bar_x() && y >= ScreenHeight - bar_height() && y < ScreenHeight;
     bool win_ok = ao || engine_.scene().window_visible;
-    bool show = win_ok && !window_hidden_ && !auto_ && !skip_ && !system_bar_ && (over || bar_pinned_) && in_story();
+    bool show = win_ok && !window_hidden_ && !auto_ && !skip_ && !system_bar_ && (over || bar_pinned_ || touch_menu_) && in_story();
+    if (!show) touch_menu_ = false;
     const auto& btns = active_control_buttons();
     int prev = bar_hover_;
     bar_hover_ = show ? bar_button_at(x, y, control_bar_x(), btns) : -1;
@@ -284,12 +285,18 @@ bool Game::handle_bar_click(double x, double y) {
             run_bar_action(btns[i].action);
             return true;
         }
+        if (touch_menu_) { // a tap off the bar the touch Menu opened only closes it
+            touch_menu_ = false;
+            update_control_bar(x, y);
+            return true;
+        }
     }
     return false;
 }
 
 void Game::run_bar_action(BarAction action) {
     system_bar_ = false;
+    if (action != BarAction::Pin) touch_menu_ = false;
     hide_help();
     bool ao = profile().generation == Generation::Aozora;
     bool pf = profile().generation == Generation::Parfait;

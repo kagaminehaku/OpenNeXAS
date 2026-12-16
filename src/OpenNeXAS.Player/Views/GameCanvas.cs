@@ -447,6 +447,9 @@ public sealed class GameCanvas : Control
 
     private static Color Argb(uint v) => Color.FromArgb((byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v);
 
+    // The core's half_width (text_layout.cpp): ASCII, half-width katakana, ¥ and ‾ take half a cell.
+    private static bool HalfWidth(int c) => c < 0x80 || (c >= 0xFF61 && c <= 0xFF9F) || c == 0xA5 || c == 0x203E;
+
     // A text run as the engine draws it: glyphs Sy high condensed to Sx wide, a dark outline, and
     // a vertical gradient over the run.
     private void DrawText(DrawingContext ctx, in DrawItem item, ReadOnlySpan<byte> strings)
@@ -461,11 +464,24 @@ public sealed class GameCanvas : Control
             var typeface = new Typeface(MessageFont, FontStyle.Normal, bold ? FontWeight.Bold : FontWeight.Normal);
             var (emRatio, ascent) = CellMetrics(typeface);
             double em = item.Sy * emRatio;
-            var formatted = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, em, Brushes.White);
             // The exe (0x467917) puts each GetGlyphOutline bitmap at the cell's top + tmAscent -
             // gmptGlyphOrigin.y, so the baseline sits tmAscent below the cell's top.
             double baseline = Math.Round(item.Sy * ascent);
-            run = (formatted.BuildGeometry(new Point(0, baseline - formatted.Baseline)), em);
+            // Each glyph in its own cell, as the core laid the run out (text_layout half_width):
+            // a full cell is em wide before the Sx/em scale, a half-width one half that. The
+            // font's own advances would make a fully shown line narrower than the same line
+            // drawn glyph by glyph while it types (issue #2: fonts that are not monospaced).
+            var cells = new GeometryGroup { FillRule = FillRule.NonZero };
+            double pen = 0;
+            foreach (var rune in text.EnumerateRunes())
+            {
+                string ch = rune.ToString();
+                var formatted = new FormattedText(ch, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, em, Brushes.White);
+                if (formatted.BuildGeometry(new Point(pen, baseline - formatted.Baseline)) is { } glyph)
+                    cells.Children.Add(glyph);
+                pen += HalfWidth(rune.Value) ? em / 2 : em;
+            }
+            run = (cells.Children.Count > 0 ? cells : null, em);
             _glyphs[key] = run;
         }
         var geometry = run.Geometry;

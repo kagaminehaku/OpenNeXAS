@@ -68,7 +68,16 @@ public:
     void draw(DrawList& list) override {
         int64_t frame = game_.now() * 60 / 1000;
         if (stepped_ < 0) stepped_ = frame;
-        for (; stepped_ < frame; ++stepped_) step_one();
+        for (; stepped_ < frame; ++stepped_) {
+            step_one();
+            // The fade after START ended: starting the scenario resets Game::screen_, which
+            // deletes this screen. Nothing of it may be touched after (it read the freed
+            // bg_file_ in draw_asset_cropped: the crash makoroviz reported).
+            if (launch_) {
+                finish_pending_scenario();
+                return;
+            }
+        }
 
         double intro = std::clamp(intro_t_ / 24.0, 0.0, 1.0);
         // 1. Panoramic background (CTitleBG::Update 0x429519: linear -1 px per 5 frames, 0 -> 720, no crossfade)
@@ -203,6 +212,7 @@ public:
     }
 
 private:
+    bool launch_ = false;
     struct Snow { double x = 0, y = 0; int speed = 0x80, alpha = 256; };
     struct Btn {
         double base_x = 400.0, base_y = 320.0;
@@ -256,7 +266,7 @@ private:
 
     void step_one() {
         if (!pending_scenario_.empty()) {
-            if (++exit_fade_ >= 120) { finish_pending_scenario(); return; }
+            if (++exit_fade_ >= 120) { launch_ = true; return; } // draw() starts it, last
         }
         if (intro_t_ < 24) ++intro_t_;
         if (menu_fade_ < 32) ++menu_fade_;

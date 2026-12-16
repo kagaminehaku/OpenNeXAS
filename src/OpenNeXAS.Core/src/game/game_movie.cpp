@@ -272,9 +272,45 @@ Json Game::call(const Json& r) {
     Json ok = Json::object();
     ok["Ok"] = true;
     if (op == "StartScript") { start_script(r["File"].as_string(), r["Function"].as_int()); return ok; }
-    if (op == "ToggleAuto") { toggle_auto(); return ok; }
-    if (op == "ToggleSkip") { toggle_skip(); return ok; }
-    if (op == "Backlog") { open_backlog(); return ok; }
+    // The touch bar's Auto / Skip / Log: switching a mode on, or the backlog, only where the
+    // keys could (in the story, no system screen or question open); a mode always goes off.
+    bool free_play = in_story() && !screen_ && !confirm_ && !panic_mode_;
+    if (op == "ToggleAuto") { if (auto_ || (free_play && !backlog_open_)) toggle_auto(); return ok; }
+    if (op == "ToggleSkip") { if (skip_ || (free_play && !backlog_open_)) toggle_skip(); return ok; }
+    if (op == "Backlog") { // a second press closes it, as Escape does
+        if (screen_ && screen_->is_backlog()) screen_->key("Escape");
+        else if (backlog_open_ || free_play) {
+            if (!backlog_open_) system_bar_ = touch_menu_ = false; // the menus close, as a bar button does
+            open_backlog();
+        }
+        return ok;
+    }
+    // The touch bar's Menu: the bars a mouse reaches, in turn. 1: the control bar (Save, Load,
+    // Config…; a mouse opens it at the screen's bottom edge), held open (touch_menu_); skipped
+    // when it is pinned (Parfait's default). 2: the system bar (Title, Exit; right click in
+    // マジこい！). 3: both closed. Elsewhere (a system screen, the backlog, a question, the
+    // title) {"Handled": false}: the frontend sends a right click, the screens' back.
+    if (op == "Menu") {
+        Json r2 = Json::object();
+        bool open = (touch_menu_ || system_bar_) && !screen_ && !backlog_open_ && !confirm_;
+        if (!open && !(free_play && !backlog_open_ && !auto_ && !skip_ && !window_hidden_)) {
+            r2["Handled"] = false;
+            return r2;
+        }
+        if (system_bar_) { // 3
+            system_bar_ = false;
+            touch_menu_ = false;
+        } else if (touch_menu_ || bar_pinned_) { // 2
+            touch_menu_ = false;
+            system_bar_ = true;
+        } else { // 1
+            touch_menu_ = true;
+        }
+        if (system_bar_) control_bar_ = false;
+        update_control_bar(pointer_x_, pointer_y_);
+        r2["Handled"] = true;
+        return r2;
+    }
     if (op == "OpenScreen") { // "Save", "Load" or "Config", as the bar buttons open them; "Extras" (Mode 0-3)
         std::string which = r["Screen"].as_string();
         if (which == "Save" && can_save()) screen_ = make_save_screen(*this, true);
@@ -308,6 +344,9 @@ Json Game::call(const Json& r) {
         j["Skip"] = skip_;
         j["SkipUnread"] = settings_.skip_unread();
         j["CanSave"] = can_save();
+        j["Menu"] = touch_menu_ || system_bar_; // the touch bar's Menu lit
+        j["SystemBar"] = system_bar_;
+        j["ControlBar"] = control_bar_;
         return j;
     }
     if (op == "SupportReport") { // the support check's result; {"Pending": true} while it runs

@@ -255,20 +255,24 @@ public sealed class SettingsView : UserControl
         var fps = Toggle(_settings.ShowFps,
             v => { _settings.ShowFps = v; _settings.Save(); SettingsChanged?.Invoke(); });
 
-        return
-        [
-            Group(UiStrings.GroupDisplay,
-                Row(UiStrings.Scaling, UiStrings.ScalingHelp, scaling),
-                Row(UiStrings.Filtering, UiStrings.FilteringHelp, filtering),
-                Row(UiStrings.StartFullscreen, UiStrings.StartFullscreenHelp, fullscreen),
-                Row(UiStrings.ShowFps, UiStrings.ShowFpsHelp, fps)),
-        ];
+        var rows = new List<Control>
+        {
+            Row(UiStrings.Scaling, UiStrings.ScalingHelp, scaling),
+            Row(UiStrings.Filtering, UiStrings.FilteringHelp, filtering),
+        };
+        // A phone's game is always full screen (and has no Alt+Enter / F11).
+        if (!PlayerTheme.IsTouch)
+            rows.Add(Row(UiStrings.StartFullscreen, UiStrings.StartFullscreenHelp, fullscreen));
+        rows.Add(Row(UiStrings.ShowFps, UiStrings.ShowFpsHelp, fps));
+        return [Group(UiStrings.GroupDisplay, rows.ToArray())];
     }
 
     private List<Control> ControlsGroups()
     {
+        // Phones and tablets: the touch bar, not the keyboard.
+        var list = PlayerTheme.IsTouch ? UiStrings.TouchControls : UiStrings.Shortcuts;
         var rows = new List<Control>();
-        foreach (var (key, desc) in UiStrings.Shortcuts)
+        foreach (var (key, desc) in list)
         {
             var badge = new Border
             {
@@ -282,7 +286,7 @@ public sealed class SettingsView : UserControl
 
             rows.Add(Row(desc, null, badge));
         }
-        return [Group(UiStrings.GroupShortcuts, rows.ToArray())];
+        return [Group(PlayerTheme.IsTouch ? UiStrings.GroupTouch : UiStrings.GroupShortcuts, rows.ToArray())];
     }
 
     private List<Control> StorageGroups()

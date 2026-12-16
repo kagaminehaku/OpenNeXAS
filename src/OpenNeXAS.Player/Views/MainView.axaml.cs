@@ -36,6 +36,12 @@ public partial class MainView : UserControl
 
     public bool IsPlaying => _game != null;
 
+    /// <summary>Raised by the platform head when the app goes to the background (false) or comes back (true).</summary>
+    public static event Action<bool>? AppActiveChanged;
+
+    /// <summary>Phones: the activity paused (home screen, another app) or resumed.</summary>
+    public static void SetAppActive(bool active) => AppActiveChanged?.Invoke(active);
+
     private readonly GameAudio _audio = new();
     private IDisposable? _audioOutput;
     private NativeGame? _game;
@@ -71,9 +77,25 @@ public partial class MainView : UserControl
             GameLayer.Children.Add(BuildTouchBar());
         ApplyUiSettings();
 
-        Canvas.PointerPressed += (_, e) => Pointer(e, 1, Button(e.GetCurrentPoint(Canvas).Properties.PointerUpdateKind));
-        Canvas.PointerReleased += (_, e) => Pointer(e, 2, Button(e.InitialPressMouseButton));
-        Canvas.PointerMoved += (_, e) => Pointer(e, 0, 0);
+        Canvas.PointerPressed += (_, e) =>
+        {
+            if (e.Pointer.Type == PointerType.Touch) TouchPressed(e);
+            else Pointer(e, 1, Button(e.GetCurrentPoint(Canvas).Properties.PointerUpdateKind));
+        };
+        Canvas.PointerReleased += (_, e) =>
+        {
+            if (e.Pointer.Type == PointerType.Touch) TouchReleased(e);
+            else Pointer(e, 2, Button(e.InitialPressMouseButton));
+        };
+        Canvas.PointerMoved += (_, e) =>
+        {
+            if (e.Pointer.Type == PointerType.Touch) TouchMoved(e);
+            else Pointer(e, 0, 0);
+        };
+        Canvas.PointerCaptureLost += (_, e) =>
+        {
+            if (e.Pointer.Type == PointerType.Touch) TouchLost(e.Pointer);
+        };
         Canvas.PointerWheelChanged += (_, e) =>
         {
             _game?.Wheel(e.Delta.Y);
@@ -147,9 +169,149 @@ public partial class MainView : UserControl
     {
         if (_game == null) return;
         var p = e.GetPosition(Canvas);
+        _lastPointer = p;
         _game.Pointer(type, p.X, p.Y, button);
         e.Handled = true;
     }
+
+    // --- Fingers (OpenShiina's GameView.Touch): the games are made for a mouse ---
+    //   - Touching moves the pointer there without pressing (menus light the item under it);
+    //     lifting the finger near where it went down clicks there.
+    //   - Holding a finger still for 0.3 s presses the left button until it lifts.
+    //   - Moving further than a few pixels presses where it went down and drags (sliders,
+    //     scroll bars) until it lifts.
+    //   - Two fingers moved up or down turn the wheel: down is a turn away (the backlog opens,
+    //     and scrolls back), up a turn towards.
+    private const double TouchSlop = 12, WheelStep = 48; // device-independent pixels
+    private static readonly TimeSpan HoldTime = TimeSpan.FromMilliseconds(300);
+    private IPointer? _finger, _secondFinger;
+    private Point _fingerStart, _fingerLast, _fingerStartGame, _fingerLastGame;
+    private bool _dragging, _holding, _twoFingers;
+    private int _holdPress;
+    private double _wheelRest;
+
+    private void TouchPressed(PointerPressedEventArgs e)
+    {
+        e.Handled = true;
+        if (_game == null) return;
+        var p = e.GetPosition(this);
+        var g = e.GetPosition(Canvas);
+        if (_finger == null)
+        {
+            _finger = e.Pointer;
+            _fingerStart = _fingerLast = p;
+            _fingerStartGame = _fingerLastGame = g;
+            _dragging = _twoFingers = _holding = false;
+            _wheelRest = 0;
+            e.Pointer.Capture(Canvas);
+            TouchMove(g);
+            int press = ++_holdPress;
+            Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+            {
+                if (press != _holdPress || _finger == null || _dragging || _twoFingers || _game == null) return;
+                _holding = true;
+                _game.Pointer(1, _fingerLastGame.X, _fingerLastGame.Y, 0);
+            }, HoldTime);
+        }
+        else if (_secondFinger == null && !_dragging && !_holding)
+        {
+            // Two fingers: the wheel when they move, nothing (no click either) when they lift.
+            _secondFinger = e.Pointer;
+            _twoFingers = true;
+            _holdPress++;
+            e.Pointer.Capture(Canvas);
+        }
+    }
+
+    private void TouchMoved(PointerEventArgs e)
+    {
+        e.Handled = true;
+        if (_game == null || e.Pointer != _finger) return;
+        var p = e.GetPosition(this);
+        var g = e.GetPosition(Canvas);
+        if (_twoFingers)
+        {
+            _wheelRest += p.Y - _fingerLast.Y;
+            while (Math.Abs(_wheelRest) >= WheelStep)
+            {
+                int turn = _wheelRest > 0 ? 1 : -1; // fingers going down pull the text down: earlier lines
+                _game.Wheel(turn);
+                _wheelRest -= turn * WheelStep;
+            }
+        }
+        else if (_dragging)
+            TouchMove(g);
+        else if (Distance(p, _fingerStart) > TouchSlop)
+        {
+            // A drag: the button goes down where the finger did (a hold has it down already).
+            _holdPress++;
+            if (!_holding) _game.Pointer(1, _fingerStartGame.X, _fingerStartGame.Y, 0);
+            _dragging = true;
+            _holding = false;
+            TouchMove(g);
+        }
+        _fingerLast = p;
+    }
+
+    private void TouchReleased(PointerReleasedEventArgs e)
+    {
+        e.Handled = true;
+        if (e.Pointer == _secondFinger)
+        {
+            _secondFinger = null;
+            return;
+        }
+        if (e.Pointer != _finger) return;
+        _holdPress++;
+        var g = e.GetPosition(Canvas);
+        if (_game != null)
+        {
+            if (_dragging)
+                _game.Pointer(2, g.X, g.Y, 0);
+            else if (_holding)
+                _game.Pointer(2, _fingerLastGame.X, _fingerLastGame.Y, 0);
+            else if (!_twoFingers)
+            {
+                // A tap: a click where the finger went down.
+                _game.Pointer(1, _fingerStartGame.X, _fingerStartGame.Y, 0);
+                _game.Pointer(2, _fingerStartGame.X, _fingerStartGame.Y, 0);
+            }
+        }
+        _finger = null;
+        _dragging = _holding = _twoFingers = false;
+    }
+
+    // The system took the finger (a gesture of its own): a drag or a hold lets go.
+    private void TouchLost(IPointer pointer)
+    {
+        if (pointer == _secondFinger) _secondFinger = null;
+        if (pointer != _finger) return;
+        _holdPress++;
+        if ((_dragging || _holding) && _game != null)
+            _game.Pointer(2, _fingerLastGame.X, _fingerLastGame.Y, 0);
+        _finger = null;
+        _dragging = _holding = _twoFingers = false;
+    }
+
+    private void TouchMove(Point g)
+    {
+        if (_game == null) return;
+        _fingerLastGame = g;
+        _lastPointer = g;
+        _game.Pointer(0, g.X, g.Y, 0);
+    }
+
+    private static double Distance(Point a, Point b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
+
+    // The bar of buttons beside the game on phones and tablets (OpenShiina's GameView.Touch). The
+    // buttons call the core's own operations, not keys: the games bind no key to Auto, and the
+    // wheel, right click and Ctrl do what the game's KEY page says.
+    private static readonly IBrush TouchBarLit = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
+    private Button? _touchMenu, _touchAuto, _touchSkip, _touchExit;
+    private bool _skipHeld;
+    private IDisposable? _exitArmed;
+    private int _touchStateFrames;
+    private Point _lastPointer = new(ScreenWidth / 2.0, ScreenHeight / 2.0);
 
     private Control BuildTouchBar()
     {
@@ -157,7 +319,7 @@ public partial class MainView : UserControl
         {
             var btn = new Button
             {
-                Content = text, Width = 58, Height = 40, Padding = new Thickness(0), FontSize = 13,
+                Content = text, Width = 64, Height = 44, Padding = new Thickness(0), FontSize = 14,
                 HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
                 VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center,
                 Background = Brushes.Transparent, Foreground = Brushes.White, Focusable = false,
@@ -165,47 +327,53 @@ public partial class MainView : UserControl
             btn.Click += (_, _) => action();
             return btn;
         }
-        var skip = new Button
-        {
-            Content = "Skip", Width = 58, Height = 40, Padding = new Thickness(0), FontSize = 13,
-            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center,
-            Background = Brushes.Transparent, Foreground = Brushes.White, Focusable = false,
-        };
+        // Skip while held: on when pressed, off when let go (or when the system takes the finger).
+        var skip = Make(UiStrings.TouchSkip, () => { });
         skip.AddHandler(PointerPressedEvent, (_, e) =>
         {
-            _game?.Key("LeftCtrl", true);
-            skip.Background = new SolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
+            HoldSkip(true);
             e.Pointer.Capture(skip);
             e.Handled = true;
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        skip.AddHandler(PointerReleasedEvent, (_, _) =>
+        skip.AddHandler(PointerReleasedEvent, (_, _) => HoldSkip(false), Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        skip.PointerCaptureLost += (_, _) => HoldSkip(false);
+        _touchSkip = skip;
+        _touchAuto = Make(UiStrings.TouchAuto, () =>
         {
-            _game?.Key("LeftCtrl", false);
-            skip.Background = Brushes.Transparent;
-        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        skip.PointerCaptureLost += (_, _) =>
+            _game?.Call("{\"Op\":\"ToggleAuto\"}");
+            ShowTouchModes();
+        });
+        // Exit asks for a second tap within 3 s: one stray tap does not end the game.
+        _touchExit = Make(UiStrings.TouchExit, () =>
         {
-            _game?.Key("LeftCtrl", false);
-            skip.Background = Brushes.Transparent;
-        };
+            if (_exitArmed != null)
+            {
+                DisarmExit();
+                CloseGame();
+                return;
+            }
+            if (_touchExit == null) return;
+            _touchExit.Content = UiStrings.TouchExitAgain;
+            _touchExit.Background = TouchBarLit;
+            _exitArmed = Avalonia.Threading.DispatcherTimer.RunOnce(DisarmExit, TimeSpan.FromSeconds(3));
+        });
         _touchBarButtons = new StackPanel
         {
             Spacing = 2,
             Children =
             {
-                Make("Menu", SendRightClick),
-                Make("Auto", () => TapKey("A")),
+                (_touchMenu = Make(UiStrings.TouchMenu, () => { TouchMenu(); ShowTouchModes(); })),
+                _touchAuto,
                 skip,
-                Make("Log", () => _game?.Wheel(1)),
-                Make("Exit", CloseGame),
+                Make(UiStrings.TouchLog, () => _game?.Call("{\"Op\":\"Backlog\"}")),
+                _touchExit,
             },
         };
-        _touchBarFold = Make("›", () =>
+        _touchBarFold = Make("â€º", () =>
         {
             _touchBarFolded = !_touchBarFolded;
             if (_touchBarButtons != null) _touchBarButtons.IsVisible = !_touchBarFolded;
-            if (_touchBarFold != null) _touchBarFold.Content = _touchBarFolded ? "‹" : "›";
+            if (_touchBarFold != null) _touchBarFold.Content = _touchBarFolded ? "â€¹" : "â€º";
         });
         _touchBar = new Border
         {
@@ -221,18 +389,70 @@ public partial class MainView : UserControl
         return _touchBar;
     }
 
+    // A right click where the pointer last was (the middle of the screen moved it over whatever
+    // button sits there, lighting it).
     private void SendRightClick()
     {
         if (_game == null) return;
-        _game.Pointer(1, ScreenWidth / 2.0, ScreenHeight / 2.0, 1);
-        _game.Pointer(2, ScreenWidth / 2.0, ScreenHeight / 2.0, 1);
+        _game.Pointer(1, _lastPointer.X, _lastPointer.Y, 1);
+        _game.Pointer(2, _lastPointer.X, _lastPointer.Y, 1);
     }
 
-    private void TapKey(string key)
+    // The game's menu (the core's "Menu"); where there is none to open (a system screen, the
+    // backlog, a question), a right click: the screens' back.
+    private void TouchMenu()
     {
         if (_game == null) return;
-        _game.Key(key, true);
-        _game.Key(key, false);
+        try
+        {
+            using var doc = JsonDocument.Parse(_game.Call("{\"Op\":\"Menu\"}"));
+            if (doc.RootElement.TryGetProperty("Handled", out var h) && h.ValueKind == JsonValueKind.True) return;
+        }
+        catch
+        {
+        }
+        SendRightClick();
+    }
+
+    private void HoldSkip(bool down)
+    {
+        if (down == _skipHeld) return;
+        _skipHeld = down;
+        if (_game != null && down != TouchState("Skip"))
+            _game.Call("{\"Op\":\"ToggleSkip\"}");
+        ShowTouchModes();
+    }
+
+    private void DisarmExit()
+    {
+        _exitArmed?.Dispose();
+        _exitArmed = null;
+        if (_touchExit == null) return;
+        _touchExit.Content = UiStrings.TouchExit;
+        _touchExit.Background = Brushes.Transparent;
+    }
+
+    private bool TouchState(string name)
+    {
+        if (_game == null) return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(_game.Call("{\"Op\":\"State\"}"));
+            return doc.RootElement.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    // Auto and Skip lit while on (they also go off on their own: a choice, a click, the game's bar).
+    private void ShowTouchModes()
+    {
+        if (_touchAuto == null || _touchSkip == null) return;
+        _touchAuto.Background = TouchState("Auto") ? TouchBarLit : Brushes.Transparent;
+        if (_touchMenu != null) _touchMenu.Background = TouchState("Menu") ? TouchBarLit : Brushes.Transparent;
+        _touchSkip.Background = _skipHeld || TouchState("Skip") ? TouchBarLit : Brushes.Transparent;
     }
 
     private void OnSafeAreaChanged(object? sender, Avalonia.Controls.Platform.SafeAreaChangedArgs e) =>
@@ -244,6 +464,20 @@ public partial class MainView : UserControl
         FpsBadge.Margin = new Thickness(10 + safe.Left, 10 + safe.Top, 10, 10);
         if (_touchBar != null)
             _touchBar.Margin = new Thickness(0, 0, 8 + safe.Right, 0);
+    }
+
+    // Background: no sound (issue #1), a held Skip is let go, and the first frame back does not
+    // count the time away.
+    private void OnAppActiveChanged(bool active)
+    {
+        _audio.Paused = !active;
+        _lastFrame = null;
+        if (!active)
+        {
+            if (_finger != null) TouchLost(_finger);
+            HoldSkip(false);
+            DisarmExit();
+        }
     }
 
     private void OnBackRequested(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -268,6 +502,7 @@ public partial class MainView : UserControl
             top.KeyDown += OnKeyDown;
             top.KeyUp += OnKeyUp;
             top.BackRequested += OnBackRequested;
+            AppActiveChanged += OnAppActiveChanged;
             if (PlayerTheme.IsTouch && top.InsetsManager is { } insets)
             {
                 top.Background = Brushes.Black;
@@ -299,6 +534,7 @@ public partial class MainView : UserControl
             top.KeyUp -= OnKeyUp;
             top.BackRequested -= OnBackRequested;
         }
+        AppActiveChanged -= OnAppActiveChanged;
         if (_insets != null)
         {
             _insets.SafeAreaChanged -= OnSafeAreaChanged;
@@ -341,6 +577,11 @@ public partial class MainView : UserControl
                 DebugLog.Crash(_saveDir, "events", ex.ToString());
             }
             Canvas.InvalidateVisual();
+            if (_touchBar != null && ++_touchStateFrames >= 15)
+            {
+                _touchStateFrames = 0;
+                ShowTouchModes();
+            }
 
             if (_showFps)
             {
@@ -460,7 +701,7 @@ public partial class MainView : UserControl
         small.Save(path);
     }
 
-    /// <summary>画面保存: the exe writes ScreenShot\%04d.bmp; this writes the next free %04d.png.</summary>
+    /// <summary>ç”»é¢ä¿å­˜: the exe writes ScreenShot\%04d.bmp; this writes the next free %04d.png.</summary>
     private void SaveScreenshot(string dir)
     {
         using var full = Canvas.RenderWorld();
@@ -533,7 +774,7 @@ public partial class MainView : UserControl
 
             GameLibrary.RecordLaunch(path);
 
-            // System fonts for the in-game config font list (matches まじこい.exe 0x454ad0 / 0x454b00).
+            // System fonts for the in-game config font list (matches ã¾ã˜ã“ã„.exe 0x454ad0 / 0x454b00).
             var fonts = new JsonArray();
             foreach (var name in EnumerateConfigFonts()) fonts.Add(name);
             _game.Call(new JsonObject { ["Op"] = "Fonts", ["List"] = fonts }.ToJsonString());
@@ -542,9 +783,10 @@ public partial class MainView : UserControl
             GameLayer.IsVisible = true;
             ApplyUiSettings();
 
-            _defaultTitle = $"OpenNeXAS — {title}";
+            _defaultTitle = $"OpenNeXAS â€” {title}";
             TitleChanged?.Invoke(_defaultTitle);
             GameActiveChanged?.Invoke(true);
+            KeepAwake(true);
 
             HandleEvents();
 
@@ -568,6 +810,10 @@ public partial class MainView : UserControl
         if (_game == null) return;
         string lastFolder = _gamePath;
         DisposeCurrentGame(saveTime: true);
+        _skipHeld = false;
+        DisarmExit();
+        ShowTouchModes();
+        KeepAwake(false);
 
         if (_isFullscreen)
         {
@@ -585,6 +831,26 @@ public partial class MainView : UserControl
 
         _library.Refresh(lastFolder);
         _library.Focus();
+    }
+
+    // Phones: the screen stays on while a game plays (reading takes longer than the screen timeout).
+    private IDisposable? _keepAwake;
+
+    private async void KeepAwake(bool on)
+    {
+        _keepAwake?.Dispose();
+        _keepAwake = null;
+        if (!on || !PlayerTheme.IsTouch || TopLevel.GetTopLevel(this) is not { } top) return;
+        try
+        {
+            var inhibit = await top.RequestPlatformInhibition(PlatformInhibitionType.AppSleep, "Playing a game");
+            if (_game != null && _keepAwake == null) _keepAwake = inhibit;
+            else inhibit.Dispose();
+        }
+        catch (Exception)
+        {
+            // The screen may go dark on its own.
+        }
     }
 
     private void DisposeCurrentGame(bool saveTime)
@@ -678,7 +944,7 @@ public partial class MainView : UserControl
         return Directory.Exists(path) ? path : null;
     }
 
-    // Matches まじこい.exe 0x436b6f → 0x454ad0 / 0x454b00: FIXED_PITCH (lfPitchAndFamily & 1),
+    // Matches ã¾ã˜ã“ã„.exe 0x436b6f â†’ 0x454ad0 / 0x454b00: FIXED_PITCH (lfPitchAndFamily & 1),
     // SHIFTJIS_CHARSET (0x80), TRUETYPE_FONTTYPE (4), < 30 cp932 bytes, not '@'-prefixed.
     private delegate int EnumFontFamProc(IntPtr lpelf, IntPtr lpntm, uint fontType, IntPtr lParam);
 

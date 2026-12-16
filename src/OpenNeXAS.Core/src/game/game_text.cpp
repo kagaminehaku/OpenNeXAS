@@ -351,8 +351,8 @@ void Game::step(int dt_ms) {
             // Aozora CControlBar::Update (0x409b50): re-evaluate every frame (does not require window_visible).
             bool over = pointer_x_ >= control_bar_x() && pointer_y_ >= ScreenHeight - bar_height() && pointer_y_ < ScreenHeight;
             bool allow_ctrl = in_story() && !window_hidden_ && !auto_ && !skip_ && !system_bar_ && !screen_ && !backlog_open_ && !confirm_;
-            if (!allow_ctrl) control_bar_ = false;
-            else if (bar_pinned_) control_bar_ = true;
+            if (!allow_ctrl) control_bar_ = touch_menu_ = false;
+            else if (bar_pinned_ || touch_menu_) control_bar_ = true;
             else if (mouse_used_) control_bar_ = over;
         }
         if (instant_menu) {

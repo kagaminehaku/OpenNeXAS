@@ -75,6 +75,14 @@ public class MainActivity : AvaloniaMainActivity<App>
         Current = this;
         base.OnResume();
         HideSystemBars();
+        MainView.SetAppActive(true);
+    }
+
+    // Home screen or another app in front: the game's sound stops until it comes back (issue #1).
+    protected override void OnPause()
+    {
+        MainView.SetAppActive(false);
+        base.OnPause();
     }
 
     public override void OnWindowFocusChanged(bool hasFocus)

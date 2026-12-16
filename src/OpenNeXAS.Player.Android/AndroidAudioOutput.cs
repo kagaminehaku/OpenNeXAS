@@ -36,8 +36,26 @@ public sealed class AndroidAudioOutput : IDisposable
     private void Pump()
     {
         var buffer = new float[1024 * GameAudio.Channels];
+        bool playing = true;
         while (_running)
         {
+            // In the background (GameAudio.Paused): the track stops and drops what it holds.
+            if (_audio.Paused)
+            {
+                if (playing)
+                {
+                    _track.Pause();
+                    _track.Flush();
+                    playing = false;
+                }
+                Thread.Sleep(50);
+                continue;
+            }
+            if (!playing)
+            {
+                _track.Play();
+                playing = true;
+            }
             _audio.Read(buffer);
             // Blocking write paces the loop to the hardware.
             if (_track.Write(buffer, 0, buffer.Length, WriteMode.Blocking) < 0) break;

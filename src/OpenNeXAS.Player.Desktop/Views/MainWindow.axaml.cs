@@ -53,7 +53,11 @@ public partial class MainWindow : Window
         PropertyChanged += (_, e) =>
         {
             if (e.Property == WindowStateProperty)
+            {
                 GameView.SetFullscreenState(WindowState == WindowState.FullScreen);
+                // Minimised: the game's sound stops until the window comes back (issue #1).
+                MainView.SetAppActive(WindowState != WindowState.Minimized);
+            }
         };
 
         Closing += (_, e) =>

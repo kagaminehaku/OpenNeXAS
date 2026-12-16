@@ -454,6 +454,7 @@ private:
     bool in_story() const;
     void toggle_auto();
     void toggle_skip();
+    bool skip_refused(); // reading-only skip at an unread line: it does not start
     void run_input_function(int row, bool released = false);
     void button_callback(int code, int layer);
     void hover_button(int id);
@@ -564,6 +565,9 @@ private:
     bool click_fast_ = false; // Aozora 0x41a070 / 0x410a20 (0x10870): click fast-forward read effects
     bool cursor_key_hidden_ = false; // Aozora 0x410800: keyboard press hides cursor immediately until pointer moves
     bool window_hidden_ = false, bar_pinned_ = false, system_bar_ = false, control_bar_ = false;
+    // The touch bar's Menu (Aozora / Parfait): the control bar held open, as if pinned, until a
+    // tap lands off it or one of its buttons runs. Not saved; not from the exe (no touch there).
+    bool touch_menu_ = false;
     int bar_hover_ = -1, system_hover_ = -1;
     bool playing_extra_ = false;
     int extra_mode_ = 0; // 2 = ReplayMode, 3 = EventMode (Aozora 0x02b vs 0x02c)
@@ -946,6 +950,8 @@ public:
     // until closed() says it is gone.
     virtual void begin_close() {}
     virtual bool closed() const { return true; }
+    // Aozora / Parfait's backlog (CBackLogManager) is a screen: the touch bar's Log closes it.
+    virtual bool is_backlog() const { return false; }
     std::function<void()> on_close;
 
 protected:

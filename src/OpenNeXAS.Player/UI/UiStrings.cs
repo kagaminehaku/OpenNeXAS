@@ -136,7 +136,7 @@ public static class UiStrings
     public static string ThemeWhite => T("White", "White", "ホワイト");
     public static string ThemeWhiteHelp => T("Nền trắng tối giản trung tính.", "Clean neutral light theme.", "シンプルなライトテーマ。");
     public static string ThemeSystem => T("Theo hệ thống", "System", "システム設定");
-    public static string ThemeSystemHelp => T("Tự động đổi sáng/tối theo Windows.", "Follows your OS light or dark mode.", "OSのライト/ダーク設定に連動。");
+    public static string ThemeSystemHelp => T("Tự động đổi sáng/tối theo hệ thống.", "Follows your OS light or dark mode.", "OSのライト/ダーク設定に連動。");
 
     public static string Scaling => T("Tỉ lệ màn hình", "Aspect scaling", "スケーリング");
     public static string ScalingHelp => T("Giữ đúng khung hình 4:3 hoặc kéo giãn kín cửa sổ.", "Keep original 4:3 proportions or stretch to fill.", "元の4:3比率を維持するか画面いっぱいに引き伸ばします。");
@@ -180,15 +180,43 @@ public static class UiStrings
         "Allow OpenNeXAS to install apps in the page that opened, then press Update again.",
         "開いたページでOpenNeXASにアプリのインストールを許可してから、もう一度「更新」を押してください。");
 
+    // The games' default keys (Settings::key, 0x4081d3-0x408266); the KEY page of the game's own
+    // config can change Z/X/C, F1-F7, right click, wheel, Ctrl and Shift.
     public static IReadOnlyList<(string Key, string Desc)> Shortcuts =>
     [
-        ("Click / Enter / Space", T("Tiếp tục hội thoại / chọn mục", "Advance text / confirm", "テキスト送り / 決定")),
-        ("Right Click / Esc", T("Mở menu trong game / quay lại / ẩn hộp thoại", "In-game menu / cancel / hide text box", "メニュー / キャンセル / ウィンドウ消去")),
-        ("Wheel Up / PageUp", T("Mở nhật ký thoại (Backlog)", "Open text backlog", "バックログを開く")),
-        ("Ctrl (giữ)", T("Tua nhanh hội thoại (Fast-forward)", "Hold to fast-forward", "押している間スキップ")),
-        ("F1", T("Chế độ ẩn màn hình (Boss Key / Panic Mode)", "Boss key (Panic Mode)", "ボスキー（パニックモード）")),
-        ("F5 / F9", T("Lưu nhanh / Tải nhanh (Quick Save / Load)", "Quick save / Quick load", "クイックセーブ / ロード")),
-        ("Alt+Enter / F11", T("Chuyển toàn màn hình / cửa sổ", "Toggle fullscreen", "フルスクリーン切り替え")),
-        ("Đóng cửa sổ (×)", T("Quay về màn hình Thư viện (nhấn × lần nữa để thoát)", "Return to Library (close again on Library to exit)", "ライブラリに戻る（ライブラリで閉じると終了）")),
+        ("Click / Enter / Space / Z", T("Tiếp tục hội thoại / chọn mục", "Advance text / confirm", "テキスト送り / 決定")),
+        (T("Chuột phải / Esc / X", "Right click / Esc / X", "右クリック / Esc / X"), T("Ẩn hộp thoại / quay lại", "Hide the text box / back", "ウィンドウ消去 / 戻る")),
+        (T("Lăn chuột lên", "Wheel up", "ホイール上"), T("Mở nhật ký thoại (Backlog)", "Open the text backlog", "バックログを開く")),
+        (T("Giữ Ctrl", "Hold Ctrl", "Ctrl 長押し"), T("Tua nhanh đoạn đã đọc", "Skip read text while held", "押している間 既読スキップ")),
+        ("F1", T("Ẩn màn hình (Panic)", "Panic screen", "パニック画面")),
+        ("F2", T("Bật/tắt tua nhanh", "Skip on / off", "スキップ切り替え")),
+        ("F3", T("Chụp màn hình (thư mục ScreenShot)", "Screenshot (ScreenShot folder)", "画面保存（ScreenShotフォルダ）")),
+        ("F5 / F6 / F7", T("Màn Lưu / Tải / Cấu hình của game", "The game's Save / Load / Config", "セーブ / ロード / コンフィグ")),
+        ("Alt+Enter / F11 / F4", T("Chuyển toàn màn hình / cửa sổ", "Toggle fullscreen", "フルスクリーン切り替え")),
+        (T("Đóng cửa sổ (×)", "Close the window (×)", "ウィンドウを閉じる（×）"), T("Quay về Thư viện (đóng lần nữa để thoát)", "Back to the library (close again to quit)", "ライブラリに戻る（もう一度閉じると終了）")),
+    ];
+
+    // Phones and tablets: the bar of buttons beside the game (MainView.BuildTouchBar, from OpenShiina).
+    public static string TouchMenu => T("Menu", "Menu", "メニュー");
+    public static string TouchAuto => T("Auto", "Auto", "オート");
+    public static string TouchSkip => T("Skip", "Skip", "スキップ");
+    public static string TouchLog => T("Log", "Log", "ログ");
+    public static string TouchExit => T("Thoát", "Exit", "終了");
+    public static string TouchExitAgain => T("Thoát?", "Exit?", "終了?");
+    public static string GroupTouch => T("Điều khiển cảm ứng", "Touch controls", "タッチ操作");
+    public static IReadOnlyList<(string Key, string Desc)> TouchControls =>
+    [
+        (T("Chạm", "Tap", "タップ"), T("Tiếp tục hội thoại / chọn mục", "Advance text / confirm", "テキスト送り / 決定")),
+        (T("Giữ / kéo", "Hold / drag", "長押し / ドラッグ"), T("Giữ chuột trái / kéo thanh trượt, thanh cuộn", "Hold the left button / drag sliders and scroll bars", "左ボタンを押し続ける / スライダー・スクロールバーを動かす")),
+        (T("Vuốt 2 ngón lên/xuống", "Two fingers up / down", "2本指で上下"), T("Như lăn chuột: mở và cuộn nhật ký thoại", "As the wheel: open and scroll the backlog", "ホイールと同じ：バックログを開く・スクロール")),
+        ("Menu", T("Lần 1: thanh điều khiển (Lưu/Tải/Cấu hình…), lần 2: thanh hệ thống (Title/Thoát), lần 3: đóng; trong màn hệ thống: quay lại",
+            "1st: the control bar (Save / Load / Config…), 2nd: the system bar (Title / Exit), 3rd: close; in a system screen: back",
+            "1回目：コントロールバー（セーブ・ロード・コンフィグ…）、2回目：システムバー（タイトル・終了）、3回目：閉じる；システム画面では戻る")),
+        (T("Nút Back", "Back", "戻る"), T("Như chuột phải: ẩn hộp thoại / quay lại", "As a right click: hide the text box / back", "右クリックと同じ：ウィンドウ消去 / 戻る")),
+        ("Auto", T("Bật/tắt tự động chạy chữ", "Auto mode on / off", "オートモード切り替え")),
+        ("Skip", T("Giữ để tua nhanh đoạn đã đọc", "Hold to skip read text", "押している間 既読スキップ")),
+        ("Log", T("Mở / đóng nhật ký thoại", "Open / close the text backlog", "バックログを開く / 閉じる")),
+        (T("Thoát", "Exit", "終了"), T("Chạm hai lần để về Thư viện", "Tap twice to go back to the library", "2回タップでライブラリに戻る")),
+        ("› / ‹", T("Thu gọn / mở thanh nút", "Fold / unfold the bar", "バーをたたむ / 開く")),
     ];
 }

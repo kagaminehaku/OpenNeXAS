@@ -14,6 +14,12 @@ public sealed class GameAudio
     private readonly object _lock = new();
     private NativeGame? _game;
 
+    /// <summary>
+    /// The app is in the background (phone home screen, another app in front): silence, and the
+    /// core's mixer is not read, so music and voices continue from where they were on return.
+    /// </summary>
+    public volatile bool Paused;
+
     /// <summary>Sets the game to pull from; once it returns, no read of the previous one is running.</summary>
     public void Attach(NativeGame? game)
     {
@@ -25,7 +31,7 @@ public sealed class GameAudio
     {
         lock (_lock)
         {
-            if (_game == null) buffer.Clear();
+            if (_game == null || Paused) buffer.Clear();
             else _game.ReadAudio(buffer);
         }
         return buffer.Length;

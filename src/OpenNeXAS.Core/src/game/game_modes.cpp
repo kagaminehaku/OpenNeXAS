@@ -20,6 +20,14 @@ void Game::toggle_skip() {
         start_script(engine_.vm().program()->name, target);
         return;
     }
+    // まじこい.exe skip key (case 9 near 0x4264xx): reading-only skip at a line not read before
+    // does not start: the info line "未読文はスキップできません" and SystemSE 3. (Turning it on
+    // here and stopping after the line let each press skip one unread line.)
+    if (!skip_ && skip_refused()) {
+        info("未読文はスキップできません", false, true);
+        play_system_se(3);
+        return;
+    }
     skip_ = !skip_;
     if (!skip_) skip_all_ = false;
     auto_ = false;
@@ -29,6 +37,13 @@ void Game::toggle_skip() {
     }
     if (fast() && typing_) finish_typing(true);
     else if (fast() && (waiting_ == WaitKind::Click || waiting_ == WaitKind::Time)) schedule(skip_interval_ms());
+}
+
+// Reading-only skip (row 122, not AllSkip) waiting on a line not read before (the exe's
+// CMain_IsLineRead 0x4542a0 checks: 0x426xxx, 0x4272cc).
+bool Game::skip_refused() {
+    return !settings_.skip_unread() && !skip_all_ && waiting_ == WaitKind::Click &&
+           !engine_.scene().message_was_read && !playing_extra_;
 }
 
 void Game::hide_message_window() {
@@ -112,6 +127,9 @@ void Game::run_input_function(int row, bool released) {
         }
         if (hold && skip_) return;
         skip_all_ = function == Settings::InputFunction::AllSkip;
+        // Ctrl / Shift held (the exe's fast-forward 0x4272cc): at an unread line it just stops,
+        // without the info line.
+        if (hold && skip_refused()) return;
         toggle_skip();
         break;
     }
