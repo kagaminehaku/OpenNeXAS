@@ -14,8 +14,9 @@ namespace nexas {
 // Each is named after the first game of it OpenNeXAS met:
 //   Parfait  (2005)  Table.pac with *Info.dat fixed-size records, .bmp/.ani sprites, .wav music, System.bin
 //   Aozora   (2006)  Config.pac, System.dat of 0x80-byte string cells, other tables fixed-size records, .ani sprites
-//   Majikoi  (2009-) Config.pac tables with a column header (DatTable), System.dat one settings row, .spm sprites
-enum class Generation { Unknown, Parfait, Aozora, Majikoi };
+//   Majikoi  (2009-) Config.pac tables with a column header (DatTable), System.dat one settings row (498 cols), .spm sprites
+//   MajikoiS (2012)  Config.pac DatTable System.dat with 740 columns (col 1 == "MAJIKOI_S"), renumbered builtins, .nmv effects
+enum class Generation { Unknown, Parfait, Aozora, Majikoi, MajikoiS };
 
 const char* generation_name(Generation g);
 

@@ -15,6 +15,7 @@ const char* generation_name(Generation g) {
     case Generation::Parfait: return "Parfait";
     case Generation::Aozora: return "Aozora";
     case Generation::Majikoi: return "Majikoi";
+    case Generation::MajikoiS: return "MajikoiS";
     default: return "unknown";
     }
 }
@@ -70,6 +71,7 @@ GameProfile::Rules GameProfile::rules_for(Generation g) {
         r.legacy_config_track_fill = 0x48B858u;
         break;
     case Generation::Majikoi:
+    case Generation::MajikoiS:
     case Generation::Unknown:
     default:
         break;
@@ -327,8 +329,17 @@ GameProfile GameProfile::detect(const std::string& game_dir,
     auto system = read("System.dat");
     if (system) {
         if (auto table = DatTable::parse(system->data(), system->size()); table && table->count() == 1) {
-            p.generation = Generation::Majikoi;
-            read_system_dat(p, *table);
+            // DATA (System.dat dump, 2026-12-16): Majikoi S has 740 columns and col 1 == "MAJIKOI_S" (Majikoi has 498).
+            if (table->columns() == 740 && table->is_string(1) && table->get_str(0, 1) == "MAJIKOI_S") {
+                p.generation = Generation::MajikoiS;
+                p.exe = table->is_string(0) ? table->get_str(0, 0) : "";
+                p.id = table->get_str(0, 1);
+                p.title = table->is_string(2) ? table->get_str(0, 2) : "";
+                p.version = table->is_string(3) ? table->get_str(0, 3) : "";
+            } else {
+                p.generation = Generation::Majikoi;
+                read_system_dat(p, *table);
+            }
         } else if (ends_with(cell_0x80(*system, 0), ".exe")) {
             p.generation = Generation::Aozora;
             read_aozora_system_dat(p, *system);
