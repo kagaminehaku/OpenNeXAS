@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <unordered_set>
 #include <memory>
 #include <string>
 
@@ -209,6 +210,21 @@ int main(int argc, char** argv) {
                 if (ev_table->get_int(i, 0) == 0 && (ev_table->get_int(i, 8) == ch || ev_table->get_int(i, 9) == ch) && is_done(i))
                     ++cnt;
             return cnt;
+        };
+    }
+    if (profile.generation == Generation::MajikoiS) {
+        auto all_files = std::make_shared<std::unordered_set<std::string>>();
+        auto indexed = std::make_shared<bool>(false);
+        vm.file_exists = [game, &profile, all_files, indexed](const std::string& name) {
+            if (!*indexed) {
+                *indexed = true;
+                for (const auto& arc : profile.archive_order) {
+                    if (auto p = PacArchive::open(game + "/" + arc + ".pac"))
+                        for (const auto& e : p->entries())
+                            all_files->insert(lower_ascii(sjis_to_utf8(e.name)));
+                }
+            }
+            return all_files->count(lower_ascii(name)) > 0;
         };
     }
     if (!sweep) vm.trace = [](const std::string& s) { printf("   ~ %s\n", s.c_str()); };

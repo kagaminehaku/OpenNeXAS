@@ -168,6 +168,8 @@ public:
     std::function<int(int, bool)> stand_char_range;
     // A sound's length in ms (Se.pac name without extension; -1 when not found), for 0x17c.
     std::function<int(const std::string&)> se_length;
+    // Archive existence query (Majikoi S 0x023, EXE 0x56aae0 -> 0x4e4150).
+    std::function<bool(const std::string&)> file_exists;
 
     // Builtin id → calls the VM had no case for (they did nothing and returned 0). For the tools.
     const std::map<uint32_t, int>& unhandled() const { return unhandled_; }
@@ -203,6 +205,7 @@ private:
     void jump_local(const ScriptProgram& prog, int pc, uint32_t label);
     void jump_search(const ScriptProgram& prog, int from, uint32_t label_op, uint32_t label);
     bool call_builtin(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
+    bool call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args, VmWait& wait);
     bool call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_majikoi_s(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);

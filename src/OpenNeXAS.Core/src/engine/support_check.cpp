@@ -97,7 +97,7 @@ std::string hex(uint32_t v) {
 
 std::string support_check_key(const std::string& game_dir) {
     std::string key = "v" + std::to_string(CheckVersion);
-    for (Generation g : {Generation::Majikoi, Generation::Aozora, Generation::Parfait}) {
+    for (Generation g : {Generation::Majikoi, Generation::Aozora, Generation::Parfait, Generation::MajikoiS}) {
         uint32_t h = 2166136261u; // FNV-1a over the case ids
         for (uint32_t id : vm_cases(g)) h = (h ^ id) * 16777619u;
         key += ";" + std::to_string(h);
@@ -163,8 +163,12 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel)
                                  (o == op::IntToStr || o == op::ReturnValue || o == op::JumpAbs ||
                                   o == op::JumpAbsIfZero || o == op::JumpAbsIfNonZero || o == op::StrToInt));
                 if (!known_op) ops[o].add(name);
-                else if (o == op::Call && (++calls, !cases.count(program->operands[i] & 0xffff)))
-                    builtins[program->operands[i] & 0xffff].add(name);
+                else if (o == op::Call) {
+                    ++calls;
+                    uint32_t bid = program->operands[i] & 0xffffu;
+                    bool is_user_fn = profile.generation == Generation::MajikoiS && (bid & 0x8000u) != 0;
+                    if (!is_user_fn && !cases.count(bid)) builtins[bid].add(name);
+                }
             }
             for (const auto& s : program->strings)
                 for (size_t k = 0; k + 1 < s.size(); ++k) {

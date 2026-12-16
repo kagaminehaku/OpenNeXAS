@@ -193,6 +193,7 @@ Engine::Engine() {
         r.name = name;
         return sound_length(audio_file(r));
     };
+    vm_->file_exists = [this](const std::string& name) { return find(name, {}).valid(); };
 }
 
 // Ogg: the last page's granule position is the stream's length in samples; the Vorbis

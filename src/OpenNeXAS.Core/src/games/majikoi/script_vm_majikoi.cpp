@@ -19,12 +19,16 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     argc = std::min(argc, static_cast<int>(args_.size()));
     std::vector<Arg> args(args_.end() - argc, args_.end());
     args_.resize(args_.size() - argc);
+    return call_builtin_majikoi(prog, id, args, wait);
+}
 
+bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args, VmWait& wait) {
     const int n = static_cast<int>(args.size());
     auto I = [&](int i) { return i < n ? args[i].value : 0; };
     auto S = [&](int i) -> const std::string& {
         static const std::string empty;
-        return i < n && args[i].is_string ? prog.str(args[i].value) : empty;
+        if (i >= n || !args[i].is_string) return empty;
+        return generation == Generation::MajikoiS ? resolve_str(prog, args[i].value) : prog.str(args[i].value);
     };
     // Effect flags followed by its three values (see ImageEffect).
     auto effect_args = [&](int i) {
