@@ -38,9 +38,10 @@ static int field_int(const std::string& json, const char* key) {
     return p == std::string::npos ? -999 : std::atoi(json.c_str() + p + k.size());
 }
 
-int main() {
+int main(int argc, char** argv) {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
+    (void)argc; (void)argv; // the wide command line above gives UTF-8 arguments
     int wargc = 0;
     LPWSTR* wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
     std::vector<std::string> args;
@@ -52,7 +53,7 @@ int main() {
     }
     LocalFree(wargv);
 #else
-    std::vector<std::string> args; // not used off Windows
+    std::vector<std::string> args(argv, argv + argc); // argv is already UTF-8 here
 #endif
     if (args.size() < 3) {
         fprintf(stderr, "usage: nexas_api_test <game folder> <save folder> [max waits]\n");
