@@ -51,6 +51,9 @@ void Settings::set_profile_defaults(const GameProfile& p) {
         profile_sliders_[88] = std::clamp(p.layout.back_blue, 0, 16) / 16.0;
         profile_sliders_[90] = std::clamp(p.layout.back_alpha, 0, 32) / 32.0;
         profile_sliders_[91] = std::clamp(p.layout.interlace_alpha, 0, 32) / 32.0;
+        // EXE 0x57d2c7..0x57d2eb: all 76 character voice switches (Button.dat 309..384, stored at 1309+sw) start ON.
+        for (int i = 0; i < p.voice_switch_count; ++i)
+            profile_options_[1309 + i] = 1;
         return;
     }
     // 0x40802c-0x408228: System.dat columns 14-26 copied into settings variables.

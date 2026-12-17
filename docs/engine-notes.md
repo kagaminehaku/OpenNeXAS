@@ -1802,3 +1802,11 @@ Majikoi S keeps the Majikoi 1 UI screen classes (`CMessageWindow` `0x53eee0`, `C
 - **Split backlog (`CBackLogVoice` + `CBackLog`)**: each entry draws the left 135 px voice column at `x = col[357] = 0` (`Interface.spm` anims `29..34`) and the right 635 px text box at `x = col[368] = 135` (`anims 35..40`), with text at `x = 145` and voice icon at `(14, centered)`.
 - **ConfirmWindow**: 10 animations (`18..27`), inserting quick-jump at `25` so title/quit shift to `26..27` (`ui_number(161..162)`).
 - **Scripted screens**: Birthday input, Title screen, and Future Selection (`System.bin #21`, user functions `0x8000..0x8002`) run directly through the VM and `CSelectButtonManager`.
+
+### Character voice switches (`EXE 0x57d2c7`, `0x5013f2`, `0x56f949`, `0x584487`)
+
+- `System.dat` col `738` (`DAT_0083bd00` = `76`) is the number of per-character voice switches (`DAT_0083a630[0..75]`).
+- `FUN_0057ccc0` (`EXE 0x57d2c7..0x57d2eb`) initializes every entry of `DAT_0083a630[0..75]` to `1` (ON).
+- Message `@v` playback (`EXE 0x5013db..0x5013fc`) and `PlayVoice` (`EXE 0x56f938..0x56f953`) look up `sw = Char.dat[char_id].col[2]` (`[0x83bd08 + char_id * 0x48 + 0x20]`) and skip playback only when `sw >= 0 && DAT_0083a630[sw] == 0`.
+- `CConfigMenu` (`EXE 0x584487` / `0x58449e`) binds `Button.dat` rows `309..384` (and `385..460` unmet `???` duplicates) to `DAT_0083a630[sw]`.
+- In `OpenNeXAS`, Majikoi S stores these 76 switches at `Settings::options[1309 + sw]` (defaulting all 76 to `1` in `Settings::set_profile_defaults`) and checks `1309 + sw` in `Game::request`, avoiding the Majikoi 1 `244..272` (29-switch) range that previously defaulted switches `29..75` (including tutorial speakers Iyo `Char 42 -> sw 37` and Kosugi `Char 44 -> sw 39` in `x2_0001_0.bin`) to muted (`0`).

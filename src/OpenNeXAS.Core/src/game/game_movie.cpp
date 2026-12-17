@@ -245,6 +245,9 @@ void Game::request(Json event) {
             } else if (profile().generation == Generation::Parfait) {
                 auto it = settings_.options.find(0x40000 + 0xa640 + sw * 4);
                 muted = (it != settings_.options.end() && it->second == 0);
+            } else if (profile().generation == Generation::MajikoiS) {
+                // EXE 0x5013f2 / 0x56f949: Char.dat col 2 indexes DAT_0083a630[0..75] (Config Button.dat 309..384 -> 1309+sw).
+                muted = (settings_.option(1309 + sw) == 0);
             } else {
                 muted = (settings_.option(244 + sw) == 0);
             }
