@@ -21,8 +21,11 @@ public sealed class GameCanvas : Control
 {
     public const int ScreenWidth = 800, ScreenHeight = 600;
 
-    // MS Gothic on Windows; common Japanese-capable fallbacks on Linux / Android.
-    private const string Fallbacks = "MS Gothic, Yu Gothic UI, Noto Sans CJK JP, Noto Sans JP, IPAGothic, Droid Sans Fallback, sans-serif";
+    // MS Gothic on Windows; common Japanese-capable fallbacks on Linux / Android. The core lays
+    // text out in MS Gothic's cells (half-width Latin, full-width kana and kanji), so Gothics with
+    // the same half-width Latin come first: "Noto Sans CJK JP" has proportional Latin.
+    private const string Fallbacks = "MS Gothic, Noto Sans Mono CJK JP, IPAGothic, TakaoGothic, VL Gothic, "
+        + "Yu Gothic UI, Noto Sans CJK JP, Noto Sans JP, Droid Sans Fallback, sans-serif";
     private FontFamily MessageFont = new(Fallbacks);
 
     /// <summary>The config's font type (the core's "font" request); the fallbacks stay behind it.</summary>
@@ -478,10 +481,20 @@ public sealed class GameCanvas : Control
             foreach (var rune in text.EnumerateRunes())
             {
                 string ch = rune.ToString();
+                double cell = HalfWidth(rune.Value) ? em / 2 : em;
                 var formatted = new FormattedText(ch, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, em, Brushes.White);
-                if (formatted.BuildGeometry(new Point(pen, baseline - formatted.Baseline)) is { } glyph)
+                if (formatted.BuildGeometry(new Point(0, baseline - formatted.Baseline)) is { } glyph)
+                {
+                    // A font whose advance is not the cell's (proportional Latin): a wider glyph is
+                    // condensed to the cell, a narrower one centred in it, so letters neither run
+                    // into each other nor leave gaps. MS Gothic's advances are the cells: unchanged.
+                    double advance = formatted.WidthIncludingTrailingWhitespace, k = 1, dx = 0;
+                    if (advance > cell + 0.01) k = cell / advance;
+                    else if (advance > 0 && advance < cell - 0.01) dx = (cell - advance) / 2;
+                    glyph.Transform = new MatrixTransform(Matrix.CreateScale(k, 1) * Matrix.CreateTranslation(pen + dx, 0));
                     cells.Children.Add(glyph);
-                pen += HalfWidth(rune.Value) ? em / 2 : em;
+                }
+                pen += cell;
             }
             run = (cells.Children.Count > 0 ? cells : null, em);
             _glyphs[key] = run;
