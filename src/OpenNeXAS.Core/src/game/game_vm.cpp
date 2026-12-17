@@ -81,8 +81,9 @@ void Game::return_to_title() {
         open_parfait_title(true);
         return;
     }
-    if (profile().generation == Generation::Aozora) {
-        // System.dat +0x428 / +0x4a8 (Aozora.exe 0x411867: CMain_0041ff50(&DAT_00a86fa8, DAT_00a87028)).
+    if (profile().generation == Generation::Aozora || profile().generation == Generation::MajikoiS) {
+        // Aozora: System.dat +0x428 / +0x4a8 (Aozora.exe 0x411867: CMain_0041ff50(&DAT_00a86fa8, DAT_00a87028)).
+        // Majikoi S: System.dat columns 67/68, System.bin #11 (EXE 0x55d48a); it has no #30.
         const std::string& script = profile().title_script.empty() ? std::string("System.bin") : profile().title_script;
         start_script(script, profile().title_function);
         return;
