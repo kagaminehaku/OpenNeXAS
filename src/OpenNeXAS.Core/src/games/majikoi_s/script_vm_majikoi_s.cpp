@@ -168,9 +168,13 @@ bool ScriptVm::call_builtin_majikoi_s(const ScriptProgram& prog, uint32_t id, in
     r_[0] = 0;
     switch (id) {
     // --- System & UI flags ---
-    case 0x002: // EXE 0x569c50: Quit(from_title); 0 ends immediately, non-zero opens confirm dialog (wait 2)
-        scene_.menu_arg = n > 0 ? I(0) : -1;
-        if (I(0) == 0) { wait = end(); return true; }
+    case 0x002: // EXE 0x569c50: Quit(play_skit); 0 closes immediately, non-zero starts System.bin #1 exit skit
+        scene_.menu_arg = n > 0 ? I(0) : 0;
+        if (I(0) == 0) {
+            scene_.quit_requested = true;
+            wait = end();
+            return true;
+        }
         wait = {WaitKind::SystemMenu, static_cast<int>(builtin::Quit)};
         return true;
     case 0x005: // EXE 0x56a000: Wait(time, mode); time > 0 waits (0x4000), time == 0 waits for click (0x4)

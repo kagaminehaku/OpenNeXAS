@@ -13,6 +13,8 @@ bool Game::in_story() const {
 }
 
 bool Game::can_save() const {
+    if (engine_.is_open() && profile().generation == Generation::MajikoiS && in_exit_skit_)
+        return false; // System.bin #1 calls 0x00f ("終了時の掛け合いでは使用出来ません")
     if (engine_.is_open() && !profile().is_majikoi_family() && playing_extra_)
         return false; // Aozora 0x4130f0:2035 / Parfait 0x4143c0:2743: Save/Load blocked in Replay/Event Mode
     return engine_.is_open() && waiting_ &&
@@ -226,7 +228,12 @@ void Game::continue_vm(std::optional<int> result) {
         break;
     case WaitKind::Ended:
         engine_.save_global();
-        status("End of script");
+        if (profile().generation == Generation::MajikoiS && (in_exit_skit_ || engine_.scene().quit_requested)) {
+            save_settings();
+            finish_exit();
+        } else {
+            status("End of script");
+        }
         break;
     }
 }
@@ -303,7 +310,12 @@ void Game::run_next_choice_jump() {
         open_system_menu(wait.ms);
     } else if (wait.kind == WaitKind::Ended) {
         engine_.save_global();
-        status("End of script");
+        if (profile().generation == Generation::MajikoiS && (in_exit_skit_ || engine_.scene().quit_requested)) {
+            save_settings();
+            finish_exit();
+        } else {
+            status("End of script");
+        }
     }
     if (reason == -1) info("次の選択肢まで進みました");
     else if (reason == -2) info("未読文で停止しました");

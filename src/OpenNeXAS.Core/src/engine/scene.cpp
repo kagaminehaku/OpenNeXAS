@@ -469,6 +469,7 @@ void SceneState::reset() {
     parfait_effects.clear();
     parfait_map_slots.clear();
     in_select_map = false;
+    quit_requested = false;
 }
 
 } // namespace nexas

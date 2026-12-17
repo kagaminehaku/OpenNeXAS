@@ -171,9 +171,63 @@ const DrawList& Game::draw() {
     return list_;
 }
 
+bool Game::start_exit_skit() {
+    engine_.save_global();
+    save_settings();
+    if (profile().generation != Generation::MajikoiS || in_exit_skit_ || profile().exit_script.empty() || !engine_.is_open()) {
+        finish_exit();
+        return false;
+    }
+    // EXE 0x51665e (0x551a00 close PanicMode), 0x51666f / 0x55cd81 (0x517060 close UI/screens),
+    // 0x51668a / 0x55cd9a / 0x569ceb (DAT_0082956e = 1, start System.dat col 59/60 = System.bin #1).
+    if (panic_mode_) toggle_panic_mode();
+    screen_.reset();
+    closing_screens_.clear();
+    confirm_.reset();
+    hide_help();
+    backlog_open_ = false;
+    backlog_shown_ = false;
+    backlog_.clear();
+    backlog_bar_.reset();
+    backdrop_ = 0;
+    system_bar_ = false;
+    control_bar_ = false;
+    touch_menu_ = false;
+    system_slide_ = control_slide_ = mode_slide_ = save_bar_slide_ = 0;
+    window_hidden_ = false;
+    typing_ = false;
+    typed_serial_ = -1;
+    playing_extra_ = false;
+    choice_points_.clear();
+    choices_.clear();
+    closing_choices_.clear();
+    hovered_button_ = -1;
+    stand_views_.clear();
+    layer_views_.clear();
+    dying_layers_.clear();
+    dying_stands_.clear();
+    ghosts_.clear();
+    trail_frame_.clear();
+    transition_.reset();
+    exe_shake_ = ExeShake{};
+    ao_shake_ = AozoraShake{};
+    bgm_toast_.reset();
+    infos_.clear();
+    auto_ = skip_ = hold_skip_ = click_fast_ = false;
+    audio_.stop_all();
+    engine_.reset_audio();
+    in_exit_skit_ = true;
+    start_script(profile().exit_script, profile().exit_function);
+    return true;
+}
+
 void Game::begin_exit() {
     engine_.save_global();
     save_settings();
+    if (profile().generation == Generation::MajikoiS && engine_.is_open()) {
+        start_exit_skit();
+        return;
+    }
     if (profile().is_majikoi_family() || !engine_.is_open()) {
         finish_exit();
         return;
@@ -357,6 +411,25 @@ Json Game::call(const Json& r) {
         settings_.options[Settings::SkipModeRow] = r["On"].as_bool() ? 0 : 1;
         save_settings();
         return ok;
+    }
+    if (op == "RequestClose") {
+        // Window close button / Alt+F4: only Majikoi S intercepts to run CMainWindow::OnClose (EXE 0x516490).
+        Json r2 = Json::object();
+        if (!engine_.is_open() || profile().generation != Generation::MajikoiS) {
+            r2["Handled"] = false;
+            return r2;
+        }
+        if (in_exit_skit_) {
+            // EXE 0x5164ce / 0x5165ed: already in exit skit -> skip confirm and close immediately.
+            engine_.save_global();
+            save_settings();
+            finish_exit();
+            r2["Handled"] = false;
+            return r2;
+        }
+        if (!confirm_) confirm(8, [this] { begin_exit(); });
+        r2["Handled"] = true;
+        return r2;
     }
     if (op == "State") {
         Json j = Json::object();

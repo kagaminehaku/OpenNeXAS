@@ -266,8 +266,9 @@ void Engine::set_unlock_all(bool on) {
         vm_->unlock_flags[19] = 1;
         break;
     case Generation::MajikoiS:
-        // Majikoi S clear/route/extra flags (non-destructive Unlock All overlay).
-        for (int f = 0; f <= 30; ++f) vm_->unlock_flags[f] = 1;
+        // Majikoi S clear/route/extra flags (non-destructive Unlock All overlay); leave ButtonEx.dat config flags (2, 4) untouched.
+        for (int f = 0; f <= 30; ++f)
+            if (f != 2 && f != 4) vm_->unlock_flags[f] = 1;
         break;
     case Generation::Aozora:
         // 0..5 heroines (Rinna..Saeri), 6 Akane cleared (2), 7 Extra unlocked (1), 8 Grand Ending cleared (2).

@@ -666,6 +666,7 @@ public:
     };
     std::vector<ParfaitMapSlot> parfait_map_slots;
     bool in_select_map = false;
+    bool quit_requested = false; // MajikoiS 0x002(0) (EXE 0x569c50): immediate quit after exit skit or setup
 
     void clear_message();
     void reset();

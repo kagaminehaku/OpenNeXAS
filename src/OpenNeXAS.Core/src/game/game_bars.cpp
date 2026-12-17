@@ -418,9 +418,15 @@ void Game::run_bar_action(BarAction action) {
         if (legacy) play_system_se(1);
         confirm(7, [this] { return_to_title(); }); // 0x42a40c
         break;
-    case BarAction::Exit:                          // 0x42a6f0
+    case BarAction::Exit:                          // 0x42a6f0; Majikoi S EXE 0x544504 / 0x55cd53
         if (legacy) play_system_se(1);
-        confirm(8, [this] { begin_exit(); });
+        if (profile().generation == Generation::MajikoiS && in_exit_skit_) {
+            engine_.save_global();
+            save_settings();
+            finish_exit();
+        } else {
+            confirm(8, [this] { begin_exit(); });
+        }
         break;
     case BarAction::CloseMenu:
         if (legacy) play_system_se(1);

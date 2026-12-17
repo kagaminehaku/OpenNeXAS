@@ -48,7 +48,7 @@ public:
     bool key(const std::string& name) override;
 
 private:
-    enum class Kind { Slider, Radio, Check, Key, Button };
+    enum class Kind { Slider, Radio, Check, Key, Button, GlobalFlagRadio };
     struct Control {
         int row;        // canonical Settings key (Majikoi 1 row, or 1000 + S row for S-only controls)
         Json def;
@@ -459,6 +459,22 @@ void ConfigScreen::build() {
             controls_.push_back({spec.key, d, kind, spec.group, spec.index, top, spec.slider_max});
             controls_.back().button = ExeButton::of(d);
         }
+        // EXE 0x58468d: ButtonEx.dat adds extra config radio buttons backed by global flags (DAT_0083a5e0):
+        // col 1 = page, col 2 = global flag index, col 3 = value, col 5..11 = X, Y, Width, On, Off, Extra, Help.
+        Json ex = game_.engine().button_ex_defs();
+        int ex_idx = 0;
+        for (const auto& d : ex.items()) {
+            int pg = d["Page"].as_int(-1);
+            int flag = d["Flag"].as_int(-1);
+            int val = d["Value"].as_int(0);
+            int on = d["On"].as_int(-1);
+            int extra = d["Extra"].as_int(-1);
+            if (pg >= 0 && pg < 4 && flag >= 0 && (on >= 0 || extra >= 0)) {
+                controls_.push_back({2000 + ex_idx, d, Kind::GlobalFlagRadio, flag, val, page_top(pg), 0});
+                controls_.back().button = ExeButton::of(d);
+            }
+            ++ex_idx;
+        }
     } else {
         using namespace config_rows;
         for (int row = 68; row <= VoiceLast; ++row) {
@@ -751,6 +767,9 @@ void ConfigScreen::draw(DrawList& list) {
             break;
         }
         case Kind::Radio: c.button.draw(game_, list, x, y, s.option(c.group) == c.index, a); break;
+        case Kind::GlobalFlagRadio:
+            c.button.draw(game_, list, x, y, game_.engine().global_flag(c.group) == c.index, a);
+            break;
         case Kind::Check: c.button.draw(game_, list, x, y, s.option(c.row) != 0, a); break;
         case Kind::Button: c.button.draw(game_, list, x, y, true, a); break;
         case Kind::Key:
@@ -862,6 +881,9 @@ void ConfigScreen::pointer(int type, double x, double y, int button) {
             s.options[c->group] = c->index;
             game_.apply_settings();
             break;
+        case Kind::GlobalFlagRadio:
+            game_.engine().set_global_flag(c->group, c->index);
+            break;
         case Kind::Check: s.options[c->row] = s.option(c->row) != 0 ? 0 : 1; break;
         case Kind::Button: press_button(c->row); break;
         case Kind::Key: capturing_ = c->row; break;
@@ -876,6 +898,7 @@ void ConfigScreen::pointer(int type, double x, double y, int button) {
             Game& game = game_;
             game_.confirm(4, [&game] {
                 game.settings().reset_to_defaults();
+                game.engine().reset_button_ex_defaults();
                 game.apply_settings();
             });
         } else {
@@ -949,6 +972,7 @@ bool ConfigScreen::key(const std::string& name) {
         Settings& s = game_.settings();
         switch (c.kind) {
         case Kind::Radio: s.options[c.group] = c.index; game_.apply_settings(); break;
+        case Kind::GlobalFlagRadio: game_.engine().set_global_flag(c.group, c.index); break;
         case Kind::Check: s.options[c.row] = s.option(c.row) != 0 ? 0 : 1; break;
         case Kind::Button: press_button(c.row); break;
         case Kind::Key: capturing_ = c.row; break;

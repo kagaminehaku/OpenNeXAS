@@ -177,6 +177,11 @@ public:
     // A save's comment (the save list's text, "Summary") replaced; false when the slot is empty.
     bool set_save_comment(int slot, const std::string& text);
     void save_global();
+    // Global flags (DAT_0083a5e0 / global.json "Flags"): used by Majikoi S ButtonEx.dat config radios (EXE 0x58468d).
+    int global_flag(int index) const;
+    void set_global_flag(int index, int value);
+    void reset_button_ex_defaults();
+    Json button_ex_defs() const;
     // Whether choice slot `slot` of the choice showing now was picked before, and recording it
     // (0x454990 / 0x4547d0: keyed by the script and its last Line operand).
     bool choice_chosen(int slot);

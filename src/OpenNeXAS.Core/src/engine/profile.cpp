@@ -336,13 +336,17 @@ static void read_majikoi_s_system_dat(GameProfile& p, const DatTable& t) {
     p.weekday_base = 0;
     p.leap_year = false;
 
-    // EXE 0x51db07 (57/58 boot), 0x51662e (59/60 title/reset), 0x51db1a (61/62 alt boot),
+    // EXE 0x51db07 (57/58 boot), 0x51662e/0x55cd63/0x569cbf (59/60 exit skit), 0x51db1a (61/62 alt boot),
     // 0x516ab5/0x516ae8 (63-66 preloaded slots), 0x55d48a (67/68 return-to-title).
     if (ends_with(str(57), ".bin")) {
         p.boot_script = str(57);
         p.boot_function = num(58, 0);
     } else {
         p.notes.push_back("System.dat column 57 is not a script: \"" + str(57) + "\"");
+    }
+    if (ends_with(str(59), ".bin")) {
+        p.exit_script = str(59);
+        p.exit_function = num(60, 1);
     }
     if (ends_with(str(67), ".bin")) {
         p.title_script = str(67);

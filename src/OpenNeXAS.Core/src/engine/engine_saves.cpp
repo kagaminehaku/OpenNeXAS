@@ -55,20 +55,77 @@ static std::map<int, std::string> str_map(const Json& j) {
 void Engine::load_global() {
     GlobalData& g = vm_->global();
     g = GlobalData{};
-    auto text = read_text_file(path_utf8(u8(save_dir_) / "global.json"));
-    if (!text) return;
-    bool ok = false;
-    Json j = Json::parse(*text, &ok);
-    if (!ok) {
-        fprintf(stderr, "[save] cannot read global data\n");
-        return;
+    if (auto text = read_text_file(path_utf8(u8(save_dir_) / "global.json"))) {
+        bool ok = false;
+        Json j = Json::parse(*text, &ok);
+        if (ok) {
+            g.flags = int_map(j["Flags"]);
+            for (const auto& [list, values] : j["Lists"].members()) g.lists[key_int(list)] = int_map(values);
+            for (const auto& line : j["ReadLines"].items()) g.read_lines.insert(line.as_string());
+            for (const auto& v : j["SeenVisuals"].items()) g.seen_visuals.insert(v.as_int());
+            for (const auto& [key, bits] : j["Chosen"].members()) g.chosen[key] = bits.as_int();
+            for (const auto& v : j["Protected"].items()) g.protected_slots.insert(v.as_int());
+        } else {
+            fprintf(stderr, "[save] cannot read global data\n");
+        }
     }
-    g.flags = int_map(j["Flags"]);
-    for (const auto& [list, values] : j["Lists"].members()) g.lists[key_int(list)] = int_map(values);
-    for (const auto& line : j["ReadLines"].items()) g.read_lines.insert(line.as_string());
-    for (const auto& v : j["SeenVisuals"].items()) g.seen_visuals.insert(v.as_int());
-    for (const auto& [key, bits] : j["Chosen"].members()) g.chosen[key] = bits.as_int();
-    for (const auto& v : j["Protected"].items()) g.protected_slots.insert(v.as_int());
+    // EXE 0x57d290..0x57d2c5 (FUN_0057ccc0): Majikoi S initializes ButtonEx.dat global flags
+    // (col 2 = flag index, col 4 = default: e.g. flag 2 = 1 for exit skit ON, flag 4 = 0).
+    if (profile_.generation == Generation::MajikoiS) {
+        if (auto tbl = load_table("ButtonEx.dat"); tbl && tbl->columns() >= 5) {
+            for (int r = 0; r < tbl->count(); ++r) {
+                int flag = tbl->get_int(r, 2);
+                int def = tbl->get_int(r, 4);
+                if (flag >= 0 && g.flags.find(flag) == g.flags.end()) g.flags[flag] = def;
+            }
+        }
+    }
+}
+
+int Engine::global_flag(int index) const {
+    const auto& flags = vm_->global().flags;
+    auto it = flags.find(index);
+    return it != flags.end() ? it->second : 0;
+}
+
+void Engine::set_global_flag(int index, int value) {
+    vm_->global().flags[index] = value;
+    save_global();
+}
+
+void Engine::reset_button_ex_defaults() {
+    if (profile_.generation != Generation::MajikoiS) return;
+    if (auto tbl = load_table("ButtonEx.dat"); tbl && tbl->columns() >= 5) {
+        GlobalData& g = vm_->global();
+        for (int r = 0; r < tbl->count(); ++r) {
+            int flag = tbl->get_int(r, 2);
+            if (flag >= 0) g.flags[flag] = tbl->get_int(r, 4);
+        }
+        save_global();
+    }
+}
+
+Json Engine::button_ex_defs() const {
+    Json arr = Json::array();
+    if (profile_.generation != Generation::MajikoiS) return arr;
+    if (auto tbl = load_table("ButtonEx.dat"); tbl && tbl->columns() >= 12) {
+        for (int r = 0; r < tbl->count(); ++r) {
+            Json d = Json::object();
+            d["Page"] = tbl->get_int(r, 1);
+            d["Flag"] = tbl->get_int(r, 2);
+            d["Value"] = tbl->get_int(r, 3);
+            d["Default"] = tbl->get_int(r, 4);
+            d["X"] = tbl->get_int(r, 5);
+            d["Y"] = tbl->get_int(r, 6);
+            d["Width"] = tbl->get_int(r, 7);
+            d["On"] = tbl->get_int(r, 8);
+            d["Off"] = tbl->get_int(r, 9);
+            d["Extra"] = tbl->get_int(r, 10);
+            d["Help"] = tbl->get_str(r, 11);
+            arr.push_back(std::move(d));
+        }
+    }
+    return arr;
 }
 
 bool Engine::slot_protected(int slot) const { return vm_->global().protected_slots.count(slot) != 0; }

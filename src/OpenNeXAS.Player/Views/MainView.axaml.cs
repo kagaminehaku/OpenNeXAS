@@ -147,6 +147,12 @@ public partial class MainView : UserControl
     public bool AllowClose()
     {
         if (_game == null) return true;
+        var res = JsonNode.Parse(_game.Call("{\"Op\":\"RequestClose\"}"));
+        if (res?["Handled"]?.GetValue<bool>() == true)
+        {
+            HandleEvents();
+            return false;
+        }
         CloseGame();
         return false;
     }

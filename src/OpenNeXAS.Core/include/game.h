@@ -886,10 +886,13 @@ private:
     int64_t panic_blink_ms_ = 0;
 
     // CExit (Aozora 0x40b890 Exit.png / Parfait 0x40e030 Exit.bmp): 64-frame decel (total 2080) + exit voice wait.
+    // Majikoi S (EXE 0x516490 / 0x55cd53 / 0x569c50): DAT_0082956e tracks whether System.bin #1 exit skit is running.
     bool exiting_ = false;
     bool exit_sent_ = false;
+    bool in_exit_skit_ = false;
     int exit_c_ = 0, exit_step_ = 0;
     int64_t exit_frame_ = -1;
+    bool start_exit_skit();
     void finish_exit();
     void draw_exit(DrawList& list);
 

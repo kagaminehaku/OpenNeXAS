@@ -1810,3 +1810,17 @@ Majikoi S keeps the Majikoi 1 UI screen classes (`CMessageWindow` `0x53eee0`, `C
 - Message `@v` playback (`EXE 0x5013db..0x5013fc`) and `PlayVoice` (`EXE 0x56f938..0x56f953`) look up `sw = Char.dat[char_id].col[2]` (`[0x83bd08 + char_id * 0x48 + 0x20]`) and skip playback only when `sw >= 0 && DAT_0083a630[sw] == 0`.
 - `CConfigMenu` (`EXE 0x584487` / `0x58449e`) binds `Button.dat` rows `309..384` (and `385..460` unmet `???` duplicates) to `DAT_0083a630[sw]`.
 - In `OpenNeXAS`, Majikoi S stores these 76 switches at `Settings::options[1309 + sw]` (defaulting all 76 to `1` in `Settings::set_profile_defaults`) and checks `1309 + sw` in `Game::request`, avoiding the Majikoi 1 `244..272` (29-switch) range that previously defaulted switches `29..75` (including tutorial speakers Iyo `Char 42 -> sw 37` and Kosugi `Char 44 -> sw 39` in `x2_0001_0.bin`) to muted (`0`).
+
+### Exit skit & `ButtonEx.dat` (`EXE 0x516490`, `0x55cd31`, `0x569c50`, `0x544504`, `0x57d298`, `0x58468d`)
+
+- `System.dat` cols `59/60` (`0x83a964`/`0x83a980` = `"System.bin"`, `1`) name the exit-skit script, guarded by the re-entrancy flag `DAT_0082956e` (`Game::in_exit_skit_`).
+- `ButtonEx.dat` (4 rows) defines two extra radio pairs stored in global flags (`DAT_0083a5e0`), initialized to `col 4` defaults in `FUN_0057ccc0` (`EXE 0x57d290..0x57d2c5`) and added to `CConfigMenu` (`EXE 0x58468d`):
+  - SYSTEM page (`y = 320`): global flag `2` (default `1` ON) — `"ゲーム終了時にキャラ掛け合いを表示します / しません"` (exit skit toggle).
+  - MESSAGE page (`y = 580`): global flag `4` (default `0` OFF) — stop next-choice jump at OP/ED.
+- `System.bin #1` checks `GetFlag(2)` (`0x04d(2)`): if `0`, calls `Quit(0)` immediately; if `1`, resets scene/effects, picks a random skit `1..130` via `Random(130)` (`0x004`), disables Save (`0x00f`) and Return to Title (`0x011`), calls `Y1_0000_0.bin` `#(1 + r)` (`CallFile` `0x040`), and ends with `Quit(0)` (`0x002(0)`).
+- Every quit path verified from `まじこいＳ.exe`:
+  1. **Title Exit button** (`System.bin @3003` → `0x002(1)` → `EXE 0x569c50(1)`): no confirmation dialog; starts `System.bin #1` and closes only on `Quit(0)`.
+  2. **SystemBar Exit** (`Button.dat` row `38` → `CConfirmWindow` mode `9` `EXE 0x5444e0..0x544510` → mode `0x800` `EXE 0x55cd31..0x55cdbc`): shows confirm (when `[0x82a174]` / Config row `116` is ON), then starts `System.bin #1`; if already in the exit skit (`DAT_0082956e != 0`), skips confirm and closes immediately.
+  3. **Window close X / Alt+F4** (`CMainWindow::OnClose` `EXE 0x516490..0x5166e0`, routed via `{"Op":"RequestClose"}`): shows confirm if `[0x82a174]` is ON and `!in_exit_skit_`, then closes PanicMode (`0x551a00`) / UI (`0x517060`) and starts `System.bin #1`; a second close during the exit skit skips confirm and closes immediately.
+  4. **Direct `Quit(0)`** (`0x002(0)` at the end of `System.bin #1` or `@20652`): closes immediately without starting the skit.
+  5. **During the skit**: left-click advances dialogue and skip fast-forwards to `Quit(0)`; no dedicated Exit keyboard shortcut exists besides Alt+F4.

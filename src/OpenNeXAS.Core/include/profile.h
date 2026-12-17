@@ -33,6 +33,8 @@ struct GameProfile {
     int boot_function = 0;
     std::string title_script;                     // Aozora System.dat +0x428 (0x411867): return-to-title script (+0x4a8)
     int title_function = 0;
+    std::string exit_script;                      // MajikoiS System.dat col 59/60 (EXE 0x51662e/0x55cd63/0x569cbf): exit skit
+    int exit_function = 1;
     std::vector<std::string> tables, sprites;     // System.dat 81-102 (.dat) and 103-113 (.spm); S: 242-265 and 266-276
     std::vector<std::string> patch_archives;      // MajikoiS System.dat 73-88: patch archives (Update8..Update)
     std::vector<std::string> archive_order;       // MajikoiS System.dat 73-112: patch archives then base archives

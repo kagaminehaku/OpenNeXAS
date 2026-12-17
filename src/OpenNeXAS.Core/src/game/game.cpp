@@ -166,6 +166,9 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     settings_.load(settings_path);
     screen_.reset();
     closing_screens_.clear();
+    exiting_ = false;
+    exit_sent_ = false;
+    in_exit_skit_ = false;
     stand_views_.clear();
     layer_views_.clear();
     dying_layers_.clear();
