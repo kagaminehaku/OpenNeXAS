@@ -1,5 +1,6 @@
 // The マジこい！ generation's builtins (まじこい.exe dispatcher 0x43d620).
 #include "script_vm.h"
+#include "baldr_layers.h"
 #include "vm/script_vm_shared.h"
 #include "opcodes.h"
 #include "text.h"
@@ -43,6 +44,11 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
         scene_.info_box = n && args[0].is_string ? prog.str(I(0)) : "";
         wait = {WaitKind::Click, 0};
         return true;
+    case 0x08c:
+    case 0x08d:
+    case 0x08f:
+        r_[0] = baldr_layer_query(scene_, id, I(0), I(1), layer_size);
+        break;
     case 0x104: {
         r_[0] = 0;
         // Dive1 table[0x102] 0x5f6484 -> 0x5f5163 -> 0x5ebf50 -> 0x5c2de0, 4 args.

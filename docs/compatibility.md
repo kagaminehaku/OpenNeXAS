@@ -165,8 +165,10 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   `@r` delimiters (Dive1 `0x5e4108`, `0x5e41dd`, `0x5e4245`); zero unknown text codes remain.
 - Steam-specific cases: modal notices (`0x015`, Dive1 `0x5f388e` → `0x467790`, drawn
   without fade), trail zoom (`0x104` → `0x5ebf50`), stand occupancy (`0x156` → `0x61dac0`)
-  and SE channel volume (`0x178` → `0x61c9a0`). This leaves 274 unhandled IDs, including
-  86 below `0x195` (28,289 static calls).
+  and SE channel volume (`0x178` → `0x61c9a0`). Layer width and height (`0x08c/08d` →
+  `0x626a60/0x626ab0`) use the engine's piece bounds. Free-layer search (`0x08f` →
+  `0x6242e0`) includes both endpoints in either direction. This leaves 271 unhandled IDs,
+  including 83 below `0x195` (21,819 static calls).
 - `tests/baldr_choices.py` verified 20 choice saves in 18 entries. All 41 options matched
   the next wait after reload. `tests/baldr_lifecycle.py` forces a short write and verifies
   that the previous slot survives. Save writes now replace the destination only after close.

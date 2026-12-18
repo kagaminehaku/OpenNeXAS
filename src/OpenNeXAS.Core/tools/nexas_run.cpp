@@ -11,6 +11,7 @@
 // result: "ended" (the function returned), "left <file>" (the script jumped to another file, e.g.
 // back to System.bin), "out of waits", or "cannot start". Exit code 0 unless it cannot start.
 #include "opcodes.h"
+#include "engine.h"
 #include "formats.h"
 #include "pac_archive.h"
 #include "profile.h"
@@ -152,6 +153,15 @@ int main(int argc, char** argv) {
     ScriptVm vm(load, scene);
     vm.generation = profile.generation;
     vm.baldr_sky = profile.uses_baldr_steam_builtins();
+    // Open the player's archive resolver only for entries that query a live layer.
+    std::unique_ptr<Engine> assets;
+    if (vm.baldr_sky) vm.layer_size = [&](const ImageLayer& layer) {
+        if (!assets) {
+            assets = std::make_unique<Engine>();
+            assets->open(game, "");
+        }
+        return assets->layer_size(layer);
+    };
     vm.result_sys_var = profile.result_sys_var;
     std::copy(std::begin(profile.call_arg_sys_vars), std::end(profile.call_arg_sys_vars), vm.call_arg_sys_vars);
     std::unique_ptr<DatTable> ev_table, ev_group;
