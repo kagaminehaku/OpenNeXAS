@@ -1,8 +1,9 @@
 // Smoke test for the engine C API: nexas_api_test <game folder> <save folder> [max waits]
-// Boots System.bin, presses はじめから on the title (layer 14), plays a few lines through the
+// Boots System.bin, presses はじめから on the title, plays a few lines through the
 // JSON API, then exercises saves, layer pieces and asset reads; last, runs the player for 20 s and
 // checks that its mixed sound (nexas_game_audio_read) is not silent.
 #include "nexas_api.h"
+#include "json.h"
 
 #include <algorithm>
 #include <chrono>
@@ -32,10 +33,21 @@ static std::string call(NexasEngine* e, const std::string& req, bool print = tru
     return r;
 }
 
-static int field_int(const std::string& json, const char* key) {
-    std::string k = std::string("\"") + key + "\":";
-    size_t p = json.find(k);
-    return p == std::string::npos ? -999 : std::atoi(json.c_str() + p + k.size());
+using nexas::Json;
+
+// Steam System.bin @4063..4094 tests the returned layer. Exercise hit testing instead of
+// supplying an answer: the first visible button must be clickable at its script position.
+static int hit_start(NexasEngine* e, const Json& frame) {
+    for (const auto& button : frame["Buttons"].items()) {
+        for (const auto& image : frame["Images"].items()) {
+            const auto& layer = image["Layer"];
+            if (image["Id"].as_int() != button.as_int() || layer["Opacity"].as_double() <= 0) continue;
+            auto hit = call(e, "{\"Op\":\"Hit\",\"X\":" + std::to_string(layer["X"].as_int()) +
+                               ",\"Y\":" + std::to_string(layer["Y"].as_int()) + "}");
+            return Json::parse(hit)["Id"].as_int(-1) == button.as_int() ? button.as_int() : -1;
+        }
+    }
+    return -1;
 }
 
 int main(int argc, char** argv) {
@@ -63,35 +75,44 @@ int main(int argc, char** argv) {
 
     NexasEngine* e = nexas_engine_create();
     std::string open = call(e, "{\"Op\":\"Open\",\"GameDir\":\"" + esc(args[1]) + "\",\"SaveDir\":\"" + esc(args[2]) + "\"}", false);
-    printf("open: %.200s\n", open.c_str());
+    const bool baldr = Json::parse(call(e, "{\"Op\":\"Profile\"}", false))["Id"].as_string().rfind("BALDRSKY", 0) == 0;
+    if (!baldr) printf("open: %.200s\n", open.c_str());
     call(e, "{\"Op\":\"Start\",\"File\":\"System.bin\",\"Function\":0}");
 
     int messages = 0;
     bool pressed_start = false, saved = false;
+    int movies = 0;
+    std::string saved_message;
     for (int n = 0; n < max_waits; ++n) {
         std::string w = call(e, "{\"Op\":\"Run\"}", false);
-        int kind = field_int(w, "Kind");
+        int kind = Json::parse(w)["Kind"].as_int(-1);
         std::string frame = call(e, "{\"Op\":\"Frame\",\"Skipping\":false,\"BgmPlaying\":true}", false);
         if (kind == 0) { // click
             ++messages;
-            if (messages <= 3 || messages % 50 == 0) printf("[%d] msg %d: %.300s\n", n, messages, frame.c_str());
+            if (!baldr && (messages <= 3 || messages % 50 == 0)) printf("[%d] msg %d: %.300s\n", n, messages, frame.c_str());
             if (messages == 20 && !saved) {
-                call(e, "{\"Op\":\"Save\",\"Slot\":99,\"AtChoice\":false}");
-                call(e, "{\"Op\":\"SaveInfo\",\"Slot\":99}");
-                saved = true;
+                const auto result = Json::parse(call(e, "{\"Op\":\"Save\",\"Slot\":99,\"AtChoice\":false}"));
+                const auto info = Json::parse(call(e, "{\"Op\":\"SaveInfo\",\"Slot\":99}", !baldr));
+                saved = result["Ok"].as_bool() && !info["Summary"].as_string().empty();
+                saved_message = Json::parse(frame)["Message"]["Text"].as_string();
             }
             call(e, "{\"Op\":\"Resume\"}", false);
         } else if (kind == 1) { // time
             call(e, "{\"Op\":\"Resume\"}", false);
         } else if (kind == 2) { // choice
-            printf("[%d] choice: %.300s\n", n, frame.c_str());
+            if (!baldr) printf("[%d] choice: %.300s\n", n, frame.c_str());
             call(e, "{\"Op\":\"Resume\",\"Value\":0}");
+        } else if (baldr && kind == 6) { // Dive1 0x5f35f7 -> 0x5f00c9: movie wait bit 0x8000
+            ++movies;
+            call(e, "{\"Op\":\"Resume\"}", false);
         } else if (kind == 4) { // button
-            printf("[%d] button wait: %.400s\n", n, frame.c_str());
+            if (!baldr) printf("[%d] button wait: %.400s\n", n, frame.c_str());
             if (pressed_start) break;
+            int button = baldr ? hit_start(e, Json::parse(frame)) : 14;
+            if (button < 0) break;
             pressed_start = true;
-            call(e, "{\"Op\":\"Hit\",\"X\":400,\"Y\":300}");
-            call(e, "{\"Op\":\"Resume\",\"Value\":14}");
+            if (!baldr) call(e, "{\"Op\":\"Hit\",\"X\":400,\"Y\":300}");
+            call(e, "{\"Op\":\"Resume\",\"Value\":" + std::to_string(button) + "}");
         } else {
             printf("[%d] stop: %s\n", n, w.c_str());
             break;
@@ -102,8 +123,12 @@ int main(int argc, char** argv) {
     call(e, "{\"Op\":\"Pieces\",\"File\":\"Interface.spm\",\"Frame\":0}");
     call(e, "{\"Op\":\"Button\",\"Row\":120}");
     call(e, "{\"Op\":\"History\"}", false);
-    call(e, "{\"Op\":\"Load\",\"Slot\":99}");
-    call(e, "{\"Op\":\"Frame\",\"Skipping\":false,\"BgmPlaying\":false}");
+    const auto load = Json::parse(call(e, "{\"Op\":\"Load\",\"Slot\":99}"));
+    const auto restored = Json::parse(call(e, "{\"Op\":\"Frame\",\"Skipping\":false,\"BgmPlaying\":false}", !baldr));
+    bool restored_ok = saved && load["Ok"].as_bool() && !saved_message.empty() &&
+                       restored["Message"]["Text"].as_string() == saved_message;
+    if (baldr) printf("Baldr API: movie waits %d, start hit %d, saved %d, restored %d\n",
+                      movies, pressed_start, saved, restored_ok);
     call(e, "{\"Op\":\"Music\"}", false);
     call(e, "{\"Op\":\"Cg\"}", false);
 
@@ -271,5 +296,6 @@ int main(int argc, char** argv) {
     }
     printf("backlog: %d items drawn\n", backlog_drawn);
     nexas_game_destroy(g);
+    if (baldr && (!movies || !pressed_start || !restored_ok)) return 2;
     return sounding > 0 && drawn > 0 && debug_calls > 0 ? 0 : 2;
 }

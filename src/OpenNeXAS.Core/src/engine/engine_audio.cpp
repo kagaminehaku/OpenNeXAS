@@ -14,6 +14,31 @@ AssetRef Engine::audio_file(const AudioRequest& request) const {
         if (AssetRef ref = find(base + ".wav", archives); ref.valid()) return ref;
         return find(base, archives); // in case BGM table already includes extension (e.g. Parfait .wav)
     };
+    auto find_baldr_se = [&](const std::string& name) -> AssetRef {
+        if (name.empty()) return {};
+        // Baldr Sky Dive1 0x5f607c dispatcher: 0x174 -> 0x5f5d73 -> 0x61cdc0, 0x175 -> 0x5f5da3 ->
+        // 0x61caf0, 0x176 -> 0x5f5dbe -> 0x61c9a0; all reach CSe ctor 0x5fc600.  It passes the name
+        // through 0x6ab6a0 to replace any extension with "ogg" (0x7046f0) and, if 0x44e480 yields
+        // no CWave at 0x5fc84f, retries with "wav" (0x7046f4) at 0x5fc887.  0x6ab6a0's scan at
+        // 0x6ab6d8 finds '.', truncates there, then 0x6ab5a0 appends the new extension.
+        std::string stem = name;
+        size_t slash = stem.find_last_of("/\\");
+        size_t dot = stem.find_last_of('.');
+        if (dot != std::string::npos && (slash == std::string::npos || dot > slash)) stem.resize(dot);
+        // 0x44e480 -> 0x6baec0 loads through the global CPack object [0x9b7b64] -> 0x6b7cc0 ->
+        // CPack lookup 0x6b9280, so the filename is looked up across every mounted .pac (not only
+        // Se.pac; Baldr Sky's System/Voice archives hold SEs the scripts call by name).
+        auto any_archive = [&](const std::string& file) -> AssetRef {
+            if (AssetRef ref = find(file, {"Se"}); ref.valid()) return ref;
+            std::string key = lower_ascii(file);
+            for (const auto& [archive, arc] : archives_)
+                if (arc.by_name.count(key) || arc.loose_files.count(key)) return {archive, file};
+            return {};
+        };
+        if (AssetRef ref = any_archive(stem + ".ogg"); ref.valid()) return ref;
+        if (AssetRef ref = any_archive(stem + ".wav"); ref.valid()) return ref;
+        return {};
+    };
     switch (request.kind) {
     case AudioKind::Bgm:
     case AudioKind::Bgm2: {
@@ -22,7 +47,9 @@ AssetRef Engine::audio_file(const AudioRequest& request) const {
         return find_audio(bgm_->get_str(r, 0), {"Bgm"});
     }
     case AudioKind::Se:
-        return request.has_name ? find_audio(request.name, {"Se"}) : AssetRef{};
+        if (!request.has_name) return {};
+        if (profile_.id.rfind("BALDRSKY", 0) == 0) return find_baldr_se(request.name);
+        return find_audio(request.name, {"Se"});
     case AudioKind::Voice:
         if (!request.has_name || request.name.empty()) return {};
         for (const char* a : kVoiceArchives)

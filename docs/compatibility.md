@@ -147,11 +147,15 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   reads matched the PAC bytes. The root archive wins ties; both duplicates are byte-identical
   in this release. Dive1 mounts PACs at `0x5b73c9`; the Steam wrapper calls `InitDive1`
   (`0xbc1268`, `BaldrUtil.dll` `0x100039f0..0x10003abf`) to register the subdirectory.
-  Music: 70/70 rows resolved. Sound effects: 811/850 names resolved.
+  Music: 70/70 rows resolved. Sound effects improved from 811 to 850/850 by replacing
+  extensions (`0x5fc7bd`, `0x5fc887`) and searching mounted archives (`0x6b7cd7`).
 - API baseline: Load 630, Config 237, Extras 143/136/160/143 and Backlog 88 draw items.
   The save bar count stayed at 90 before and after hover. The original `EXIT=0` only
   checked audio, drawing and debug activity: the VM stopped at movie wait 0, with zero
   messages and a failed slot reload. Draw counts alone do not verify button mappings.
+- `nexas_api_test` now resumes movies (`0x5f00c9`), hits a visible title button and checks
+  the saved message after reload. With 500 waits: exit 0, two movies, 221 messages, save
+  metadata and restored text verified. With one wait it correctly returns 2.
 - Boots through `Opening.mpg`, warning screen, and title screen (`TitleMenu3.spm` bit-0 hitboxes
   clickable, `Transition0ba` clears `screen_covered` per `0x5c13b0`) into dialogue.
 - `support` baseline: 279 issues across 215 scripts (302,492 builtin calls and 223,386 text
@@ -166,6 +170,12 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   The zero-argument `0x1dd` calls also differ: Dive1 subtracts `0x193` at `0x41bce4`,
   then `0x41c228..0x41c241` takes two arguments and returns zero. The Steam presence
   check remains unverified and separate from archive lookup.
+- Other blocked mappings: Steam `0x043/1`, `0x048/14`, `0x066/8`, `0x15c/0` conflict with
+  Dive1 `0x5f39c8` (9 arguments), `0x5f3acf` (13), `0x5f4036` (5), `0x5f5aad` (2).
+  The `0x047` bitmap overlay also needs a verified dispatcher: Dive1 passes the third
+  argument as a byte at `0x5f3ab4`, whereas Steam passes a string. Steam divides both
+  `0x08c` and `0x08d` results by two in coordinate calculations; Dive1 `0x08d` is a boolean
+  (`0x6242c0`). Do not infer a uniform ID offset or count default returns as support.
 - **Not implemented:** the real-time 2D mecha combat engine. Unhandled combat builtins return `0`.
 
 ## Platforms

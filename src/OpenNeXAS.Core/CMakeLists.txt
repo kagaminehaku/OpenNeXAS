@@ -151,7 +151,8 @@ if(NOT ANDROID)
     endif()
 
     # C API smoke test: nexas_api_test <game folder> <save folder> [max waits]
-    add_executable(nexas_api_test tools/nexas_api_test.cpp)
+    # Parse API responses locally; the DLL exports only the C interface on Windows.
+    add_executable(nexas_api_test tools/nexas_api_test.cpp src/formats/json.cpp src/formats/text.cpp)
     target_link_libraries(nexas_api_test PRIVATE nexas_core)
     if(MSVC)
         target_compile_options(nexas_api_test PRIVATE /utf-8 ${NEXAS_DEBUG_CHECKS})
