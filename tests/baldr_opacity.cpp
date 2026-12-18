@@ -131,6 +131,47 @@ int main() {
         expect("roundtrip_save_ok", s.save(roundtrip) ? 1.0 : 0.0, 1.0);
         nexas::Settings t; open_like(t, roundtrip, baldr()); expect("roundtrip_baldr", t.window_opacity, 0.5);
     }
+    // Baldr sound-page sliders with self-keyed Settings rows (742-744, 746, 747;
+    // Steam raw 742-747 at sequence positions 5-7, 9, 10). Dive1 heads rows
+    // 721-723, 725, 726 (kind 13, max 32) point at variables whose final store
+    // in the defaults routine 0x58d7e0 is 32: [0x833e64] at 0x58dbd2,
+    // [0x833e68] at 0x58dbd7, [0x833e6c] at 0x58dbdc, [0x833ce8] at 0x58d90e,
+    // [0x833e70] at 0x58dbe1. So fresh and reset values are 32/32 = 1.0, like
+    // the canonical volume sliders 152-156. Rows 748 and 751 have no Dive1
+    // counterpart and stay at the generic 0.5 fallback for now.
+    {
+        const int rows[5] = {742, 743, 744, 746, 747};
+        { // Fresh Baldr: full scale.
+            nexas::Settings s; open_like(s, absent, baldr());
+            for (int r : rows) expect("baldr_slider_fresh", s.slider(r), 1.0);
+            expect("baldr_slider748_deferred", s.slider(748), 0.5);
+            expect("baldr_slider751_deferred", s.slider(751), 0.5);
+        }
+        { // Reset restores full scale after a user change.
+            nexas::Settings s; open_like(s, absent, baldr());
+            for (int r : rows) s.sliders[r] = 0.25;
+            s.reset_to_defaults();
+            for (int r : rows) expect("baldr_slider_reset", s.slider(r), 1.0);
+        }
+        { // A saved user value overrides the profile default, in both load orders.
+            const std::string saved = (dir / "sliders742.json").string();
+            write_file(saved.c_str(), "{\"Options\":{},\"Sliders\":{\"742\":0.25,\"746\":0.75},\"Keys\":{}}");
+            nexas::Settings s; open_like(s, saved, baldr());
+            expect("baldr_slider_saved742", s.slider(742), 0.25);
+            expect("baldr_slider_saved746", s.slider(746), 0.75);
+            expect("baldr_slider_saved743_default", s.slider(743), 1.0);
+            nexas::Settings t; t.set_profile_defaults(baldr()); t.load(saved);
+            expect("baldr_slider_saved742_after_defaults", t.slider(742), 0.25);
+            // Load of an absent file after defaults keeps the profile value.
+            nexas::Settings u; u.set_profile_defaults(baldr()); u.load(absent);
+            expect("baldr_slider_load_absent_after_defaults", u.slider(742), 1.0);
+        }
+        { // Other generations keep the generic 0.5 fallback for these rows.
+            nexas::Settings s; open_like(s, absent, majikoi()); expect("majikoi_slider742", s.slider(742), 0.5);
+            nexas::Settings t; open_like(t, absent, majikoi_s()); expect("majikoi_s_slider742", t.slider(742), 0.5);
+            nexas::Settings u; open_like(u, absent, aozora()); expect("aozora_slider742", u.slider(742), 0.5);
+        }
+    }
 
     fs::remove_all(dir, ec);
     std::cout << checks - failures << "/" << checks << " checks passed\n";

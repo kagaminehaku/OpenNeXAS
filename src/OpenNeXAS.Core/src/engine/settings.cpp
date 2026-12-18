@@ -105,6 +105,16 @@ void Settings::set_profile_defaults(const GameProfile& p) {
         profile_options_[BButtonRow] = 4;
         profile_options_[1126] = 1;          // 0x58c76e ([0x871828]): the cursor hides when idle
         default_volumes_.fill(1.0f);         // 0x58c445-0x58c45e ([0x871684-0x871698] = 32)
+        // Sound sliders keyed by Steam rows 742-747 (Dive1 heads 721-723, 725, 726,
+        // max 32): their variables final-store 32 in 0x58d7e0 ([0x833e64] 0x58dbd2,
+        // [0x833e68] 0x58dbd7, [0x833e6c] 0x58dbdc, [0x833ce8] 0x58d90e, [0x833e70]
+        // 0x58dbe1), like the canonical volume sliders above. Rows 748/751 are
+        // Steam-only additions with no Dive1 counterpart and keep the 0.5 fallback.
+        profile_sliders_[742] = 1.0;
+        profile_sliders_[743] = 1.0;
+        profile_sliders_[744] = 1.0;
+        profile_sliders_[746] = 1.0;
+        profile_sliders_[747] = 1.0;
         // Dive1 0x58d7e0: [0x833d00] (row 150 slider, max 32 at 0x5a0932) = 32 at 0x58d913,
         // then 16 at 0x58dbbe; the window draw multiplies its fade by it / 32 at 0x603121.
         default_window_opacity_ = 0.5;
