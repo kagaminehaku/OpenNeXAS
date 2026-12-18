@@ -31,7 +31,10 @@ struct GameProfile {
     bool leap_year = false;                       // System.dat 64: February has 29 days (0x454367)
     std::string boot_script;                      // System.dat 65: the script run first (function 66)
     int boot_function = 0;
-    std::string title_script;                     // Aozora System.dat +0x428 (0x411867): return-to-title script (+0x4a8)
+    // Return-to-title entry: Aozora System.dat +0x428 / +0x4a8 (0x411867); Majikoi-family
+    // System.dat columns 67/68 (Baldr Sky Dive1 EXE 0x5ea51d / 0x5ea516: col 67 @0x9d2cdc,
+    // col 68 @0x9d2cf8, started through 0x5f6ed0; Majikoi S EXE 0x55d48a).
+    std::string title_script;
     int title_function = 0;
     std::string exit_script;                      // MajikoiS System.dat col 59/60 (EXE 0x51662e/0x55cd63/0x569cbf): exit skit
     int exit_function = 1;
@@ -107,6 +110,7 @@ struct GameProfile {
         int stand_y_offset = 0;                // Majikoi/Aozora: 0; Parfait 0x425db0: +8
         int event_char_col = 7;                // Majikoi/Aozora Event.dat: col 7; Parfait EventInfo.dat: col 8
         uint32_t call_local_builtin = 0x16cu;  // Majikoi: 0x16c (CallLocal); Aozora: 0x0b8; Parfait: 0xffffffff (none)
+        int title_function = 30;               // Majikoi fallback: System.bin #30; Majikoi S #11 / Baldr Sky #1 come from System.dat cols 67/68
 
         // Audio & settings
         float default_volume = 0.5f;           // Majikoi: 0.5 (32/64); Aozora/Parfait: 1.0 (64/64)

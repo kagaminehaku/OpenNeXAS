@@ -21,7 +21,7 @@ namespace {
 namespace fs = std::filesystem;
 
 // Bump when what the check looks at changes, so saved results are made again.
-constexpr int CheckVersion = 3;
+constexpr int CheckVersion = 4;
 
 std::string lower(std::string s) {
     for (char& c : s)
@@ -179,6 +179,15 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel)
                     ++codes;
                     if (known.find(c) == std::string::npos) unknown_codes[c].add(name);
                     else if (approximate_note(profile.generation, c)) approximate_codes[c].add(name);
+                    // As in MessageText::parse, both delimiters belong to @r<base>@<reading>@.
+                    // Dive1 0x5e408e: scan to '@' at 0x5e4108 and 0x5e41dd, advance at 0x5e4245.
+                    if (c == 'r' && profile.generation != Generation::Parfait) {
+                        const auto mid = s.find('@', k + 2);
+                        if (mid != std::string::npos) {
+                            const auto end = s.find('@', mid + 1);
+                            if (end != std::string::npos) k = end;
+                        }
+                    }
                 }
         }
     }

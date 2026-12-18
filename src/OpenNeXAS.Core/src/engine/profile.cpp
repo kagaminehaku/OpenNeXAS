@@ -251,11 +251,19 @@ static void read_system_dat(GameProfile& p, const DatTable& t) {
     p.weekday_base = num(63, 0);
     p.leap_year = num(64, 0) != 0;
     p.save_comment_bytes = num(229, 44);
+    // Columns 65/66: boot script/function (Baldr Sky Dive1 EXE 0x5fa807/0x5fa80d and
+    // 0x5f79fb/0x5f7a02: col 66 @0x9d2cd8, col 65 @0x9d2cbc).
     if (ends_with(str(65), ".bin")) {
         p.boot_script = str(65);
         p.boot_function = num(66, 0);
     } else {
         p.notes.push_back("System.dat column 65 is not a script: \"" + str(65) + "\"");
+    }
+    // Columns 67/68: return-to-title script/function (Baldr Sky Dive1 EXE 0x5ea516/0x5ea51d:
+    // col 68 @0x9d2cf8, col 67 @0x9d2cdc, started at 0x5f6ed0; Baldr Sky is System.bin #1).
+    if (p.id.rfind("BALDRSKY", 0) == 0 && ends_with(str(67), ".bin")) {
+        p.title_script = str(67);
+        p.title_function = num(68, p.rules.title_function);
     }
     p.tables.clear();
     p.sprites.clear();
