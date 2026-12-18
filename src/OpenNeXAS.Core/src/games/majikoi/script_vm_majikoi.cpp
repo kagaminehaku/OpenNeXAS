@@ -1274,7 +1274,15 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     case builtin::IsReplay:
         r_[0] = replay ? 1 : 0;
         break;
-    case builtin::SetFlag: global_.flags[I(0)] = I(2); break;
+    // BALDR SKY (Steam 0x160): Dive1 table slot 0x15e -> 0x5f5adf -> 0x61d6f0.
+    // 0x5f5adf passes [esi]=index, [esi+4]=value, [esi+8]!=0 as a save/update flag;
+    // 0x61d6f0 stores arg1 into the flag vector [0x9d37b4 + index*4] (0x61d745) and
+    // calls 0x58e880 only when the third argument is nonzero. The Majikoi 0x160 case
+    // keeps its existing argument order. The third argument's save/update callback is
+    // not mirrored here; global data is persisted at script end / save points.
+    case builtin::SetFlag:
+        global_.flags[I(0)] = baldr_sky ? I(1) : I(2);
+        break;
     case builtin::GetFlag: {
         r_[0] = read_global_flag(I(0));
         break;
