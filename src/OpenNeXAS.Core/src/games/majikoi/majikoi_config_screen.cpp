@@ -425,6 +425,12 @@ RowSpec classify(int raw) {
             s.key = r.canonical_group + (raw - r.first);
             s.group = r.canonical_group;
             s.index = raw - r.first;
+            // S EXE 0x58279c..0x5828a8 ([0x82a1e8], rows 191..194) & A-1 EXE 0x4543b0..0x4544bc ([0x67c628], rows 204..207):
+            // Button.dat orders X left-to-right as 無効(0), 明るめ(3), 標準(2), 暗め(1) while keeping mode values 0..3 (0x503b48 / 0x4dd839).
+            if (r.first == 191) {
+                static constexpr int kGradValues[4] = {0, 3, 2, 1};
+                s.index = kGradValues[raw - 191];
+            }
             s.is_radio = true;
             return s;
         }
