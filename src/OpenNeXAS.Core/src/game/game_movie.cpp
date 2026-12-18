@@ -346,7 +346,7 @@ Json Game::call(const Json& r) {
     const std::string& op = r["Op"].as_string();
     Json ok = Json::object();
     ok["Ok"] = true;
-    if (op == "StartScript") { start_script(r["File"].as_string(), r["Function"].as_int()); return ok; }
+    if (op == "StartScript") { ok["Ok"] = start_script(r["File"].as_string(), r["Function"].as_int()); return ok; }
     // The touch bar's Auto / Skip / Log: switching a mode on, or the backlog, only where the
     // keys could (in the story, no system screen or question open); a mode always goes off.
     bool free_play = in_story() && !screen_ && !confirm_ && !panic_mode_;
@@ -392,9 +392,10 @@ Json Game::call(const Json& r) {
         else if (which == "Load") screen_ = make_save_screen(*this, false);
         else if (which == "Config") screen_ = make_config_screen(*this);
         else if (which == "Extras") screen_ = make_extras_screen(*this, std::clamp(r["Mode"].as_int(0), 0, 3), 0xf, nullptr);
+        else return Json();
         return screen_ ? ok : Json();
     }
-    if (op == "SaveSlot") { save_slot(r["Slot"].as_int()); return ok; }
+    if (op == "SaveSlot") { ok["Ok"] = save_slot(r["Slot"].as_int()); return ok; }
     if (op == "Fonts") { // the frontend's system fonts, for rows 135 / 136
         fonts_.clear();
         for (const auto& f : r["List"].items()) fonts_.push_back(f.as_string());
@@ -406,7 +407,7 @@ Json Game::call(const Json& r) {
         if (done) done(r["Ok"].as_bool(), r["Text"].as_string());
         return ok;
     }
-    if (op == "LoadSlot") { load_slot(r["Slot"].as_int()); return ok; }
+    if (op == "LoadSlot") { ok["Ok"] = load_slot(r["Slot"].as_int()); return ok; }
     if (op == "SkipUnread") {
         settings_.options[Settings::SkipModeRow] = r["On"].as_bool() ? 0 : 1;
         save_settings();

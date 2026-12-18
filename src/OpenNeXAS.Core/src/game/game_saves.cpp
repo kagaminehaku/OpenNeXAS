@@ -8,10 +8,10 @@ namespace nexas {
 
 // --- Saves ---
 
-void Game::save_slot(int slot) {
+bool Game::save_slot(int slot) {
     if (!can_save()) {
         status("Can only save while waiting for a click or a choice");
-        return;
+        return false;
     }
     bool ok = engine_.save_to(slot, waiting_ == WaitKind::Choice,
                               profile().generation == Generation::Aozora ? &choice_points_ : nullptr);
@@ -30,6 +30,7 @@ void Game::save_slot(int slot) {
         }
     }
     status(ok ? (slot == 0 ? "Quick saved" : "Saved to slot " + std::to_string(slot)) : "Save failed");
+    return ok;
 }
 
 // An autosave (0x4540f0): the autosaves move one row down (files 100-118 to 101-119, the last
@@ -137,13 +138,11 @@ void Game::delete_slot(int slot) {
     std::filesystem::remove(std::filesystem::u8path(thumbnail_path(slot)), ec);
 }
 
-void Game::load_slot(int slot) {
-    if (!engine_.is_open()) return;
-    timer_at_ = -1;
-    typing_ = false;
+bool Game::load_slot(int slot) {
+    if (!engine_.is_open()) return false;
     if (!engine_.load_from(slot, profile().generation == Generation::Aozora ? &choice_points_ : nullptr)) {
         status(slot == 0 ? "No quick save" : "Slot " + std::to_string(slot) + " is empty or unreadable");
-        return;
+        return false;
     }
     show_restored(!engine_.scene().choices.empty());
     if (!profile().is_majikoi_family() && slot > 0) {
@@ -151,6 +150,7 @@ void Game::load_slot(int slot) {
                          : (std::to_string(slot) + "番をロードしました"));
     }
     status(slot == 0 ? "Quick loaded" : "Loaded slot " + std::to_string(slot));
+    return true;
 }
 
 // Redraws everything after the engine state was replaced (load, previous choice).

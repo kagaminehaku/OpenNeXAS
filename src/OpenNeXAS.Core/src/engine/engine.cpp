@@ -676,7 +676,13 @@ bool Engine::size_of(const AssetRef& ref, int& width, int& height) {
 
 // --- Script ---
 
+bool Engine::can_start(const std::string& file, int function) {
+    const ScriptProgram* program = load_program(file);
+    return program && program->functions.find(function) != program->functions.end();
+}
+
 bool Engine::start(const std::string& file, int function) {
+    if (!can_start(file, function)) return false;
     stop_all_audio_ = true;
     bgm_row_ = -1;
     bgm2_row_ = -1;

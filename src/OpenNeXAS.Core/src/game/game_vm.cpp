@@ -13,6 +13,9 @@ bool Game::in_story() const {
 }
 
 bool Game::can_save() const {
+    // Baldr Sky Dive1 waits ([0x76faa4], dispatcher 0x5f7050): movie 0x8000 (PlayMovie case
+    // 0x5f35f7 -> 0x5f00c9), button 0x40000 (0x6230b4, Dive1 slot 0x0a9), load menu
+    // 0x100000 (0x5ee949) and explicit click wait 4 (0x6229c9).
     if (engine_.is_open() && profile().generation == Generation::MajikoiS && in_exit_skit_)
         return false; // System.bin #1 calls 0x00f ("終了時の掛け合いでは使用出来ません")
     if (engine_.is_open() && !profile().is_majikoi_family() && playing_extra_)
@@ -23,7 +26,11 @@ bool Game::can_save() const {
            !const_cast<Engine&>(engine_).vm().is_ended();
 }
 
-void Game::start_script(const std::string& file, int function) {
+bool Game::start_script(const std::string& file, int function) {
+    if (!engine_.can_start(file, function)) {
+        status("Cannot start " + file + " #" + std::to_string(function));
+        return false;
+    }
     if (movie_ || movie_loading_.valid()) { // a movie playing or opening is dropped
         end_movie_quietly_ = true;
         if (movie_loading_.valid()) movie_loading_.wait(), movie_loading_ = {};
@@ -36,10 +43,11 @@ void Game::start_script(const std::string& file, int function) {
     waiting_.reset();
     if (!engine_.start(file, function)) {
         status("Cannot start " + file + " #" + std::to_string(function));
-        return;
+        return false;
     }
     status(file + " #" + std::to_string(function));
     continue_vm();
+    return true;
 }
 
 void Game::return_to_title() {

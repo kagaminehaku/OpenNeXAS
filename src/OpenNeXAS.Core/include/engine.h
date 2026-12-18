@@ -53,6 +53,8 @@ public:
     AssetRef find(const std::string& name, std::initializer_list<const char*> archives) const;
 
     // --- Script ---
+    // True when the file loads and defines the function; start() checks this before resetting state.
+    bool can_start(const std::string& file, int function);
     bool start(const std::string& file, int function);
     VmWait run();
     void resume();
