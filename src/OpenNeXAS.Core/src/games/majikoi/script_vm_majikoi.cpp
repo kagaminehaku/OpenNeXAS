@@ -140,6 +140,30 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
         if (auto it = scene_.looping_se.find(ch); it != scene_.looping_se.end()) it->second.second = vol;
         break;
     }
+    case 0xe6: {
+        r_[0] = 0;
+        // Steam 0xe6 (time, rule, noWait) -> Dive1 table[0xe4] 0x5f4dcc -> 0x621ff0 ->
+        // starter 0x5c5750 -> ctor 0x6094b0 (vtable 0x705f7c, mask-cross class). Anchors:
+        // Steam 0xe0/0xe1 (2 args) -> Dive1 0xde/0xdf (0x621ee0/0x6213b0, ctor 0x6081a0);
+        // Steam 0xe2..0xe5 (3) -> Dive1 0xe0..0xe3 (ctor 0x6090d0, modes 0/2/1/3);
+        // Steam 0xf0 (0 args) -> Dive1 0xee 0x621600. Handler 0x621ff0 clears the closes
+        // byte [0x823068] (0x622005) and, when arg2==0, sets wait state 0x80 (0x62202f).
+        if (scene_.background_row >= 0) scene_.curtain_closed = false;
+        scene_.screen_covered = false;
+        int ms = I(0) > 0 ? screen_ms(I(0)) : 0;
+        scene_.transition_ms = std::max(ms, 1);
+        scene_.transition_rule = I(1);
+        scene_.transition_closes = false;
+        scene_.transition_easing = (I(0) >> 16) & 3;
+        scene_.transition_dir = 0;
+        scene_.transition_arg2 = 0;
+        scene_.transition_zoom_x = scene_.transition_zoom_y = 256;
+        scene_.transition_cx = scene_.transition_cy = 0;
+        scene_.transition_mode = 0;
+        scene_.transition_kind = SceneState::TransitionRuleCross;
+        if (start_effect(Busy::Screen, 0, 0, ms, I(2) == 0, wait)) return true;
+        break;
+    }
     default: return call_builtin_majikoi(prog, id, args, wait);
     }
     return false;

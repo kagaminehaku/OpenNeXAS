@@ -186,5 +186,59 @@ int main() {
     vm.baldr_sky = false; // other profiles have no 0x00d case and keep returning 0
     if (byte_at(0, 1, true) != 0) return 38;
     vm.baldr_sky = true;
+
+    // BALDR SKY Steam 0xe6 mask-cross transition -> Dive1 table[0xe4] 0x5f4dcc -> 0x621ff0
+    // -> starter 0x5c5750 -> ctor 0x6094b0 (vtable 0x705f7c): (time, rule, noWait); waits
+    // on Busy::Screen type 0 when noWait==0 (0x622028/0x62202f), like 0xe2..0xe5.
+    // Anchors: Steam 0xe0/0xe1 (2 args) -> Dive1 0xde/0xdf; Steam 0xf0 (0 args) -> Dive1 0xee.
+    auto reset_transition = [&] {
+        scene.transition_ms = 0;
+        scene.transition_rule = 0;
+        scene.transition_kind = 0;
+        scene.transition_mode = 0;
+        scene.transition_dir = 0;
+        scene.transition_arg2 = 0;
+        scene.transition_easing = 0;
+        scene.transition_closes = true;
+        scene.transition_zoom_x = scene.transition_zoom_y = 0;
+        scene.transition_cx = scene.transition_cy = -1;
+    };
+    reset_transition();
+    if (run(0xe6, {50, 7, 0}) != 500) return 40;
+    if (scene.transition_kind != SceneState::TransitionRuleCross || scene.transition_rule != 7 ||
+        scene.transition_ms != 500 || scene.transition_closes || scene.transition_easing != 0 ||
+        scene.transition_mode != 0 || scene.transition_dir != 0 || scene.transition_arg2 != 0 ||
+        scene.transition_zoom_x != 256 || scene.transition_zoom_y != 256 ||
+        scene.transition_cx != 0 || scene.transition_cy != 0) return 41;
+    reset_transition();
+    if (run(0xe6, {0x10000u | 50, 7, 1}) != 0) return 42;
+    if (scene.transition_kind != SceneState::TransitionRuleCross || scene.transition_ms != 500 ||
+        scene.transition_easing != 1) return 43;
+    {
+        program.ops = {op::FuncStart};
+        program.operands = {0};
+        auto emit2 = [&](uint32_t opcode, uint32_t operand) {
+            program.ops.push_back(opcode);
+            program.operands.push_back(operand);
+        };
+        emit2(op::LoadImm, 50); emit2(op::PushArg, 0);
+        emit2(op::LoadImm, 7); emit2(op::PushArg, 0);
+        emit2(op::LoadImm, 1); emit2(op::PushArg, 0);
+        emit2(op::Call, 0xe6u | (3u << 16));
+        emit2(op::Call, 0xf0u);
+        emit2(op::Return, 0);
+        if (!vm.start("t", 0)) return 44;
+        auto w = vm.run();
+        if (w.kind != WaitKind::Time || w.ms != 500) return 45;
+    }
+    reset_transition();
+    if (run(0xe2, {50, 7, 0}) != 500) return 46;
+    if (scene.transition_kind != SceneState::TransitionRule || scene.transition_mode != 0 ||
+        scene.transition_rule != 7) return 47;
+    vm.baldr_sky = false;
+    reset_transition();
+    if (run(0xe6, {50, 7, 0}) != 0) return 48;
+    if (scene.transition_kind != 0 || scene.transition_ms != 0 || scene.transition_rule != 0) return 49;
+    vm.baldr_sky = true;
     return 0;
 }
