@@ -48,6 +48,15 @@ intentional. This checks lookup, not decoding, playback, animation timing or eve
 Use `--saves` to also save at the first message of each entry, advance, reload, and compare
 the script, text and background row through the engine API. Saves go to a temporary directory.
 
+Two additional macOS checks use the same build and temporary saves:
+
+- `python3 tests/baldr_choices.py <game>` finds entries with choice waits, reloads each
+  choice and compares the next wait for every option. It follows the first option to find
+  subsequent choices within that entry.
+- `python3 tests/baldr_lifecycle.py <game>` exercises player save and load requests, rejected
+  script starts, and incomplete snapshots. It briefly limits the test process's file size to
+  simulate an interrupted write, then checks that the previous save is intact.
+
 `NEXAS_STEPLOG=<folder>` (with a sweep): each nexas_run writes `<folder>\<n>.log` with every
 builtin it calls (`C id args`) and every return to the frame loop (`Y kind`): which builtins one
 script step runs together, on which layer or stand.
