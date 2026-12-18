@@ -40,7 +40,8 @@ void Settings::set_profile_defaults(const GameProfile& p) {
         // S EXE 0x57ccc0 / A-1 EXE 0x4942e0: settings defaults live in System.dat (backdrop RGB/A/interlace in layout.back_*).
         // EXE A-1 0x494400: col 119 ([0x67c558]) is 4 (OS cursor); keep S's baseline default (0) unchanged.
         profile_options_[CursorRow] = p.generation == Generation::MajikoiA ? std::clamp(p.number(119, 4), 0, 4) : 0;
-        profile_options_[74] = 0; // quick save bar ON (S col 138 / A col 100 = 1, EXE A-1 0x494329)
+        // S EXE 0x57cd25 (col 139 = 1, [0x82a0d8], rows 93/94) / A-1 EXE 0x494345 (col 100 = 1, [0x67c518], rows 101/102).
+        profile_options_[QuickSaveBarRow] = (p.generation == Generation::MajikoiA ? p.number(100, 1) : p.number(139, 1)) != 0 ? 0 : 1;
         profile_options_[HelpRow] = 0; // help ON (S col 141 / A col 103 = 1, EXE A-1 0x49434b)
         profile_options_[80] = 0; // info ON (S col 142 / A col 104 = 1, EXE A-1 0x494356)
         // EXE A-1 0x494378: col 107 ([0x67c534]) is 0 (BGM title OFF, radio index 1) in A vs col 145 = 1 (ON) in S.
@@ -73,7 +74,7 @@ void Settings::set_profile_defaults(const GameProfile& p) {
     }
     // 0x40802c-0x408228: System.dat columns 14-26 copied into settings variables.
     profile_options_[CursorRow] = std::clamp(p.number(14, 0), 0, 2); // 0x632978
-    profile_options_[74] = p.number(15, 1) != 0 ? 0 : 1;             // 0x6328d8 (74=1 ON, 75=0 OFF)
+    profile_options_[QuickSaveBarRow] = p.number(15, 1) != 0 ? 0 : 1; // 0x6328d8 (74=1 ON, 75=0 OFF)
     profile_options_[HelpRow] = p.number(16, 1) != 0 ? 0 : 1;        // 0x6328e8
     profile_options_[80] = p.number(17, 1) != 0 ? 0 : 1;             // 0x6328ec (info)
     profile_options_[82] = p.number(18, 0) != 0 ? 0 : 1;             // 0x6328f8 (BGM title)

@@ -293,7 +293,7 @@ const std::vector<RadioDef>& radios() {
     static const std::vector<RadioDef> r = {
         {88, 3, Settings::ScreenModeRow},  // fullscreen / aspect / window
         {91, 2, 1091},                     // boot auto-load
-        {93, 2, 1093},                     // quick save panel
+        {93, 2, Settings::QuickSaveBarRow}, // quick save panel ([0x82a0d8] / [0x67c518])
         {95, 2, 1095},                     // quick config panel
         {97, 2, 1097},                     // NEW icon
         {99, 2, Settings::HelpRow},        // help chip

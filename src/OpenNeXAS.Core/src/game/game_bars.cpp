@@ -197,6 +197,9 @@ bool Game::save_bar_allowed() const {
         if (playing_extra_) return false;
         auto it = settings_.options.find(0x40000 + 0xa684); // Parfait 0x407810 (DAT_00e9a684): Quick Save bar ON/OFF
         if (it != settings_.options.end() && it->second == 0) return false;
+    } else if (engine_.is_open() && profile().is_majikoi_family()) {
+        // Majikoi 0x4827eb ([0x6328d8]), Majikoi S 0x5249df / 0x567cb7 ([0x82a0d8]), Majikoi A-1 0x475590 ([0x67c518]).
+        if (settings_.option(Settings::QuickSaveBarRow) != 0) return false;
     }
     return in_story() && !screen_ && !backlog_open_ && !confirm_ && !editing();
 }

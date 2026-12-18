@@ -43,7 +43,7 @@ public:
     // Button.dat rows of the options the player acts on.
     static constexpr int ScreenModeRow = 68;   // フルスクリーン / 仮想フルスクリーン / ウィンドウ
     static constexpr int CursorRow = 71;       // マウスカーソル: TYPE1 / TYPE2 / システム
-    static constexpr int CursorAutoHideRow = 74; // カーソル自動非表示 (0x6328d8: 0 = ON, 1 = OFF)
+    static constexpr int QuickSaveBarRow = 74; // クイックセーブ機能 (0x6328d8: 0 = ON, 1 = OFF)
     static constexpr int HelpRow = 78;         // 簡易ヘルプ: 表示 / 非表示
     static constexpr int BgmTitleRow = 82;     // BGMタイトル表示 (0x6328f8: 0 = ON, 1 = OFF)
     static constexpr int SkipModeRow = 121;    // 全文 / 既読文のみ
