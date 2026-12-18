@@ -186,6 +186,7 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     font_colors_.clear();
     font_colors_loaded_ = false;
     char_color_groups_.clear();
+    extras_reset();
     open_error_.clear();
     if (!engine_.open(game_dir, save_dir, part)) {
         open_error_ = "No .pac archives found in " + game_dir;
@@ -225,6 +226,8 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     apply_settings();
     start_support_check(game_dir, save_dir, part);
     engine_.vm().clock = [this] { return now_; }; // effects the script waits for end on the frame clock
+    engine_.vm().event_playlist_index = [] { return extras_playlist_index(3); };
+    engine_.vm().event_playlist_count = [] { return extras_playlist_count(3); };
 
     // The boot script System.dat names (System.bin function 0: logo, then the game's own title menu).
     Json names = engine_.script_names();

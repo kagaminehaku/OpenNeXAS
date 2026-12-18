@@ -55,6 +55,7 @@ public:
 
     // --- Script ---
     bool start(const std::string& file, int function);
+    bool start(const std::string& file, int function, const std::vector<int>& args);
     VmWait run();
     void resume();
     void resume(int value);

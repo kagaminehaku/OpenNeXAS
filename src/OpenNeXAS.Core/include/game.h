@@ -236,7 +236,7 @@ public:
     void request(Json event);
     void close_screen();
     void run_next_choice_jump();
-    void start_script(const std::string& file, int function);
+    void start_script(const std::string& file, int function, const std::vector<int>& args = {});
     void return_to_title();
     void save_slot(int slot);
     void load_slot(int slot);
@@ -1036,5 +1036,9 @@ std::unique_ptr<GameScreen> make_parfait_event_sheet_screen(Game& game);
 std::unique_ptr<GameScreen> make_aozora_event_chart_screen(Game& game, int focus_row);
 // The play list's next entry after the one played last in that mode (-1: none; 0x48e980).
 int extras_next_listed(int mode);
+int extras_playlist_index(int mode);
+int extras_playlist_count(int mode);
+void extras_clear_playlist();
+void extras_reset();
 
 } // namespace nexas

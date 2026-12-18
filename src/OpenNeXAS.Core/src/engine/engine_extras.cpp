@@ -279,6 +279,14 @@ void Engine::set_unlock_all(bool on) {
         for (int f = 0; f <= 30; ++f)
             if (f != 2 && f != 4) vm_->unlock_flags[f] = 1;
         break;
+    case Generation::MajikoiA:
+        // DATA System.bin / Script1..5.pac: 0 (OP/common), 7 (boot counter), 8/10/12/14/16 (A-1..A-5 route/clear bitmasks),
+        // 768..999 (exit-skit & tutorial gallery flags in System.bin #32/#1). Leave ButtonEx (2, 4), 6, and tutorial cursors (9,11,13,15,17) untouched.
+        vm_->unlock_flags[0] = 1;
+        vm_->unlock_flags[7] = 1;
+        for (int f : {8, 10, 12, 14, 16}) vm_->unlock_flags[f] = 0x7fffffff;
+        for (int f = 768; f <= 999; ++f) vm_->unlock_flags[f] = 1;
+        break;
     case Generation::Aozora:
         // 0..5 heroines (Rinna..Saeri), 6 Akane cleared (2), 7 Extra unlocked (1), 8 Grand Ending cleared (2).
         for (int f = 0; f <= 5; ++f) vm_->unlock_flags[f] = 1;

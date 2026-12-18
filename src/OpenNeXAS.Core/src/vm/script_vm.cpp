@@ -73,6 +73,26 @@ bool ScriptVm::start(const std::string& file, int function) {
     return true;
 }
 
+bool ScriptVm::start_with_args(const std::string& file, int function, const std::vector<int>& args) {
+    busy_.clear();
+    bgm_started_ = 0;
+    bgm_wait_position_ = 0;
+    current_bgm_row_ = current_bgm2_row_ = -1;
+    if (!start(file, function)) return false;
+    // EXE A-1 0x4a9044 -> 0x58eec0: bind top-level entry parameters (99999 falls back to trailer defaults).
+    auto params = program_->function_params.find(function);
+    auto defs = program_->function_defaults.find(function);
+    if (params != program_->function_params.end()) {
+        for (size_t i = 0; i < params->second.size(); ++i) {
+            int val = i < args.size() ? args[i] : 99999;
+            if (val == 99999 && defs != program_->function_defaults.end() && i < defs->second.size())
+                val = defs->second[i];
+            (*vars_)[params->second[i]] = val;
+        }
+    }
+    return true;
+}
+
 void ScriptVm::reset_state() {
     vars_by_program_.clear();
     no_program_vars_.clear();

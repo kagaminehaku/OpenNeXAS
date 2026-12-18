@@ -395,7 +395,20 @@ Json Game::call(const Json& r) {
         if (which == "Save" && can_save()) screen_ = make_save_screen(*this, true);
         else if (which == "Load") screen_ = make_save_screen(*this, false);
         else if (which == "Config") screen_ = make_config_screen(*this);
-        else if (which == "Extras") screen_ = make_extras_screen(*this, std::clamp(r["Mode"].as_int(0), 0, 3), 0xf, nullptr);
+        else if (which == "Extras") {
+            extra_pick_ = {-1, -1};
+            screen_ = make_extras_screen(*this, std::clamp(r["Mode"].as_int(0), 0, 3), 0xf,
+                                         [this](int m, int entry) { extra_pick_ = {m, entry}; });
+            if (screen_) {
+                screen_->on_close = [this] {
+                    if (extra_pick_.first >= 0) {
+                        auto [m, entry] = extra_pick_;
+                        extra_pick_ = {-1, -1};
+                        start_extra(m, entry);
+                    }
+                };
+            }
+        }
         return screen_ ? ok : Json();
     }
     if (op == "SaveSlot") { save_slot(r["Slot"].as_int()); return ok; }

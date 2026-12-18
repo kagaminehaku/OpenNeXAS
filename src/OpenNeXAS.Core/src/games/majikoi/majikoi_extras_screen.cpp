@@ -486,7 +486,7 @@ void ExtrasScreen::draw_item(DrawList& list, const Item& it, double x, double y,
                 if (f >= 0) game_.draw_spm(list, "ExtraModeBGMName.ani", f, x + cw / 2, y + ch / 2, alpha);
             } else {
                 // The track's name at the box's middle: PlayBGMName.spm while it plays, else BGMName.spm.
-                std::string spm = p.text(now ? 105 : 104, now ? "PlayBGMName.spm" : "BGMName.spm");
+                std::string spm = p.ui_text(now ? 105 : 104, now ? "PlayBGMName.spm" : "BGMName.spm");
                 game_.draw_spm(list, spm, game_.spm_frame(spm, it.bgm), x + cw / 2, y + ch / 2, alpha);
             }
         }
@@ -506,10 +506,10 @@ void ExtrasScreen::draw_item(DrawList& list, const Item& it, double x, double y,
                 if (name_f >= 0) game_.draw_spm(list, "ExtraModeEventName.ani", name_f, x + cw / 2 + 12, y + ch / 2, alpha);
             } else {
                 if (it.character >= 0) {
-                    std::string icon = p.text(107, "CharIcon.spm");
+                    std::string icon = p.ui_text(107, "CharIcon.spm");
                     game_.draw_spm(list, icon, game_.spm_frame(icon, it.character), x + 40, y + 33, alpha);
                 }
-                std::string name = p.text(106, "EventName.spm");
+                std::string name = p.ui_text(106, "EventName.spm");
                 game_.draw_spm(list, name, game_.spm_frame(name, it.event), x + cw / 2, y + ch / 2, alpha);
             }
         }
@@ -1522,6 +1522,29 @@ int extras_next_listed(int mode) {
         return -1;
     }
     return extras::g_list[++extras::g_list_pos];
+}
+
+int extras_playlist_count(int mode) {
+    return extras::g_list_mode == mode ? static_cast<int>(extras::g_list.size()) : 0;
+}
+
+int extras_playlist_index(int mode) {
+    // EXE A-1 0x508190: returns 1-based iterator position when playing a listed entry, else list.size().
+    int n = extras_playlist_count(mode);
+    if (n != 0 && extras::g_list_pos >= 0 && extras::g_list_pos < n)
+        return extras::g_list_pos + 1;
+    return n;
+}
+
+void extras_clear_playlist() {
+    extras::g_list.clear();
+    extras::g_list_mode = -1;
+    extras::g_list_pos = -1;
+}
+
+void extras_reset() {
+    for (int& s : extras::g_scroll) s = 0;
+    extras_clear_playlist();
 }
 
 std::unique_ptr<GameScreen> make_majikoi_extras_screen(Game& game, int mode, int allowed, std::function<void(int, int)> play) {

@@ -23,7 +23,7 @@ bool Game::can_save() const {
            !const_cast<Engine&>(engine_).vm().is_ended();
 }
 
-void Game::start_script(const std::string& file, int function) {
+void Game::start_script(const std::string& file, int function, const std::vector<int>& args) {
     if (movie_ || movie_loading_.valid()) { // a movie playing or opening is dropped
         end_movie_quietly_ = true;
         if (movie_loading_.valid()) movie_loading_.wait(), movie_loading_ = {};
@@ -34,7 +34,8 @@ void Game::start_script(const std::string& file, int function) {
     system_bar_ = false;
     timer_at_ = -1;
     waiting_.reset();
-    if (!engine_.start(file, function)) {
+    bool ok = args.empty() ? engine_.start(file, function) : engine_.start(file, function, args);
+    if (!ok) {
         status("Cannot start " + file + " #" + std::to_string(function));
         return;
     }
@@ -61,6 +62,7 @@ void Game::return_to_title() {
     typing_ = false;
     typed_serial_ = -1;
     playing_extra_ = false;
+    extras_clear_playlist();
     choice_points_.clear();
     choices_.clear();
     closing_choices_.clear();
@@ -352,6 +354,13 @@ void Game::start_extra(int mode, int entry) {
     last_extra_entry_ = entry;
     if (mode == 2 && !p.is_majikoi_family()) {
         start_script(p.generation == Generation::Parfait ? "Replay.bin" : "ReplayMode.bin", entry);
+        return;
+    }
+    if (p.is_majikoi_s_family()) {
+        // EXE A-1 0x4a8fdf..0x4a9044: loads ReplayMode.bin / EventMode.bin function 0 (s_text 69/71,
+        // s_number 70/72 -> A cols 94..97) and binds ReplayMode.dat / EventMode.dat col 0 as arg 0.
+        start_script(p.s_text(mode == 2 ? 69 : 71, mode == 2 ? "ReplayMode.bin" : "EventMode.bin"),
+                     p.s_number(mode == 2 ? 70 : 72, 0), {table[entry][0]});
         return;
     }
     start_script(p.text(mode == 2 ? 71 : 72, mode == 2 ? "ReplayMode.bin" : "EventMode.bin"), table[entry][0]);

@@ -340,7 +340,7 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
             break;
         }
         case AudioKind::Voice: {
-            if (skipping) { stop("voice", 0); break; }
+            if (!request.has_name || request.name.empty() || skipping) { stop("voice", request.fade_ms); break; }
             AssetRef ref = audio_file(request);
             // Majikoi (0x46c3b0) & Aozora (0x42fe60): Char.dat col 2 names the voice switch index (0..11 in Aozora).
             // Parfait (0x427080:764): (&DAT_00e9a63c)[char_id] where char_id 1..10 map to Config 0x102..0x10b (0xa640..0xa664).

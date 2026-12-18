@@ -234,11 +234,11 @@ bool ScriptVm::call_builtin_majikoi_a(const ScriptProgram& prog, uint32_t id, in
     case 0x008: // EXE A-1 0x4c9f50: 演出速度変更無効 = 1 (start of the opening, System.bin #40)
         effect_speed_locked = true;
         break;
-    case 0x050: // EXE A-1 0x508190: 1-based place of the playing entry in the Event Mode play list
-    case 0x051: // EXE A-1 0x4b1fc0: number of entries in that list ([0x67ca2c], toggled at 0x5091d0)
-        // EventMode.bin #1 shows "イベントモード終了" when the two are equal. The player plays one
-        // event at a time, so the list holds that one entry while in Event Mode and none otherwise.
-        r_[0] = event_mode ? 1 : 0;
+    case 0x050: // EXE A-1 0x508190: 1-based place of the playing entry in the Event Mode play list (or list size when unlisted)
+        r_[0] = event_playlist_index ? event_playlist_index() : (event_mode ? 1 : 0);
+        break;
+    case 0x051: // EXE A-1 0x4b1fc0: number of entries in the Event Mode play list ([0x67ca2c], toggled at 0x5091d0)
+        r_[0] = event_playlist_count ? event_playlist_count() : (event_mode ? 1 : 0);
         break;
     case 0x075: // EXE A-1 0x4b9e40 -> 0x49cb80: returns [0x6765c8], which 0x47aac0 sets only while it
         // re-runs the script silently up to the クイックジャンプID. The player restores a snapshot

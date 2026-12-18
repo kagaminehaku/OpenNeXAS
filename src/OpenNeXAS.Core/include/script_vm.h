@@ -82,6 +82,7 @@ public:
     ScriptVm(ProgramLoader loader, SceneState& scene);
 
     bool start(const std::string& file, int function);
+    bool start_with_args(const std::string& file, int function, const std::vector<int>& args);
     void reset_state(); // forget variables and system variables for a fresh start
     void resume() {}
     void resume(int result);
@@ -189,6 +190,9 @@ public:
     std::function<int(const std::string&)> se_length;
     // Archive existence query (Majikoi S 0x023, EXE 0x56aae0 -> 0x4e4150).
     std::function<bool(const std::string&)> file_exists;
+    // Event Mode play list queries (Majikoi A 0x050 / 0x051, EXE A-1 0x508190 / 0x4b1fc0).
+    std::function<int()> event_playlist_index;
+    std::function<int()> event_playlist_count;
 
     // Builtin id → calls the VM had no case for (they did nothing and returned 0). For the tools.
     const std::map<uint32_t, int>& unhandled() const { return unhandled_; }

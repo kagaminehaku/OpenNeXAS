@@ -88,7 +88,7 @@ void Game::apply_text_gradient(TextStyle& s, uint32_t rgb) const {
 
 void Game::cycle_font(int d) {
     if (fonts_.empty()) return;
-    std::string now = settings_.font.empty() ? profile().text(13, "ＭＳ ゴシック") : settings_.font;
+    std::string now = settings_.font.empty() ? profile().ui_text(13, "ＭＳ ゴシック") : settings_.font;
     auto at = std::find(fonts_.begin(), fonts_.end(), now);
     int n = static_cast<int>(fonts_.size());
     int i = at == fonts_.end() ? 0 : static_cast<int>((at - fonts_.begin() + d + n) % n);

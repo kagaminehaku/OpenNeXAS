@@ -727,6 +727,17 @@ bool Engine::start(const std::string& file, int function) {
     return vm_->start(file, function);
 }
 
+bool Engine::start(const std::string& file, int function, const std::vector<int>& args) {
+    stop_all_audio_ = true;
+    bgm_row_ = -1;
+    bgm2_row_ = -1;
+    se_channels_.clear();
+    se_request_volumes_.clear();
+    voice_request_volume_ = 1;
+    scene_.reset();
+    return vm_->start_with_args(file, function, args);
+}
+
 VmWait Engine::run() {
     VmWait wait = vm_->run();
     // 0x000: another settings table, read only when it is not the one in use (exe lstrcmpiA)
