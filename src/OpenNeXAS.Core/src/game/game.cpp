@@ -363,15 +363,18 @@ void Game::step_cursor() {
     bool pf = profile().generation == Generation::Parfait;
     int idle_ms = profile().rules.cursor_idle_hide_ms; // Aozora 0x410800 / Parfait 0x4128f0: 300 frames (5 s)
     // Parfait 0x4128f0: auto-hide on 300-frame idle ONLY during Auto Mode (0x10000); key press hides immediately.
+    // Majikoi 0x41f3ac / 0x41f41f: unconditional idle auto-hide in story mode (no Config toggle; row 74 is Quick-Save Bar).
+    // Majikoi S 0x511c52 / 0x511d25 ([0x82a120], row 126) & A-1 0x49b4c0 / 0x49b5c7 ([0x67c560], row 135): checkbox 1126.
+    bool mjk_auto_hide = !profile().is_majikoi_s_family() || settings_.option(1126) != 0;
     bool auto_hide = ao
         ? (cursor_key_hidden_ || (now_ - last_pointer_move_ > idle_ms))
         : pf
             ? (cursor_key_hidden_ || (auto_ && !screen_ && !backlog_open_ && !confirm_ && (now_ - last_pointer_move_ > idle_ms)))
-            : (settings_.option(Settings::CursorAutoHideRow) == 0 && in_story() && !screen_ && !backlog_open_ &&
+            : (mjk_auto_hide && in_story() && !screen_ && !backlog_open_ &&
                !confirm_ && (now_ - last_pointer_move_ > idle_ms));
     bool show = !hidden && in_bounds && !auto_hide;
     cursor_alpha_ = std::clamp(cursor_alpha_ + (show ? 32 : -32), 0, 256);
-    if (!cursor_canvas_ && !hidden && (ao || pf || settings_.option(Settings::CursorAutoHideRow) == 0)) {
+    if (!cursor_canvas_ && !hidden && (ao || pf || mjk_auto_hide)) {
         int max_custom = profile().is_majikoi_s_family() ? 4 : 2;
         int cur = std::clamp(settings_.option(Settings::CursorRow), 0, max_custom);
         int want = show ? (cur >= max_custom ? 2 : cur) : 3;

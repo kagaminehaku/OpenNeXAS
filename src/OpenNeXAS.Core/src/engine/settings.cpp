@@ -48,6 +48,9 @@ void Settings::set_profile_defaults(const GameProfile& p) {
                                    ? (p.number(107, 0) != 0 ? 0 : 1)
                                    : 0;
         profile_options_[SkipModeRow] = 1; // read text only (S col 185 / A col 149 = 1, EXE A-1 0x49454a)
+        // S EXE 0x57cdf1 (col 157 = 1, [0x82a120], Config row 126) / A-1 EXE 0x494433 (col 121 = 1, [0x67c560], Config row 135):
+        // cursor idle auto-hide checkbox (canonical key 1126) starts ON (1).
+        profile_options_[1126] = (p.generation == Generation::MajikoiA ? p.number(121, 1) : p.number(157, 1)) != 0 ? 1 : 0;
         profile_options_[158] = 0;
         profile_options_[159] = 0;
         if (p.generation == Generation::MajikoiA) {

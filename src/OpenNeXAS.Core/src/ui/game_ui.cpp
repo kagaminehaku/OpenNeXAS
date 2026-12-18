@@ -475,9 +475,8 @@ public:
                 auto& v = game_.settings().options[Settings::BgmTitleRow];
                 v = (v == 0) ? 1 : 0;
             });
-            draw_toggle_row("カーソル自動非表示", s.option(Settings::CursorAutoHideRow) == 0, [this] {
-                auto& v = game_.settings().options[Settings::CursorAutoHideRow];
-                v = (v == 0) ? 1 : 0;
+            draw_toggle_row("カーソル自動非表示", s.option(1126) != 0, [this] {
+                game_.settings().options[1126] = game_.settings().option(1126) != 0 ? 0 : 1;
             });
             draw_toggle_row("セーブ/ロード確認", s.option(96) == 0, [this] {
                 int nv = (game_.settings().option(96) == 0) ? 1 : 0;
