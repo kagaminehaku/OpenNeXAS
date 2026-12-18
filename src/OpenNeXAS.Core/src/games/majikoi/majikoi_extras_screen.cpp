@@ -287,10 +287,22 @@ void ExtrasScreen::build() {
     int total_rows = (count() + pg.cols - 1) / pg.cols;
     int& scroll = extras::g_scroll[mode_];
     scroll = std::clamp(scroll, 0, std::max(0, total_rows - pg.rows));
+    // A scroll refresh updates the items in place (0x60a970 → item vt+0x1c): their fade, hover
+    // and pulse state carry on. Only a new page (opening or a mode switch) starts the fade again.
+    bool refresh = game_.profile().is_baldr_sky() && !leaving_ && built_scroll_ >= 0 &&
+                   static_cast<int>(items_.size()) == pg.cols * pg.rows;
+    std::vector<Item> previous;
+    if (refresh) previous = std::move(items_);
     if (!bar_ || built_scroll_ < 0) bar_ = std::make_unique<ScrollBar>(game_, &scroll, total_rows, pg.rows, 1);
     built_scroll_ = scroll;
-    built_frame_ = game_.now() * 60 / 1000;
+    if (!refresh) built_frame_ = game_.now() * 60 / 1000;
     items_.assign(pg.cols * pg.rows, Item{});
+    if (refresh)
+        for (int i = 0; i < static_cast<int>(previous.size()); ++i) {
+            items_[i].hover = previous[i].hover;
+            items_[i].pulse = previous[i].pulse;
+            items_[i].hovered = previous[i].hovered;
+        }
     for (int i = 0; i < static_cast<int>(items_.size()); ++i) {
         Item& it = items_[i];
         it.entry = scroll * pg.cols + i;
@@ -886,6 +898,7 @@ void ExtrasScreen::pointer(int type, double x, double y, int button) {
         viewer_pointer(type, x, y, button);
         return;
     }
+    if (leaving_ && game_.profile().is_baldr_sky()) return;
     if (type == 0) {
         if (bar_ && bar_->drag(y)) return;
         int hit = hide_ ? -1 : item_at(x, y);
@@ -915,23 +928,48 @@ void ExtrasScreen::pointer(int type, double x, double y, int button) {
         return;
     }
     if (button == 0 && bar_ && bar_->press(x, y, page_c(game_.now() * 60 / 1000))) return;
-    for (int k = 0; k < Modes; ++k)
-        if (button == 0 && mode_buttons_[k].hovered) {
-            // 0x42afa4…: the mode shown already: nothing; not allowed ([0x57ee4c] + 4k = 0):
-            // SystemSE_Fail (0x42b143); else the play list emptied (0x48e790), the switch
-            // (0x48b0b0) and system voice line 6 + k (silent here, see "System voices").
-            // SystemSE_Select otherwise (0x42bd3c).
-            bool refused = k != mode_ && !(allowed_ >> k & 1);
-            game_.play_system_se(refused ? 3 : 1);
-            if (k != mode_ && !refused) switch_mode(k);
-            return;
+    if (button == 0) {
+        // Hit-test the bars at the click position as well as using the hover flags: the script /
+        // API can press without a preceding pointer move, and the exe's buttons hit at the pointer
+        // (Baldr Sky Dive1 CButton 0x5d1af0; まじこい！ 0x459a20 / 0x459bb0); the geometry is the
+        // draw / help_at geometry.
+        const GameProfile& p = game_.profile();
+        double c = bar_c(game_.now() * 60 / 1000);
+        double bx0, by0, bx1, by1;
+        int mbar = game_.interface_frame(p.ui_number(195, 41));
+        for (int k = 0; k < Modes; ++k) {
+            bool on = mode_buttons_[k].hovered;
+            if (p.is_baldr_sky() && game_.frame_rect(mbar, bx0, by0, bx1, by1)) {
+                Json d = game_.button_def(60 + k);
+                double mx = p.ui_number(196, 448), my = (by1 - by0) * c - (by1 - by0);
+                on = !d.is_null() && mode_buttons_[k].hit(game_, mx + d["X"].as_double(), my + d["Y"].as_double(), x, y);
+            }
+            if (on) {
+                // 0x42afa4…: the mode shown already: nothing; not allowed ([0x57ee4c] + 4k = 0):
+                // SystemSE_Fail (0x42b143); else the play list emptied (0x48e790), the switch
+                // (0x48b0b0) and system voice line 6 + k (silent here, see "System voices").
+                // SystemSE_Select otherwise (0x42bd3c).
+                bool refused = k != mode_ && !(allowed_ >> k & 1);
+                game_.play_system_se(refused ? 3 : 1);
+                if (k != mode_ && !refused) switch_mode(k);
+                return;
+            }
         }
-    for (int k = 0; k < 6; ++k)
-        if (button == 0 && sound_buttons_[k].hovered) {
-            game_.play_system_se(1); // 0x42bd3c
-            sound_button(k);
-            return;
+        int sbar = game_.interface_frame(p.ui_number(197, 39));
+        for (int k = 0; k < 6; ++k) {
+            bool on = sound_buttons_[k].hovered;
+            if (p.is_baldr_sky() && game_.frame_rect(sbar, bx0, by0, bx1, by1)) {
+                Json d = game_.button_def(49 + k);
+                double sx = p.ui_number(198, 480), sy = H - (by1 - by0) * c;
+                on = !d.is_null() && sound_buttons_[k].hit(game_, sx + d["X"].as_double(), sy + d["Y"].as_double(), x, y);
+            }
+            if (on) {
+                game_.play_system_se(1); // 0x42bd3c
+                sound_button(k);
+                return;
+            }
         }
+    }
     int hit = item_at(x, y);
     if (hit < 0) return;
     Item& it = items_[hit];
@@ -946,6 +984,7 @@ void ExtrasScreen::wheel(double dy) {
         if (!fade_) viewer_move(dy > 0 ? -1 : 1, false);
         return;
     }
+    if (leaving_ && game_.profile().is_baldr_sky()) return;
     if (bar_) bar_->wheel(dy);
 }
 
@@ -1357,6 +1396,7 @@ void ExtrasScreen::viewer_move(int d, bool fade) {
 // (the hovered object [0x632ce8] + 0x24): a left click on one is the bar's; a right click goes back
 // whatever is under the pointer.
 void ExtrasScreen::viewer_pointer(int type, double x, double y, int button) {
+    if (fade_ && type != 2 && game_.profile().is_baldr_sky()) return; // Dive1 0x60f90e..0x60f922
     if (type == 0) {
         if (ss_drag_) drag_speed(x);
         int hit = slideshow_control_at(x, y);
@@ -1371,17 +1411,22 @@ void ExtrasScreen::viewer_pointer(int type, double x, double y, int button) {
         ss_drag_ = false;
         return;
     }
-    if (button == 0 && ss_hover_ >= 0) {
-        game_.play_system_se(1); // 0x42bd3c (the slider's row 59 too, 0x42aa01)
-        if (ss_hover_ == 4) {
-            ss_drag_ = true; // 0x465320: the value follows the pointer while the button is held
-            drag_speed(x);
-        } else {
-            slideshow_button(ss_hover_);
+    if (button == 0) {
+        // The control under the pointer, hit at the click position so a press without a move works.
+        int hit = game_.profile().is_baldr_sky() ? slideshow_control_at(x, y) : ss_hover_;
+        if (hit >= 0) {
+            ss_hover_ = hit;
+            for (int k = 0; k < 5; ++k) show_buttons_[k].hovered = k == hit;
+            game_.play_system_se(1); // 0x42bd3c (the slider's row 59 too, 0x42aa01)
+            if (hit == 4) {
+                ss_drag_ = true; // 0x465320: the value follows the pointer while the button is held
+                drag_speed(x);
+            } else {
+                slideshow_button(hit);
+            }
+            return;
         }
-        return;
     }
-    if (fade_) return; // [0x641118]
     if (button == 0) { // the next picture; after the last, back to the list (SE 1)
         game_.play_system_se(1);
         viewer_advance();
