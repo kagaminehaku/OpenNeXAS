@@ -15,7 +15,7 @@ layer.
 - **Original behaviour:** the games' own scripts, menus, effects and settings, read from the
   original executables.
 - **Compatibility:** **3 games play through**, one for each NeXAS generation from 2005 to 2009.
-  Majikoi S (2012) is in progress. Full list:
+  Majikoi S (2012) and Majikoi A (2016) play too; BALDR SKY Dive2 is in progress. Full list:
   [docs/compatibility.md](docs/compatibility.md).
 
 > OpenNeXAS contains no game data: you need your own copy of the game.
