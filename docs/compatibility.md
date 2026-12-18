@@ -194,6 +194,24 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
 - `tests/baldr_choices.py` verified 20 choice saves in 18 entries. All 41 options matched
   the next wait after reload. `tests/baldr_lifecycle.py` forces a short write and verifies
   that the previous slot survives. Save writes now replace the destination only after close.
+- `bbd0aba` adds `tests/baldr_reload_state.py` (12 entries, 960 checks): resolved click-wait
+  reload mismatches fell from 105 to 0, with 0 missing fields, field mismatches or errors.
+  BALDR SKY saves carry optional validated `Scene.MessageEnd` for click waits (Steam `0x15c`,
+  Dive1 slot `0x15a` → `0x6229c0`; `0x5ba27a`, `0x5bc409`, `0x5bc498`); legacy saves without
+  it still restore, and 5 invalid values are rejected without changing state (legacy 1/1,
+  invalid 5/5).
+- `284e4f2` fixes BALDR SKY `SetFlag` `0x160`: it stores its second argument (30 clears in
+  the scripts). Dive1 slot `0x15e` → `0x5f5adf` → `0x61d6f0` stores at `0x61d745`; the third
+  argument requests the `0x58e880` save/update callback, which runs conditionally when the
+  stored value changes. The player does not mirror that callback; global data persists at
+  script end and save points.
+- Steam `0x177` (`StopSe`) wait completion is verified: Dive1 `0x5f74bf` → `0x5fc580` waits
+  for all active flagged SEs (`+0xe8`); three observed waits target looping channels with
+  fade 200 (120 frames), with no unconditional delay for inactive channels. Audio behavior is
+  unchanged this cycle.
+- Next leads: missing pictureless save/load tabs (confirm Steam rows `99..106` mapping
+  against Dive1 `0x435096` and hit `0x445900`); noise/mosaic (`0x0fa/0x0fb`, `0x106`) and
+  appended message state.
 - **Version constraint:** the Steam scripts and Dive1 dispatch table are not interchangeable.
   For example, `0x03b` has zero arguments and an expression result in the scripts, but
   Dive1 `0x5f3910..0x5f3926` passes three strings to `0x5ef0f0`. Both `0x03a` and `0x03b`
