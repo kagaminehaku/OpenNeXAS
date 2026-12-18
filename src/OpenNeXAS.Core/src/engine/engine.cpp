@@ -253,11 +253,19 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
         auto sys_it = disk_pacs.find(lower_ascii(sys_arc));
         if (sys_it == disk_pacs.end()) return false;
         mount_pac(sys_it->second);
-        // Temporarily mount any Update*.pac present on disk so PackList.dat / System.dat patches apply.
-        for (const auto& [low, p] : disk_pacs)
-            if (low == "update" || (low.size() > 6 && low.rfind("update", 0) == 0))
-                mount_pac(p);
+        // EXE A-1 0x48b450: read System.dat / PackList.dat from Config (<part>.pac) first, then mount
+        // only this part's patch_archives (if present on disk) and reload System.dat / PackList.dat.
         profile_ = GameProfile::detect(game_dir, [this](const std::string& n) { return read_any(n); }, {sys_arc}, sys_arc);
+        bool mounted_patch = false;
+        for (const std::string& patch : profile_.patch_archives) {
+            auto dit = disk_pacs.find(lower_ascii(patch));
+            if (dit != disk_pacs.end()) {
+                mount_pac(dit->second);
+                mounted_patch = true;
+            }
+        }
+        if (mounted_patch)
+            profile_ = GameProfile::detect(game_dir, [this](const std::string& n) { return read_any(n); }, {sys_arc}, sys_arc);
         // Keep only sys_arc and the archives named in profile_.archive_order.
         std::set<std::string> allowed = {lower_ascii(sys_arc)};
         for (const auto& a : profile_.archive_order) allowed.insert(lower_ascii(a));
@@ -433,8 +441,8 @@ std::optional<std::vector<uint8_t>> Engine::read_any(const std::string& name) co
     std::string key = lower_ascii(name);
     if ((profile_.generation == Generation::MajikoiS || profile_.generation == Generation::MajikoiA) &&
         !profile_.archive_order.empty()) {
-        // DATA (System.dat cols 73-112, hash-checked Update3 vs Script & Update2 vs Config/System/Visual):
-        // patch archives Update8..Update checked first, then base archives in table order.
+        // EXE S 0x514f94 / EXE A-1 0x4719c0 & 0x59bc80 (first-wins CPack hash table in PackList.dat row order):
+        // patch archives checked first, then base archives in table order.
         for (const std::string& ord : profile_.archive_order) {
             auto it = archives_.find(lower_ascii(ord));
             if (it != archives_.end()) {
@@ -481,7 +489,7 @@ AssetRef Engine::find(const std::string& name, std::initializer_list<const char*
     std::string key = lower_ascii(name);
     auto has_key = [&](const Archive& a) { return a.by_name.count(key) || a.loose_files.count(key); };
     if (profile_.generation == Generation::MajikoiS || profile_.generation == Generation::MajikoiA) {
-        // DATA: Update* patch archives from System.dat / PackList.dat checked before requested base archives.
+        // EXE S 0x514f94 / EXE A-1 0x48b450 & 0x59bc80: patch archives checked before requested base archives.
         for (const std::string& p : profile_.patch_archives) {
             auto arc = archives_.find(lower_ascii(p));
             if (arc != archives_.end() && has_key(arc->second)) return {p, name};

@@ -106,16 +106,12 @@ struct Game {
             return !archives.empty();
         }
 
-        // Part-isolated open: read System.dat / PackList.dat from part_sys_arc (and any Update*.pac)
-        // first, then mount only part_sys_arc + archives named in prof.archive_order.
+        // Part-isolated open (EXE A-1 0x48b450 / 0x4719c0 / 0x59bc80): read System.dat & PackList.dat
+        // from part_sys_arc first, overlay only this part's patch_archives if present, then mount in order.
         std::map<std::string, fs::path> disk_pacs;
         for (const auto& p : pacs) disk_pacs[lower(u8str(p.stem()))] = p;
 
         std::vector<std::pair<std::string, std::unique_ptr<PacArchive>>> bootstrap;
-        for (const auto& [low, p] : disk_pacs) {
-            if (low == "update" || (low.size() > 6 && low.rfind("update", 0) == 0))
-                if (auto arc = PacArchive::open(u8str(p))) bootstrap.push_back({u8str(p.stem()), std::move(arc)});
-        }
         if (auto it = disk_pacs.find(lower(part_sys_arc)); it != disk_pacs.end()) {
             if (auto arc = PacArchive::open(u8str(it->second)))
                 bootstrap.push_back({u8str(it->second.stem()), std::move(arc)});
@@ -138,6 +134,17 @@ struct Game {
             return std::nullopt;
         };
         GameProfile prof = GameProfile::detect(dir, boot_find, {part_sys_arc}, part_sys_arc);
+        std::vector<std::pair<std::string, std::unique_ptr<PacArchive>>> patches;
+        for (const std::string& patch : prof.patch_archives) {
+            if (auto it = disk_pacs.find(lower(patch)); it != disk_pacs.end())
+                if (auto arc = PacArchive::open(u8str(it->second)))
+                    patches.push_back({u8str(it->second.stem()), std::move(arc)});
+        }
+        if (!patches.empty()) {
+            for (auto& kv : bootstrap) patches.push_back(std::move(kv));
+            bootstrap = std::move(patches);
+            prof = GameProfile::detect(dir, boot_find, {part_sys_arc}, part_sys_arc);
+        }
         std::vector<std::string> wanted = prof.archive_order;
         if (std::none_of(wanted.begin(), wanted.end(),
                          [&](const std::string& w) { return lower(w) == lower(part_sys_arc); }))

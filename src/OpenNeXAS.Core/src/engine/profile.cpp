@@ -503,34 +503,56 @@ static void read_majikoi_a_system_dat(
         p.title_function = num(93, 11);
     }
 
-    // DATA (col 207 == "PackList.dat", 14 rows x 2 cols): per-part archive table (mount priority UNVERIFIED until Phase B).
+    // EXE A-1 0x48b450 (bootstrap CPack loads System.dat at 0x48db90 and PackList.dat col 207 at 0x493720,
+    // resets at 0x59b3c0, and mounts PackList.dat rows up to the first type != 0 row before reloading tables),
+    // 0x4719c0 / 0x471800 (runtime CPack mounts all PackList.dat rows 0..N-1 in row order: type 0 optional,
+    // type 1 required/disc, type 2..3 optional on [0x676537], type 3 directory fallback 0x59c650), and
+    // 0x59bc80 ("Config.pac" -> "<exe_stem>.pac" alias at 0x59be47 via 0x59b9b0 / 0x59bba0; missing .pac
+    // ignored at 0x59be85; first-wins hash insertion at 0x59c5b6 / 0x41afd0).
     p.patch_archives.clear();
     p.archive_order.clear();
     p.voice_archives.clear();
     p.script_archive = "Script";
+    std::string cfg_stem = p.system_archive;
+    if (cfg_stem.empty() && !p.exe.empty()) {
+        size_t dot = p.exe.find('.');
+        cfg_stem = dot == std::string::npos ? p.exe : p.exe.substr(0, dot);
+    }
     std::string pack_list_name = str(207);
     if (!pack_list_name.empty() && read) {
         if (auto pack_raw = read(pack_list_name)) {
             if (auto pack_tbl = DatTable::parse(pack_raw->data(), pack_raw->size());
                 pack_tbl && pack_tbl->columns() >= 1 && pack_tbl->is_string(0)) {
-                std::vector<std::string> base_arcs;
+                bool has_config_row = false;
+                for (int r = 0; r < pack_tbl->count(); ++r)
+                    if (lower(pack_tbl->get_str(r, 0)) == "config") { has_config_row = true; break; }
+                bool before_config = has_config_row;
                 for (int r = 0; r < pack_tbl->count(); ++r) {
                     std::string a = pack_tbl->get_str(r, 0);
                     if (a.empty()) continue;
+                    int type = pack_tbl->columns() >= 2 && !pack_tbl->is_string(1) ? pack_tbl->get_int(r, 1) : 0;
                     std::string low = lower(a);
-                    if (low == "update" || (low.size() > 6 && low.rfind("update", 0) == 0)) {
-                        p.patch_archives.push_back(a);
+                    if (low == "config") {
+                        before_config = false;
+                        if (!cfg_stem.empty()) a = cfg_stem;
                         p.archive_order.push_back(a);
-                    } else {
-                        base_arcs.push_back(a);
-                        if (low.rfind("script", 0) == 0) p.script_archive = a;
-                        if (low.rfind("voice", 0) == 0) p.voice_archives.push_back(a);
+                        continue;
                     }
+                    bool is_patch = has_config_row
+                                        ? (before_config && type == 0)
+                                        : (type == 0 && (low == "update" || (low.size() > 6 && low.rfind("update", 0) == 0)));
+                    if (is_patch) p.patch_archives.push_back(a);
+                    p.archive_order.push_back(a);
+                    if (low.rfind("script", 0) == 0) p.script_archive = a;
+                    if (low.rfind("voice", 0) == 0) p.voice_archives.push_back(a);
                 }
-                if (!p.system_archive.empty()) p.archive_order.push_back(p.system_archive);
-                for (const auto& a : base_arcs) p.archive_order.push_back(a);
             }
         }
+    }
+    if (!cfg_stem.empty() &&
+        std::none_of(p.archive_order.begin(), p.archive_order.end(),
+                     [&](const std::string& s) { return lower(s) == lower(cfg_stem); })) {
+        p.archive_order.push_back(cfg_stem);
     }
 
     // DATA: col 207 ("PackList.dat"), cols 208-231 (24 .dat tables), cols 232-242 (11 .spm sprites).
