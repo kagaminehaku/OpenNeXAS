@@ -1374,14 +1374,22 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         play_se(I(0), S(1), loop);
         break;
     }
-    case builtin::StopSe: { // (channel, fade, 0): fade in 1/100 s (exe 0x4204d0)
+    case builtin::StopSe: { // (channel, fade, wait): fade in 1/100 s (exe 0x4204d0)
         int fade = I(1) > 0 ? time_ms(I(1)) : 0;
+        // BALDR SKY 0x177 -> Dive1 table slot 0x175 (0x5f5da3 -> 0x61caf0): arg2 sets
+        // wait state 0x1000 (0x61cbce). The wait loop (0x5f74ff -> 0x5fc580) ends when no
+        // CSe has its wait byte +0xe8 set; an active CSe clears it when the stop fade
+        // counter +0xec finishes. Proven subset: single tracked looping SE channel >= 0
+        // with a non-zero fade. Inactive/non-looping channels, zero fade, channel < 0 and
+        // other profiles keep the immediate path.
+        bool wait_se = baldr_sky && I(2) != 0 && I(0) >= 0 && fade > 0 &&
+                       scene_.looping_se.count(I(0)) != 0;
         if (I(0) < 0) scene_.looping_se.clear();
         else scene_.looping_se.erase(I(0));
         scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 100, false, fade});
         VmWait ignore;
         wait_effects(Busy::Se, I(0), -1, true, ignore);
-        start_effect(Busy::Se, I(0) < 0 ? 0 : I(0), 0, fade, false, ignore);
+        if (start_effect(Busy::Se, I(0) < 0 ? 0 : I(0), 0, fade, wait_se, wait)) return true;
         break;
     }
     case builtin::PlayBgm: // (Bgm.dat row, fade, volume, ...): fade in 1/100 s as 0x182 / 0x184

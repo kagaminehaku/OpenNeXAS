@@ -86,5 +86,64 @@ int main() {
     int majikoi_read = flag_roundtrip(23, 0, 1);
     vm.baldr_sky = true;
     if (vm.global().flags[23] != 1 || majikoi_read != 1) return 5;
+
+    // BALDR SKY StopSe 0x177 -> Dive1 table slot 0x175 (0x5f5da3 -> 0x61caf0):
+    // third arg = wait, which sets wait state 0x1000 (0x61cbce). The wait completes when
+    // 0x5fc580 sees no CSe with its wait byte (+0xe8) set; an active CSe clears that byte
+    // when its fade counter +0xec reaches zero. Covered evidence-backed subset: a
+    // channel >= 0 that is currently a tracked looping SE, non-zero fade, BALDR SKY only.
+    auto se_reset = [&] {
+        vm.reset_state();
+        vm.baldr_sky = true;
+        scene.looping_se.clear();
+        scene.pending_audio.clear();
+    };
+    auto start_loop = [&](int ch) {
+        // 0x175 PlaySeChannel(ch, name, volume, ?, pitch %, once=0)
+        return run(0x175, {static_cast<uint32_t>(ch), 0, 100, 0, 100, 0});
+    };
+
+    // Active looping target: waits the fade duration derived from arg1 (200 -> 120 frames).
+    se_reset();
+    if (start_loop(1) != 0 || !scene.looping_se.count(1)) return 10;
+    if (run(0x177, {1, 200, 1}) != 2000) return 11;
+    if (scene.looping_se.count(1)) return 12;
+    // Duration follows the fade argument rather than a hard-coded 2000 ms.
+    se_reset();
+    if (start_loop(1) != 0 || !scene.looping_se.count(1)) return 13;
+    if (run(0x177, {1, 100, 1}) != 1000) return 14;
+
+    // Inactive channel, non-looping channel, zero fade and wait flag 0 do not wait.
+    se_reset();
+    if (run(0x177, {1, 200, 1}) != 0) return 15;
+    se_reset();
+    if (run(0x175, {1, 0, 100, 0, 100, 1}) != 0) return 16;
+    if (run(0x177, {1, 200, 1}) != 0) return 17;
+    se_reset();
+    if (start_loop(1) != 0 || run(0x177, {1, 0, 1}) != 0) return 18;
+    se_reset();
+    if (start_loop(1) != 0 || run(0x177, {1, 200, 0}) != 0) return 19;
+
+    // Another active channel neither satisfies an inactive target's wait nor is cleared
+    // when a different active target is stopped.
+    se_reset();
+    if (start_loop(2) != 0 || run(0x177, {1, 200, 1}) != 0) return 20;
+    if (!scene.looping_se.count(2)) return 21;
+    se_reset();
+    if (start_loop(1) != 0 || start_loop(2) != 0) return 22;
+    if (run(0x177, {1, 200, 1}) != 2000) return 23;
+    if (scene.looping_se.count(1) || !scene.looping_se.count(2)) return 24;
+
+    // channel < 0 (all channels) is outside the evidence-backed single-channel subset.
+    se_reset();
+    if (start_loop(1) != 0 || run(0x177, {static_cast<uint32_t>(-1), 200, 1}) != 0) return 25;
+    if (!scene.looping_se.empty()) return 26;
+
+    // Other profiles keep the existing non-waiting StopSe behavior.
+    se_reset();
+    vm.baldr_sky = false;
+    if (start_loop(1) != 0 || run(0x177, {1, 200, 1}) != 0) return 27;
+    if (scene.looping_se.count(1)) return 28;
+    vm.baldr_sky = true;
     return 0;
 }
