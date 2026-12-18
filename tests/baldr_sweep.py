@@ -9,11 +9,48 @@ import subprocess
 import tempfile
 
 
+def check_saves(call, rows):
+    """Round-trip the first message of each entry in an isolated save directory."""
+    for index, row in enumerate(rows):
+        name, function = row.split("\t")[:2]
+        if not call("Start", File=name, Function=int(function))["Ok"]:
+            raise SystemExit(f"Scene {index}: API start failed")
+        for _ in range(10000):
+            wait = call("Run")
+            frame = call("Frame", Skipping=False, BgmPlaying=True)
+            kind = wait["Kind"]  # WaitKind in script_vm.h
+            if kind == 0:
+                if not call("Save", Slot=1, AtChoice=False)["Ok"]:
+                    raise SystemExit(f"Scene {index}: save failed")
+                call("Resume")
+                call("Run")
+                if not call("Load", Slot=1)["Ok"]:
+                    raise SystemExit(f"Scene {index}: load failed")
+                restored = call("Frame", Skipping=False, BgmPlaying=True)
+                if (restored["Program"] != frame["Program"] or
+                        restored["Message"]["Text"] != frame["Message"]["Text"] or
+                        restored["BackgroundRow"] != frame["BackgroundRow"]):
+                    raise SystemExit(f"Scene {index}: restored frame differs")
+                break
+            if kind == 3:
+                raise SystemExit(f"Scene {index}: ended before a message")
+            if kind == 2 and frame["Choices"]:
+                call("Resume", Value=frame["Choices"][0]["Value"])
+            elif kind == 4 and frame["Buttons"]:
+                call("Resume", Value=frame["Buttons"][0])
+            else:
+                call("Resume")
+        else:
+            raise SystemExit(f"Scene {index}: API wait budget exhausted")
+    print(f"Save/load: {len(rows)} first-message frames matched")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("game", type=Path)
     parser.add_argument("--build", type=Path, default=Path(__file__).resolve().parents[1] / "build/core")
     parser.add_argument("--jobs", type=int, default=5)
+    parser.add_argument("--saves", action="store_true", help="also verify first-message save/load per entry")
     args = parser.parse_args()
     game = args.game.resolve()
     tools = args.build / "nexas_tools"
@@ -86,6 +123,8 @@ def main():
                 missing = {ref for ref in refs[label] if not lookup(ref)}
                 affected = sum(any(f"{label}\t{ref}" in scene for ref in missing) for scene in records)
                 print(f"{label}: {len(refs[label])} distinct, {len(missing)} empty in {affected} scenes")
+            if args.saves:
+                check_saves(call, rows)
         finally:
             lib.nexas_engine_destroy(engine)
 

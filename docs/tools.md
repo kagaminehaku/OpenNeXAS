@@ -45,6 +45,8 @@ Add `--media` to emit tab-separated `Voice`, `Visual`, `Pieces` (frame and filen
 status and queries distinct references against `build/core/libnexas_core.dylib`. The summary
 omits script names and dialogue. Empty lookups are diagnostic: an empty sprite frame can be
 intentional. This checks lookup, not decoding, playback, animation timing or every branch.
+Use `--saves` to also save at the first message of each entry, advance, reload, and compare
+the script, text and background row through the engine API. Saves go to a temporary directory.
 
 `NEXAS_STEPLOG=<folder>` (with a sweep): each nexas_run writes `<folder>\<n>.log` with every
 builtin it calls (`C id args`) and every return to the frame loop (`Y kind`): which builtins one
