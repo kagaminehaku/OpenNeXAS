@@ -129,13 +129,44 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
 - Profile & UI: 496-column `System.dat` (omitting Majikoi 1's cols `69–70`, shifting `ReplayMode.bin..end`
   by `-2`) and Baldr Sky `Button.dat` row mapping (`ControlBar` at row 60, `SaveTabBar` at 99,
   `SoundBar..ConfirmWindow` at `568..586`).
-- `nexas_api_test`: OK (`EXIT=0`). Items drawn: Load 630, Config 237, Extras 136–160, Save bar 90,
-  Backlog 88.
+- Return to title uses `System.dat` columns 67/68 (`System.bin #1`, Dive1
+  `0x5ea516..0x5ea524`). The player loads the bundled TrueType face from the active folder
+  using column 13 (`0x58d803..0x58d81e`, `0x61a9ed..0x61aa23`), with system fallback for
+  missing glyphs. An offscreen macOS reopen test resolved the custom face and mixed-script text.
+- `tests/baldr_sweep.py` baseline (10,000 waits per entry): 192/192 reached a script return
+  (99) or a file change (93), 72,078 message waits, 20 choices and 122,662 total waits. No
+  start failures, crashes, timeouts or exhausted wait budgets. Each entry starts independently
+  and takes the first option; this does not establish complete route progression.
+- `--saves`: 192/192 first-message saves restored the same program, text and background row
+  after advancing. This exercises the engine API separately from the interactive save screen.
+- Media baseline: 706/706 background rows and 15/15 transition masks resolved (Dive1
+  `0x6095e9..0x609600` formats the mask filename). 18/551 distinct image/frame pairs
+  returned no pieces across two entries; four referenced sprite files are absent from the
+  supplied archives. 6,500/39,530 distinct voice keys failed lookup across 56 entries.
+- With the Dive1 archive fallback, 39,529/39,530 voice keys resolve. 42 sampled fallback
+  reads matched the PAC bytes. The root archive wins ties; both duplicates are byte-identical
+  in this release. Dive1 mounts PACs at `0x5b73c9`; the Steam wrapper calls `InitDive1`
+  (`0xbc1268`, `BaldrUtil.dll` `0x100039f0..0x10003abf`) to register the subdirectory.
+  Music: 70/70 rows resolved. Sound effects: 811/850 names resolved.
+- API baseline: Load 630, Config 237, Extras 143/136/160/143 and Backlog 88 draw items.
+  The save bar count stayed at 90 before and after hover. The original `EXIT=0` only
+  checked audio, drawing and debug activity: the VM stopped at movie wait 0, with zero
+  messages and a failed slot reload. Draw counts alone do not verify button mappings.
 - Boots through `Opening.mpg`, warning screen, and title screen (`TitleMenu3.spm` bit-0 hitboxes
-  clickable, `Transition0ba` clears `screen_covered` per `0x5c13b0`) into `01：レイン編01.bin`
-  story dialogue.
-- **Not implemented:** Baldr Sky's real-time 2D mecha combat engine (`0x195..0x285` builtins,
-  279 unsupported items in `support_check.json`). Unhandled combat builtins return `0`.
+  clickable, `Transition0ba` clears `screen_covered` per `0x5c13b0`) into dialogue.
+- `support` baseline: 279 issues across 215 scripts (302,492 builtin calls and 223,386 text
+  codes). Of 278 unhandled IDs, 90 are below `0x195` (30,286 static calls) and 188 in the
+  combat range. `opcheck` counts unnamed IDs separately from missing VM cases.
+- The two reported `@M` occurrences were ruby readings. The scanner now consumes both
+  `@r` delimiters (Dive1 `0x5e4108`, `0x5e41dd`, `0x5e4245`); zero unknown text codes remain.
+- **Version constraint:** the Steam scripts and Dive1 dispatch table are not interchangeable.
+  For example, `0x03b` has zero arguments and an expression result in the scripts, but
+  Dive1 `0x5f3910..0x5f3926` passes three strings to `0x5ef0f0`. Both `0x03a` and `0x03b`
+  ran 15,862 times in the baseline sweep. Verify the mapping before implementing either.
+  The zero-argument `0x1dd` calls also differ: Dive1 subtracts `0x193` at `0x41bce4`,
+  then `0x41c228..0x41c241` takes two arguments and returns zero. The Steam presence
+  check remains unverified and separate from archive lookup.
+- **Not implemented:** the real-time 2D mecha combat engine. Unhandled combat builtins return `0`.
 
 ## Platforms
 

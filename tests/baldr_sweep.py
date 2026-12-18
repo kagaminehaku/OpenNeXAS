@@ -124,7 +124,7 @@ def main():
             ]:
                 missing = {ref for ref in refs[label] if not lookup(ref)}
                 affected = sum(any(f"{label}\t{ref}" in scene for ref in missing) for scene in records)
-                print(f"{label}: {len(refs[label])} distinct, {len(missing)} empty in {affected} scenes")
+                print(f"{label}: {len(refs[label])} distinct, {len(missing)} empty; affected scenes: {affected}")
             if args.saves:
                 check_saves(call, rows)
         finally:

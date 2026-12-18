@@ -236,14 +236,41 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
             continue;
         }
         Archive arc;
-        for (const auto& e : pac->entries()) arc.by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), &e);
         arc.pac = std::move(pac);
+        for (const auto& e : arc.pac->entries())
+            arc.by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), Archive::Entry{arc.pac.get(), &e});
         archives_[lower_ascii(path_utf8(entry.path().stem()))] = std::move(arc);
     }
+    // Baldr Sky Dive2 (Steam): Dive1/Visual.pac and Dive1/Voice.pac overlay the root archives.
+    // Root Dive2 exe (encrypted .text): .rdata VA 0x7039cc/0x703a9c "Visual.pac"/"Voice.pac",
+    // VA 0x719620/0x71962c next to VA 0x7195fc "Software\GIGA\BALDRSKY" and VA 0x719614
+    // "DIRECTORY"; its .patch imports BaldrUtil.dll!InitDive1 at VA 0xbc1268. InitDive1
+    // (BaldrUtil.dll VA 0x100039f0) builds <cwd>\Dive1\ (GetCurrentDirectoryW at 0x10003a14,
+    // L"\Dive1\" at 0x100068cc) and writes it to DIRECTORY (RegSetValueExW at 0x10003abf).
+    // Dive1 0x5b73a0..0x5b73c9 builds the local PAC path and mounts it via 0x6ba050.
+    auto mount_dive1 = [&](const fs::path& folder) {
+        for (const auto& f : fs::directory_iterator(folder, ec)) {
+            if (!f.is_regular_file(ec)) continue;
+            std::string stem = lower_ascii(path_utf8(f.path().stem()));
+            if (lower_ascii(path_utf8(f.path().extension())) != ".pac" || (stem != "visual" && stem != "voice")) continue;
+            auto pac = PacArchive::open(path_utf8(f.path()));
+            if (!pac) {
+                fprintf(stderr, "[engine] cannot open %s\n", path_utf8(f.path()).c_str());
+                continue;
+            }
+            Archive& arc = archives_[stem];
+            arc.extra_pacs.push_back(std::move(pac));
+            PacArchive* extra = arc.extra_pacs.back().get();
+            for (const auto& e : extra->entries())
+                arc.by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), Archive::Entry{extra, &e});
+        }
+    };
+    fs::path dive1;
     // CPack::MountDirectory (Aozora 0x437ef0): loose directories (e.g. Update/, Script/, Config/) act as fallback archives.
     for (const auto& entry : fs::directory_iterator(u8(game_dir), ec)) {
         if (!entry.is_directory(ec)) continue;
         std::string key = lower_ascii(path_utf8(entry.path().filename()));
+        if (key == "dive1") dive1 = entry.path();
         if (key.empty() || key == "save" || key == "screenshot") continue;
         Archive& arc = archives_[key];
         for (const auto& f : fs::recursive_directory_iterator(entry.path(), ec)) {
@@ -258,6 +285,7 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
     std::vector<std::string> archive_names;
     for (const auto& [name, arc] : archives_) archive_names.push_back(name);
     profile_ = GameProfile::detect(game_dir, [this](const std::string& n) { return read_any(n); }, archive_names);
+    if (profile_.id.rfind("BALDRSKY", 0) == 0 && !dive1.empty()) mount_dive1(dive1);
     // Parfait 0x40 (64), Aozora 0x41a890:2163 (100), Majikoi (200).
     SceneState::HistoryLimit = profile_.rules.history_limit;
     {
@@ -364,8 +392,8 @@ std::optional<std::vector<uint8_t>> Engine::read_file(const std::string& archive
     auto arc = archives_.find(lower_ascii(archive));
     if (arc == archives_.end()) return std::nullopt;
     std::string key = lower_ascii(name);
-    if (auto e = arc->second.by_name.find(key); e != arc->second.by_name.end() && arc->second.pac)
-        return arc->second.pac->read_entry(*e->second);
+    if (auto e = arc->second.by_name.find(key); e != arc->second.by_name.end())
+        return e->second.pac->read_entry(*e->second.entry);
     if (auto lf = arc->second.loose_files.find(key); lf != arc->second.loose_files.end())
         return read_binary_file(lf->second);
     return std::nullopt;
@@ -379,8 +407,8 @@ std::optional<std::vector<uint8_t>> Engine::read_any(const std::string& name) co
         for (const std::string& ord : profile_.archive_order) {
             auto it = archives_.find(lower_ascii(ord));
             if (it != archives_.end()) {
-                if (auto e = it->second.by_name.find(key); e != it->second.by_name.end() && it->second.pac)
-                    return it->second.pac->read_entry(*e->second);
+                if (auto e = it->second.by_name.find(key); e != it->second.by_name.end())
+                    return e->second.pac->read_entry(*e->second.entry);
                 if (auto lf = it->second.loose_files.find(key); lf != it->second.loose_files.end())
                     return read_binary_file(lf->second);
             }
@@ -395,24 +423,24 @@ std::optional<std::vector<uint8_t>> Engine::read_any(const std::string& name) co
         for (size_t i = 0; i < count; ++i) {
             auto it = archives_.find(list[i]);
             if (it != archives_.end()) {
-                if (auto e = it->second.by_name.find(key); e != it->second.by_name.end() && it->second.pac)
-                    return it->second.pac->read_entry(*e->second);
+                if (auto e = it->second.by_name.find(key); e != it->second.by_name.end())
+                    return e->second.pac->read_entry(*e->second.entry);
                 if (auto lf = it->second.loose_files.find(key); lf != it->second.loose_files.end())
                     return read_binary_file(lf->second);
             }
         }
     }
     for (const auto& [arc_name, arc] : archives_) {
-        if (auto e = arc.by_name.find(key); e != arc.by_name.end() && arc.pac)
-            return arc.pac->read_entry(*e->second);
+        if (auto e = arc.by_name.find(key); e != arc.by_name.end())
+            return e->second.pac->read_entry(*e->second.entry);
         if (auto lf = arc.loose_files.find(key); lf != arc.loose_files.end())
             return read_binary_file(lf->second);
     }
     for (const auto& [arc_name, arc] : archives_) {
         for (const auto& [entry, e] : arc.by_name)
-            if (arc.pac && entry.size() > key.size() && entry.compare(entry.size() - key.size(), key.size(), key) == 0 &&
+            if (entry.size() > key.size() && entry.compare(entry.size() - key.size(), key.size(), key) == 0 &&
                 (entry[entry.size() - key.size() - 1] == '/' || entry[entry.size() - key.size() - 1] == '\\'))
-                return arc.pac->read_entry(*e);
+                return e.pac->read_entry(*e.entry);
     }
     return std::nullopt;
 }
