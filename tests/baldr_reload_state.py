@@ -9,6 +9,22 @@ import subprocess
 import tempfile
 
 
+class DrawItem(ct.Structure):
+    _fields_ = [
+        ("kind", ct.c_int32), ("texture", ct.c_int32), ("length", ct.c_int32), ("flags", ct.c_int32),
+        ("sx", ct.c_float), ("sy", ct.c_float), ("sw", ct.c_float), ("sh", ct.c_float),
+        ("x", ct.c_float), ("y", ct.c_float), ("w", ct.c_float), ("h", ct.c_float),
+        ("opacity", ct.c_float), ("angle", ct.c_float), ("ox", ct.c_float), ("oy", ct.c_float),
+        ("color", ct.c_uint32), ("color2", ct.c_uint32), ("color3", ct.c_uint32),
+        ("outline", ct.c_float), ("clip_x", ct.c_float), ("clip_y", ct.c_float),
+        ("clip_w", ct.c_float), ("clip_h", ct.c_float), ("aux", ct.c_int32), ("aux2", ct.c_int32),
+        ("quad", ct.c_float * 8),
+    ]
+
+
+assert ct.sizeof(DrawItem) == 136
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("game", type=Path)
@@ -21,7 +37,6 @@ def main():
     rows = subprocess.check_output([args.build / "nexas_tools", "scenes", game], text=True).splitlines()
     if not rows:
         raise SystemExit("No scene entries")
-    # Select only the longest scene entries; never print filenames, frame text or summaries.
     parsed = []
     for row in rows:
         parts = row.split("\t")
@@ -29,6 +44,7 @@ def main():
     selected = sorted(parsed, key=lambda x: -x[2])[:max(0, min(args.entries, len(parsed)))]
 
     lib = ct.CDLL(str(args.build / "libnexas_core.dylib"))
+    lib.nexas_engine_create.argtypes = []
     lib.nexas_engine_create.restype = ct.c_void_p
     lib.nexas_engine_call.argtypes = [ct.c_void_p, ct.c_char_p]
     lib.nexas_engine_call.restype = ct.c_char_p
@@ -44,13 +60,13 @@ def main():
         name, function, _ = entry
         engine = lib.nexas_engine_create()
         call = make_call(engine)
-        checks = mismatches = missing_field = field_mismatch = errors = 0
+        checks = end_mismatch = shown_mismatch = missing_end = missing_shown = field_mismatch = errors = 0
         with tempfile.TemporaryDirectory() as saves:
             try:
                 if not call("Open", GameDir=str(game), SaveDir=saves)["Ok"]:
-                    return checks, mismatches, missing_field, field_mismatch, 1
+                    return checks, end_mismatch, shown_mismatch, missing_end, missing_shown, field_mismatch, 1
                 if not call("Start", File=name, Function=function)["Ok"]:
-                    return checks, mismatches, missing_field, field_mismatch, 1
+                    return checks, end_mismatch, shown_mismatch, missing_end, missing_shown, field_mismatch, 1
                 for _ in range(6000):
                     if checks >= args.checks:
                         break
@@ -60,19 +76,25 @@ def main():
                         before = call("Frame", Skipping=False, BgmPlaying=True)
                         captured = call("Capture", AtChoice=False)
                         scene = captured.get("Scene", {}) if isinstance(captured, dict) else {}
-                        has_field = "MessageEnd" in scene
-                        if not has_field:
-                            missing_field += 1
-                        elif scene["MessageEnd"] != before["Message"]["End"]:
-                            field_mismatch += 1
+                        for key, frame_key, missing_name in (
+                            ("MessageEnd", "End", "end"), ("MessageShownBefore", "ShownBefore", "shown")):
+                            if key not in scene:
+                                if missing_name == "end":
+                                    missing_end += 1
+                                else:
+                                    missing_shown += 1
+                            elif scene[key] != before["Message"].get(frame_key):
+                                field_mismatch += 1
                         ok = call("Save", Slot=1, AtChoice=False).get("Ok") and call("Load", Slot=1).get("Ok")
                         if not ok:
                             errors += 1
                             continue
                         after = call("Frame", Skipping=False, BgmPlaying=True)
                         checks += 1
-                        if before["Message"]["End"] != after["Message"]["End"]:
-                            mismatches += 1
+                        if before["Message"].get("End") != after["Message"].get("End"):
+                            end_mismatch += 1
+                        if before["Message"].get("ShownBefore") != after["Message"].get("ShownBefore"):
+                            shown_mismatch += 1
                         if checks >= args.checks:
                             break
                         continue
@@ -88,88 +110,207 @@ def main():
                     call("Resume")
             finally:
                 lib.nexas_engine_destroy(engine)
-        return checks, mismatches, missing_field, field_mismatch, errors
+        return checks, end_mismatch, shown_mismatch, missing_end, missing_shown, field_mismatch, errors
 
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         results = list(pool.map(roundtrip_entry, selected))
     checks = sum(r[0] for r in results)
-    mismatches = sum(r[1] for r in results)
-    missing_field = sum(r[2] for r in results)
-    field_mismatch = sum(r[3] for r in results)
-    errors = sum(r[4] for r in results)
-    print(f"message_end roundtrip: entries {len(selected)}, click saves {checks}, "
-          f"mismatches {mismatches}, missing field {missing_field}, "
-          f"capture/frame mismatches {field_mismatch}, errors {errors}")
+    end_mismatch = sum(r[1] for r in results)
+    shown_mismatch = sum(r[2] for r in results)
+    missing_end = sum(r[3] for r in results)
+    missing_shown = sum(r[4] for r in results)
+    field_mismatch = sum(r[5] for r in results)
+    errors = sum(r[6] for r in results)
+    print(f"message reload roundtrip: entries {len(selected)}, click saves {checks}, "
+          f"end mismatches {end_mismatch}, shown_before mismatches {shown_mismatch}, "
+          f"missing end {missing_end}, missing shown {missing_shown}, "
+          f"field mismatches {field_mismatch}, errors {errors}")
     if checks == 0:
         raise SystemExit("No roundtrip checks")
 
-    # From one save at a click wait, check legacy saves without the optional field and invalid values.
     legacy_ok = legacy_checked = invalid_rejected = invalid_checked = 0
     snapshot_kept = True
-    name, function, _ = selected[0]
-    engine = lib.nexas_engine_create()
-    call = make_call(engine)
-    with tempfile.TemporaryDirectory() as saves:
-        try:
-            if not call("Open", GameDir=str(game), SaveDir=saves)["Ok"] or not call("Start", File=name, Function=function)["Ok"]:
-                raise SystemExit("Reload setup failed")
-            saved = None
-            before = None
-            for _ in range(6000):
-                wait = call("Run")
-                kind = wait["Kind"]
-                if kind == 0:
-                    before = call("Frame", Skipping=False, BgmPlaying=True)
-                    saved = call("Capture", AtChoice=False)
-                    if saved:
+    if selected:
+        name, function, _ = selected[0]
+        engine = lib.nexas_engine_create()
+        call = make_call(engine)
+        with tempfile.TemporaryDirectory() as saves:
+            try:
+                if not call("Open", GameDir=str(game), SaveDir=saves)["Ok"] or not call("Start", File=name, Function=function)["Ok"]:
+                    raise SystemExit("Reload setup failed")
+                saved = None
+                before = None
+                for _ in range(6000):
+                    wait = call("Run")
+                    kind = wait["Kind"]
+                    if kind == 0:
+                        candidate_before = call("Frame", Skipping=False, BgmPlaying=True)
+                        if candidate_before["Message"].get("ShownBefore", 0) > 0:
+                            candidate_saved = call("Capture", AtChoice=False)
+                            if candidate_saved:
+                                before = candidate_before
+                                saved = candidate_saved
+                                break
+                        call("Resume")
+                        continue
+                    if kind == 2:
+                        frame = call("Frame", Skipping=False, BgmPlaying=True)
+                        choices = frame.get("Choices", [])
+                        if not choices:
+                            break
+                        call("Resume", Value=choices[0]["Value"])
+                        continue
+                    if kind == 3:
                         break
-                    raise SystemExit("Capture failed")
-                if kind == 2:
-                    frame = call("Frame", Skipping=False, BgmPlaying=True)
-                    choices = frame.get("Choices", [])
-                    if not choices:
-                        break
-                    call("Resume", Value=choices[0]["Value"])
-                    continue
-                if kind == 3:
-                    break
-                call("Resume")
-            if not saved:
-                raise SystemExit("No click wait reached")
-            if "MessageEnd" not in saved.get("Scene", {}):
-                raise SystemExit("Capture has no MessageEnd for BALDR")
+                    call("Resume")
+                if not saved:
+                    raise SystemExit("No appended click wait reached")
+                scene = saved.get("Scene", {})
+                if "MessageEnd" not in scene or "MessageShownBefore" not in scene:
+                    raise SystemExit("Capture lacks BALDR message state")
 
-            legacy = copy.deepcopy(saved)
-            legacy["Scene"].pop("MessageEnd", None)
-            legacy_checked += 1
-            if call("Restore", Save=legacy).get("Ok"):
-                after = call("Frame", Skipping=False, BgmPlaying=True)
-                if (after.get("Program") == before.get("Program") and
-                        after.get("Message", {}).get("Text") == before.get("Message", {}).get("Text") and
-                        after.get("BackgroundRow") == before.get("BackgroundRow")):
-                    legacy_ok += 1
+                legacy = copy.deepcopy(saved)
+                legacy["Scene"].pop("MessageEnd", None)
+                legacy["Scene"].pop("MessageShownBefore", None)
+                legacy_checked += 1
+                if call("Restore", Save=legacy).get("Ok"):
+                    after = call("Frame", Skipping=False, BgmPlaying=True)
+                    if (after.get("Program") == before.get("Program") and
+                            after.get("Message", {}).get("Text") == before.get("Message", {}).get("Text") and
+                            after.get("BackgroundRow") == before.get("BackgroundRow")):
+                        legacy_ok += 1
 
-            def state():
-                c = call("Capture", AtChoice=False)
-                return {"Vm": c.get("Vm"), "Scene": c.get("Scene")}
+                def state():
+                    c = call("Capture", AtChoice=False)
+                    return {"Vm": c.get("Vm"), "Scene": c.get("Scene")}
 
-            base = state()
-            for bad in (4, -1, "1", 1.5, None):
-                invalid = copy.deepcopy(saved)
-                invalid["Scene"]["MessageEnd"] = bad
-                invalid_checked += 1
-                rejected = call("Restore", Save=invalid).get("Ok") is False
-                if rejected and state() == base:
-                    invalid_rejected += 1
-                else:
-                    snapshot_kept = False
-        finally:
-            lib.nexas_engine_destroy(engine)
+                base = state()
+                bad_cases = [("MessageEnd", v) for v in (4, -1, "1", 1.5, None)]
+                text_len = len(before["Message"].get("Text", ""))
+                bad_cases += [("MessageShownBefore", v) for v in (-1, text_len + 1, "1", 1.5, None)]
+                for field, bad in bad_cases:
+                    invalid = copy.deepcopy(saved)
+                    invalid["Scene"][field] = bad
+                    invalid_checked += 1
+                    rejected = call("Restore", Save=invalid).get("Ok") is False
+                    if rejected and state() == base:
+                        invalid_rejected += 1
+                    else:
+                        snapshot_kept = False
+            finally:
+                lib.nexas_engine_destroy(engine)
     print(f"backwards compatibility: legacy saves restored {legacy_ok}/{legacy_checked}")
-    print(f"message_end validation: invalid rejected without state change {invalid_rejected}/{invalid_checked}")
+    print(f"message state validation: invalid rejected without state change {invalid_rejected}/{invalid_checked}")
 
-    failed = (mismatches or missing_field or field_mismatch or errors or legacy_ok != legacy_checked or
-              invalid_rejected != invalid_checked or not snapshot_kept)
+    # Numeric Game check: an already-drawn prefix must remain drawn after LoadSlot.
+    game_ok = False
+    game_result = "not run"
+    lib.nexas_game_create.argtypes = []
+    lib.nexas_game_create.restype = ct.c_void_p
+    lib.nexas_game_call.argtypes = [ct.c_void_p, ct.c_char_p]
+    lib.nexas_game_call.restype = ct.c_char_p
+    lib.nexas_game_destroy.argtypes = [ct.c_void_p]
+    lib.nexas_game_destroy.restype = None
+    lib.nexas_game_open.argtypes = [ct.c_void_p, ct.c_char_p, ct.c_char_p, ct.c_char_p]
+    lib.nexas_game_open.restype = ct.c_int
+    lib.nexas_game_step.argtypes = [ct.c_void_p, ct.c_int32]
+    lib.nexas_game_step.restype = ct.c_int
+    lib.nexas_game_pointer.argtypes = [ct.c_void_p, ct.c_int32, ct.c_float, ct.c_float, ct.c_int32]
+    lib.nexas_game_pointer.restype = None
+    lib.nexas_game_events.argtypes = [ct.c_void_p]
+    lib.nexas_game_events.restype = ct.c_char_p
+    lib.nexas_game_draw.argtypes = [ct.c_void_p, ct.POINTER(ct.POINTER(ct.c_uint8)),
+                                    ct.POINTER(ct.POINTER(ct.c_char)), ct.POINTER(ct.c_int32)]
+    lib.nexas_game_draw.restype = ct.c_int32
+    if selected:
+        name, function, _ = selected[0]
+        player = lib.nexas_game_create()
+
+        def gcall(op, **kwargs):
+            return json.loads(lib.nexas_game_call(player, json.dumps(dict(Op=op, **kwargs)).encode()))
+
+        def draw_info():
+            items = ct.POINTER(ct.c_uint8)()
+            strings = ct.POINTER(ct.c_char)()
+            size = ct.c_int32()
+            count = lib.nexas_game_draw(player, ct.byref(items), ct.byref(strings), ct.byref(size))
+            arr = ct.cast(items, ct.POINTER(DrawItem))
+            blob = ct.string_at(strings, size.value) if size.value > 0 and strings else b""
+            lengths = []
+            texts = []
+            for i in range(count):
+                item = arr[i]
+                if item.kind == 2:
+                    lengths.append(item.length)
+                    start = item.texture
+                    end = start + item.length
+                    if start >= 0 and item.length >= 0 and end <= len(blob):
+                        texts.append(blob[start:end])
+            lengths.sort()
+            return lengths, sum(lengths), texts
+
+        def click():
+            for action in (0, 1, 2):
+                lib.nexas_game_pointer(player, action, ct.c_float(400), ct.c_float(540), 0)
+
+        with tempfile.TemporaryDirectory() as saves:
+            try:
+                if lib.nexas_game_open(player, bytes(game), saves.encode(),
+                                       bytes(Path(saves) / "settings.json")) == 0 and \
+                        gcall("StartScript", File=name, Function=function).get("Ok"):
+                    found = False
+                    for tick in range(30000):
+                        lib.nexas_game_step(player, 16)
+                        lib.nexas_game_events(player)
+                        state_json = gcall("State")
+                        frame = gcall("Frame", Skipping=False, BgmPlaying=True)
+                        message = frame.get("Message", {})
+                        if (state_json.get("CanSave") and message.get("ShownBefore", 0) > 0 and
+                                message.get("End") == 0 and message.get("Text")):
+                            full_bytes = message.get("Text", "").replace("\n", "").encode()
+                            _, _, texts = draw_info()
+                            if full_bytes and full_bytes in b"".join(texts):
+                                found = True
+                                break
+                        if tick % 18 == 17:
+                            click()
+                    if found:
+                        before_shown = message.get("ShownBefore")
+                        full_bytes = message.get("Text", "").replace("\n", "").encode()
+                        prefix_bytes = message.get("Text", "")[:before_shown].replace("\n", "").encode()
+                        _, before_total, _ = draw_info()
+                        saved_ok = gcall("SaveSlot", Slot=1).get("Ok")
+                        loaded_ok = gcall("LoadSlot", Slot=1).get("Ok")
+                        loaded = gcall("Frame", Skipping=False, BgmPlaying=True)
+                        after_shown = loaded.get("Message", {}).get("ShownBefore")
+                        _, immediate_total, immediate_texts = draw_info()
+                        prefix_present = bool(prefix_bytes) and prefix_bytes in b"".join(immediate_texts)
+                        deadline = 180
+                        frames = 0
+                        full_present = bool(full_bytes) and full_bytes in b"".join(immediate_texts)
+                        while frames < deadline and not full_present:
+                            lib.nexas_game_step(player, 16)
+                            lib.nexas_game_events(player)
+                            frames += 1
+                            _, _, texts = draw_info()
+                            full_present = bool(full_bytes) and full_bytes in b"".join(texts)
+                        full_redrawn = full_present and frames <= deadline
+                        game_result = (f"before shown {before_shown}/draw {before_total}, "
+                                       f"after shown {after_shown}/draw {immediate_total}, "
+                                       f"prefix bytes {len(prefix_bytes)} present {prefix_present}, "
+                                       f"full redraw frames {frames}/{deadline} {full_redrawn}")
+                        game_ok = bool(saved_ok and loaded_ok and before_shown == after_shown and
+                                       prefix_present and full_redrawn)
+                    else:
+                        game_result = "appended click wait not reached"
+                else:
+                    game_result = "game open failed"
+            finally:
+                lib.nexas_game_destroy(player)
+    print(f"game prefix reload: {game_result}")
+
+    failed = (end_mismatch or shown_mismatch or missing_end or missing_shown or field_mismatch or errors or
+              legacy_ok != legacy_checked or invalid_rejected != invalid_checked or not snapshot_kept or not game_ok)
     if failed:
         raise SystemExit("Reload state checks failed")
 

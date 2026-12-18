@@ -1,4 +1,5 @@
 #include "engine/engine_internal.h"
+#include <algorithm>
 #include <charconv>
 #include <limits>
 
@@ -347,8 +348,12 @@ Json Engine::capture(bool at_choice) {
         sc["LoopingSe"] = loops;
     }
     sc["MessageSource"] = scene_.message.source;
-    // BALDR SKY: 0x15c turns a @k message into an explicit click wait at runtime.
-    if (profile_.is_baldr_sky()) sc["MessageEnd"] = static_cast<int>(scene_.message.end);
+    // BALDR SKY: 0x15c turns a @k message into an explicit click wait at runtime; 0x15a appends
+    // to the shown text, so keep how much of the parsed message was already visible.
+    if (profile_.is_baldr_sky()) {
+        sc["MessageEnd"] = static_cast<int>(scene_.message.end);
+        sc["MessageShownBefore"] = static_cast<int>(scene_.message.shown_before);
+    }
     sc["FaceRow"] = scene_.face_row;
     sc["FaceFile"] = scene_.face_file.empty() ? Json() : Json(scene_.face_file);
     Json choices = Json::array();
@@ -483,6 +488,9 @@ Json Engine::capture(bool at_choice) {
 bool Engine::restore(const Json& save) {
     const Json& v = save["Vm"];
     const Json& sc = save["Scene"];
+    MessageText parsed_message;
+    const bool parse_message_once = profile_.is_baldr_sky();
+    if (parse_message_once) parsed_message = MessageText::parse(sc["MessageSource"].as_string());
     bool has_saved_message_end = false;
     MessageEnd saved_message_end = MessageEnd::Click;
     if (profile_.is_baldr_sky() && sc.has("MessageEnd")) {
@@ -495,6 +503,20 @@ bool Engine::restore(const Json& save) {
             return false;
         has_saved_message_end = true;
         saved_message_end = static_cast<MessageEnd>(me.as_int());
+    }
+    bool has_saved_message_shown_before = false;
+    int saved_message_shown_before = 0;
+    if (profile_.is_baldr_sky() && sc.has("MessageShownBefore")) {
+        const Json& sb = sc["MessageShownBefore"];
+        if (sb.type() != Json::Type::Number) return false;
+        double value = sb.as_double(-1);
+        if (value < 0 || value > static_cast<double>(std::numeric_limits<int>::max()) ||
+            value != static_cast<double>(sb.as_int(-1)))
+            return false;
+        int shown = sb.as_int();
+        if (static_cast<size_t>(shown) > parsed_message.text.size()) return false;
+        has_saved_message_shown_before = true;
+        saved_message_shown_before = shown;
     }
     // Validate the common capture fields before changing the VM, audio or scene.
     // Older saves can omit generation-specific fields and effects.
@@ -649,8 +671,22 @@ bool Engine::restore(const Json& save) {
     scene_.looping_se.clear();
     for (const auto& [ch, l] : sc["LoopingSe"].members())
         scene_.looping_se[key_int(ch)] = {l["Name"].as_string(), l["Volume"].as_int(100)};
-    scene_.message = MessageText::parse(sc["MessageSource"].as_string());
+    if (parse_message_once) scene_.message = std::move(parsed_message);
+    else scene_.message = MessageText::parse(sc["MessageSource"].as_string());
     if (has_saved_message_end) scene_.message.end = saved_message_end;
+    if (has_saved_message_shown_before) {
+        int shown = saved_message_shown_before;
+        scene_.message.shown_before = shown;
+        // Exactly as MessageText::append(): events before the already-shown prefix belong to it.
+        auto& holds = scene_.message.holds;
+        holds.erase(std::remove_if(holds.begin(), holds.end(),
+                                   [shown](const MessageText::Hold& h) { return h.at < shown; }),
+                    holds.end());
+        auto& face_changes = scene_.message.face_changes;
+        face_changes.erase(std::remove_if(face_changes.begin(), face_changes.end(),
+                                          [shown](const MessageText::FaceChange& fc) { return fc.at < shown; }),
+                           face_changes.end());
+    }
     ++scene_.message_serial;
     scene_.face_row = sc["FaceRow"].as_int(-1);
     scene_.face_file = sc["FaceFile"].as_string();
