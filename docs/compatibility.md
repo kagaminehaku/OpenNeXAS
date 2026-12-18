@@ -134,14 +134,14 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   using column 13 (`0x58d803..0x58d81e`, `0x61a9ed..0x61aa23`), with system fallback for
   missing glyphs. An offscreen macOS reopen test resolved the custom face and mixed-script text.
 - `tests/baldr_sweep.py` baseline (10,000 waits per entry): 192/192 reached a script return
-  (99) or a file change (93), 72,078 message waits, 20 choices and 122,662 total waits. No
+  (99) or a file change (93), 72,079 click waits, 20 choices and 122,663 total waits. No
   start failures, crashes, timeouts or exhausted wait budgets. Each entry starts independently
   and takes the first option; this does not establish complete route progression.
 - `--saves`: 192/192 first-message saves restored the same program, text and background row
   after advancing. This exercises the engine API separately from the interactive save screen.
 - Media baseline: 706/706 background rows and 15/15 transition masks resolved (Dive1
-  `0x6095e9..0x609600` formats the mask filename). 18/551 distinct image/frame pairs
-  returned no pieces across two entries; four referenced sprite files are absent from the
+  `0x6095e9..0x609600` formats the mask filename). At animation tick zero, 17/551 distinct
+  image/animation pairs in one entry refer to four sprite files absent from the
   supplied archives. 6,500/39,530 distinct voice keys failed lookup across 56 entries.
 - With the Dive1 archive fallback, 39,529/39,530 voice keys resolve. 42 sampled fallback
   reads matched the PAC bytes. The root archive wins ties; both duplicates are byte-identical
@@ -154,7 +154,7 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   checked audio, drawing and debug activity: the VM stopped at movie wait 0, with zero
   messages and a failed slot reload. Draw counts alone do not verify button mappings.
 - `nexas_api_test` now resumes movies (`0x5f00c9`), hits a visible title button and checks
-  the saved message after reload. With 500 waits: exit 0, two movies, 221 messages, save
+  the saved message after reload. With 500 waits: exit 0, two movies, 225 click waits, save
   metadata and restored text verified. With one wait it correctly returns 2.
 - Boots through `Opening.mpg`, warning screen, and title screen (`TitleMenu3.spm` bit-0 hitboxes
   clickable, `Transition0ba` clears `screen_covered` per `0x5c13b0`) into dialogue.
@@ -163,6 +163,13 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   combat range. `opcheck` counts unnamed IDs separately from missing VM cases.
 - The two reported `@M` occurrences were ruby readings. The scanner now consumes both
   `@r` delimiters (Dive1 `0x5e4108`, `0x5e41dd`, `0x5e4245`); zero unknown text codes remain.
+- Steam-specific cases: modal notices (`0x015`, Dive1 `0x5f388e` → `0x467790`, drawn
+  without fade), trail zoom (`0x104` → `0x5ebf50`), stand occupancy (`0x156` → `0x61dac0`)
+  and SE channel volume (`0x178` → `0x61c9a0`). This leaves 274 unhandled IDs, including
+  86 below `0x195` (28,289 static calls).
+- `tests/baldr_choices.py` verified 20 choice saves in 18 entries. All 41 options matched
+  the next wait after reload. `tests/baldr_lifecycle.py` forces a short write and verifies
+  that the previous slot survives. Save writes now replace the destination only after close.
 - **Version constraint:** the Steam scripts and Dive1 dispatch table are not interchangeable.
   For example, `0x03b` has zero arguments and an expression result in the scripts, but
   Dive1 `0x5f3910..0x5f3926` passes three strings to `0x5ef0f0`. Both `0x03a` and `0x03b`

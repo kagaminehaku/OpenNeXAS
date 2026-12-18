@@ -102,6 +102,9 @@ std::string support_check_key(const std::string& game_dir) {
         for (uint32_t id : vm_cases(g)) h = (h ^ id) * 16777619u;
         key += ";" + std::to_string(h);
     }
+    uint32_t baldr_hash = 2166136261u;
+    for (uint32_t id : kBaldrCases) baldr_hash = (baldr_hash ^ id) * 16777619u;
+    key += ";" + std::to_string(baldr_hash);
     std::vector<std::string> pacs;
     std::error_code ec;
     for (const auto& e : fs::directory_iterator(u8(game_dir), ec)) {
@@ -142,7 +145,8 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel)
     std::map<uint32_t, Use> ops, builtins;
     std::map<char, Use> unknown_codes, approximate_codes;
     int scripts = 0, unreadable = 0, calls = 0, codes = 0;
-    const auto& cases = vm_cases(profile.generation);
+    static const auto baldr_cases = to_set(kBaldrCases);
+    const auto& cases = profile.uses_baldr_steam_builtins() ? baldr_cases : vm_cases(profile.generation);
     const std::string known = KnownTextCodes;
     if (auto it = archives.find("script"); it != archives.end()) {
         for (const auto& entry : it->second->entries()) {

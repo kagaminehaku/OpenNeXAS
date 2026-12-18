@@ -190,7 +190,8 @@ void Game::advance() {
         stop["FadeMs"] = fast() ? 0 : profile().rules.voice_kill_fade_ms; // Aozora 0x41a070:1788 CVoice::Kill = 0 ms
         request(stop);
     }
-    // A click closes Aozora's notice box (CMessageBox +0x14, 0x424330) as it goes on.
+    // A click closes Aozora's / the Majikoi-generation (Baldr Sky) notice box (CMessageBox +0x14,
+    // 0x424330 / 0x467760) as it goes on; the script waits in WaitKind::Click.
     if (waiting_ == WaitKind::Click && engine_.is_open()) engine_.scene().info_box.clear();
     if (waiting_ == WaitKind::Click && profile().generation == Generation::Aozora) {
         auto it = settings_.options.find(0x10870);

@@ -151,6 +151,7 @@ int main(int argc, char** argv) {
         MessageText::set_dialect(MessageText::Dialect::MajikoiS);
     ScriptVm vm(load, scene);
     vm.generation = profile.generation;
+    vm.baldr_sky = profile.uses_baldr_steam_builtins();
     vm.result_sys_var = profile.result_sys_var;
     std::copy(std::begin(profile.call_arg_sys_vars), std::end(profile.call_arg_sys_vars), vm.call_arg_sys_vars);
     std::unique_ptr<DatTable> ev_table, ev_group;
@@ -278,7 +279,7 @@ int main(int argc, char** argv) {
         if (media) {
             if (scene.background_row >= 0) fprintf(stderr, "Visual\t%d\n", scene.background_row);
             for (const auto& [id, layer] : scene.images)
-                if (!layer.file.empty()) fprintf(stderr, "Pieces\t%d\t%s\n", layer.frame, layer.file.c_str());
+                if (!layer.file.empty()) fprintf(stderr, "PiecesAnim\t%d\t%s\n", layer.frame, layer.file.c_str());
             for (const auto& a : scene.pending_audio) {
                 if (!a.has_name) continue;
                 if (a.kind == AudioKind::Voice && !a.name.empty())

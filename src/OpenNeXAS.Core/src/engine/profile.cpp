@@ -261,7 +261,7 @@ static void read_system_dat(GameProfile& p, const DatTable& t) {
     }
     // Columns 67/68: return-to-title script/function (Baldr Sky Dive1 EXE 0x5ea516/0x5ea51d:
     // col 68 @0x9d2cf8, col 67 @0x9d2cdc, started at 0x5f6ed0; Baldr Sky is System.bin #1).
-    if (p.id.rfind("BALDRSKY", 0) == 0 && ends_with(str(67), ".bin")) {
+    if (p.is_baldr_sky() && ends_with(str(67), ".bin")) {
         p.title_script = str(67);
         p.title_function = num(68, p.rules.title_function);
     }
@@ -549,7 +549,7 @@ std::string GameProfile::ui_text(int m1_col, const std::string& fallback) const 
 }
 
 int GameProfile::ui_button_row(int m1_row) const {
-    if (id.rfind("BALDRSKY", 0) == 0) {
+    if (is_baldr_sky()) {
         // Baldr Sky Dive1/Dive2 Button.dat layout (verified against Button.dat dump):
         //    0..2:   ScrollBar (+0)
         //    3..35:  ControlBar / SaveBar / SystemBar / AutoBar / SkipBar -> 60..92 (+57)

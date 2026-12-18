@@ -158,11 +158,13 @@ struct GameProfile {
         return column >= 0 && column < static_cast<int>(texts.size()) && !texts[column].empty() ? texts[column] : fallback;
     }
 
-    // Shared Majikoi 1 / Majikoi S UI helpers: map Majikoi 1 System.dat columns and Button.dat rows
-    // (0..67) to their verified Majikoi S equivalents (Task B4/B8); pass through unchanged otherwise.
+    bool is_baldr_sky() const { return id.rfind("BALDRSKY", 0) == 0; }
+    // Steam's combined release uses different builtin numbers from the standalone Dive1 binary.
+    bool uses_baldr_steam_builtins() const { return generation == Generation::Majikoi && id == "BALDRSKYDIVE2"; }
     bool is_majikoi_family() const {
         return generation == Generation::Majikoi || generation == Generation::MajikoiS;
     }
+    // Map Majikoi 1 System.dat columns and Button.dat rows to each profile's equivalents.
     int ui_number(int m1_col, int fallback) const;
     std::string ui_text(int m1_col, const std::string& fallback) const;
     int ui_button_row(int m1_row) const;

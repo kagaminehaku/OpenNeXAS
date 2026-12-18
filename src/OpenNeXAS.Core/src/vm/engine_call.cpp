@@ -1,6 +1,19 @@
-#include "engine/engine_internal.h"
+#include "engine.h"
+
+#include <algorithm>
+#include <cstdlib>
 
 namespace nexas {
+
+Json asset_json(const AssetRef& ref); // engine_json.cpp
+
+// Verified in the exe with pedis.py: the builtin dispatcher table is at 0x5f607c.
+// Entry 0xa2 -> 0x5f4648 reads [esi] and [esi+4] and ignores [esi+8], calling 0x6234b0.
+// Entry 0xa6 -> 0x5f4691 calls 0x623150 taking one argument.
+// Display builtin 0x45 -> 0x5f3a1c -> 0x6272d0 uses its own layer table and literal filename,
+// not the 0xa2 buffer table. Raw Pieces (Frame) semantics stay unchanged; PiecesAnim mirrors
+// Game::animated's animation-id lookup at tick 0 and reports whether a file is missing, invalid,
+// has an empty frame, or resolves to pieces.
 
 static Json ok(bool value) {
     Json j = Json::object();
@@ -22,6 +35,7 @@ static ImageLayer piece_layer(const Json& j) {
 //   Run → {Kind, Ms, Ended, Program, MessageWasRead}          Resume {Value?}
 //   Frame {Skipping, BgmPlaying} → render state + one-shot events + audio commands
 //   Pieces {File, Frame, Effect} → [{Archive, File, Src, Dest, Effect}]
+//   PiecesAnim {File, Animation, Flags?, Effect?} → {Found, Status, Animation, Frame, Pieces}
 //   Hit {X, Y} → {Id} (-1 = none)                             History → [{Speaker, Text, Voice}]
 //   Button {Row}   Visual {Row}   Thumbnail {Row}   Voice {Name}   SeFile {Name}   BgmFile {Row}
 //   Cg   Music   EventList {Replay}   EventSeen {File, Function} → {Ok}
@@ -34,6 +48,69 @@ Json Engine::call(const Json& r) {
 
     if (op == "Frame") return frame(r["Skipping"].as_bool(), r["BgmPlaying"].as_bool());
     if (op == "Pieces") return layer_pieces(piece_layer(r));
+    if (op == "PiecesAnim") {
+        ImageLayer layer = piece_layer(r);
+        if (r.has("Animation")) layer.frame = r["Animation"].as_int(layer.frame);
+        layer.flags = r["Flags"].as_int(0);
+        const int requested = layer.frame;
+        bool found = false, invalid = false, frame_empty = false;
+        int display_frame = layer.frame;
+        const SpmFile* spm = nullptr;
+        if (layer.is_spm()) {
+            AssetRef ref = find(layer.file, {"System", "Stand"});
+            found = ref.valid();
+            if (found) {
+                spm = load_spm(layer.file);
+                if (!spm) {
+                    invalid = true;
+                } else {
+                    if ((profile().generation == Generation::Majikoi || profile().generation == Generation::MajikoiS) &&
+                        layer.frame >= 0 && layer.frame < static_cast<int>(spm->animations.size())) {
+                        // Same mapping as Game::animated at animation time 0.
+                        int frame_index = spm->animations[layer.frame].frame_at(0, (layer.flags & 0x400) == 0);
+                        if (frame_index >= 0) layer.frame = frame_index;
+                    }
+                    display_frame = layer.frame;
+                    if (spm->is_ani && display_frame >= 0 && display_frame < static_cast<int>(spm->animations.size())) {
+                        int frame_index = spm->animations[display_frame].frame_at(0, true);
+                        if (frame_index >= 0) display_frame = frame_index;
+                    }
+                    if (!spm->frames.empty())
+                        frame_empty = spm->frames[std::clamp(display_frame, 0, static_cast<int>(spm->frames.size()) - 1)].parts.empty();
+                }
+            }
+        } else if (layer.is_nmv()) {
+            AssetRef ref = find(layer.file, {"Effect", "System", "Visual", "Bg"});
+            found = ref.valid();
+            if (found) {
+                const NmvFile* nmv = load_nmv(layer.file);
+                if (!nmv) {
+                    invalid = true;
+                } else {
+                    int frame_index = nmv->frame_at(0, (layer.flags & 0x400) == 0);
+                    if (frame_index >= 0) {
+                        layer.frame = frame_index;
+                        display_frame = frame_index;
+                    }
+                }
+            }
+        } else if (layer.file.rfind("#visual:", 0) == 0) {
+            int row = std::atoi(layer.file.c_str() + 8);
+            const DatTable* visual = visual_table();
+            if (visual && row >= 0 && row < visual->count())
+                found = find(visual->get_str(row, 8), {"Visual", "Bg", "System"}).valid();
+        } else {
+            found = find(layer.file, {"System", "Visual", "Bg", "Stand", "Effect"}).valid();
+        }
+        Json pieces = layer_pieces(layer);
+        Json out = Json::object();
+        out["Found"] = found;
+        out["Status"] = !found ? "missing" : invalid ? "invalid" : frame_empty ? "empty" : pieces.size() == 0 ? "unresolved" : "ok";
+        out["Animation"] = requested;
+        out["Frame"] = display_frame;
+        out["Pieces"] = pieces;
+        return out;
+    }
     if (op == "Hit") {
         Json j = Json::object();
         j["Id"] = hit_button(r["X"].as_double(), r["Y"].as_double());

@@ -285,7 +285,7 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
     std::vector<std::string> archive_names;
     for (const auto& [name, arc] : archives_) archive_names.push_back(name);
     profile_ = GameProfile::detect(game_dir, [this](const std::string& n) { return read_any(n); }, archive_names);
-    if (profile_.id.rfind("BALDRSKY", 0) == 0 && !dive1.empty()) mount_dive1(dive1);
+    if (profile_.is_baldr_sky() && !dive1.empty()) mount_dive1(dive1);
     // Parfait 0x40 (64), Aozora 0x41a890:2163 (100), Majikoi (200).
     SceneState::HistoryLimit = profile_.rules.history_limit;
     {
@@ -314,6 +314,7 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
         MessageText::set_size_groups(std::move(groups));
     }
     vm_->generation = profile_.generation;
+    vm_->baldr_sky = profile_.uses_baldr_steam_builtins();
     vm_->result_sys_var = profile_.result_sys_var;
     std::copy(std::begin(profile_.call_arg_sys_vars), std::end(profile_.call_arg_sys_vars), vm_->call_arg_sys_vars);
     vm_->weekday_base = profile_.weekday_base;

@@ -16,8 +16,7 @@ AssetRef Engine::audio_file(const AudioRequest& request) const {
     };
     auto find_baldr_se = [&](const std::string& name) -> AssetRef {
         if (name.empty()) return {};
-        // Baldr Sky Dive1 0x5f607c dispatcher: 0x174 -> 0x5f5d73 -> 0x61cdc0, 0x175 -> 0x5f5da3 ->
-        // 0x61caf0, 0x176 -> 0x5f5dbe -> 0x61c9a0; all reach CSe ctor 0x5fc600.  It passes the name
+        // Baldr Sky Dive1 CSe ctor 0x5fc600 passes the name
         // through 0x6ab6a0 to replace any extension with "ogg" (0x7046f0) and, if 0x44e480 yields
         // no CWave at 0x5fc84f, retries with "wav" (0x7046f4) at 0x5fc887.  0x6ab6a0's scan at
         // 0x6ab6d8 finds '.', truncates there, then 0x6ab5a0 appends the new extension.
@@ -48,7 +47,7 @@ AssetRef Engine::audio_file(const AudioRequest& request) const {
     }
     case AudioKind::Se:
         if (!request.has_name) return {};
-        if (profile_.id.rfind("BALDRSKY", 0) == 0) return find_baldr_se(request.name);
+        if (profile_.is_baldr_sky()) return find_baldr_se(request.name);
         return find_audio(request.name, {"Se"});
     case AudioKind::Voice:
         if (!request.has_name || request.name.empty()) return {};

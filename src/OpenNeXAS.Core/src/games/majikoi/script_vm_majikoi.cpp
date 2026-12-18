@@ -19,7 +19,85 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     argc = std::min(argc, static_cast<int>(args_.size()));
     std::vector<Arg> args(args_.end() - argc, args_.end());
     args_.resize(args_.size() - argc);
+    if (baldr_sky) return call_builtin_baldr(prog, id, args, wait);
     return call_builtin_majikoi(prog, id, args, wait);
+}
+
+// BALDR SKY (Steam Script.pac). The Steam scripts use the newer builtin ids, while the
+// unprotected Dive1 exe (2009-05-29) keeps its older dispatcher table at 0x5f607c
+// (0x5f34f2 cmp eax, 0x192; 0x5f34fd jmp dword ptr [eax*4 + 0x5f607c]). Each id here is
+// matched individually to its older slot by adjacent anchors, arity and behavior:
+//   0x159 Message (4 args) -> table[0x157] -> 0x5f4709 -> 0x622ae0; 0x158 ClearMessage ->
+//   table[0x156] -> 0x5f4775 -> 0x622940 (wait 0x800); 0x15e SetSysVar (2) -> table[0x15c] ->
+//   0x5f5aad -> 0x61d6c0; 0x174 PlaySe (5) -> table[0x172] -> 0x5f5d26 -> 0x61cbe0;
+//   0x177 StopSe (3) -> table[0x175] -> 0x5f5da3 -> 0x61caf0; 0x17b StopSeNow (1) ->
+//   table[0x179] -> 0x5f5e03 -> 0x61ca60; 0x107 SpeedLine (11) -> table[0x105] -> 0x5ebfe0;
+//   0x108 RadialLine (13) -> table[0x106] -> 0x5ec080.
+bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args, VmWait& wait) {
+    const int n = static_cast<int>(args.size());
+    auto I = [&](int i) { return i < n ? args[i].value : 0; };
+    switch (id) {
+    case 0x015: // Dive1 0x5f388e -> 0x5f0260: nonzero selects debug logging, no modal wait.
+        r_[0] = 0;
+        if (I(1) != 0) return false;
+        scene_.info_box = n && args[0].is_string ? prog.str(I(0)) : "";
+        wait = {WaitKind::Click, 0};
+        return true;
+    case 0x104: {
+        r_[0] = 0;
+        // Dive1 table[0x102] 0x5f6484 -> 0x5f5163 -> 0x5ebf50 -> 0x5c2de0, 4 args.
+        // Anchors: script 0x102 ScreenEffect102 (3 args) -> table[0x100] 0x5f5125 ->
+        // 0x5ebeb0 -> same 0x5c2de0; script 0x105 ScreenScroll (5) -> table[0x103]
+        // 0x5f5182 -> 0x5ec680 (type 0x10); script 0x106 (3) -> table[0x104] 0x5f51a1 ->
+        // 0x5ebfa0 (type 0x11). 0x5ebf50 passes (time, level, 0, 0, zoom) to 0x5c2de0:
+        // [0x82423c] alpha = level <= 0 ? 256 : 256/(level+1); [0x824240] speed = 0;
+        // [0x824244] and manager +0x3c4 angle = 0; [0x824248] and tween +0x38c = zoom
+        // (renderer 0x5c84db/0x5c8584 clamps +0x38c >= -24; 0x5c84b2/0x5c8594 clamps +0x3a8
+        // speed <= 0x1800). Type 0xf, waits (0x80) when arg3 != 0 (0x5ebf76).
+        ScreenView& v = scene_.screen;
+        int a = I(1);
+        v.trail_alpha = a <= 0 ? 256 : 256 / (a + 1LL);
+        v.trail_zoom = I(2);
+        v.trail_speed = 0;
+        v.trail_angle = 0;
+        v.trail_ms = time_ms(I(0));
+        v.trail_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0;
+        if (start_effect(Busy::Screen, 0, 0xf, v.trail_ms, I(3) != 0, wait)) return true;
+        break;
+    }
+    case 0x156: {
+        // Dive1 table[0x154] 0x5f65cc -> 0x5f5a9e -> 0x61dac0, 1 arg, returns the value
+        // (0x5f5aa8 jmp 0x5f602f). 0x61dac0: ([slot*0xe4 + 0x819258] >= 0), signed.
+        // Anchors: script 0x157 MessageWindow (2) -> table[0x155] 0x5f4766 -> 0x622910
+        // (wait 0x400); 0x158 ClearMessage -> table[0x156] 0x5f4775 -> 0x622940 (wait
+        // 0x800); 0x159 Message (4) -> table[0x157] 0x5f4709 -> 0x622ae0; 0x15e SetSysVar
+        // (2) -> table[0x15c] 0x5f5aad -> 0x61d6c0. 0x819258 is the 100-slot stand table
+        // (0xe4-byte records; field +0 is the row: cleared to -1 at 0x5f83a6.., written by
+        // ShowStand at 0x62047e, cleared by HideStand at 0x6201c8). Returns 1 if occupied.
+        auto it = scene_.stands.find(I(0));
+        r_[0] = it != scene_.stands.end() && it->second.row >= 0 ? 1 : 0;
+        break;
+    }
+    case 0x178: {
+        r_[0] = 0;
+        // Dive1 table[0x176] 0x5f6654 -> 0x5f5dbe -> 0x61c9a0, 3 args, void, no wait.
+        // Anchors: script 0x174 PlaySe (5) -> table[0x172] 0x5f5d26 -> 0x61cbe0; 0x175
+        // PlaySeChannel (6) -> table[0x173] 0x5f5d4b -> 0x61cca0; 0x176 PlaySeChannelEx
+        // (8) -> table[0x174] 0x5f5d73 -> 0x61cdc0; 0x177 StopSe (3) -> table[0x175]
+        // 0x5f5da3 -> 0x61caf0; 0x17b StopSeNow (1) -> table[0x179] 0x5f5e03 -> 0x61ca60.
+        // 0x61c9a0 stores arg2 at [0x82002c + ch*0x50] and calls 0x5fc010 on the channel
+        // object [0x9c8cd8 + ch*0xc], tweening +0xec (volume; 0x5fc170 reads it * 256/100).
+        // Args: (channel, time in 1/100 s, volume %). Same as Aozora 0x0be FadeSeVolume.
+        int ch = I(0);
+        int vol = I(2);
+        scene_.pending_audio.push_back(
+            {AudioKind::SeVolume, ch, true, "", vol, false, I(1) > 0 ? time_ms(I(1)) : 0});
+        if (auto it = scene_.looping_se.find(ch); it != scene_.looping_se.end()) it->second.second = vol;
+        break;
+    }
+    default: return call_builtin_majikoi(prog, id, args, wait);
+    }
+    return false;
 }
 
 bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args, VmWait& wait) {

@@ -693,6 +693,69 @@ void Game::draw_overlay(DrawList& list) {
         fill(list, ScreenWidth - 8 - w, 8, w, 22, 0xA0000000);
         draw_text(list, status_text_, s, ScreenWidth - w, 13);
     }
+    // Baldr Sky / マジこい！-generation 0x015 (CMessageBox 0x467790, vtable 0x6f1b7c): the system
+    // notice builtin constructs a CInfoWindow at (200, 250), width 400 and height
+    // max(70, 20 * lines + 30) where lines split at "@n" (0x6acf20).  The frame is the tiled
+    // 9-slice anim 0 (InfoWindow.spm frames 0..8: 10 / 32 / 18 px columns and 10 / 32 / 18 rows),
+    // and each line is drawn in the System14 bitmap font (14x14 cells, half-width ASCII 7 px),
+    // colour #ffff00, centred in the box at 20 px row pitch.  Clicking closes it through
+    // Game::advance() (wait 0x80000 -> wait flag cleared, same info_box as Aozora's 0x015).
+    const std::string& notice = engine_.scene().info_box;
+    if (!notice.empty() && profile().uses_baldr_steam_builtins()) {
+        std::vector<std::string> lines;
+        size_t at = 0;
+        while (true) {
+            size_t next = notice.find("@n", at);
+            if (next == std::string::npos) { lines.push_back(notice.substr(at)); break; }
+            lines.push_back(notice.substr(at, next - at));
+            at = next + 2;
+        }
+        const double bx = 200.0, by = 250.0, bw = 400.0;
+        const double bh = std::max(70.0, 20.0 * static_cast<double>(lines.size()) + 30.0);
+        const double x1 = bx + bw, y1 = by + bh;
+        auto tile = [&](int frame, double x, double y) {
+            for (const auto& p : spm_pieces("InfoWindow.spm", frame)) {
+                DrawItem& item = list.add(DrawKind::Sprite);
+                item.texture = texture({p.ref.archive, p.ref.file, p.keyed, p.effect, p.mask.archive, p.mask.file});
+                item.sx = static_cast<float>(p.sx); item.sy = static_cast<float>(p.sy);
+                item.sw = static_cast<float>(p.sw); item.sh = static_cast<float>(p.sh);
+                item.x = static_cast<float>(x + p.dx); item.y = static_cast<float>(y + p.dy);
+                item.w = static_cast<float>(p.dw); item.h = static_cast<float>(p.dh);
+                item.opacity = 1.0f;
+                item.clip_x = static_cast<float>(bx); item.clip_y = static_cast<float>(by);
+                item.clip_w = static_cast<float>(bw - (frame % 3 == 1 ? 18 : 0));
+                item.clip_h = static_cast<float>(bh - (frame / 3 == 1 ? 18 : 0));
+            }
+        };
+        constexpr double cL = 10, cM = 32, cR = 18, rT = 10, rM = 32, rB = 18;
+        tile(0, bx, by);
+        tile(2, x1 - cR, by);
+        tile(6, bx, y1 - rB);
+        tile(8, x1 - cR, y1 - rB);
+        for (double x = bx + cL; x < x1 - cR; x += cM) tile(1, x, by);
+        for (double y = by + rT; y < y1 - rB; y += rM) tile(3, bx, y);
+        for (double y = by + rT; y < y1 - rB; y += rM)
+            for (double x = bx + cL; x < x1 - cR; x += cM) tile(4, x, y);
+        for (double y = by + rT; y < y1 - rB; y += rM) tile(5, x1 - cR, y);
+        for (double x = bx + cL; x < x1 - cR; x += cM) tile(7, x, y1 - rB);
+
+        TextStyle s;
+        s.font_size = 14;
+        s.char_width = 14;
+        s.row_pitch = 20;
+        s.max_row_width = 100000;
+        s.outline = 0;
+        s.bold = false;
+        s.gradient = false;
+        s.top = s.bottom = 0xFFFFFF00u; // System14 / 0xffff00
+        const double cx = bx + bw / 2.0, cy = by + bh / 2.0;
+        for (size_t i = 0; i < lines.size(); ++i) {
+            std::u32string u = utf8_to_utf32(lines[i]);
+            double w = text_width(u, s);
+            double line_cy = cy + (static_cast<double>(i) * 20.0 - static_cast<double>(lines.size() - 1) * 10.0);
+            draw_text(list, u, {}, s, cx - w / 2.0, line_cy - 7.0, 1 << 30, 1.0);
+        }
+    }
 }
 
 } // namespace nexas

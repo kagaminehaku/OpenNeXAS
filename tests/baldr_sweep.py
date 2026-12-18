@@ -106,9 +106,12 @@ def main():
         lib.nexas_free(data)
         return size.value > 0
 
-    def pieces(value):
-        frame, name = value.split("\t", 1)
-        return call("Pieces", File=name, Frame=int(frame))
+    def piece_status(value):
+        animation, name = value.split("\t", 1)
+        result = call("PiecesAnim", File=name, Animation=int(animation))
+        if not result or "Error" in result:
+            raise SystemExit("PiecesAnim query failed")
+        return result.get("Status", "ok" if result.get("Pieces") else "empty")
 
     with tempfile.TemporaryDirectory() as saves:
         try:
@@ -119,9 +122,22 @@ def main():
                 ("Se", lambda name: call("SeFile", Name=name)),
                 ("Bgm", lambda row: call("BgmFile", Row=int(row))),
                 ("Visual", lambda row: call("Visual", Row=int(row))),
-                ("Pieces", pieces),
+                ("PiecesAnim", None),
                 ("Rule", rule),
             ]:
+                if label == "PiecesAnim":
+                    refs_p = refs.get(label, set())
+                    statuses = {ref: piece_status(ref) for ref in refs_p}
+                    missing = {ref for ref, status in statuses.items() if status == "missing"}
+                    empty = {ref for ref, status in statuses.items() if status == "empty"}
+                    invalid = {ref for ref, status in statuses.items() if status == "invalid"}
+                    unresolved = {ref for ref, status in statuses.items() if status == "unresolved"}
+                    affected_missing = sum(any(f"{label}\t{ref}" in scene for ref in missing) for scene in records)
+                    affected_empty = sum(any(f"{label}\t{ref}" in scene for ref in empty) for scene in records)
+                    print(f"{label}: {len(refs_p)} distinct, {len(missing)} missing, {len(empty)} empty, "
+                          f"{len(invalid)} invalid, {len(unresolved)} unresolved; "
+                          f"affected scenes: {affected_missing} missing, {affected_empty} empty")
+                    continue
                 missing = {ref for ref in refs[label] if not lookup(ref)}
                 affected = sum(any(f"{label}\t{ref}" in scene for ref in missing) for scene in records)
                 print(f"{label}: {len(refs[label])} distinct, {len(missing)} empty; affected scenes: {affected}")
