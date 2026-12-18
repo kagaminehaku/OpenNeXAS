@@ -442,11 +442,68 @@ RowSpec classify(int raw) {
 }
 } // namespace config_rows_s
 
+// Majikoi A config rows (EXE A-1 0x44fa60 fills 275 fixed Button entries, 0x48 bytes each, then
+// adds rows by loop). The fixed rows are S's (same kind, flags, value and setting for each, 173
+// pairs, 0 conflicts) moved by the rows A inserts: 91..98 window size (0x67bf68 = 1..8), 119 a
+// check (0x67c53c), 176..179 blink / lip sync (0x67c6c8 / 0x67c6cc), 222 a check (0x67c6c4).
+// From 0x113 (275): 4 rows per FontColor.dat row (0x12 sliders, max 16), then voice switches
+// (System.dat col 705 of them, 0x10 on [0x676960 + 4 sw]; a second run of the same count follows,
+// as in S, and is not shown here).
+namespace config_rows_a {
+constexpr int ColourFirst = 275;
+
+// Majikoi S row for a fixed A row, or -1 for a row S does not have.
+int to_s(int row) {
+    if (row >= 88 && row <= 90) return row;
+    if (row >= 99 && row <= 118) return row - 8;
+    if (row >= 120 && row <= 175) return row - 9;
+    if (row >= 180 && row <= 221) return row - 13;
+    if (row >= 223 && row <= 274) return row - 14;
+    return -1;
+}
+
+config_rows_s::RowSpec classify(int row, int colours, int voices) {
+    config_rows_s::RowSpec s;
+    if (int sr = to_s(row); sr >= 0) {
+        s = config_rows_s::classify(sr);
+        return s;
+    }
+    if (row >= ColourFirst && row < ColourFirst + 4 * colours) {
+        s.page = 1;
+        s.key = 200 + (row - ColourFirst);
+        s.group = s.key;
+        s.slider_max = ((row - ColourFirst) % 4 < 3) ? 16 : 0;
+        return s;
+    }
+    int vfirst = ColourFirst + 4 * colours;
+    if (row >= vfirst && row < vfirst + voices) {
+        s.page = 2;
+        s.key = 1309 + (row - vfirst); // the same keys as S's switches (Game::request, Settings defaults)
+        s.group = s.key;
+        s.is_check = true;
+        return s;
+    }
+    // A-only fixed rows. 91..98 and 176..179 have no animations in Button.dat (not shown); 119 and
+    // 222 are checks whose effect is not read yet: kept as settings only.
+    if (row == 119 || row == 222) {
+        s.page = row == 119 ? 0 : 1;
+        s.key = 3000 + row;
+        s.group = s.key;
+        s.is_check = true;
+    }
+    return s;
+}
+} // namespace config_rows_a
+
 void ConfigScreen::build() {
     controls_.clear();
-    if (game_.profile().generation == Generation::MajikoiS) {
-        for (int raw = 88; raw <= 384; ++raw) {
-            auto spec = config_rows_s::classify(raw);
+    if (game_.profile().is_majikoi_s_family()) {
+        const bool is_a = game_.profile().generation == Generation::MajikoiA;
+        const int colours = static_cast<int>(font_colors_.size());
+        const int voices = game_.profile().voice_switch_count;
+        const int last = is_a ? config_rows_a::ColourFirst + 4 * colours + voices - 1 : 384;
+        for (int raw = 88; raw <= last; ++raw) {
+            auto spec = is_a ? config_rows_a::classify(raw, colours, voices) : config_rows_s::classify(raw);
             if (spec.page < 0) continue;
             Json d = game_.raw_button_def(raw);
             if (d.is_null() || (d["On"].as_int(-1) < 0 && d["Extra"].as_int(-1) < 0)) continue;

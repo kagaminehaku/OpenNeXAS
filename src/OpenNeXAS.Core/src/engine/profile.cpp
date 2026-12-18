@@ -637,10 +637,28 @@ void GameProfile::read_system(const DatTable& table) {
 }
 
 static int s_to_a_col(int s_col) {
+    // DATA (column-by-column alignment of the 707- and 740-column tables). 59/60 -> 84/85 also matches
+    // the A-1 exe (exit skit, 0x489970 / 0x4c94f0); 67/68 -> 92/93 (title) is not read there yet.
+    if (s_col >= 1 && s_col <= 20) return s_col + 4;
+    if (s_col >= 22 && s_col <= 44) return s_col + 16;
+    if (s_col >= 45 && s_col <= 46) return s_col + 24;
+    if (s_col >= 47 && s_col <= 72) return s_col + 25;
     if (s_col >= 155 && s_col <= 207) return s_col - 36;
     if (s_col >= 242 && s_col <= 386) return s_col - 34;
     if (s_col >= 387 && s_col <= 739) return s_col - 33;
     return -1;
+}
+
+int GameProfile::s_number(int s_col, int fallback) const {
+    if (generation != Generation::MajikoiA) return number(s_col, fallback);
+    int c = s_to_a_col(s_col);
+    return c >= 0 ? number(c, fallback) : fallback;
+}
+
+std::string GameProfile::s_text(int s_col, const std::string& fallback) const {
+    if (generation != Generation::MajikoiA) return text(s_col, fallback);
+    int c = s_to_a_col(s_col);
+    return c >= 0 ? text(c, fallback) : fallback;
 }
 
 int GameProfile::ui_number(int m1_col, int fallback) const {

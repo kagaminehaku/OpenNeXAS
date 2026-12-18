@@ -174,6 +174,14 @@ struct GameProfile {
     bool is_majikoi_family() const {
         return generation == Generation::Majikoi || generation == Generation::MajikoiS || generation == Generation::MajikoiA;
     }
+    // Majikoi S and Majikoi A share the interface: A's exe has 168 of S's 170 RTTI classes
+    // (CBackLogVoice, CQuickConfigBar, CConfigMenu ...), so S's screens serve both.
+    bool is_majikoi_s_family() const {
+        return generation == Generation::MajikoiS || generation == Generation::MajikoiA;
+    }
+    // A System.dat number / text named by its Majikoi S column (A's own column for Majikoi A).
+    int s_number(int s_col, int fallback) const;
+    std::string s_text(int s_col, const std::string& fallback) const;
     int ui_number(int m1_col, int fallback) const;
     std::string ui_text(int m1_col, const std::string& fallback) const;
     int ui_button_row(int m1_row) const;
