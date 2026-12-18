@@ -25,11 +25,11 @@ changes (see [Updating](#updating) at the end).
 | Kono Aozora ni Yakusoku o | この青空に約束を― | 2006-03-31 | [v182](https://vndb.org/v182) | Aozora | ✅ Plays through | 2026-12-16 |
 | Maji de Watashi ni Koi Shinasai! (Ver1.01.0) | 真剣で私に恋しなさい！ | 2009-08-28 | [v1143](https://vndb.org/v1143) | Majikoi | ✅ Plays through | 2026-12-16 |
 | Maji de Watashi ni Koishinasai! S (English patch) | 真剣で私に恋しなさい！Ｓ | 2012-01-27 | [v6245](https://vndb.org/v6245) | MajikoiS | 🟢 Plays | 2026-12-17 |
-| Maji de Watashi ni Koishinasai! A-1 (Package Edition) | 真剣で私に恋しなさい！Ａ－１ | 2016-12-22 | [v20598](https://vndb.org/v20598) | MajikoiA | 🔧 In progress | 2026-12-18 |
-| Maji de Watashi ni Koishinasai! A-2 (Package Edition) | 真剣で私に恋しなさい！Ａ－２ | 2016-12-22 | [v20599](https://vndb.org/v20599) | MajikoiA | 🔧 In progress | 2026-12-18 |
-| Maji de Watashi ni Koishinasai! A-3 (Package Edition) | 真剣で私に恋しなさい！Ａ－３ | 2016-12-22 | [v20600](https://vndb.org/v20600) | MajikoiA | 🔧 In progress | 2026-12-18 |
-| Maji de Watashi ni Koishinasai! A-4 (Package Edition) | 真剣で私に恋しなさい！Ａ－４ | 2016-12-22 | [v20601](https://vndb.org/v20601) | MajikoiA | 🔧 In progress | 2026-12-18 |
-| Maji de Watashi ni Koishinasai! A-5 (Package Edition) | 真剣で私に恋しなさい！Ａ－５ | 2016-12-22 | [v20602](https://vndb.org/v20602) | MajikoiA | 🔧 In progress | 2026-12-18 |
+| Maji de Watashi ni Koishinasai! A-1 (Package Edition) | 真剣で私に恋しなさい！Ａ－１ | 2016-12-22 | [v20598](https://vndb.org/v20598) | MajikoiA | 🟢 Plays | 2026-12-18 |
+| Maji de Watashi ni Koishinasai! A-2 (Package Edition) | 真剣で私に恋しなさい！Ａ－２ | 2016-12-22 | [v20599](https://vndb.org/v20599) | MajikoiA | 🟢 Plays | 2026-12-18 |
+| Maji de Watashi ni Koishinasai! A-3 (Package Edition) | 真剣で私に恋しなさい！Ａ－３ | 2016-12-22 | [v20600](https://vndb.org/v20600) | MajikoiA | 🟢 Plays | 2026-12-18 |
+| Maji de Watashi ni Koishinasai! A-4 (Package Edition) | 真剣で私に恋しなさい！Ａ－４ | 2016-12-22 | [v20601](https://vndb.org/v20601) | MajikoiA | 🟢 Plays | 2026-12-18 |
+| Maji de Watashi ni Koishinasai! A-5 (Package Edition) | 真剣で私に恋しなさい！Ａ－５ | 2016-12-22 | [v20602](https://vndb.org/v20602) | MajikoiA | 🟢 Plays | 2026-12-18 |
 
 Other NeXAS games are not supported yet. Opening one shows what is missing. Try a game with
 `tests\newgame.ps1 -Folder <game>` first ([adding-a-game.md](adding-a-game.md)).
@@ -124,18 +124,26 @@ human player is the only step left before promoting to ✅ Plays through.
 ### Maji de Watashi ni Koishinasai! A (A-1 to A-5, Package Edition)
 
 Checked with the 2016 5-in-1 Japanese Package Edition (`真剣で私に恋しなさい！Ａ`, unpatched; executables built `2015-11-24`).
-**Headless data support (`GameProfile::playable() == false`)** — all five parts are detected, listed separately in the library with isolated save/settings directories (`MAJIKOI_A1` … `MAJIKOI_A5`), and run headless through the VM; `playable()` stays `false` until memory dumps of `まじこいＡ－１..５.exe` verify the remaining 33 builtins, archive priority, and UI details.
+**Playable (`GameProfile::playable() == true`)** — all five parts are detected and listed separately in the library with isolated save/settings directories (`MAJIKOI_A1` … `MAJIKOI_A5`), and every VM opcode, script-called builtin, `PackList.dat` archive rule, `System.dat` column, per-part save format, and UI screen was verified against memory dumps of `まじこいＡ－１/２/４/５.exe`; live visual/sound checks by a human player (and `CStand` eye-blink / `CLipsynch` mouth animation, left unimplemented so stands remain static) remain before promoting to ✅ Plays through.
 
-- Files: all 23 `.pac` archives check out (`arccheck` 23/23, `datcheck` 27 tables and 1,826 sprites per part, `opcheck` 492/492 scripts across `Script1..5.pac`, `oggcheck` 57,066/57,066 `.ogg` files across `Voice1..5.pac` + `Bgm.pac` + `Se.pac`, `nmvcheck` 434/434 `.nmv` files / 12,191/12,191 frames in `Effect.pac`, `movie --entry` 26/26 `.mpg` clips in `Effect.pac`).
+- Files: all 23 `.pac` archives check out (`arccheck` 23/23, `datcheck` 27 tables and 1,826 sprites per part, `opcheck` 492/492 scripts across `Script1..5.pac`, `oggcheck` 57,066/57,066 `.ogg` files across `Voice1..5.pac` + `Bgm.pac` + `Se.pac`, `nmvcheck` 434/434 `.nmv` files / 12,191/12,191 frames in `Effect.pac`, `movie --entry` 26/26 `.mpg` clips in `Effect.pac`), mounted first-wins in `PackList.dat` row order with `"Config"` aliased to `まじこいＡ－<n>.pac` (`EXE A-1 0x59bc80`).
 - Builtins & VM:
-  - Uses `Script::parse_majikoi_s` with opcodes above 59 shifted `+2` relative to Majikoi S (`63 IntToStr`, `65–67 JumpAbs*`, `68 StrToInt`; `60–62, 64` unused in scripts).
-  - **148/181** script-called builtin IDs proven from script data (`147` mapped onto Majikoi S handlers + `0x19d GetCurrentBgm`); **33/181** remain unimplemented (`UNVERIFIED`) pending executable verification.
-- Headless sweeps (`-Waits 50000`, 1,463 scenes across all 5 parts):
+  - 69-opcode VM (`EXE A-1 0x591270`: `0..46` as Majikoi S, `47` unsigned `>>`, `48..57` `AddVar..ShlVar`, `58` unsigned `>>=`, `63..68` `IntToStr`, `ReturnValue`, `JumpAbs*`, `StrToInt`).
+  - **181/181** script-called builtin IDs verified from the 451-case dispatcher (`EXE A-1 0x49cc50`, **0 unhandled builtins** across 1,488,222 call sites), including `0x13c` continuous layer spin, `0x145` vertical column-slice raster, `0x149` layer afterimage, `0x17a..0x187` `Sakura.spm` particles, `0x19a` immediate BGM stop, `0x19d` `GetCurrentBgm`, and `0x050`/`0x051` Event Mode multi-event playlist queries.
+- Headless sweeps (`-Waits 50000`, 1,463 scenes across all 5 parts, **0 unhandled builtins**):
   - **A-1**: 296/296 scenes finish (`256 left`, `40 ended`, 0 loops), 41,521 lines, 84 choices.
   - **A-2**: 290/290 scenes finish (`250 left`, `40 ended`, 0 loops), 34,547 lines, 61 choices.
   - **A-3**: 257/257 scenes finish (`215 left`, `42 ended`, 0 loops), 33,489 lines, 72 choices.
   - **A-4**: 152/164 scenes finish (`122 left`, `30 ended`), 546,085 lines, 11,572 choices; the other 12 (`x4_0000_0.bin #1, #200, #2..#7, #17..#19, #201`) are standalone tutorial choice-0 (`聞いていく`) replay cycles.
-  - **A-5**: 445/456 scenes finish (`412 left`, `33 ended`), 503,249 lines, 14,384 choices; the other 11 (`x5_0000_0.bin #1, #101, #2..#7, #17..#19`) are standalone tutorial choice-0 (`聞いていく` / `サービスをうけいていく`) replay cycles.
+  - **A-5**: 445/456 scenes finish (`412 left`, `33 ended`), 503,241 lines, 14,384 choices; the other 11 (`x5_0000_0.bin #1, #101, #2..#7, #17..#19`) are standalone tutorial choice-0 (`聞いていく` / `サービスをうけいていく`) replay cycles.
+- Saves & UI:
+  - Per-part save/restore (`<save_root>/MAJIKOI_A1..A5`) verified against `CSaveData` (`EXE A-1 0x476900, 0x47b060, 0x47e260`) with exact restored frame + 25-line continuation parity across all 5 parts.
+  - `nexas_api_test --part` (`EXIT=0`, `Issues: 0` on all 5 parts), Items drawn:
+    - **A-1**: Load 527, Config 397, Extras 76–99 (`94, 79, 99, 76`), Save bar 11, Backlog 9 (in-story probe: Save/Load 533, Config 400, Backlog 118, Extras `96, 107, 101, 338`).
+    - **A-2**: Load 527, Config 405, Extras 75–99 (`99, 76, 97, 75`), Save bar 11, Backlog 9 (in-story probe: Save/Load 535, Config 409, Backlog 114, Extras `101, 104, 99, 337`).
+    - **A-3**: Load 527, Config 407, Extras 72–101 (`94, 79, 101, 72`), Save bar 11, Backlog 9 (in-story probe: Save/Load 534, Config 410, Backlog 106, Extras `95, 106, 102, 333`).
+    - **A-4**: Load 527, Config 399, Extras 78–101 (`99, 79, 101, 78`), Save bar 11, Backlog 9 (in-story probe: Save/Load 530, Config 399, Backlog 117, Extras `97, 103, 99, 336`).
+    - **A-5**: Load 527, Config 401, Extras 67–109 (`88, 76, 109, 67`), Save bar 11, Backlog 9 (in-story probe: Save/Load 527, Config 398, Backlog 114, Extras `84, 97, 104, 322`).
 
   More in [engine-notes.md](engine-notes.md), section "Majikoi A".
 

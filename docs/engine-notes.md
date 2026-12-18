@@ -1825,12 +1825,12 @@ Majikoi S keeps the Majikoi 1 UI screen classes (`CMessageWindow` `0x53eee0`, `C
   4. **Direct `Quit(0)`** (`0x002(0)` at the end of `System.bin #1` or `@20652`): closes immediately without starting the skit.
   5. **During the skit**: left-click advances dialogue and skip fast-forwards to `Quit(0)`; no dedicated Exit keyboard shortcut exists besides Alt+F4.
 
-## Majikoi A (2016, `Generation::MajikoiA` — Data Analysis)
+## Majikoi A (2016, `Generation::MajikoiA` — Executable & Data Reference)
 
-Data-only analysis on the 2016 5-in-1 Package Edition (`真剣で私に恋しなさい！Ａ`, Japanese, unpatched; five executables `まじこいＡ－１.exe` … `まじこいＡ－５.exe` built `2015-11-24 13:24:01 UTC`, timestamp `0x565464f1`).
-`GameProfile::playable()` remains `false` until memory dumps of the executables verify the remaining 33 builtins, archive lookup priority, unused opcodes, and UI screen differences.
+Verified on the 2016 5-in-1 Package Edition (`真剣で私に恋しなさい！Ａ`, Japanese, unpatched; five executables `まじこいＡ－１.exe` … `まじこいＡ－５.exe` built `2015-11-24 13:24:01 UTC`, timestamp `0x565464f1`, memory dumps of A-1, A-2, A-4, and A-5).
+`GameProfile::playable()` is `true` for all five parts (`MAJIKOI_A1` … `MAJIKOI_A5`).
 
-### Multi-part folder & `PackList.dat` (`DATA` / `UNVERIFIED` archive priority)
+### Multi-part folder & `PackList.dat` (`EXE A-1 0x48b450, 0x4719c0, 0x59bc80`)
 
 One folder holds all five games (`MAJIKOI_A1` … `MAJIKOI_A5`, 23 `.pac` archives, compression mode 4, no `Config.pac` and no `Movie\` folder):
 - **Shared archives (8)**: `Bgm.pac` (95 entries), `Effect.pac` (460 entries: 26 `.mpg` + 434 `.nmv`), `Face.pac` (4,196 entries), `Se.pac` (761 entries), `Stand.pac` (9,960 entries), `System.pac` (576 entries), `Thumbnail.pac` (2,202 entries), `Visual.pac` (3,536 entries).
@@ -1867,15 +1867,15 @@ Detected by `columns() == 707 && is_string(5) && col[5].rfind("MAJIKOI_A", 0) ==
 | `354..696` | `387..729` | `-33` | Extra/sound/slideshow/tab bars, save list & preview (`398` = 40-byte comment `0x4d3a30`), sample lines, config page anims `84..87` (`415..418`), choice metrics, cursors `111..114` (`444..447`), extra grids (`268..286`), 19 RGB UI colours (`546..604`), 4 fade alphas (`605..608`), **22 font groups** (`609..696`) |
 | `697..706` | `730..739` | `-33` | `697`: script benchmark/auto-loop mode `0` (`EXE A-1 0x4831f1, 0x4a8b19, 0x4cb353, 0x4e1b60..0x4e1e65`), `698..703`: missing-asset error log selectors (`698` CG `1` `0x4ad444, 0x4fc8ab`; `699` stand `1` `0x4ab95d`; `700` unused `1`; `701` BGM `1` `0x499841`; `702` SE/loop-voice `1` `0x49a96b, 0x4a9c77`; `703` voice `0` `0x4af083`), `704`: unused `3` (0 refs), **`705` = `voice_switch_count`** (`59, 67, 69, 61, 63`, `0x455cea`), **`706` = `default_save_font_color`** (`120`, `0x4ce604`) |
 
-- **`Interface.spm` animation shift (`DATA`)**: `System.pac/Interface.spm` has **1,324 animations** (vs S's 437). Animations `0..244` match Majikoi S 1-for-1; Majikoi A inserts **12 window-size radio button animations at `245..256`**, shifting every animation ID `>= 245` by **`+12`** (quick-config bar `275 -> 287`, cursors `256..259 -> 268..271`, voice play/stop icons `376..377 -> 388..389`).
+- **`Interface.spm` animation shift (`DATA`)**: `System.pac/Interface.spm` has **509 animations** (`525` frames, `63` images, vs S's 437 animations). Animations `0..244` match Majikoi S 1-for-1; Majikoi A inserts **12 window-size radio button animations at `245..256`**, shifting every animation ID `>= 245` by **`+12`** (quick-config bar `275 -> 287`, cursors `256..259 -> 268..271`, voice play/stop icons `376..377 -> 388..389`).
 - **Cross-part differences (`DATA`)**: across all 707 columns of A-1..A-5, **699 columns are byte-identical**; only **8 columns** vary per part (`0` exe name, `5`/`8` ID `MAJIKOI_A1..5`, `6` title, `9` disc prompt, `10` registry/save company path, `24` a 20-digit string, and `705` `voice_switch_count` = `59, 67, 69, 61, 63`).
 
-### Script container, opcodes, and 181 builtins (`DATA` / `UNVERIFIED`)
+### Script container, opcodes, and 181 builtins (`EXE A-1`)
 
-- **Container & opcodes (`DATA`, corrected by `EXE` below)**: `Script::parse_majikoi_s` loads **492/492** `.bin` scripts across `Script1..5.pac` (`62,487,669` main codes, `0` parse failures). Opcodes above 59 that occur in scripts are **`63, 65, 66, 67, 68`** (Majikoi S's `61, 63..66` shifted by `+2`). The data-only reading that `0..59` are unchanged was wrong for `47..58`: see "VM opcodes from the exe" below.
-- **Builtin ID map (`DATA` / `UNVERIFIED`)**: scripts call **181 unique builtin IDs** (`0x000..0x1c2`; `1,488,222` total call sites across A-1..A-5). Of these, `162` align piecewise onto Majikoi S with 100% identical arity (`+0` on `0x000..0x009`, `+4` on `0x010..0x027`, `+6` on `0x03b..0x048`, `+8` on `0x052..0x072`, `+9` on `0x076`, `+11` on `0x084..0x107`, `+12` on `0x10a..0x174`, `+14` on `0x177..0x17b`, `+21` on `0x192..0x1ac`, `+22` on `0x1ba..0x1c2`), and `19` are not called in Majikoi S:
-  - **148 `DATA`-proven builtins** implemented in `games/majikoi_a/script_vm_majikoi_a.cpp`: `147` S-aligned entries forwarding through `kMajikoiAIdMap[]` to `ScriptVm::call_builtin_majikoi_s`, plus **`0x19d GetCurrentBgm() -> row|-1`** (proven across 6,912 story BGM macro sites `if (row != 0x19d()) { StopBgm; PlayBgmEx; }`).
-  - **33 builtins** the data could not prove (21 of them since verified from the exe and implemented, 12 read but not implemented yet; see "Executables from memory dumps" below): 18 IDs not called in S (`0x007, 0x008`, `0x050, 0x051`, `0x075`, `0x13c`, `0x145, 0x149`, 9 `Sakura.spm` particle ops `0x17a..0x185` in 2 scripts, `0x19a`) and 15 S-matched IDs with `< 3` non-trivial scripts or 0-arg UI flag targets (`0x010..0x012`, `0x01d`, `0x03b`, `0x0c1..0x0c6`, `0x0ce..0x0cf`, `0x0d1`, `0x144`).
+- **Container & opcodes (`DATA` + `EXE A-1 0x591270`)**: `Script::parse_majikoi_s` loads **492/492** `.bin` scripts across `Script1..5.pac` (`62,487,669` main codes, `0` parse failures). Opcodes above 59 that occur in scripts are **`63, 65, 66, 67, 68`** (Majikoi S's `61, 63..66` shifted by `+2`), while `47` and `58` shift `48..57` (`AddVar..ShlVar`) by `+1`; see "VM opcodes from the exe" below.
+- **Builtin ID map (`EXE A-1 0x49cc50`)**: scripts call **181 unique builtin IDs** (`0x000..0x1c2`; `1,488,222` total call sites across A-1..A-5), **181/181** verified and handled (`0` unhandled builtins). Of these, `162` align piecewise onto Majikoi S with 100% identical arity (`+0` on `0x000..0x009`, `+4` on `0x010..0x027`, `+6` on `0x03b..0x048`, `+8` on `0x052..0x072`, `+9` on `0x076`, `+11` on `0x084..0x107`, `+12` on `0x10a..0x174`, `+14` on `0x177..0x17b`, `+21` on `0x192..0x1ac`, `+22` on `0x1ba..0x1c2`), and `19` are not called in Majikoi S:
+  - **148 initial builtins** in `games/majikoi_a/script_vm_majikoi_a.cpp`: `147` S-aligned entries forwarding through `kMajikoiAIdMap[]` to `ScriptVm::call_builtin_majikoi_s`, plus **`0x19d GetCurrentBgm() -> row|-1`** (6,912 story BGM macro sites `if (row != 0x19d()) { StopBgm; PlayBgmEx; }`).
+  - **33 builtins verified from `EXE A-1` and implemented** (see "Executables from memory dumps" below): 18 IDs not called in S (`0x007, 0x008`, `0x050, 0x051`, `0x075`, `0x13c`, `0x145, 0x149`, 9 `Sakura.spm` particle ops in `0x17a..0x187`, `0x19a`) and 15 S-matched IDs (`0x010..0x012`, `0x01d`, `0x03b`, `0x0c1..0x0c6`, `0x0ce..0x0cf`, `0x0d1`, `0x144`).
 
 ### Executables from memory dumps (`EXE`, A-1, A-2, A-4, A-5)
 
@@ -1902,7 +1902,7 @@ Images rebuilt with `tools/re/mdmp_extract.py` from the user's dumps (`まじこ
 | `0x010` / `0x011` / `0x012` | `0x4b9b30` / `0x4b9b50` / `0x4b9bd0` | `メニュー表示` = 1; `メニュー表示` = 0 and the bar hides; `セーブ無効` = 0 | S `0x00c` / `0x00d` / `0x00e` |
 | `0x01d` | `0x4c2f70` | load the latest save (same body as S `0x50c670`) | S `0x019` |
 | `0x03b` | `0x4bb2b0` | cursor object vt+0x10 (as S `0x50c980`) | S `0x035` |
-| `0x050` / `0x051` | `0x508190` / `0x4b1fc0` | place of the playing entry (1-based) / number of entries in the Event Mode play list (`[0x67ca2c]`, toggled at `0x5091d0`); `EventMode.bin #1` shows `イベントモード終了` when equal | 1 / 1 in Event Mode (one event at a time), else 0 |
+| `0x050` / `0x051` | `0x508190` / `0x4b1fc0` | place of the playing entry (1-based; or `count` when playing an unlisted event) / number of entries in the Event Mode play list (`[0x67ca2c]`, toggled on middle-click at `0x5091d0`); `EventMode.bin #1` shows `イベントモード終了` when equal | `extras_playlist_index(3)` / `extras_playlist_count(3)` (`0 / 0` when playlist is empty; steps through queued events via `0x019(8, -1)`) |
 | `0x075` | `0x4b9e40` → `0x49cb80` | returns `[0x6765c8]`, set only while `0x47aac0` silently re-runs the script up to `クイックジャンプID` | 0 (the player restores snapshots) |
 | `0x0c1..0x0c6`, `0x0ce`, `0x0cf`, `0x0d1` | `0x4b0a90..0x4b0d60`, `0x4b1120`, `0x4b11c0`, `0x4b12e0` | one screen-effect constructor each in S's order, same arities, wait `0x80` (trail `0xf`, mosaic `0x11`) | S `0x0b6..0x0bb`, `0x0c3`, `0x0c4`, `0x0c6` |
 | `0x144` | `0x4bf460` | `ラスタータイプ` = 0, `波振幅 / 波波長 / 波周期`, wait `0x80000` type `0xc` (S `0x589600`) | S `0x138` |
@@ -1934,6 +1934,19 @@ Images rebuilt with `tools/re/mdmp_extract.py` from the user's dumps (`まじこ
   - `CGFontManager` (`0x5aac50`, `Get` `0x5aafa0`, `Clear` `0x5aaa90`) is a thread-safe (`CCriticalSection` at `+4`) red-black-tree cache of `CGFont` objects (`0x41a3b0`, `Open` `0x573130`, `Parse` `0x572ec0`) wrapped in `std::shared_ptr` by `0x4f5140`.
   - `CGFont::Parse` (`0x572ec0`) reads `"FNT\0"` bitmap font files (`glyph_w` at `+0x28`, `glyph_h` at `+0x2c`, a `12`-byte-per-glyph file-offset directory at `+0x04..+0x0c`, and a `16`-byte-per-glyph surface cache vector at `+0x14..+0x1c`).
   - **Unused by Majikoi A data (`DATA`)**: none of the 23 `.pac` archives in `真剣で私に恋しなさい！Ａ` contain any `.fnt` file (`0` matches). All dialogue and UI strings continue to render through Win32 GDI `CFont` (`System.dat` col `163 = "ＭＳ ゴシック"`, `CString` `0x4e41d0` / `0x4e2160`, 22 font size groups `cols 609..696`), unchanged from Majikoi S.
+
+### Config, Saves, UI screens, and Extras (`EXE A-1`)
+
+- **`CConfigMenu` (`0x4cdbf0`) and `Button.dat` page heights (`0x44fa60`)**:
+  - `Button.dat` has `457 / 473 / 477 / 461 / 465` rows across A-1..A-5 (`275 + 4 * 15 FontColor + 2 * col_705 + 4 SystemVoice`).
+  - Relative to Majikoi S (`88..260`), A shifts fixed Config rows `+8` on `99..118` (`8` window-size radios `91..98` `[0x67bf68]`, where `92..96` use anims `247..256` and `91, 97, 98` carry `-1`), `+9` on `120..175` (row `119` `[0x67c53c]` unfocused window execution), `+13` on `180..221` (rows `176..179` `[0x67c6c8]` blink / `[0x67c6cc]` lip-sync, `-1` anims), and `+14` on `223..274` (row `222` `[0x67c6c4]` + `System.dat` col `172 = 1`: hides `CFace` when an active `CStand` shares `Stand.dat[row].col[0]`, `EXE A-1 0x4cfa20, 0x472772`).
+  - After the `15 × 4` `FontColor.dat` rows (`275..334`, 5-column `[name, masked_name, R, G, B]`) come two runs of `col 705` voice rows on `SOUND`: the named voice switches (`[0x676960 + 4*sw]`) and a second `col 705` run (`[0x676648]`, `0x44fa60:8645-8656`, `0x4cdbf0:10533-10550`) of `"？？？"` masked-name switches at identical `(X, Y)` for unmet characters (`0x474f00(sw) == 0`), followed by `2 × 2` `SystemVoice.dat` rows (`[0x677dec] -> [0x67c678]`, out-of-range anims `509..510`), `0` `Mascot.dat` rows (`[0x677e0c] -> [0x676950]`), and `4` `ButtonEx.dat` rows (`flag 2` default `1` on `SYSTEM` page `0`, `flag 4` default `0` on `MESSAGE` page `1`).
+- **Per-part saves (`CSaveData` `0x476900, 0x47b060, 0x47dff0, 0x47e260`, `Config.dat` `0x494980`)**:
+  - Matches Majikoi S's `Save\Save%03d.dat` (`99` user slots + `20` autosaves `100..119`, `col 706 = 120` narrator colour) and `Save\Config.dat` (`magic 0x6e`, `col 6` title, `col 705` voice flags, `15 × 3` `FontColor`), stored per part under `<save_root>/MAJIKOI_A1..A5`.
+- **UI screens, Replay/Event parameter binding, and Event Mode playlist (`0x4d4900, 0x4db0a0, 0x4cd3c0, 0x50c8d0, 0x4a8fdf, 0x5091d0`)**:
+  - `CSaveMenu` (`0x4d4900`), split `CBackLogVoice` + `CBackLog` (`0x4db0a0`), `CCheckWindow` (`0x4cd3c0`), 11 of 12 `C*Bar` classes (`0x4fe690..0x501a70`; `CQuickConfigBar` `rows 46..55`, anim `287` at `col 352` remains unimplemented as in Majikoi S), and `CExtraMode` (`0x50c8d0`, reading dynamic per-part `CGMode` / `MusicMode` / `ReplayMode` / `EventMode.dat`; `CharaMode.dat` has `0` rows) share Majikoi S's layouts via `ui_number` / `ui_text` / `ui_button_row`.
+  - Launching Replay or Event Mode (`0x4a8fdf..0x4a9044` -> `0x58eec0`) starts `ReplayMode.bin #0` (`cols 94..95`) or `EventMode.bin #0` (`cols 96..97`) with `table[entry][0]` bound directly to `function_params[0][0]` (`var[44]` in A, `var[297]` in S) without wiping VM globals.
+  - Middle-clicking entries in Event Mode toggles `CPlayList` (`0x5091d0`, `[0x67ca28]`, count `[0x67ca2c]`, iterator `[0x67ca34]`), queried by `0x050` (`0x508190`) and `0x051` (`0x4b1fc0`) so `EventMode.bin #1` chains all queued events through `0x019(8, -1)` before showing `イベントモード終了` and returning to Event Mode.
 
 ### Headless sweeps & standalone tutorial loops (`DATA`)
 

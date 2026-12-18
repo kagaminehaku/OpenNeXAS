@@ -196,7 +196,8 @@ struct GameProfile {
 
     bool playable() const {
         return (generation == Generation::Majikoi || generation == Generation::MajikoiS ||
-                generation == Generation::Aozora || generation == Generation::Parfait) && !boot_script.empty();
+                generation == Generation::MajikoiA || generation == Generation::Aozora ||
+                generation == Generation::Parfait) && !boot_script.empty();
     }
 
     // read: a file by name (case-insensitive) from any archive; archives: the .pac names without extension.
