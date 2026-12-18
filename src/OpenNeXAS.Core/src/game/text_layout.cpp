@@ -105,6 +105,55 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
             }
             continue;
         }
+        // BALDR SKY Dive1 0x5e408e case 'r': atomic ruby span max(base_w, read_w), stretched wrap
+        // before the span when it overflows, base glyphs centred in the span (0x5e424c..0x5e4284).
+        if (style.baldr_ruby && rubies && style.ruby_w > 0) {
+            while (ruby_idx < rubies->size() && (*rubies)[ruby_idx].start < i) ++ruby_idx;
+            if (ruby_idx < rubies->size() && (*rubies)[ruby_idx].start == i && (*rubies)[ruby_idx].length > 0) {
+                const auto& rb = (*rubies)[ruby_idx++];
+                double base_w = 0;
+                for (int k = 0; k < rb.length && i + k < static_cast<int>(text.size()); ++k)
+                    base_w += half_width(text[i + k]) ? w / 2 : w;
+                double read_w = 0;
+                for (char32_t rc : rb.reading)
+                    read_w += (half_width(rc) ? style.ruby_w / 2 : style.ruby_w) + style.ruby_gap;
+                if (!rb.reading.empty()) read_w -= style.ruby_gap;
+                double span_w = std::max(base_w, read_w);
+                if (x + span_w > style.max_row_width) {
+                    stretch_row(i);
+                    new_line(i, true);
+                }
+                double span_x = x;
+                double base_pad = std::trunc((span_w - base_w) / 2);
+                double tail = span_w - base_w - base_pad;
+                if (base_pad > 0) { flush(i); x += base_pad; current.x = x; }
+                for (int k = 0; k < rb.length && i + k < static_cast<int>(text.size()); ++k) {
+                    char32_t bc = text[i + k];
+                    if (style.hang_indent) {
+                        if (span_x == 0) {
+                            if (bc == U'「') brackets += 999;
+                            else if (bc == U'『') brackets += 1;
+                            else if (bc == U'（') brackets += 100;
+                        }
+                        if (bc == U'」') brackets -= 999;
+                        else if (bc == U'』') brackets -= 1;
+                        else if (bc == U'）') brackets -= 100;
+                    }
+                    if (current.text.empty()) { current.start = i + k; current.x = x; }
+                    current.text += bc;
+                    x += half_width(bc) ? w / 2 : w;
+                }
+                if (base_pad > 0 || tail > 0) {
+                    flush(i + rb.length);
+                    x += tail;
+                    current.x = x;
+                }
+                line_start = false;
+                just_wrapped = false;
+                i += rb.length - 1;
+                continue;
+            }
+        }
         // Aozora 0x430560 case 'r': atomic ruby span, stretched wrap if it overflows, widened to max(base_w, read_w).
         if (style.aozora_wrap && rubies && style.ruby_w > 0) {
             while (ruby_idx < rubies->size() && (*rubies)[ruby_idx].start < i) ++ruby_idx;

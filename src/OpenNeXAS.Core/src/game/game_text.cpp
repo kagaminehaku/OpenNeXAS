@@ -28,9 +28,16 @@ void Game::start_typing() {
     message_start_ = now_;
     face_change_next_ = 0;
     set_click_wait(false);
-    bool read_at_once = settings_.option(Settings::ReadTextAtOnceRow) == 1 && engine_.scene().message_was_read;
+    // BALDR SKY Steam stores read-at-once under row 707 (Dive1 head binding [0x833c70], the
+    // gate at 0x5e50ac), not Majikoi's canonical row 127.
+    const int read_once_key = profile().is_baldr_sky() ? 707 : Settings::ReadTextAtOnceRow;
+    bool read_at_once = settings_.option(read_once_key) == 1 && engine_.scene().message_was_read;
     typing_read_at_once_ = read_at_once;
-    if (profile().is_majikoi_family()) {
+    // BALDR SKY Dive1 (parser 0x5e35d0, speed init 0x5e50ac..0x5e50db): text speed 32 only
+    // sets the default speed — @m can still lower it and @w still pauses; read-at-once on a
+    // read message forces speed 32 and suppresses @m/@w (+0x1ad) but @p/@t still hold. So
+    // Baldr takes the legacy path below; other Majikoi profiles keep the instant path.
+    if (profile().is_majikoi_family() && !profile().is_baldr_sky()) {
         if (fast() || m.text.empty() || settings_.text_speed >= 32 || read_at_once) {
             shown_chars_ = static_cast<int>(m.text.size());
             typing_forced_done_ = true;
@@ -39,7 +46,7 @@ void Game::start_typing() {
         }
         char_times_ = m.schedule(settings_.text_speed, settings_.option(Settings::PunctuationWaitRow) == 0);
     } else {
-        // Parfait 0x4267e0:161 & Aozora: text_speed == 32 still runs @m/@w/@p/@t/@f/@h; read_at_once skips @m/@w/@f but still stops at @p/@t.
+        // Parfait 0x4267e0:161, Aozora & BALDR SKY Dive1 (above): text_speed == 32 still runs @m/@w/@p/@t/@f/@h; read_at_once skips @m/@w/@f but still stops at @p/@t.
         if (fast() || m.text.empty()) {
             shown_chars_ = static_cast<int>(m.text.size());
             typing_forced_done_ = true;

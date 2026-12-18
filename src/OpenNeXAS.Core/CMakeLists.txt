@@ -160,6 +160,20 @@ if(NOT ANDROID)
         target_compile_options(baldr_effects_test PRIVATE /utf-8 ${NEXAS_DEBUG_CHECKS})
     endif()
 
+    # Synthetic BALDR SKY @r text-layout regression test, no game files required.
+    add_executable(text_layout_ruby_test EXCLUDE_FROM_ALL ../../tests/text_layout_ruby.cpp)
+    target_link_libraries(text_layout_ruby_test PRIVATE nexas_core_obj nexas_codecs_obj)
+    if(MSVC)
+        target_compile_options(text_layout_ruby_test PRIVATE /utf-8 ${NEXAS_DEBUG_CHECKS})
+    endif()
+
+    # Synthetic BALDR SKY typing-speed/hold regression test, no game files required.
+    add_executable(baldr_typing_test EXCLUDE_FROM_ALL ../../tests/baldr_typing.cpp)
+    target_link_libraries(baldr_typing_test PRIVATE nexas_core_obj nexas_codecs_obj)
+    if(MSVC)
+        target_compile_options(baldr_typing_test PRIVATE /utf-8 ${NEXAS_DEBUG_CHECKS})
+    endif()
+
     # C API smoke test: nexas_api_test <game folder> <save folder> [max waits]
     # Parse API responses locally; the DLL exports only the C interface on Windows.
     add_executable(nexas_api_test tools/nexas_api_test.cpp src/formats/json.cpp src/formats/text.cpp)
