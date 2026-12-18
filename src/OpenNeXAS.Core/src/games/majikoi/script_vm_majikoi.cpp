@@ -160,9 +160,13 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
             for (const auto& [g, ids] : scene_.object_groups)
                 for (int lid : ids) scene_.images.erase(lid);
             scene_.object_groups.clear();
-        } else if (auto it = scene_.object_groups.find(group); it != scene_.object_groups.end()) {
-            for (int lid : it->second) scene_.images.erase(lid);
-            scene_.object_groups.erase(it);
+            scene_.particle_sets.clear(); // Majikoi A 0x17b (EXE A-1 0x4c1e40: erases all CScriptObjectGroup emitters)
+        } else {
+            if (auto it = scene_.object_groups.find(group); it != scene_.object_groups.end()) {
+                for (int lid : it->second) scene_.images.erase(lid);
+                scene_.object_groups.erase(it);
+            }
+            scene_.particle_sets.erase(group); // Majikoi A 0x17b (EXE A-1 0x4c1e40: erases CScriptObjectGroup emitter)
         }
         break;
     }
@@ -232,6 +236,7 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
             } else {
                 it->second.angle = I(2);
                 it->second.spin = 0;
+                it->second.spin_rate = it->second.spin_ms = it->second.spin_easing = 0; // S 0x58a310 / A 0x4be6c0: 回転速度 = 0
             }
             it->second.rotate_ms = time_ms(I(1));
             if (id == builtin::RotateLayer) // (layer, time, angle, queued, wait): 0x4476e0

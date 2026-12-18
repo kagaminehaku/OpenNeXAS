@@ -1,8 +1,6 @@
 // Aozora (2006) only parts of Game, read from Aozora.exe: the screen shake model, the CMessageBox notice and the CScriptObjectSet sprite emitters.
-#include "game.h"
-#include "opcodes.h"
+#include "game/game_internal.h"
 #include "support_check.h"
-#include "text.h"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -136,30 +134,48 @@ bool Game::step_emitter(const SceneState::ParticleSet& set, Emitter& e) {
             if (e.vel_cur[1] > 0) {
                 int v = particle_rand(e.vel_cur[0], e.vel_cur[1]);
                 int d = particle_rand(e.vel_cur[2], e.vel_cur[3]);
-                p.speed = (v << 8) / 100;
-                p.dir = d * 0x10000 / 360;
+                if (set.exe_units) {
+                    // EXE A-1 0x4c2710 / 0x4fdf20: speed & angle ranges are already (v << 8)/100 and (deg * 65536)/360.
+                    p.speed = v;
+                    p.dir = d;
+                } else {
+                    p.speed = (v << 8) / 100;
+                    p.dir = d * 0x10000 / 360;
+                }
             }
             if (set.scale[0] != 0x100 || set.scale[1] != 0x100 || set.scale[2] != 0x100 || set.scale[3] != 0x100) {
                 int sx = particle_rand(set.scale[0], set.scale[1]);
                 int sy = sx;
                 if (set.scale[2] >= 0 && set.scale[3] >= 0) sy = particle_rand(set.scale[2], set.scale[3]);
-                p.scale_x = (sx << 8) / 100, p.scale_y = (sy << 8) / 100;
+                if (set.exe_units) p.scale_x = sx, p.scale_y = sy; // EXE A-1 0x4c2430 / 0x4fdf20: already (s << 8)/100
+                else p.scale_x = (sx << 8) / 100, p.scale_y = (sy << 8) / 100;
             }
-            if (set.rot_min != 0 || set.rot_max != 0) p.angle = particle_rand(set.rot_min, set.rot_max) * 0x10000 / 360;
+            if (set.rot_min != 0 || set.rot_max != 0)
+                p.angle = set.exe_units ? particle_rand(set.rot_min, set.rot_max)
+                                        : particle_rand(set.rot_min, set.rot_max) * 0x10000 / 360;
             if (e.spin_cur[0] != 0 || e.spin_cur[1] != 0) p.spin = particle_rand(e.spin_cur[0], e.spin_cur[1]);
+            p.rot_link = set.rot_link;
+            if (p.rot_link) p.angle = p.dir; // EXE A-1 0x4fdf20 (+0x27ed) / 0x4f33d0:1014
             p.blit = e.blit, p.op = p.op_to = e.value;
-            if (e.vel_cur[1] == 0) // still: fade out over 100 units
-                p.op_from = p.op, p.op_to = 0, p.op_frames = 60, p.op_pos = 0;
+            if (e.vel_cur[1] == 0) // still: fade out over 100 units (EXE A-1 0x4fdf20:1877: 100 frames; Aozora: 60)
+                p.op_from = p.op, p.op_to = 0, p.op_frames = set.exe_units ? 100 : 60, p.op_pos = 0;
             e.parts.push_back(p);
         }
     }
-    // The sprites' own frame (0x42a090).
+    // The sprites' own frame (Aozora 0x42a090 / Majikoi A CScriptObject::Update 0x4f33d0:907-1021).
+    const auto& T = exe_trig();
     for (Particle& p : e.parts) {
         if (p.speed != 0) {
-            p.x += static_cast<int>((static_cast<int64_t>(ao_cos(p.dir)) * p.speed) >> 16);
-            p.y += static_cast<int>((static_cast<int64_t>(ao_sin(p.dir)) * p.speed) >> 16);
+            if (set.exe_units) {
+                p.x += (T.cos[p.dir & 0xffff] * p.speed + 0x200) >> 10;
+                p.y += (T.sin[p.dir & 0xffff] * p.speed + 0x200) >> 10;
+            } else {
+                p.x += static_cast<int>((static_cast<int64_t>(ao_cos(p.dir)) * p.speed) >> 16);
+                p.y += static_cast<int>((static_cast<int64_t>(ao_sin(p.dir)) * p.speed) >> 16);
+            }
         }
-        p.angle += p.spin;
+        if (p.rot_link) p.angle = p.dir;
+        else p.angle += p.spin;
         if (p.op_pos < p.op_frames) {
             p.op_pos = skip ? p.op_frames : p.op_pos + 1;
             p.op = (p.op_to - p.op_from) * p.op_pos / p.op_frames + p.op_from;
@@ -214,10 +230,16 @@ void Game::draw_particles(DrawList& list, int id) {
     auto e_it = emitters_.find(id);
     if (set_it == engine_.scene().particle_sets.end() || e_it == emitters_.end()) return;
     const auto& set = set_it->second;
+    const SpmFile* spm = (set.exe_units && !set.file.empty()) ? engine_.load_spm(set.file) : nullptr;
     for (const Particle& p : e_it->second.parts) {
         ImageLayer l;
         l.file = set.file;
         l.frame = p.anim;
+        if (spm && !spm->is_ani && p.anim >= 0 && p.anim < static_cast<int>(spm->animations.size())) {
+            // EXE A-1 0x4f33d0 (1480..1495): CScriptObject steps .spm animations (Sakura.spm anims 0..1).
+            int f = spm->animations[p.anim].frame_at(p.ticks, (set.flags & 0x400) == 0);
+            if (f >= 0) l.frame = f;
+        }
         l.flags = set.flags;
         l.blit = p.blit;
         l.ani_ticks = p.ticks;

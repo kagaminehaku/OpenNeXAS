@@ -404,6 +404,8 @@ Json Engine::capture(bool at_choice) {
             p["Vel"] = std::move(vel); p["Scale"] = std::move(scale); p["Spin"] = std::move(spin);
             p["RotMin"] = ps.rot_min; p["RotMax"] = ps.rot_max;
             p["Blit"] = ps.blit; p["Value"] = ps.value;
+            if (ps.exe_units) p["ExeUnits"] = true;
+            if (ps.rot_link) p["RotLink"] = true;
             psets.push_back(std::move(p));
         }
         sc["ParticleSets"] = std::move(psets);
@@ -641,6 +643,8 @@ bool Engine::restore(const Json& save) {
             ps.vel_serial = ps.spin_serial = ps.fade_serial = 1;
             ps.rot_min = p["RotMin"].as_int(); ps.rot_max = p["RotMax"].as_int();
             ps.blit = p["Blit"].as_int(); ps.value = p["Value"].as_int();
+            ps.exe_units = p["ExeUnits"].as_bool(false);
+            ps.rot_link = p["RotLink"].as_bool(false);
             ps.serial = ++scene_.particle_serial;
             scene_.particle_sets[p["Slot"].as_int()] = std::move(ps);
         }

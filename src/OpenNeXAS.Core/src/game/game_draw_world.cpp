@@ -113,6 +113,43 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
             return cam_k == 1 ? wy : cam.eye_y + (wy - cam.eye_y) * cam_k;
         };
         double dl = to_dst_x(sl), dr = to_dst_x(sr), dt = to_dst_y(st), db = to_dst_y(sb);
+        // EXE A-1 0x4bf5d0 -> 0x4eaee0 (1721) -> 0x596670 -> CSurface +0xc0 (0x5a80b0):
+        // ラスタータイプ == 1 cuts the sprite into 1-px-wide vertical columns, shifting source X by wave B
+        // and destination Y by wave A (widening height by amp_a on top/bottom when height == ScreenHeight).
+        if (view && view->layer.wave.raster_type == 1) {
+            int dst_left = static_cast<int>(std::floor(dl)), dst_right = static_cast<int>(std::ceil(dr));
+            int dst_w = std::max(1, dst_right - dst_left);
+            double src_w = sr - sl, dst_h = db - dt;
+            double margin = static_cast<int>(std::lround(dst_h)) == ScreenHeight ? amp_a : 0;
+            double kh = dst_h > 0 ? (dst_h + 2 * margin) / dst_h : 1;
+            for (int col = dst_left - amp_b; col < dst_right + amp_b; ++col) {
+                int src = static_cast<int>(std::floor(sl + (col - dst_left) * src_w / dst_w));
+                if (amp_b > 0)
+                    src -= (T.cos[(view->b_phase + 8 * view->layer.wave.b_freq * col) & 0xffff] * amp_b + 0x200) >> 10;
+                if (src < sl || src >= sr) continue;
+                int dy = amp_a > 0 ? (T.cos[(view->a_phase + 8 * view->layer.wave.a_freq * col) & 0xffff] * amp_a + 0x200) >> 10 : 0;
+                for (const auto& p : pieces) {
+                    if (src < p.dx || src >= p.dx + p.dw || p.dw <= 0) continue;
+                    double ps = p.sw / p.dw;
+                    double pt = to_dst_y(p.dy), pb = to_dst_y(p.dy + p.dh);
+                    DrawItem& item = list.add(DrawKind::Sprite);
+                    item.texture = texture({p.ref.archive, p.ref.file, p.keyed, p.effect, p.mask.archive, p.mask.file,
+                                            p.patch.archive, p.patch.file, p.patch_x, p.patch_y});
+                    item.flags = DrawWorld;
+                    item.sx = static_cast<float>(p.sx + static_cast<int>((src - p.dx) * ps));
+                    item.sy = static_cast<float>(p.sy);
+                    item.sw = static_cast<float>(std::max(1, static_cast<int>(ps)));
+                    item.sh = static_cast<float>(p.sh);
+                    item.x = static_cast<float>(col);
+                    item.y = static_cast<float>(dt + (pt - dt) * kh - dy - margin);
+                    item.w = 1;
+                    item.h = static_cast<float>((pb - pt) * kh);
+                    item.opacity = static_cast<float>(opacity);
+                    item.aux = layer.blit == 0 ? 1 : layer.blit;
+                }
+            }
+            return;
+        }
         int dst_top = static_cast<int>(std::floor(dt)), dst_bottom = static_cast<int>(std::ceil(db));
         int dst_h = std::max(1, dst_bottom - dst_top);
         double src_h = sb - st, dst_w = dr - dl;
@@ -240,9 +277,9 @@ void Game::follow_wave(LayerView& view, const SpriteWave& w) {
     if (view.wave_frame < 0) view.wave_frame = now_ * 60 / 1000;
 }
 
-// 0x139 (see Afterimage): the frame count goes up each frame; at the interval it restarts and,
-// while p is above 0 (and not skipping, [0x57ee49]), a copy of the stand is left behind.
-void Game::step_afterimages(int slot, LayerView& v) {
+// 0x139 / Majikoi A 0x149 (see Afterimage): the frame count goes up each frame; at the interval it
+// restarts and, while p is above 0 (and not skipping, [0x57ee49]), a copy is left behind.
+void Game::step_afterimages(int slot, LayerView& v, bool is_stand) {
     if (v.after_frame < 0 || v.after.interval <= 0) return;
     for (int64_t frame = now_ * 60 / 1000; v.after_frame < frame; ++v.after_frame) {
         if (++v.after_count < v.after.interval) continue;
@@ -250,19 +287,44 @@ void Game::step_afterimages(int slot, LayerView& v) {
         int64_t t = v.after_frame * 1000 / 60;
         double p = v.after_p.at(t);
         if (p <= 0 || fast()) continue;
-        Ghost g{v.layer, v.x.at(t), v.y.at(t), v.angle.at(t), {}};
-        g.layer.blit = v.after.blit;
-        g.layer.wave = {};
-        g.z = stand_z(slot, v.layer.depth, v.layer.spawn_order) + v.after.order - 1;
-        int life = std::max(1, v.after.life) * 1000 / 60;
-        g.opacity.set(p / 256);
-        g.opacity.go(0, t, life, v.after.life_easing);
-        g.scale_x.set(1);
-        g.scale_x.go(v.after_q.at(t) / 256, t, life, v.after.life_easing);
-        g.scale_y.set(1);
-        g.scale_y.go(v.after_r.at(t) / 256, t, life, v.after.life_easing);
-        g.around_center = true;
-        ghosts_.push_back(g);
+        if (is_stand) {
+            Ghost g{v.layer, v.x.at(t), v.y.at(t), v.angle.at(t), {}};
+            g.layer.blit = v.after.blit;
+            g.layer.wave = {};
+            g.z = stand_z(slot, v.layer.depth, v.layer.spawn_order) + v.after.order - 1;
+            int life = std::max(1, v.after.life) * 1000 / 60;
+            g.opacity.set(p / 256);
+            g.opacity.go(0, t, life, v.after.life_easing);
+            g.scale_x.set(1);
+            g.scale_x.go(v.after_q.at(t) / 256, t, life, v.after.life_easing);
+            g.scale_y.set(1);
+            g.scale_y.go(v.after_r.at(t) / 256, t, life, v.after.life_easing);
+            g.around_center = true;
+            ghosts_.push_back(g);
+        } else {
+            // EXE A-1 0x4f33d0 (1315..1450): layer clone at current frame/position/angle/scale with flags | 0x20,
+            // order = parent_order + after.order - 1, fading p -> 0 and scaling cur_scale -> cur_scale * (q,r)/256.
+            ImageLayer clone = animated(v);
+            clone.blit = v.after.blit;
+            clone.wave = {};
+            double gx = v.x.at(t) + v.moved_x / 256.0;
+            double gy = v.y.at(t) + v.moved_y / 256.0;
+            double ga = v.angle.at(t) + v.turned * 360.0 / 65536.0;
+            bool breathing = v.layer.scale_pulse_x.period_ms > 0;
+            double sx0 = v.scale_x.at(t) * (breathing ? v.layer.scale_pulse_x.at(t - v.scale_pulse_start) : 1.0);
+            double sy0 = v.scale_y.at(t) * (breathing ? v.layer.scale_pulse_y.at(t - v.scale_pulse_start) : 1.0);
+            Ghost g{std::move(clone), gx, gy, ga, {}};
+            g.z = layer_z(slot, v.layer.sort_flags() | 0x20) + v.after.order - 1;
+            int life = std::max(1, v.after.life) * 1000 / 60;
+            g.opacity.set(p / 256.0);
+            g.opacity.go(0, t, life, v.after.life_easing);
+            g.scale_x.set(sx0);
+            g.scale_x.go(sx0 * v.after_q.at(t) / 256.0, t, life, v.after.life_easing);
+            g.scale_y.set(sy0);
+            g.scale_y.go(sy0 * v.after_r.at(t) / 256.0, t, life, v.after.life_easing);
+            g.around_center = true;
+            ghosts_.push_back(std::move(g));
+        }
     }
 }
 
@@ -332,13 +394,44 @@ void Game::step_queue(LayerView& v, bool flush, bool force_first) {
             Tween* t1 = q.kind == QueuedSpriteAction::Kind::Scale ? &v.scale_x : q.kind == QueuedSpriteAction::Kind::Rotate ? &v.angle : &v.yaw;
             Tween* t2 = q.kind == QueuedSpriteAction::Kind::Scale ? &v.scale_y : q.kind == QueuedSpriteAction::Kind::Turn ? &v.pitch : nullptr;
             if (wait_ok && (!t1->done(now_) || (t2 && !t2->done(now_)))) break;
+            if (q.kind == QueuedSpriteAction::Kind::Rotate && (v.turned != 0 || v.spin.to != 0 || !v.spin.done(now_))) {
+                // EXE A-1 0x4e99e0 / S 0x58a310: RotateLayer zeroes spin (+0xe80) and transitions +0xd9c from current angle.
+                v.angle.set(v.angle.at(now_) + v.turned * 360.0 / 65536.0);
+                v.turned = 0;
+                v.spin.set(0);
+                v.layer.spin_rate = v.layer.spin_ms = v.layer.spin_easing = 0;
+            }
             if (flush || fast() || q.ms <= 0) {
                 t1->set(q.a);
                 if (t2) t2->set(q.b);
             } else {
-                t1->go(q.a, now_, q.ms);
-                if (t2) t2->go(q.b, now_, q.ms);
+                t1->go(q.a, now_, q.ms, q.easing);
+                if (t2) t2->go(q.b, now_, q.ms, q.easing);
             }
+            v.queue.pop_front();
+        } else if (q.kind == QueuedSpriteAction::Kind::Spin) {
+            // Type 0x10 (EXE A-1 0x4ecba0 / 0x4eda40 -> 0x4ebce0): waits for spin counter (+0xe80) alone.
+            if (wait_ok && !v.spin.done(now_)) break;
+            v.layer.spin_rate = static_cast<int>(q.a);
+            v.layer.spin_ms = q.ms;
+            v.layer.spin_easing = q.easing;
+            if (flush || fast() || q.ms <= 0) v.spin.set(q.a);
+            else v.spin.go(q.a, now_, q.ms, q.easing);
+            v.queue.pop_front();
+        } else if (q.kind == QueuedSpriteAction::Kind::Afterimage) {
+            // Type 0x1b (EXE A-1 0x4ed160 / 0x4eda40 -> 0x4e9130): waits for afterimage counter (+0x1eb0).
+            if (wait_ok && !v.after_p.done(now_)) break;
+            const Afterimage& a = q.after;
+            v.layer.after = a;
+            v.after = a;
+            int ams = (flush || fast()) ? 0 : q.ms;
+            for (auto [tw, to] : {std::pair<Tween*, int>{&v.after_p, a.p}, {&v.after_q, a.q}, {&v.after_r, a.r}}) {
+                double from = tw->at(now_);
+                tw->set(from);
+                if (ams > 0) tw->go(to, now_, ams, q.easing);
+                else tw->set(to);
+            }
+            if (v.after_frame < 0) v.after_frame = now_ * 60 / 1000;
             v.queue.pop_front();
         } else if (q.kind == QueuedSpriteAction::Kind::Move) {
             // 0x476340 when it comes up: the stand to its StandPos.dat place + the queued offset;
@@ -357,7 +450,8 @@ void Game::step_queue(LayerView& v, bool flush, bool force_first) {
         } else if (q.kind == QueuedSpriteAction::Kind::Remove) {
             // Action 0x37 comes up once everything before it has run.
             bool busy = !v.opacity.done(now_) || !v.x.done(now_) || !v.y.done(now_) || !v.scale_x.done(now_) ||
-                        !v.scale_y.done(now_) || !v.angle.done(now_) || !v.yaw.done(now_) || !v.pitch.done(now_);
+                        !v.scale_y.done(now_) || !v.angle.done(now_) || !v.yaw.done(now_) || !v.pitch.done(now_) ||
+                        !v.spin.done(now_) || !v.after_p.done(now_);
             if (wait_ok && busy) break;
             v.removed = true;
             v.queue.clear();
@@ -508,21 +602,43 @@ void Game::draw_second_pass(DrawList& list, bool over_message) {
     // 0x47bf20:2330-2703: group 0x08 (flag 0x40 + CSpeedLine/CRadialLine) draws before the message window
     // (and is included in save thumbnails, param_4==0); groups 0x10 (flag 0x02) and 0x20 (flag 0x80) draw
     // after the message window (excluded from thumbnails).
-    std::vector<std::pair<int64_t, const LayerView*>> order;
+    struct SecondEntry {
+        int64_t z;
+        const LayerView* view;
+        const Ghost* ghost;
+    };
+    std::vector<SecondEntry> order;
     auto want = [&](int sf) {
         if (!second_pass(sf)) return false;
         bool is_g08 = !(sf & (0x80 | 0x02)) && (sf & 0x40);
         return over_message ? !is_g08 : is_g08;
     };
+    for (const auto& g : ghosts_)
+        if (want(g.layer.sort_flags())) order.push_back({g.z, nullptr, &g});
     for (const auto& [id, v] : dying_layers_)
-        if (want(v.layer.sort_flags())) order.push_back({layer_z(id, v.layer.sort_flags()), &v});
+        if (want(v.layer.sort_flags())) order.push_back({layer_z(id, v.layer.sort_flags()), &v, nullptr});
     for (const auto& [id, v] : layer_views_)
-        if (want(v.layer.sort_flags())) order.push_back({layer_z(id, v.layer.sort_flags()), &v});
-    std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        if (want(v.layer.sort_flags())) order.push_back({layer_z(id, v.layer.sort_flags()), &v, nullptr});
+    std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.z < b.z; });
     size_t start_idx = list.items.size();
     double scx = view_.dx.at(now_), scy = view_.dy.at(now_);
-    for (const auto& [z, vp] : order) {
-        const LayerView& v = *vp;
+    for (const auto& e : order) {
+        if (e.ghost) {
+            const Ghost& g = *e.ghost;
+            int sf = g.layer.sort_flags();
+            bool g10 = !(sf & 0x80) && (sf & 0x02);
+            bool g08 = !(sf & (0x80 | 0x02)) && (sf & 0x40);
+            bool allow_shake = !(sf & 0x10);
+            bool allow_scroll = g08 && allow_shake && !(sf & 0x08);
+            double ex = !allow_shake ? 0 : (g10 ? exe_shake_.win_x : g08 ? exe_shake_.world_x : 0);
+            double ey = !allow_shake ? 0 : (g10 ? exe_shake_.win_y : g08 ? exe_shake_.world_y : 0);
+            draw_layer(list, g.layer, g.x + g.slide_x.at(now_) + ex + (allow_scroll ? scx : 0),
+                       g.y + g.slide_y.at(now_) + ey + (allow_scroll ? scy : 0), g.opacity.at(now_), g.angle,
+                       g.around_center ? g.scale_x.at(now_) : 1, g.around_center ? g.scale_y.at(now_) : 1, false,
+                       g.around_center);
+            continue;
+        }
+        const LayerView& v = *e.view;
         int sf = v.layer.sort_flags();
         // CActionObject 0x471f70:4604-4611: flag 0x10/0x80 disables shake (+0xfc = 0); flag 0x08/0x80 disables scroll.
         // Group 0x20 (0x80) is never shaken; group 0x10 (0x02) takes 0x57eecc/0x57eed0 (flag 0x2000) unless 0x10;
@@ -552,8 +668,11 @@ void Game::draw_second_pass(DrawList& list, bool over_message) {
         draw_radial(list); // group 0x08, order 0x1925b (0x484ad0)
         // Emitters whose sprites are screen-fixed (flag 0x10, as 0x02f / 0x030 map it), after the layers.
         if (engine_.is_open() && profile().generation != Generation::Aozora)
-            for (const auto& [id, set] : engine_.scene().particle_sets)
-                if (second_pass(set.flags | ((set.flags & 0x10) ? 0x40 : 0))) draw_particles(list, id);
+            for (const auto& [id, set] : engine_.scene().particle_sets) {
+                // EXE A-1 0x4fdca0 (1641..1654): CScriptObjectGroup uses standard draw-group flags directly.
+                int fl = profile().is_majikoi_family() ? set.flags : (set.flags | ((set.flags & 0x10) ? 0x40 : 0));
+                if (want(fl)) draw_particles(list, id);
+            }
     } else {
         // Groups 0x10 / 0x20 are excluded from save thumbnails (0x47bf20:2112-2328).
         for (size_t i = start_idx; i < list.items.size(); ++i) list.items[i].flags &= ~DrawWorld;
@@ -694,7 +813,8 @@ void Game::draw_world(DrawList& list) {
     };
     std::vector<Entry> order;
     for (const auto& [slot, v] : stand_views_) order.push_back({stand_z(slot, v.layer.depth, v.layer.spawn_order), 0, slot});
-    for (size_t i = 0; i < ghosts_.size(); ++i) order.push_back({ghosts_[i].z, 1, static_cast<int>(i)});
+    for (size_t i = 0; i < ghosts_.size(); ++i)
+        if (!second_pass(ghosts_[i].layer.sort_flags())) order.push_back({ghosts_[i].z, 1, static_cast<int>(i)});
     for (size_t i = 0; i < dying_stands_.size(); ++i)
         order.push_back({stand_z(dying_stands_[i].first, dying_stands_[i].second.layer.depth, dying_stands_[i].second.layer.spawn_order), 4, static_cast<int>(i)});
     bool aozora = profile().generation == Generation::Aozora;
@@ -712,7 +832,7 @@ void Game::draw_world(DrawList& list) {
             order.push_back({v.layer.bg_overlay ? INT64_MIN / 2 : layer_z(id, v.layer.sort_flags()), 2, id});
     if (engine_.is_open())
         for (const auto& [id, set] : engine_.scene().particle_sets) { // their sprites carry the set's id
-            int fl = aozora ? set.flags : (set.flags | ((set.flags & 0x10) ? 0x40 : 0));
+            int fl = (aozora || profile().is_majikoi_family()) ? set.flags : (set.flags | ((set.flags & 0x10) ? 0x40 : 0));
             if (!second_pass(fl) && !skip_aozora_layer(set.flags)) order.push_back({layer_z(id, fl), 5, id});
         }
     std::stable_sort(order.begin(), order.end(), [](const Entry& a, const Entry& b) { return a.z < b.z; });
@@ -721,8 +841,14 @@ void Game::draw_world(DrawList& list) {
         if (e.kind == 5) {
             draw_particles(list, e.key);
             auto it = engine_.scene().particle_sets.find(e.key);
-            bool no_scroll = aozora && it != engine_.scene().particle_sets.end() && (it->second.flags & 0x10) != 0;
-            shift_items(obj_first, (no_scroll ? 0.0 : dx) + wx, (no_scroll ? 0.0 : dy) + wy);
+            int pf = it != engine_.scene().particle_sets.end() ? it->second.flags : 0;
+            if (aozora) {
+                bool no_scroll = (pf & 0x10) != 0;
+                shift_items(obj_first, (no_scroll ? 0.0 : dx) + wx, (no_scroll ? 0.0 : dy) + wy);
+            } else {
+                shift_items(obj_first, ((pf & 0x08) ? 0.0 : dx) + ((pf & 0x10) ? 0.0 : wx),
+                            ((pf & 0x08) ? 0.0 : dy) + ((pf & 0x10) ? 0.0 : wy));
+            }
             return;
         }
         if (e.kind == 1) {

@@ -70,6 +70,7 @@ void Game::return_to_title() {
     dying_layers_.clear();
     dying_stands_.clear();
     ghosts_.clear();
+    emitters_.clear();
     trail_frame_.clear();
     transition_.reset();
     exe_shake_ = ExeShake{};
@@ -963,7 +964,22 @@ void Game::update_images() {
         rate(view.drift_y, layer.drift_y, layer.drift_ms);
         rate(view.speed, layer.speed, layer.speed_ms);
         rate(view.direction, layer.direction, layer.speed_ms);
-        rate(view.spin, layer.spin_rate, layer.spin_ms);
+        if (!queued(QueuedSpriteAction::Kind::Spin) && view.spin.to != layer.spin_rate) {
+            if (fast() || layer.spin_ms <= 0) view.spin.set(layer.spin_rate);
+            else view.spin.go(layer.spin_rate, now_, layer.spin_ms, layer.spin_easing);
+        }
+        if (!queued(QueuedSpriteAction::Kind::Afterimage) && layer.after.serial != view.after.serial) {
+            const Afterimage& a = layer.after;
+            view.after = a;
+            int ams = fast() ? 0 : a.ms;
+            for (auto [tw, to] : {std::pair<Tween*, int>{&view.after_p, a.p}, {&view.after_q, a.q}, {&view.after_r, a.r}}) {
+                double from = tw->at(now_);
+                tw->set(from);
+                if (ams > 0) tw->go(to, now_, ams, a.easing);
+                else tw->set(to);
+            }
+            if (view.after_frame < 0) view.after_frame = now_ * 60 / 1000;
+        }
         if ((view.scale_x.to != layer.scale_x || view.scale_y.to != layer.scale_y) && !queued(QueuedSpriteAction::Kind::Scale)) {
             int scale_ms = fast() || (created && !from_show) ? 0 : layer.scale_ms;
             if (scale_ms > 0) {

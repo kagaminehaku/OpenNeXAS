@@ -19,6 +19,7 @@ Json Engine::effect_to_json(const ImageEffect& e) {
 Json wave_to_json(const SpriteWave& w) {
     Json j = Json::array();
     for (int v : {w.a_amp, w.a_freq, w.a_speed, w.b_amp, w.b_freq, w.b_speed}) j.push_back(v);
+    if (w.raster_type != 0) j.push_back(w.raster_type);
     return j;
 }
 
@@ -26,6 +27,7 @@ SpriteWave wave_from_json(const Json& j) {
     SpriteWave w;
     int* f[] = {&w.a_amp, &w.a_freq, &w.a_speed, &w.b_amp, &w.b_freq, &w.b_speed};
     for (int i = 0; i < 6; ++i) *f[i] = j[i].as_int();
+    if (j.size() >= 7) w.raster_type = j[6].as_int();
     w.a_serial = w.b_serial = 1;
     return w;
 }
@@ -115,6 +117,8 @@ Json Engine::layer_to_json(const ImageLayer& l) {
     j["ScalePulseX"] = pulse_to_json(l.scale_pulse_x);
     j["ScalePulseY"] = pulse_to_json(l.scale_pulse_y);
     if (l.bg_overlay) j["BgOverlay"] = true;
+    if (l.spin_rate != 0) j["SpinRate"] = l.spin_rate;
+    if (l.after.interval > 0 && l.after.p > 0) j["Afterimage"] = afterimage_to_json(l.after);
     if (l.shake_endless) {
         j["ShakeFlags"] = l.shake_flags;
         j["ShakeAmp"] = l.shake_amp;
@@ -161,6 +165,8 @@ ImageLayer Engine::layer_from_json(const Json& j) {
     if (j.has("ScalePulseX")) l.scale_pulse_x = pulse_from_json(j["ScalePulseX"]);
     if (j.has("ScalePulseY")) l.scale_pulse_y = pulse_from_json(j["ScalePulseY"]);
     l.bg_overlay = j["BgOverlay"].as_bool(false);
+    if (j.has("SpinRate")) l.spin_rate = j["SpinRate"].as_int();
+    if (j.has("Afterimage")) l.after = afterimage_from_json(j["Afterimage"]);
     if (j.has("ShakeAmp")) {
         l.shake_endless = true;
         l.shake_flags = j["ShakeFlags"].as_int(), l.shake_amp = j["ShakeAmp"].as_int(), l.shake_period = j["ShakePeriod"].as_int();

@@ -176,6 +176,7 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     dying_layers_.clear();
     dying_stands_.clear();
     ghosts_.clear();
+    emitters_.clear();
     textures_.clear();
     texture_ids_.clear();
     frame_pieces_.clear();

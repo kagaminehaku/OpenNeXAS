@@ -168,6 +168,7 @@ void Game::show_restored(bool at_choice) {
     dying_layers_.clear();
     dying_stands_.clear();
     ghosts_.clear();
+    emitters_.clear();
     trail_frame_.clear();
     transition_.reset();
     hovered_button_ = -1;

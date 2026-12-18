@@ -497,7 +497,7 @@ private:
     void draw_world(DrawList& list);
     void follow_wave(LayerView& view, const SpriteWave& wave);
     void advance_wave(LayerView& view);
-    void step_afterimages(int slot, LayerView& view);
+    void step_afterimages(int slot, LayerView& view, bool is_stand = true);
     void drop_dead_layers();
     void drop_dead_stands_();
     // The support check (support_check.h): run on another thread when a game opens, or its saved
@@ -658,6 +658,7 @@ private:
         int scale_x = 256, scale_y = 256;
         int op = 0, op_from = 0, op_to = 0, op_frames = 0, op_pos = 0, blit = 0;
         int anim = 0, ticks = 0;
+        bool rot_link = false;
     };
     struct Emitter {
         int serial = 0, countdown = -1;

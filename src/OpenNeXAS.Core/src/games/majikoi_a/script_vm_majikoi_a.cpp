@@ -215,6 +215,14 @@ bool ScriptVm::call_builtin_majikoi_a(const ScriptProgram& prog, uint32_t id, in
     std::vector<Arg> args(args_.end() - argc, args_.end());
     args_.resize(args_.size() - argc);
 
+    const int n = static_cast<int>(args.size());
+    auto I = [&](int i) { return i < n ? args[i].value : 0; };
+    auto S = [&](int i) -> const std::string& {
+        static const std::string empty;
+        if (i >= n) return empty;
+        return args[i].is_string ? resolve_str(prog, args[i].value) : empty;
+    };
+
     r_[0] = 0;
     switch (id) {
     case 0x19d: // DATA (6,912 calls across Script1..5.pac): GetCurrentBgm() -> active Bgm.dat row or -1
@@ -236,6 +244,155 @@ bool ScriptVm::call_builtin_majikoi_a(const ScriptProgram& prog, uint32_t id, in
         // re-runs the script silently up to the クイックジャンプID. The player restores a snapshot
         // instead, so the opening (System.bin #40 returns early on it) is never in that state.
         r_[0] = 0;
+        break;
+    case 0x13c: { // EXE A-1 0x4be870 -> 0x4ebce0 / 0x4ecba0 (update 0x4f33d0): SpinLayerRate(layer, time, speed, queued, wait)
+        // 回転速度 = (speed << 16) / 36000 (1/65536 turn per 60 Hz frame); wait 0x80000 type 6.
+        int ms = time_ms(I(1));
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            int rate = (I(2) << 16) / 36000;
+            int easing = fade_easing(I(1));
+            it->second.spin_rate = rate;
+            it->second.spin_ms = ms;
+            it->second.spin_easing = easing;
+            QueuedSpriteAction q;
+            q.is_stand = false;
+            q.target = I(0);
+            q.kind = QueuedSpriteAction::Kind::Spin;
+            q.now = I(3) == 0;
+            q.ms = ms;
+            q.easing = easing;
+            q.a = rate;
+            scene_.queued_actions.push_back(q);
+        }
+        if (start_effect(Busy::Layer, I(0), 6, ms, I(4) != 0, wait)) return true;
+        break;
+    }
+    case 0x145: { // EXE A-1 0x4bf5d0 -> 0x4e8b80 / 0x4ecf30 (draw 0x4eaee0 / 0x596670 / 0x5a80b0): LayerVertRaster
+        // Identical to 0x144 (0x4bf460) except ラスタータイプ (+0x1768) = 1 (vertical column strips); wait 0x80000 type 0xc.
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            SpriteWave& w = it->second.wave;
+            w.raster_type = 1;
+            w.b_amp = I(2); w.b_freq = I(3); w.b_speed = I(4);
+            w.b_ms = time_ms(I(1)); w.b_easing = fade_easing(I(1)); ++w.b_serial;
+        }
+        if (start_effect(Busy::Layer, I(0), 0xc, time_ms(I(1)), I(6) != 0, wait)) return true;
+        break;
+    }
+    case 0x149: { // EXE A-1 0x4bfb60 -> 0x4e9130 / 0x4ed160 (update 0x4f33d0): LayerAfterimage(layer, time, interval, prio, life, mode, p%, sx%, sy%, queued, wait)
+        int ms = time_ms(I(1));
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            Afterimage a;
+            a.interval = sprite_frames(I(2));
+            a.order = I(3);
+            a.life = sprite_frames(I(4));
+            a.life_easing = fade_easing(I(4));
+            a.blit = fade_blit(I(5));
+            a.p = (I(6) << 8) / 100;
+            a.q = (I(7) << 8) / 100;
+            a.r = (I(8) << 8) / 100;
+            a.ms = ms;
+            a.easing = fade_easing(I(1));
+            a.serial = it->second.after.serial + 1;
+            it->second.after = a;
+            QueuedSpriteAction q;
+            q.is_stand = false;
+            q.target = I(0);
+            q.kind = QueuedSpriteAction::Kind::Afterimage;
+            q.now = I(9) == 0;
+            q.ms = ms;
+            q.easing = a.easing;
+            q.after = a;
+            scene_.queued_actions.push_back(q);
+        }
+        if (start_effect(Busy::Layer, I(0), 0xf, ms, I(10) != 0, wait)) return true;
+        break;
+    }
+    // --- CScriptObjectGroup particle emitters (EXE A-1 0x4c1ca0..0x4c2db0, vtable 0x6062ac, update 0x4fdf20) ---
+    case 0x17a: { // EXE A-1 0x4c1ca0 -> 0x4fdca0: CreateParticleGroup(id, file, anim_min, anim_max, flags)
+        SceneState::ParticleSet p;
+        p.exe_units = true;
+        p.file = S(1);
+        p.anim_min = I(2);
+        p.anim_max = I(3);
+        p.flags = I(4);
+        p.serial = ++scene_.particle_serial;
+        scene_.particle_sets[I(0)] = std::move(p);
+        break;
+    }
+    case 0x17c: // EXE A-1 0x4c2090 -> 0x4fdc30: SetParticleInterval(id, min_time, max_time)
+        if (auto it = scene_.particle_sets.find(I(0)); it != scene_.particle_sets.end()) {
+            it->second.interval_min = sprite_frames(I(1));
+            it->second.interval_max = sprite_frames(I(2));
+            ++it->second.interval_serial;
+        }
+        break;
+    case 0x17d: // EXE A-1 0x4c2210 -> 0x4fd900: SetParticleClipRect(id, left, top, right, bottom)
+        if (auto it = scene_.particle_sets.find(I(0)); it != scene_.particle_sets.end())
+            for (int k = 0; k < 4; ++k) it->second.alive[k] = I(1 + k) * 256;
+        break;
+    case 0x17e: // EXE A-1 0x4c2320 -> 0x4fd930: SetParticleSpawnRect(id, x0, y0, x1, y1)
+        if (auto it = scene_.particle_sets.find(I(0)); it != scene_.particle_sets.end())
+            for (int k = 0; k < 4; ++k) it->second.spawn[k] = I(1 + k);
+        break;
+    case 0x17f: // EXE A-1 0x4c25a0 -> 0x4fd990: SetParticleDrift(id, vx0%, vx1%, vy0%, vy1%) (0 script calls)
+        if (auto it = scene_.particle_sets.find(I(0)); it != scene_.particle_sets.end()) {
+            for (int k = 0; k < 4; ++k) it->second.vel_to[k] = (I(1 + k) << 8) / 100;
+            it->second.vel_frames = 0;
+            ++it->second.vel_serial;
+        }
+        break;
+    case 0x180: // EXE A-1 0x4c2710 -> 0x4fd990: SetParticleVelocity(id, speed_min%, speed_max%, angle_min, angle_max)
+        if (auto it = scene_.particle_sets.find(I(0)); it != scene_.particle_sets.end()) {
+            it->second.vel_to[0] = (I(1) << 8) / 100;
+            it->second.vel_to[1] = (I(2) << 8) / 100;
+            it->second.vel_to[2] = (I(3) * 0x10000) / 360;
+            it->second.vel_to[3] = (I(4) * 0x10000) / 360;
+            it->second.vel_frames = 0;
+            ++it->second.vel_serial;
+        }
+        break;
+    case 0x181: // EXE A-1 0x4c2430 -> 0x4fd9c0: SetParticleScale(id, sx0%, sx1%, sy0%, sy1%) (sy < 0 copies sx)
+        if (auto it = scene_.particle_sets.find(I(0)); it != scene_.particle_sets.end())
+            for (int k = 0; k < 4; ++k) it->second.scale[k] = (I(1 + k) << 8) / 100;
+        break;
+    case 0x182: // EXE A-1 0x4c2880 -> 0x4fd9f0: SetParticleRotation(id, rot_min, rot_max)
+        if (auto it = scene_.particle_sets.find(I(0)); it != scene_.particle_sets.end()) {
+            it->second.rot_min = (I(1) * 0x10000) / 360;
+            it->second.rot_max = (I(2) * 0x10000) / 360;
+        }
+        break;
+    case 0x183: // EXE A-1 0x4c2960 -> 0x4fda10: SetParticleSpin(id, spin_min, spin_max)
+        if (auto it = scene_.particle_sets.find(I(0)); it != scene_.particle_sets.end()) {
+            it->second.spin_to[0] = (I(1) << 16) / 36000;
+            it->second.spin_to[1] = (I(2) << 16) / 36000;
+            it->second.spin_frames = 0;
+            ++it->second.spin_serial;
+        }
+        break;
+    case 0x184: // EXE A-1 0x4c2a70 -> 0x4fda30: SetParticleShake(id, flags, amp, period) (0 script calls)
+        if (auto it = scene_.particle_sets.find(I(0)); it != scene_.particle_sets.end()) {
+            it->second.shake_flags = I(1);
+            it->second.shake_amp = I(2);
+            it->second.shake_period = std::max(1, I(3));
+        }
+        break;
+    case 0x185: { // EXE A-1 0x4c2b80 -> 0x4fdaa0: FadeParticleGroup(id, time, mode, alpha%, wait)
+        if (auto it = scene_.particle_sets.find(I(0)); it != scene_.particle_sets.end()) {
+            it->second.blit = fade_blit(I(2));
+            it->second.value = (I(3) << 8) / 100;
+            it->second.fade_frames = sprite_frames(I(1));
+            ++it->second.fade_serial;
+            int ms = time_ms(I(1));
+            if (I(4) != 0 && ms > 0) { wait = {WaitKind::Time, ms}; return true; }
+        }
+        break;
+    }
+    case 0x186: // EXE A-1 0x4c2ce0: SetParticleRotLink(id, link) (0 script calls)
+        if (auto it = scene_.particle_sets.find(I(0)); it != scene_.particle_sets.end())
+            it->second.rot_link = (I(1) & 0xff) != 0;
+        break;
+    case 0x187: // EXE A-1 0x4c2db0: ParticleGroupExists(id) -> 0/1 (0 script calls)
+        r_[0] = scene_.particle_sets.count(I(0)) ? 1 : 0;
         break;
     case 0x19a: // EXE A-1 0x4af3f0: forget BGM番号 and stop CBgm at once (vt+0x24 = 0x4f6640, no fade)
         scene_.pending_audio.push_back({AudioKind::Bgm, -1, false, "", 100, false, 0});
