@@ -39,6 +39,13 @@ With `--sweep` it prints one line:
 `[sweep] file function result messages choices waits ms unhandled` (tab-separated); result is
 `ended`, `left <file>`, `out of waits` or `cannot start`.
 
+Add `--media` to emit tab-separated `Voice`, `Visual`, `Pieces` (frame and filename) and
+`Rule` references on stderr at VM waits. Repeated references are expected. On macOS,
+`python3 tests/baldr_sweep.py <game>` runs all scene entries in parallel, checks the sweep
+status and queries distinct references against `build/core/libnexas_core.dylib`. The summary
+omits script names and dialogue. Empty lookups are diagnostic: an empty sprite frame can be
+intentional. This checks lookup, not decoding, playback, animation timing or every branch.
+
 `NEXAS_STEPLOG=<folder>` (with a sweep): each nexas_run writes `<folder>\<n>.log` with every
 builtin it calls (`C id args`) and every return to the frame loop (`Y kind`): which builtins one
 script step runs together, on which layer or stand.

@@ -1,6 +1,6 @@
 // Headless runner for the C++ script VM:
 //
-//   nexas_run <game folder> [file] [function] [max waits] [--sweep]
+//   nexas_run <game folder> [file] [function] [max waits] [--sweep] [--media]
 //
 // Prints the same lines as the C# harness (messages, waits, choices, scene changes), always
 // picking the first choice and the first button, so the two can be diffed. Builtin calls the VM
@@ -70,11 +70,14 @@ int main(int argc, char** argv) {
 #else
     std::vector<std::string> args(argv, argv + argc);
 #endif
+    // Optional media references on stderr, leaving the sweep TSV unchanged.
+    bool media = std::find(args.begin(), args.end(), "--media") != args.end();
+    args.erase(std::remove(args.begin(), args.end(), "--media"), args.end());
     bool sweep = false;
     args.erase(std::remove_if(args.begin(), args.end(), [&](const std::string& a) { return a == "--sweep" && (sweep = true); }),
                args.end());
     if (args.size() < 2) {
-        fprintf(stderr, "usage: nexas_run <game folder> [file] [function] [max waits] [--sweep]\n");
+        fprintf(stderr, "usage: nexas_run <game folder> [file] [function] [max waits] [--sweep] [--media]\n");
         return 2;
     }
     std::string game = args[1];
@@ -271,6 +274,18 @@ int main(int argc, char** argv) {
             if (im != last_images) { printf(" IMAGES %s\n", im.c_str()); last_images = im; }
             for (const auto& a : scene.pending_audio)
                 printf(" AUDIO %d %d %s\n", static_cast<int>(a.kind), a.channel, a.has_name ? a.name.c_str() : "(stop)");
+        }
+        if (media) {
+            if (scene.background_row >= 0) fprintf(stderr, "Visual\t%d\n", scene.background_row);
+            for (const auto& [id, layer] : scene.images)
+                if (!layer.file.empty()) fprintf(stderr, "Pieces\t%d\t%s\n", layer.frame, layer.file.c_str());
+            for (const auto& a : scene.pending_audio)
+                if (a.kind == AudioKind::Voice && a.has_name && !a.name.empty())
+                    fprintf(stderr, "Voice\t%s\n", a.name.c_str());
+            // Baldr Sky Dive1 0x6095e9..0x609600: Rule%02d.fil, as in Game::begin_transition.
+            if (scene.transition_ms > 0 && (scene.transition_kind == SceneState::TransitionRule ||
+                                             scene.transition_kind == SceneState::TransitionRuleCross))
+                fprintf(stderr, "Rule\t%d\n", (scene.transition_rule & 0xffff) + 1);
         }
         scene.pending_audio.clear();
 

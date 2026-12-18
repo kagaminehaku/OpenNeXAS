@@ -1,0 +1,94 @@
+"""Sweep scene entries, then check selected media references via the core API on macOS."""
+import argparse
+import collections
+import concurrent.futures
+import ctypes as ct
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("game", type=Path)
+    parser.add_argument("--build", type=Path, default=Path(__file__).resolve().parents[1] / "build/core")
+    parser.add_argument("--jobs", type=int, default=5)
+    args = parser.parse_args()
+    game = args.game.resolve()
+    tools = args.build / "nexas_tools"
+    runner = args.build / "nexas_run"
+    rows = subprocess.check_output([tools, "scenes", game], text=True).splitlines()
+    if not rows:
+        raise SystemExit("No scene entries")
+
+    def sweep(entry):
+        index, row = entry
+        name, function = row.split("\t")[:2]
+        cmd = [runner, game, name, function, "10000", "--sweep", "--media"]
+        try:
+            result = subprocess.run(cmd, text=True, capture_output=True, check=True, timeout=120)
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
+            raise SystemExit(f"Scene {index}: {type(error).__name__}") from None
+        fields = result.stdout.rstrip("\n").split("\t")
+        if fields[:3] != ["[sweep]", name, function] or len(fields) != 9:
+            raise ValueError(f"Scene {index}: invalid sweep output")
+        status, messages, choices, waits = fields[3:7]
+        if status != "ended" and not status.startswith("left "):
+            raise ValueError(f"Scene {index}: {status}")
+        return status.split()[0], int(messages), int(choices), int(waits), set(result.stderr.splitlines())
+
+    with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+        results = list(pool.map(sweep, enumerate(rows)))
+    status, messages, choices, waits, records = zip(*results)
+    print(dict(collections.Counter(status)), "messages", sum(messages), "choices", sum(choices), "waits", sum(waits))
+    refs = collections.defaultdict(set)
+    for line in set.union(*records):
+        key, _, value = line.partition("\t")
+        refs[key].add(value)
+    if not refs["Voice"] or not refs["Visual"]:
+        raise SystemExit("Missing media trace; rebuild nexas_run")
+    lib = ct.CDLL(str(args.build / "libnexas_core.dylib"))
+    lib.nexas_engine_create.restype = ct.c_void_p
+    lib.nexas_engine_call.argtypes = [ct.c_void_p, ct.c_char_p]
+    lib.nexas_engine_call.restype = ct.c_char_p
+    lib.nexas_engine_destroy.argtypes = [ct.c_void_p]
+    lib.nexas_engine_destroy.restype = None
+    lib.nexas_engine_rule_mask.argtypes = [ct.c_void_p, ct.c_int32, ct.POINTER(ct.c_void_p), ct.POINTER(ct.c_uint32)]
+    lib.nexas_free.argtypes = [ct.c_void_p]
+    lib.nexas_free.restype = None
+    engine = lib.nexas_engine_create()
+
+    def call(op, **kwargs):
+        return json.loads(lib.nexas_engine_call(engine, json.dumps(dict(Op=op, **kwargs)).encode()))
+
+    def rule(number):
+        data, size = ct.c_void_p(), ct.c_uint32()
+        if lib.nexas_engine_rule_mask(engine, int(number), ct.byref(data), ct.byref(size)) != 0:
+            return False
+        lib.nexas_free(data)
+        return size.value > 0
+
+    def pieces(value):
+        frame, name = value.split("\t", 1)
+        return call("Pieces", File=name, Frame=int(frame))
+
+    with tempfile.TemporaryDirectory() as saves:
+        try:
+            if not call("Open", GameDir=str(game), SaveDir=saves)["Ok"]:
+                raise SystemExit("Engine open failed")
+            for label, lookup in [
+                ("Voice", lambda name: call("Voice", Name=name)),
+                ("Visual", lambda row: call("Visual", Row=int(row))),
+                ("Pieces", pieces),
+                ("Rule", rule),
+            ]:
+                missing = {ref for ref in refs[label] if not lookup(ref)}
+                affected = sum(any(f"{label}\t{ref}" in scene for ref in missing) for scene in records)
+                print(f"{label}: {len(refs[label])} distinct, {len(missing)} empty in {affected} scenes")
+        finally:
+            lib.nexas_engine_destroy(engine)
+
+
+if __name__ == "__main__":
+    main()
