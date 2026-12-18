@@ -1,7 +1,7 @@
 // Majikoi S (2012, Generation::MajikoiS) builtin dispatcher (まじこいＳ.exe FUN_00570b70,
 // 429-case switch at 0x570c28, jump table 0x57bf4c).
 // Every id used across all 264 scripts (169 builtins + 3 user-defined functions 0x8000-0x8002)
-// is verified against the unpacked exe image (Phase B Task B3). Builtins whose exe handlers
+// is verified against the exe image from the memory dump (Phase B Task B3). Builtins whose exe handlers
 // match まじこい.exe forward through kMajikoiSIdMap to ScriptVm::call_builtin_majikoi without
 // duplicating code (docs/adding-a-game.md).
 #include "script_vm.h"

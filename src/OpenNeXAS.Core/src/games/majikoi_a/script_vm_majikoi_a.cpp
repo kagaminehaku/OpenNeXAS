@@ -1,8 +1,8 @@
 // Majikoi A (2016, Generation::MajikoiA) builtin dispatcher.
-// Phase A (data-only): implements only the 148 builtins proven DATA across >= 3 scripts from
-// Script1..5.pac; the 147 S-aligned builtins forward through kMajikoiAIdMap to
-// ScriptVm::call_builtin_majikoi_s without duplicating code, while the remaining 33 UNVERIFIED
-// builtins record in unhandled_ until Phase B verifies the unpacked dispatcher.
+// The exe's dispatcher (A-1 dump, switch 0x49cd06, 451 cases, table 0x4a7b50) gives every id its
+// own handler except 0x00f, 0x02e, 0x02f, 0x0e4 and 0x153 (the default, 0x49ce34). The S-aligned
+// builtins forward through kMajikoiAIdMap to ScriptVm::call_builtin_majikoi_s without duplicating
+// code; A-only ones are cased below. Ids neither mapped nor cased record in unhandled_.
 #include "script_vm.h"
 #include "vm/script_vm_shared.h"
 #include "opcodes.h"
@@ -27,20 +27,25 @@ static const MajikoiAIdMap kMajikoiAIdMap[] = {
     {0x004, 0x004}, // Random(max) -> int
     {0x005, 0x005}, // Wait(time, mode)
     {0x009, 0x009}, // GetLocalTime(y,m,d,h,min,s) -> sys_vars
-    // +4 block (0x013..0x027 -> S 0x00f..0x023)
+    // +4 block (0x010..0x027 -> S 0x00c..0x023)
+    {0x010, 0x00c}, // EnableMenus() (EXE A-1 0x4b9b30: メニュー表示 = 1, as S 0x58d960)
+    {0x011, 0x00d}, // DisableMenus() (EXE A-1 0x4b9b50: メニュー表示 = 0, then hides the bar; S 0x58d940)
+    {0x012, 0x00e}, // EnableSave() (EXE A-1 0x4b9bd0: セーブ無効 = 0, as S 0x58d920)
     {0x013, 0x00f}, // DisableSave(reason)
     {0x015, 0x011}, // DisableReturnToTitle(reason)
     {0x017, 0x013}, // OpenLoadMenu()
     {0x018, 0x014}, // OpenConfig()
     {0x019, 0x015}, // OpenExtraMode(mode_bit, mask)
     {0x01c, 0x018}, // AutoSave(immediate)
+    {0x01d, 0x019}, // LoadLatestSave(only_if_flag) (EXE A-1 0x4c2f70, same body as S 0x50c670)
     {0x01f, 0x01b}, // SaveCaption(text)
     {0x021, 0x01d}, // PushPrevChoiceSave(immediate, caption)
     {0x022, 0x01e}, // GetConfigFlag(idx) -> int
     {0x023, 0x01f}, // LoadScriptTable(slot, file)
     {0x026, 0x022}, // OpenUrl(url, ?, ?)
     {0x027, 0x023}, // FileExists(name) -> 0/1
-    // +6 block (0x03d..0x048 -> S 0x037..0x042)
+    // +6 block (0x03b..0x048 -> S 0x035..0x042)
+    {0x03b, 0x035}, // ResetMouseCursor() (EXE A-1 0x4bb2b0: cursor object vt+0x10, as S 0x50c980)
     {0x03d, 0x037}, // EnableInput()
     {0x03e, 0x038}, // DisableInput(skip_bank, allow_lclick)
     {0x043, 0x03d}, // JumpFile(file, func, args...)
@@ -114,9 +119,20 @@ static const MajikoiAIdMap kMajikoiAIdMap[] = {
     {0x0be, 0x0b3}, // ScreenMultiply(time, r, g, b, wait)
     {0x0bf, 0x0b4}, // ScreenAdd(time, r, g, b, wait)
     {0x0c0, 0x0b5}, // ScreenShake(time, flags, amp, period, wait)
+    // EXE A-1 0x4b0a90..0x4b0d60, 0x4b1120, 0x4b11c0, 0x4b12e0: one screen-effect constructor each in
+    // S's order, the same arities, wait 0x80 (trail 0xf with one shared constructor, mosaic 0x11).
+    {0x0c1, 0x0b6}, // ScreenHorizRaster(time, amp, wavelength, period, wait)
+    {0x0c2, 0x0b7}, // ScreenVertRaster(time, amp, wavelength, period, wait)
+    {0x0c3, 0x0b8}, // ScreenHorizWave(time, amp, wavelength, period, wait)
+    {0x0c4, 0x0b9}, // ScreenVertWave(time, amp, wavelength, period, wait)
+    {0x0c5, 0x0ba}, // ScreenHorizNoise(time, val, rate, wait)
+    {0x0c6, 0x0bb}, // ScreenVertNoise(time, val, rate, wait)
     {0x0ca, 0x0bf}, // ScreenZoom(time, sx%, sy%, cx, cy, wait)
     {0x0cd, 0x0c2}, // ScreenTrail(time, level, wait)
+    {0x0ce, 0x0c3}, // ScreenTrailScroll(time, level, speed, angle, wait)
+    {0x0cf, 0x0c4}, // ScreenTrailZoom(time, level, zoom, wait)
     {0x0d0, 0x0c5}, // ScreenScroll(time, dx, dy, wait)
+    {0x0d1, 0x0c6}, // ScreenMosaic(time, level, wait)
     {0x0ed, 0x0e2}, // ShowStand(slot, row, slide, time, noWait, filter, p1, p2, p3)
     {0x0ef, 0x0e4}, // HideStand(slot/-1, slide, time, noWait)
     {0x0f0, 0x0e5}, // MoveStand(from, to, time, noWait)
@@ -144,6 +160,7 @@ static const MajikoiAIdMap kMajikoiAIdMap[] = {
     {0x13e, 0x132}, // TurnLayer(layer, time, yaw, pitch, queued, wait)
     {0x141, 0x135}, // ShakeLayer(layer, time, flags, amp, period, queued, wait)
     {0x142, 0x136}, // LayerWave(layer, time, amp, wavelength, period, queued, wait)
+    {0x144, 0x138}, // LayerWave2 (EXE A-1 0x4bf460: ラスタータイプ = 0, 波振幅/波長/周期, wait 0x80000 type 0xc; S 0x589600)
     {0x14a, 0x13e}, // FadeLayer(layer, time, blend, alpha%, queued, wait)
     {0x14b, 0x13f}, // PulseLayer(layer, time, start%, end%, queued)
     {0x152, 0x146}, // SetLayerButton(layer, text, is_button, enabled, pixel_hit)
@@ -202,6 +219,27 @@ bool ScriptVm::call_builtin_majikoi_a(const ScriptProgram& prog, uint32_t id, in
     switch (id) {
     case 0x19d: // DATA (6,912 calls across Script1..5.pac): GetCurrentBgm() -> active Bgm.dat row or -1
         r_[0] = current_bgm_row_;
+        break;
+    case 0x007: // EXE A-1 0x4c9f30: 演出速度変更無効 = 0 (end of the opening, System.bin #41)
+        effect_speed_locked = false;
+        break;
+    case 0x008: // EXE A-1 0x4c9f50: 演出速度変更無効 = 1 (start of the opening, System.bin #40)
+        effect_speed_locked = true;
+        break;
+    case 0x050: // EXE A-1 0x508190: 1-based place of the playing entry in the Event Mode play list
+    case 0x051: // EXE A-1 0x4b1fc0: number of entries in that list ([0x67ca2c], toggled at 0x5091d0)
+        // EventMode.bin #1 shows "イベントモード終了" when the two are equal. The player plays one
+        // event at a time, so the list holds that one entry while in Event Mode and none otherwise.
+        r_[0] = event_mode ? 1 : 0;
+        break;
+    case 0x075: // EXE A-1 0x4b9e40 -> 0x49cb80: returns [0x6765c8], which 0x47aac0 sets only while it
+        // re-runs the script silently up to the クイックジャンプID. The player restores a snapshot
+        // instead, so the opening (System.bin #40 returns early on it) is never in that state.
+        r_[0] = 0;
+        break;
+    case 0x19a: // EXE A-1 0x4af3f0: forget BGM番号 and stop CBgm at once (vt+0x24 = 0x4f6640, no fade)
+        scene_.pending_audio.push_back({AudioKind::Bgm, -1, false, "", 100, false, 0});
+        current_bgm_row_ = -1;
         break;
     default:
         ++unhandled_[id];

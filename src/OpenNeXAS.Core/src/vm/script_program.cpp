@@ -15,11 +15,16 @@ static uint32_t normalize_opcode(uint32_t opcode, Generation generation) {
         if (opcode >= 18) return opcode + 3;
         if (opcode >= 13) return opcode + 1;
     }
-    // DATA (proven across >= 8 call sites each in Script1..5.pac): Majikoi A shifts S opcodes 61, 63..66
-    // by +2 to 63, 65..68 (IntToStr=63, JumpAbs=65, JumpAbsIfZero=66, JumpAbsIfNonZero=67, StrToInt=68).
-    // Opcodes 60..62 and 64 do not appear in any of the 492 scripts and remain unmapped (UNVERIFIED).
+    // Majikoi A (EXE A-1 0x591270, 69-case switch, table 0x5920f8; cases checked against Majikoi S's
+    // 0x4e5920): 0..46 match S. A inserts an unsigned R0 = R1 >> R0 at 47 and an unsigned var >>= at 58,
+    // so A's 48..57 are S's 47..56 (AddVar..ShlVar; DATA: 1,134 uses of 48 = AddVar, 14 of 49 = SubVar,
+    // 45 of 55 = XorVar). 59..62 fall to the switch default, and 63..68 are S's 61..66.
     if (generation == Generation::MajikoiA) {
-        if (opcode == 63 || (opcode >= 65 && opcode <= 68)) return opcode - 2;
+        if (opcode == 47) return op::ShrUnsigned;
+        if (opcode >= 48 && opcode <= 57) return opcode - 1;
+        if (opcode == 58) return op::ShrUnsignedVar;
+        if (opcode >= 59 && opcode <= 62) return op::NoOp;
+        if (opcode >= 63 && opcode <= 68) return opcode - 2;
     }
     return opcode;
 }

@@ -610,6 +610,13 @@ VmWait ScriptVm::run() {
         // Shift counts are masked like the x86 shift instructions the exe uses.
         case op::Shr: r_[0] = r_[1] >> (r_[0] & 31); break;
         case op::Shl: r_[0] = static_cast<int>(static_cast<uint32_t>(r_[1]) << (r_[0] & 31)); break;
+        case op::ShrUnsigned: r_[0] = static_cast<int>(static_cast<uint32_t>(r_[1]) >> (r_[0] & 31)); break;
+        case op::ShrUnsignedVar: {
+            // EXE A-1 0x591270 case 0x3a: v == -1 uses indirect index R0 and count R1.
+            int idx = (v == -1) ? r_[0] : v, val = (v == -1) ? r_[1] : r_[0];
+            int_var_ref(idx) = static_cast<int>(static_cast<uint32_t>(get_var(idx)) >> (val & 31));
+            break;
+        }
         case op::AddVar:
             if (has_string_vm(generation)) {
                 // EXE 0x4e6233: v == -1 uses indirect index R0 and value R1; idx < 0 appends str_var.

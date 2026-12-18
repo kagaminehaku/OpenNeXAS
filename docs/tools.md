@@ -77,7 +77,7 @@ Reading the game's exe (32-bit PE): `python tools\re\<script>.py <exe> …`.
 | `btnheads.py <exe>` | the heads of Button.dat rows 0-199 as the system init writes them (kind, variable, value / maximum) |
 | `rtti.py <exe> [vtable…]` | the class name of a vtable (MSVC RTTI), or of every vtable: tells what object a handler works on |
 | `imports.py <exe> [iat address…]` | the imported function at an IAT address (`call dword ptr [0x53e058]` → `lstrcmpiA`) |
-| `mdmp_extract.py <dump.dmp> <out.exe>` | reconstruct a read-only PE image from a Windows MiniDump (`.DMP`) of a packed game executable, preserving sections and resolving IAT thunks against dumped DLL exports (`imports.tsv`, `sections.txt`) |
+| `mdmp_extract.py <dump.dmp> <out.exe>` | reconstruct a read-only PE image from a Windows MiniDump (`.DMP`) of a running game executable, preserving sections and resolving IAT thunks against dumped DLL exports (`imports.tsv`, `sections.txt`) |
 | `ghidra\ApplyImportLabels.java` | Ghidra post-script that labels resolved IAT slots from `mdmp_extract.py`'s `imports.tsv` so decompiled calls show Win32/Direct3D API names |
 
 System.dat itself: `nexas_tools extract <game> System.dat <folder>`.

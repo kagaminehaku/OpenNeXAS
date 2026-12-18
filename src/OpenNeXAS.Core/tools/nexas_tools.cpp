@@ -495,6 +495,8 @@ int opcheck(const Game& game, bool all) {
     std::set<std::string> seen_bins;
     auto is_known_op = [](uint32_t o, Generation g) {
         if (o <= op::JumpFwd38) return true;
+        if (g == Generation::MajikoiA && (o == op::ShrUnsigned || o == op::ShrUnsignedVar || o == op::NoOp))
+            return true;
         if (g == Generation::MajikoiS || g == Generation::MajikoiA)
             return o == op::IntToStr || o == op::ReturnValue || o == op::JumpAbs ||
                    o == op::JumpAbsIfZero || o == op::JumpAbsIfNonZero || o == op::StrToInt;

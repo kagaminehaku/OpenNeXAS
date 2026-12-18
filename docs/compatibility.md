@@ -92,7 +92,7 @@ Other NeXAS games are not supported yet. Opening one shows what is missing. Try 
 
 Checked with the English patch by Maji Translations installed (`Update2.pac`, `Update3.pac`).
 **Playable (`GameProfile::playable() == true`)** — every engine subsystem was verified against an
-unpacked memory dump of `まじこいＳ.exe` (Phase B, Tasks B0–B8); live visual/sound polish by a
+memory dump of `まじこいＳ.exe` (Phase B, Tasks B0–B8); live visual/sound polish by a
 human player is the only step left before promoting to ✅ Plays through.
 
 - Files: every archive checks out (`arccheck` 13/13, `oggcheck` 34,455/34,455, `datcheck` 31 tables

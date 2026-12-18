@@ -1672,7 +1672,7 @@ All 33 task batches derived from the full 14-report exe audit (`Aozora.exe` `A1`
 
 ## Majikoi S (2012, `Generation::MajikoiS`)
 
-Phase B analysis from the unpacked memory dump (`E:\NeXAS\MajikoiS\まじこいＳ.DMP`, base `0x400000`, `System.dat` struct at `0x0083a680..0x0083bd08`).
+Phase B analysis from the memory dump (`E:\NeXAS\MajikoiS\まじこいＳ.DMP`, base `0x400000`, `System.dat` struct at `0x0083a680..0x0083bd08`).
 Labels: `EXE <addr>` (verified from decompiled code in the dump) and `DATA` (from game `.dat`/`.spm`/`.bin`/`.pac` files).
 
 ### System.dat column map (`Config.pac/System.dat`: 1 row × 740 columns, loaded into `0x0083a680..0x0083bd08` at `EXE 0x514e80`)
@@ -1870,10 +1870,47 @@ Detected by `columns() == 707 && is_string(5) && col[5].rfind("MAJIKOI_A", 0) ==
 
 ### Script container, opcodes, and 181 builtins (`DATA` / `UNVERIFIED`)
 
-- **Container & opcodes (`DATA`)**: `Script::parse_majikoi_s` loads **492/492** `.bin` scripts across `Script1..5.pac` (`62,487,669` main codes, `0` parse failures). Opcodes `0..59` are unchanged; opcodes above 59 that occur in scripts are **`63, 65, 66, 67, 68`**, proven across `>= 8` sites each to be Majikoi S's `61` (`IntToStr`) and `63..66` (`JumpAbs`, `JumpAbsIfZero`, `JumpAbsIfNonZero`, `StrToInt`) shifted by **`+2`**. Opcodes **`60, 61, 62, 64`** have `0` occurrences across all 492 scripts (`UNVERIFIED`).
+- **Container & opcodes (`DATA`, corrected by `EXE` below)**: `Script::parse_majikoi_s` loads **492/492** `.bin` scripts across `Script1..5.pac` (`62,487,669` main codes, `0` parse failures). Opcodes above 59 that occur in scripts are **`63, 65, 66, 67, 68`** (Majikoi S's `61, 63..66` shifted by `+2`). The data-only reading that `0..59` are unchanged was wrong for `47..58`: see "VM opcodes from the exe" below.
 - **Builtin ID map (`DATA` / `UNVERIFIED`)**: scripts call **181 unique builtin IDs** (`0x000..0x1c2`; `1,488,222` total call sites across A-1..A-5). Of these, `162` align piecewise onto Majikoi S with 100% identical arity (`+0` on `0x000..0x009`, `+4` on `0x010..0x027`, `+6` on `0x03b..0x048`, `+8` on `0x052..0x072`, `+9` on `0x076`, `+11` on `0x084..0x107`, `+12` on `0x10a..0x174`, `+14` on `0x177..0x17b`, `+21` on `0x192..0x1ac`, `+22` on `0x1ba..0x1c2`), and `19` are not called in Majikoi S:
   - **148 `DATA`-proven builtins** implemented in `games/majikoi_a/script_vm_majikoi_a.cpp`: `147` S-aligned entries forwarding through `kMajikoiAIdMap[]` to `ScriptVm::call_builtin_majikoi_s`, plus **`0x19d GetCurrentBgm() -> row|-1`** (proven across 6,912 story BGM macro sites `if (row != 0x19d()) { StopBgm; PlayBgmEx; }`).
-  - **33 `UNVERIFIED` builtins** left unimplemented until executable inspection: 18 IDs not called in S (`0x007, 0x008`, `0x050, 0x051`, `0x075`, `0x13c`, `0x145, 0x149`, 9 `Sakura.spm` particle ops `0x17a..0x185` in 2 scripts, `0x19a`) and 15 S-matched IDs with `< 3` non-trivial scripts or 0-arg UI flag targets (`0x010..0x012`, `0x01d`, `0x03b`, `0x0c1..0x0c6`, `0x0ce..0x0cf`, `0x0d1`, `0x144`).
+  - **33 builtins** the data could not prove (21 of them since verified from the exe and implemented, 12 read but not implemented yet; see "Executables from memory dumps" below): 18 IDs not called in S (`0x007, 0x008`, `0x050, 0x051`, `0x075`, `0x13c`, `0x145, 0x149`, 9 `Sakura.spm` particle ops `0x17a..0x185` in 2 scripts, `0x19a`) and 15 S-matched IDs with `< 3` non-trivial scripts or 0-arg UI flag targets (`0x010..0x012`, `0x01d`, `0x03b`, `0x0c1..0x0c6`, `0x0ce..0x0cf`, `0x0d1`, `0x144`).
+
+### Executables from memory dumps (`EXE`, A-1, A-2, A-4, A-5)
+
+Images rebuilt with `tools/re/mdmp_extract.py` from the user's dumps (`まじこいＡ－１/２/４/５.DMP`; 50/50 random pages byte-identical to each dump, 284/284 imports resolved). Ghidra project `majikoi_a` holds A-1.
+- **The five parts run one program.** The game code (`.text`, `0x401000..0x5f3fff`, 2,043,904 B) is byte-identical across A-1, A-2, A-4 and A-5; `.rdata` differs only in the import address table (`0x5f4000..0x5f44ab`, DLL addresses of each run). A-3's exe has the same timestamp and version (1.3.1.2). Everything per part lives in the data (`まじこいＡ－n.pac`, `Script<n>.pac`, `Voice<n>.pac`): per-part `Button.dat` (457..477 rows; the trailing rows shift with the CG grid), `Char.dat`, `FontColor.dat`, `CGMode` / `EventMode` / `MusicMode` / `ReplayMode.dat`, `System.dat` (8 columns). Code must take row numbers from the tables, never from one part.
+- **VM opcodes from the exe** (`EXE A-1 0x591270`, 69-case switch `0x591436`, table `0x5920f8`, case by case against Majikoi S's `0x4e5920`):
+
+| A opcode | Does | Majikoi S |
+|---|---|---|
+| `0..46` | as S | `0..46` |
+| `47` | `R0 = (uint32)R1 >> R0` (new; 0 uses in scripts) | — |
+| `48..57` | `AddVar` … `ShlVar` (compound assignment) | `47..56` |
+| `58` | `var = (uint32)var >> R` (new; 0 uses) | — |
+| `59..62` | switch default (nothing) | `57..60` |
+| `63..68` | `IntToStr`, `ReturnValue`, `JumpAbs`, `JumpAbsIfZero`, `JumpAbsIfNonZero`, `StrToInt` | `61..66` |
+
+  Scripts use `48` 1,134 times (`AddVar`), `49` 14 times (`SubVar`) and `55` 45 times (`XorVar`, flag toggles in `System.bin`); the data-only build ran them as `SubVar`, `MulVar` and `ShrVar`. `ScriptProgram::load` now maps them (`normalize_opcode`). Case 6 (`Pop` into a register) skips an empty stack where S reports an error.
+- **Builtin dispatcher** (`EXE A-1 0x49cc50`, switch `0x49cd06`, 451 cases `0x000..0x1c2`, table `0x4a7b50`): every id has its own handler except `0x00f, 0x02e, 0x02f, 0x0e4, 0x153` (default `0x49ce34`, none called by scripts). All 162 `{A id, S id}` pairs of `kMajikoiAIdMap` read the same number of arguments and agree on returning a value (`ref code` check against S's `0x570b70`).
+- **Builtins verified from the exe** (engine-variable names read from the dump's `std::string` keys):
+
+| A id | Handler | Does | Player |
+|---|---|---|---|
+| `0x007` / `0x008` | `0x4c9f30` / `0x4c9f50` | `演出速度変更無効` = 0 / 1 (end / start of the opening, `System.bin #41` / `#40`) | `effect_speed_locked`: HideStand / MoveStand take their time unscaled (S reads the variable there, `0x546150` / `0x548fe0`) |
+| `0x010` / `0x011` / `0x012` | `0x4b9b30` / `0x4b9b50` / `0x4b9bd0` | `メニュー表示` = 1; `メニュー表示` = 0 and the bar hides; `セーブ無効` = 0 | S `0x00c` / `0x00d` / `0x00e` |
+| `0x01d` | `0x4c2f70` | load the latest save (same body as S `0x50c670`) | S `0x019` |
+| `0x03b` | `0x4bb2b0` | cursor object vt+0x10 (as S `0x50c980`) | S `0x035` |
+| `0x050` / `0x051` | `0x508190` / `0x4b1fc0` | place of the playing entry (1-based) / number of entries in the Event Mode play list (`[0x67ca2c]`, toggled at `0x5091d0`); `EventMode.bin #1` shows `イベントモード終了` when equal | 1 / 1 in Event Mode (one event at a time), else 0 |
+| `0x075` | `0x4b9e40` → `0x49cb80` | returns `[0x6765c8]`, set only while `0x47aac0` silently re-runs the script up to `クイックジャンプID` | 0 (the player restores snapshots) |
+| `0x0c1..0x0c6`, `0x0ce`, `0x0cf`, `0x0d1` | `0x4b0a90..0x4b0d60`, `0x4b1120`, `0x4b11c0`, `0x4b12e0` | one screen-effect constructor each in S's order, same arities, wait `0x80` (trail `0xf`, mosaic `0x11`) | S `0x0b6..0x0bb`, `0x0c3`, `0x0c4`, `0x0c6` |
+| `0x144` | `0x4bf460` | `ラスタータイプ` = 0, `波振幅 / 波波長 / 波周期`, wait `0x80000` type `0xc` (S `0x589600`) | S `0x138` |
+| `0x19a` | `0x4af3f0` | forget `BGM番号`, `CBgm` (RTTI) vt+0x24 (`0x4f6640`): every track stops at once | BGM stop without fade; `0x19d` then returns -1 |
+
+- **Read but not implemented yet** (used by few scripts):
+  - `0x13c(layer, time, speed, queued, wait)` (`0x4be870`): `回転速度` = speed × 65536 / 36000, a continuous spin, wait `0x80000` type 6 (15 calls).
+  - `0x145(layer, time, amp, wavelength, period, queued, wait)` (`0x4bf5d0`): as `0x144` with `ラスタータイプ` = 1 (2 calls in `A3/g1_1031_2.bin`).
+  - `0x149(layer, time, interval, priority, fade, mode, param %, sx %, sy %, queued, wait)` (`0x4bfb60`): an afterimage on a layer (`残像間隔`, `残像優先度`, `残像フェード時間`, `残像描画モード` from `{0, 0x10, 0x20, 0x80, 0x100, 0x200, 0x100000}[mode]`, `残像描画パラメータ`, `残像X/Y軸拡大率` × 256 / 100), wait type `0xf` (4 calls). The player has afterimages on stands only.
+  - `0x17a, 0x17c..0x17e, 0x180..0x183, 0x185` (`0x4c1ca0..0x4c2b80`): the `Sakura.spm` particle group (8 calls each in `A1/c1_0999_0.bin`, `A3/h1_0500_0.bin`).
 
 ### Headless sweeps & standalone tutorial loops (`DATA`)
 

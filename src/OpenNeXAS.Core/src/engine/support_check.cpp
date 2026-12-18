@@ -197,7 +197,9 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
                 bool known_op = o <= op::JumpFwd38 ||
                                 ((profile.generation == Generation::MajikoiS || profile.generation == Generation::MajikoiA) &&
                                  (o == op::IntToStr || o == op::ReturnValue || o == op::JumpAbs ||
-                                  o == op::JumpAbsIfZero || o == op::JumpAbsIfNonZero || o == op::StrToInt));
+                                  o == op::JumpAbsIfZero || o == op::JumpAbsIfNonZero || o == op::StrToInt)) ||
+                                (profile.generation == Generation::MajikoiA &&
+                                 (o == op::ShrUnsigned || o == op::ShrUnsignedVar || o == op::NoOp));
                 if (!known_op) ops[o].add(name);
                 else if (o == op::Call) {
                     ++calls;

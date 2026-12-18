@@ -137,6 +137,10 @@ public:
     // 画面 / 立ちキャラの演出速度 (Button.dat rows 92 / 93, [0x632abc] / [0x632ac0], 0..32,
     // default 16): the screen transitions and the stand builtins run (32 - speed) / 16 as long.
     int screen_effect_speed = 16, stand_effect_speed = 16;
+    // 演出速度変更無効 (Majikoi A builtins 0x008 = 1 / 0x007 = 0, EXE A-1 0x4c9f50 / 0x4c9f30, around
+    // the opening in System.bin #40 / #41): HideStand and MoveStand then take their time unscaled
+    // (Majikoi S reads the same variable there, EXE 0x546150 / 0x548fe0).
+    bool effect_speed_locked = false;
     // ウィンドウの演出速度 (row 94, [0x632ac4]): the window opens / closes in max(1, 32 - speed) frames.
     int window_effect_speed = 16;
     // Milliseconds since some start, for the effects the script waits for. When unset, the VM

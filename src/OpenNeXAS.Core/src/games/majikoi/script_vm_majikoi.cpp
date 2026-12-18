@@ -789,7 +789,7 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     case builtin::HideStand: {
         // (slot | -1, slide, time, noWait) (0x44b610): the sprite fades out while sliding away
         // by the entry table (0x4220b0); at once when stands are still.
-        int ms = stands_still() ? 0 : stand_ms(I(2));
+        int ms = stands_still() ? 0 : effect_speed_locked ? time_ms(I(2)) : stand_ms(I(2));
         if (I(0) < 0) scene_.stands.clear();
         else scene_.stands.erase(I(0));
         forget_stand_motion(I(0));
@@ -966,7 +966,7 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         // (0x454c70 = 1) they are put there at once and nobody waits.
         int from = I(0), to = I(1);
         bool still = stands_still();
-        int ms = still ? 0 : stand_ms(I(2));
+        int ms = still ? 0 : effect_speed_locked ? time_ms(I(2)) : stand_ms(I(2));
         if (from != to) {
             if (!still && scene_.stands.count(from)) scene_.queued_actions.push_back({true, from, QueuedSpriteAction::Kind::Clear});
             auto swap_maps = [&](auto& m) {
