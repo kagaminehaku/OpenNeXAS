@@ -418,9 +418,9 @@ void Game::run_bar_action(BarAction action) {
         if (legacy) play_system_se(1);
         confirm(7, [this] { return_to_title(); }); // 0x42a40c
         break;
-    case BarAction::Exit:                          // 0x42a6f0; Majikoi S EXE 0x544504 / 0x55cd53
+    case BarAction::Exit:                          // 0x42a6f0; S EXE 0x544504/0x55cd53, A-1 EXE 0x4cd537/0x46da70
         if (legacy) play_system_se(1);
-        if (profile().generation == Generation::MajikoiS && in_exit_skit_) {
+        if (profile().is_majikoi_s_family() && in_exit_skit_) {
             engine_.save_global();
             save_settings();
             finish_exit();

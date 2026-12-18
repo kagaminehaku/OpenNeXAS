@@ -302,7 +302,9 @@ void Game::apply_settings() {
 void Game::save_settings() { settings_.save(settings_path_); }
 
 void Game::update_cursor() {
-    int max_custom = (engine_.is_open() && profile().generation == Generation::MajikoiS) ? 4 : 2;
+    // CMouseCursor: Majikoi S & Majikoi A (EXE A-1 0x49b570 / 0x49b790 / 0x49b840) have 4 custom
+    // animated cursors (System.dat cols 477..480 in S, 444..447 in A; type 4 = OS cursor).
+    int max_custom = (engine_.is_open() && profile().is_majikoi_s_family()) ? 4 : 2;
     int type = std::clamp(settings_.option(Settings::CursorRow), 0, max_custom);
     if (panic_mode_) {
         // Aozora 0x411e00:1080 / Parfait 0x411810: Panic Mode shows the standard OS cursor (ShowCursor(1)).
@@ -363,7 +365,7 @@ void Game::step_cursor() {
     bool show = !hidden && in_bounds && !auto_hide;
     cursor_alpha_ = std::clamp(cursor_alpha_ + (show ? 32 : -32), 0, 256);
     if (!cursor_canvas_ && !hidden && (ao || pf || settings_.option(Settings::CursorAutoHideRow) == 0)) {
-        int max_custom = profile().generation == Generation::MajikoiS ? 4 : 2;
+        int max_custom = profile().is_majikoi_s_family() ? 4 : 2;
         int cur = std::clamp(settings_.option(Settings::CursorRow), 0, max_custom);
         int want = show ? (cur >= max_custom ? 2 : cur) : 3;
         if (want != cursor_type_) {
@@ -378,7 +380,7 @@ void Game::step_cursor() {
 
 void Game::draw_cursor(DrawList& list) {
     if (!cursor_canvas_ || cursor_alpha_ <= 0 || !pointer_seen_ || panic_mode_) return;
-    int max_custom = profile().generation == Generation::MajikoiS ? 4 : 2;
+    int max_custom = profile().is_majikoi_s_family() ? 4 : 2;
     int type = std::clamp(settings_.option(Settings::CursorRow), 0, max_custom - 1);
     if (cursor_ani_) {
         int fi = -1;
@@ -420,7 +422,10 @@ void Game::toggle_panic_mode() {
     }
     Json t = Json::object();
     t["Op"] = "title";
-    t["Title"] = panic_mode_ ? (profile().generation == Generation::MajikoiS ? profile().text(18, "無題 - メモ帳") : profile().text(8, "無題 - メモ帳")) : "";
+    // PanicMode window title: S col 18 / A col 22 (EXE A-1 0x47514d); earlier games col 8.
+    t["Title"] = panic_mode_
+        ? (profile().is_majikoi_s_family() ? profile().s_text(18, "無題 - メモ帳") : profile().text(8, "無題 - メモ帳"))
+        : "";
     request(t);
     update_cursor();
 }

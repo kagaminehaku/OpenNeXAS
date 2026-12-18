@@ -10,13 +10,13 @@ namespace nexas {
 void Game::start_movie(const std::string& file, int volume) {
     end_movie_quietly_ = false;
     movie_volume_ = volume;
-    bool is_majikoi_family = profile().generation == Generation::Majikoi || profile().generation == Generation::MajikoiS;
-    if (is_majikoi_family && fast()) { // Majikoi 0x44f46a skips on fast; Aozora 0x41f450 does not
+    if (profile().is_majikoi_family() && fast()) { // Majikoi 0x44f46a & A-1 0x4c9757 skip on fast; Aozora 0x41f450 does not
         schedule(1);
         return;
     }
-    // Majikoi S 0x003 (EXE 0x54f45a): tries archive manager first (e.g. Effect.pac/*.mpg), then disk Movie/<file>.
-    if (profile().generation == Generation::MajikoiS) {
+    // Majikoi S & Majikoi A 0x003 (S EXE 0x54f45a, A-1 EXE 0x49c010 / 0x49c36e): movies live in
+    // Effect.pac (*.mpg) or disk Movie/<file>; open from archive in memory first, then disk.
+    if (profile().is_majikoi_s_family()) {
         AssetRef ref = engine_.find(file, {"Effect", "Movie"});
         if (ref.valid()) {
             if (auto data = engine_.read_file(ref.archive, ref.file)) {
@@ -60,8 +60,8 @@ void Game::update_movie() {
             j["Archive"] = "@movie";
             j["File"] = engine_.scene().movie_file;
             // Aozora (0x425330) & Parfait (0x434730): movie volume is vol/100 directly (no bgm_volume factor).
-            // Majikoi & Majikoi S (EXE 0x54f570): scaled by bgm_volume (and master).
-            double mv = (profile().generation == Generation::Majikoi || profile().generation == Generation::MajikoiS)
+            // Majikoi, Majikoi S (EXE 0x54f570) & Majikoi A (EXE A-1 0x49c405): scaled by bgm_volume (and master).
+            double mv = profile().is_majikoi_family()
                 ? static_cast<double>(settings_.bgm_volume * movie_volume_ / 100.0)
                 : static_cast<double>(movie_volume_ / 100.0);
             j["Volume"] = mv;
@@ -128,7 +128,9 @@ const DrawList& Game::draw() {
         return list_;
     }
     if (panic_mode_) {
-        std::string bmp = profile().text(7, "PanicMode.bmp");
+        // PanicMode image: S col 17 / A col 21 (EXE A-1 0x475061); earlier games col 7.
+        std::string bmp = profile().is_majikoi_s_family() ? profile().s_text(17, "PanicMode.bmp")
+                                                          : profile().text(7, "PanicMode.bmp");
         AssetRef ref = engine_.find(bmp, {"System"});
         if (!ref.valid()) ref = engine_.find("Fake.bmp", {"System"}); // Parfait Re-order (0x411810)
         if (ref.valid()) {
@@ -174,12 +176,13 @@ const DrawList& Game::draw() {
 bool Game::start_exit_skit() {
     engine_.save_global();
     save_settings();
-    if (profile().generation != Generation::MajikoiS || in_exit_skit_ || profile().exit_script.empty() || !engine_.is_open()) {
+    if (!profile().is_majikoi_s_family() || in_exit_skit_ || profile().exit_script.empty() || !engine_.is_open()) {
         finish_exit();
         return false;
     }
-    // EXE 0x51665e (0x551a00 close PanicMode), 0x51666f / 0x55cd81 (0x517060 close UI/screens),
-    // 0x51668a / 0x55cd9a / 0x569ceb (DAT_0082956e = 1, start System.dat col 59/60 = System.bin #1).
+    // S EXE 0x51665e / 0x55cd9a / 0x569ceb; A-1 EXE 0x489970 / 0x46da70 / 0x4c94f0: close PanicMode
+    // and UI, set in-exit-skit flag (S 0x82956e / A-1 0x676536), and run System.bin #1 (checked against
+    // ButtonEx.dat global flag 2 at the top of System.bin #1).
     if (panic_mode_) toggle_panic_mode();
     screen_.reset();
     closing_screens_.clear();
@@ -224,7 +227,7 @@ bool Game::start_exit_skit() {
 void Game::begin_exit() {
     engine_.save_global();
     save_settings();
-    if (profile().generation == Generation::MajikoiS && engine_.is_open()) {
+    if (profile().is_majikoi_s_family() && engine_.is_open()) {
         start_exit_skit();
         return;
     }
@@ -299,8 +302,9 @@ void Game::request(Json event) {
             } else if (profile().generation == Generation::Parfait) {
                 auto it = settings_.options.find(0x40000 + 0xa640 + sw * 4);
                 muted = (it != settings_.options.end() && it->second == 0);
-            } else if (profile().generation == Generation::MajikoiS) {
-                // EXE 0x5013f2 / 0x56f949: Char.dat col 2 indexes DAT_0083a630[0..75] (Config Button.dat 309..384 -> 1309+sw).
+            } else if (profile().is_majikoi_s_family()) {
+                // S EXE 0x5013f2 / 0x56f949; A-1 EXE 0x4e5cdc / 0x4e5efc / 0x4cb33c / 0x4b8d66 / 0x4b8f16:
+                // Char.dat col 2 (+0x20 in 0x48-byte row) indexes [0x83a630 + 4*sw] in S / [0x676960 + 4*sw] in A (1309+sw).
                 muted = (settings_.option(1309 + sw) == 0);
             } else {
                 muted = (settings_.option(244 + sw) == 0);
@@ -413,14 +417,14 @@ Json Game::call(const Json& r) {
         return ok;
     }
     if (op == "RequestClose") {
-        // Window close button / Alt+F4: only Majikoi S intercepts to run CMainWindow::OnClose (EXE 0x516490).
+        // Window close button / Alt+F4: Majikoi S (EXE 0x516490) & Majikoi A (EXE A-1 0x489970).
         Json r2 = Json::object();
-        if (!engine_.is_open() || profile().generation != Generation::MajikoiS) {
+        if (!engine_.is_open() || !profile().is_majikoi_s_family()) {
             r2["Handled"] = false;
             return r2;
         }
         if (in_exit_skit_) {
-            // EXE 0x5164ce / 0x5165ed: already in exit skit -> skip confirm and close immediately.
+            // S EXE 0x5164ce / 0x5165ed; A-1 EXE 0x4899b0 / 0x489b12: already in exit skit -> skip confirm and close immediately.
             engine_.save_global();
             save_settings();
             finish_exit();

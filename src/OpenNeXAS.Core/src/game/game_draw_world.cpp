@@ -471,7 +471,8 @@ ImageLayer Game::animated(const LayerView& v) const {
         }
         return l;
     }
-    if ((profile().generation != Generation::Majikoi && profile().generation != Generation::MajikoiS) || !l.is_spm()) return l;
+    // Majikoi, Majikoi S & Majikoi A (EXE A-1 0x4bbf10 / 0x4f473e): CScriptObject steps .spm anims.
+    if (!profile().is_majikoi_family() || !l.is_spm()) return l;
     const SpmFile* spm = const_cast<Engine&>(engine_).load_spm(l.file);
     if (!spm || l.frame < 0 || l.frame >= static_cast<int>(spm->animations.size())) return l;
     int f = spm->animations[l.frame].frame_at(v.anim_ticks, (l.flags & 0x400) == 0);

@@ -599,20 +599,21 @@ void Game::draw_backlog(DrawList& list) {
         const auto& e = backlog_[i];
         double y = e.y - backlog_scroll_;
         if (y >= ScreenHeight || y + e.height < 0) continue; // 0x465a44
-        if (profile().generation == Generation::MajikoiS) {
-            // Majikoi S splits backlog into CBackLogVoice (left 135 px, anims 29..34, x=col 357)
-            // and CBackLog text box (right 635 px, anims 35..40, x=col 368).
+        if (profile().is_majikoi_s_family()) {
+            // Majikoi S & Majikoi A (EXE A-1 0x4db0a0 / 0x4dc500 / 0x4da770) split backlog into
+            // CBackLogVoice (left 135 px, anims 29..34, x = S col 357 / A col 323) and
+            // CBackLog text box (right 635 px, anims 35..40, x = S col 368 / A col 334).
             const GameProfile& p = profile();
-            double vx = p.number(357, 0);
-            double bx = p.number(368, 135);
-            draw_backlog_box(list, interface_frame(p.number(349, 29)), interface_frame(p.number(350, 30)),
-                             interface_frame(p.number(351, 31)), y, e.height, opacity, vx);
+            double vx = p.s_number(357, 0);
+            double bx = p.s_number(368, 135);
+            draw_backlog_box(list, interface_frame(p.s_number(349, 29)), interface_frame(p.s_number(350, 30)),
+                             interface_frame(p.s_number(351, 31)), y, e.height, opacity, vx);
             draw_backlog_box(list, interface_frame(l.backlog_top_anim), interface_frame(l.backlog_middle_anim),
                              interface_frame(l.backlog_bottom_anim), y, e.height, opacity, bx);
             if (e.cursor > 0) {
                 double cop = static_cast<double>(256 * e.cursor / fade) / 256;
-                draw_backlog_box(list, interface_frame(p.number(352, 32)), interface_frame(p.number(353, 33)),
-                                 interface_frame(p.number(354, 34)), y, e.height, cop, vx);
+                draw_backlog_box(list, interface_frame(p.s_number(352, 32)), interface_frame(p.s_number(353, 33)),
+                                 interface_frame(p.s_number(354, 34)), y, e.height, cop, vx);
                 draw_backlog_box(list, interface_frame(l.backlog_cursor_top_anim), interface_frame(l.backlog_cursor_middle_anim),
                                  interface_frame(l.backlog_cursor_bottom_anim), y, e.height, cop, bx);
             }

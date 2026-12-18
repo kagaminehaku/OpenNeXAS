@@ -494,11 +494,11 @@ static void read_majikoi_a_system_dat(
     } else {
         p.notes.push_back("System.dat column 82 is not a script: \"" + str(82) + "\"");
     }
-    if (ends_with(str(84), ".bin")) { // UNVERIFIED: exit skit hook pending Phase B dump
+    if (ends_with(str(84), ".bin")) { // EXE A-1 0x489970 / 0x46da70 / 0x4c94f0: exit skit (System.bin #1)
         p.exit_script = str(84);
         p.exit_function = num(85, 1);
     }
-    if (ends_with(str(92), ".bin")) { // UNVERIFIED: return-to-title hook pending Phase B dump
+    if (ends_with(str(92), ".bin")) { // EXE A-1 0x46d9a0: return to title (System.bin #11)
         p.title_script = str(92);
         p.title_function = num(93, 11);
     }
@@ -637,8 +637,10 @@ void GameProfile::read_system(const DatTable& table) {
 }
 
 static int s_to_a_col(int s_col) {
-    // DATA (column-by-column alignment of the 707- and 740-column tables). 59/60 -> 84/85 also matches
-    // the A-1 exe (exit skit, 0x489970 / 0x4c94f0); 67/68 -> 92/93 (title) is not read there yet.
+    // DATA (column-by-column alignment of the 707- and 740-column tables) + EXE A-1: 17/18 -> 21/22
+    // (PanicMode, 0x475030), 59/60 -> 84/85 (exit skit, 0x489970 / 0x46da70 / 0x4c94f0), 67/68 -> 92/93
+    // (return to title, 0x46d9a0), 349..370 -> 315..336 (split backlog, 0x4db0a0 / 0x4dc500 / 0x4da770),
+    // 477..480 -> 444..447 (CMouseCursor, 0x49b570 / 0x49b840).
     if (s_col >= 1 && s_col <= 20) return s_col + 4;
     if (s_col >= 22 && s_col <= 44) return s_col + 16;
     if (s_col >= 45 && s_col <= 46) return s_col + 24;

@@ -13,8 +13,8 @@ bool Game::in_story() const {
 }
 
 bool Game::can_save() const {
-    if (engine_.is_open() && profile().generation == Generation::MajikoiS && in_exit_skit_)
-        return false; // System.bin #1 calls 0x00f ("終了時の掛け合いでは使用出来ません")
+    if (engine_.is_open() && profile().is_majikoi_s_family() && in_exit_skit_)
+        return false; // System.bin #1 disables save ("終了時の掛け合いでは使用出来ません": S 0x00f, A 0x013)
     if (engine_.is_open() && !profile().is_majikoi_family() && playing_extra_)
         return false; // Aozora 0x4130f0:2035 / Parfait 0x4143c0:2743: Save/Load blocked in Replay/Event Mode
     return engine_.is_open() && waiting_ &&
@@ -83,9 +83,9 @@ void Game::return_to_title() {
         open_parfait_title(true);
         return;
     }
-    if (profile().generation == Generation::Aozora || profile().generation == Generation::MajikoiS) {
+    if (profile().generation == Generation::Aozora || profile().is_majikoi_s_family()) {
         // Aozora: System.dat +0x428 / +0x4a8 (Aozora.exe 0x411867: CMain_0041ff50(&DAT_00a86fa8, DAT_00a87028)).
-        // Majikoi S: System.dat columns 67/68, System.bin #11 (EXE 0x55d48a); it has no #30.
+        // Majikoi S (cols 67/68, EXE 0x55d48a) & Majikoi A (cols 92/93, EXE A-1 0x46d9a0): System.bin #11 (neither has #30).
         const std::string& script = profile().title_script.empty() ? std::string("System.bin") : profile().title_script;
         start_script(script, profile().title_function);
         return;
@@ -228,7 +228,7 @@ void Game::continue_vm(std::optional<int> result) {
         break;
     case WaitKind::Ended:
         engine_.save_global();
-        if (profile().generation == Generation::MajikoiS && (in_exit_skit_ || engine_.scene().quit_requested)) {
+        if (profile().is_majikoi_s_family() && (in_exit_skit_ || engine_.scene().quit_requested)) {
             save_settings();
             finish_exit();
         } else {
@@ -310,7 +310,7 @@ void Game::run_next_choice_jump() {
         open_system_menu(wait.ms);
     } else if (wait.kind == WaitKind::Ended) {
         engine_.save_global();
-        if (profile().generation == Generation::MajikoiS && (in_exit_skit_ || engine_.scene().quit_requested)) {
+        if (profile().is_majikoi_s_family() && (in_exit_skit_ || engine_.scene().quit_requested)) {
             save_settings();
             finish_exit();
         } else {

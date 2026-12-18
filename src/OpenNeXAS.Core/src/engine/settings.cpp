@@ -36,8 +36,8 @@ void Settings::set_profile_defaults(const GameProfile& p) {
     profile_options_.clear();
     profile_sliders_.clear();
     default_volume_ = p.rules.default_volume;
-    if (p.generation == Generation::MajikoiS || p.generation == Generation::MajikoiA) {
-        // EXE 0x57ccc0: Majikoi S defaults live in cols 137..220 (backdrop RGB/A/interlace in layout.back_* = cols 158..162).
+    if (p.is_majikoi_s_family()) {
+        // S EXE 0x57ccc0 / A-1 EXE 0x4942e0: settings defaults live in System.dat (backdrop RGB/A/interlace in layout.back_*).
         profile_options_[CursorRow] = 0;
         profile_options_[74] = 0; // quick save bar ON
         profile_options_[HelpRow] = 0; // help ON
@@ -51,7 +51,7 @@ void Settings::set_profile_defaults(const GameProfile& p) {
         profile_sliders_[88] = std::clamp(p.layout.back_blue, 0, 16) / 16.0;
         profile_sliders_[90] = std::clamp(p.layout.back_alpha, 0, 32) / 32.0;
         profile_sliders_[91] = std::clamp(p.layout.interlace_alpha, 0, 32) / 32.0;
-        // EXE 0x57d2c7..0x57d2eb: all 76 character voice switches (Button.dat 309..384, stored at 1309+sw) start ON.
+        // S EXE 0x57d2c7..0x57d2eb / A-1 EXE 0x49490e: all character voice switches ([0x83a630] / [0x676960], 1309+sw) start ON (1).
         for (int i = 0; i < p.voice_switch_count; ++i)
             profile_options_[1309 + i] = 1;
         return;
