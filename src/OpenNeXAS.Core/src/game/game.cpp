@@ -186,6 +186,9 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     font_colors_.clear();
     font_colors_loaded_ = false;
     char_color_groups_.clear();
+    last_voice_.clear();
+    last_voice_char_ = -1;
+    last_voice_volume_ = 100;
     extras_reset();
     open_error_.clear();
     if (!engine_.open(game_dir, save_dir, part)) {

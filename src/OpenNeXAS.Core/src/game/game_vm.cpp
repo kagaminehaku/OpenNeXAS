@@ -643,9 +643,11 @@ void Game::present() {
 
     if (!scene.message.voice.empty()) {
         last_voice_ = scene.message.voice;
+        last_voice_char_ = scene.speaker_char;
         last_voice_volume_ = scene.message.voice_volume;
     } else if (!profile().is_majikoi_family() && scene.message_serial != typed_serial_) {
         last_voice_.clear(); // Parfait 0x427080 & Aozora 0x42fe60: voice replay only replays current line's voice
+        last_voice_char_ = -1;
         last_voice_volume_ = 100;
     }
     if (scene.message_serial != typed_serial_) start_typing();

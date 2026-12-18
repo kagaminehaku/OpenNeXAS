@@ -130,6 +130,7 @@ public:
     };
     std::vector<FontColorEntry> font_colors() const;
     int char_color_group(int char_id) const;
+    int char_voice_switch(int char_id);
     // The scripts' unlock lists (0x162 CG by Visual row, 0x164 BGM by Bgm.dat row, 0x166 回想 by
     // Scene.dat row, 0x168 events by Event.dat row): the value set, 0 when never set.
     int global_list(int list, int index);

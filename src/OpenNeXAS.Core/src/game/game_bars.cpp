@@ -323,7 +323,7 @@ void Game::run_bar_action(BarAction action) {
             if (legacy) err("ボイスがありません");
         } else {
             if (legacy) play_system_se(1);
-            play_voice(last_voice_);
+            play_voice(last_voice_, last_voice_char_);
         }
         break;
     case BarAction::PrevChoice: // confirmation 5 (0x42971b); none to go back to: an info line (0x429648)

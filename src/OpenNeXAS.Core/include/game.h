@@ -243,7 +243,7 @@ public:
     void swap_slots(int a, int b);
     void delete_slot(int slot);
     bool can_save() const;
-    void play_voice(const std::string& voice);
+    void play_voice(const std::string& voice, int char_id = -1);
     std::string thumbnail_path(int slot) const;
     void continue_vm(std::optional<int> result = std::nullopt);
     bool playing_extra() const { return playing_extra_; }
@@ -421,6 +421,7 @@ private:
         double y, height;   // in the backlog's own space (screen y = y - backlog_scroll_)
         std::string text;   // as the exe composes it: 【name】, a line break, the message
         std::string voice;
+        int char_id = -1;
         std::vector<CharSize> sizes; // @s sizes per character of text (the name line keeps the default)
         int cursor = 0;     // the pointer box's counter +0x178: up a frame while under the pointer, else down
     };
@@ -583,6 +584,7 @@ private:
     mutable std::map<int, int> char_color_groups_; // the extras' 回想 / event picked (mode, entry)
     std::vector<Json> choice_points_;
     std::string last_voice_;
+    int last_voice_char_ = -1;
     int last_voice_volume_ = 100;
     std::map<std::string, bool> held_;
 
