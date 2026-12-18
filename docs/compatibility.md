@@ -156,6 +156,11 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
 - `nexas_api_test` now resumes movies (`0x5f00c9`), hits a visible title button and checks
   the saved message after reload. With 500 waits: exit 0, two movies, 227 click waits, save
   metadata and restored text verified. With one wait it correctly returns 2.
+- The real-time player test also uses the title hit coordinates, waits for a visible message
+  and nonempty history, then verifies slot metadata. Draw counts changed from 14 in play
+  to 62 with the save bar and 60 on hover. Backlog drew 108 items. These are smoke checks;
+  the counts alone do not establish visual accuracy. Extras now uses press coordinates
+  and retains item animation state on scroll (Dive1 `0x5d1af0`, `0x60a970`).
 - Boots through `Opening.mpg`, warning screen, and title screen (`TitleMenu3.spm` bit-0 hitboxes
   clickable, `Transition0ba` clears `screen_covered` per `0x5c13b0`) into dialogue.
 - `support` baseline: 279 issues across 215 scripts (302,492 builtin calls and 223,386 text

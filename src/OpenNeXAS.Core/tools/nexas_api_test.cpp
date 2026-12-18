@@ -1,7 +1,10 @@
 // Smoke test for the engine C API: nexas_api_test <game folder> <save folder> [max waits]
 // Boots System.bin, presses はじめから on the title, plays a few lines through the
-// JSON API, then exercises saves, layer pieces and asset reads; last, runs the player for 20 s and
-// checks that its mixed sound (nexas_game_audio_read) is not silent.
+// JSON API, then exercises saves, layer pieces and asset reads; last, runs the player and checks
+// that its mixed sound (nexas_game_audio_read) is not silent. For BALDR SKY the player reuses
+// the title button coordinates found by hit testing, waits for a real story click wait and
+// checks CanSave, a real SaveInfo, History, the save bar/panel and the backlog. Output is
+// spoiler-free: no dialogue, script names or save summaries are printed.
 #include "nexas_api.h"
 #include "json.h"
 
@@ -9,6 +12,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 #include <thread>
 #include <vector>
@@ -35,19 +39,44 @@ static std::string call(NexasEngine* e, const std::string& req, bool print = tru
 
 using nexas::Json;
 
-// Steam System.bin @4063..4094 tests the returned layer. Exercise hit testing instead of
-// supplying an answer: the first visible button must be clickable at its script position.
-static int hit_start(NexasEngine* e, const Json& frame) {
+// Steam System.bin @3613 registers layer 50 (0x06c/5), @4085 waits (0x0ab/5) and @4094
+// compares the returned layer with 50. Exercise JSON hit testing instead of supplying an
+// answer: a visible button must be clickable at its script position. Return the coordinates
+// as well as the id so the player part can click the same dynamic title button.
+struct StartHit {
+    int id = -1;
+    double x = 0, y = 0;
+};
+
+static StartHit hit_start(NexasEngine* e, const Json& frame) {
     for (const auto& button : frame["Buttons"].items()) {
         for (const auto& image : frame["Images"].items()) {
             const auto& layer = image["Layer"];
             if (image["Id"].as_int() != button.as_int() || layer["Opacity"].as_double() <= 0) continue;
             auto hit = call(e, "{\"Op\":\"Hit\",\"X\":" + std::to_string(layer["X"].as_int()) +
                                ",\"Y\":" + std::to_string(layer["Y"].as_int()) + "}");
-            return Json::parse(hit)["Id"].as_int(-1) == button.as_int() ? button.as_int() : -1;
+            if (Json::parse(hit)["Id"].as_int(-1) != button.as_int()) continue;
+            StartHit found;
+            found.id = button.as_int();
+            found.x = layer["X"].as_double();
+            found.y = layer["Y"].as_double();
+            return found;
         }
     }
-    return -1;
+    return {};
+}
+
+// The support report lists the first script of every unsupported builtin/opcode/text code,
+// which can contain story names. Keep only aggregate fields and counts.
+static std::string support_summary(const std::string& raw) {
+    const Json report = Json::parse(raw);
+    if (!report.is_object()) return "{}";
+    Json safe = Json::object();
+    for (const char* key : {"Generation", "Issues", "Scripts", "UnreadableScripts", "BuiltinCalls", "TextCodes"})
+        if (report.has(key)) safe[key] = report[key];
+    for (const char* key : {"UnhandledBuiltins", "UnknownOps", "UnknownTextCodes", "ApproximateTextCodes", "Tables"})
+        if (report.has(key)) safe[key] = static_cast<int>(report[key].size());
+    return safe.dump();
 }
 
 int main(int argc, char** argv) {
@@ -83,6 +112,8 @@ int main(int argc, char** argv) {
     bool pressed_start = false, saved = false;
     int movies = 0;
     std::string saved_message;
+    bool start_hit = false;
+    double start_x = 0, start_y = 0;
     for (int n = 0; n < max_waits; ++n) {
         std::string w = call(e, "{\"Op\":\"Run\"}", false);
         int kind = Json::parse(w)["Kind"].as_int(-1);
@@ -108,7 +139,14 @@ int main(int argc, char** argv) {
         } else if (kind == 4) { // button
             if (!baldr) printf("[%d] button wait: %.400s\n", n, frame.c_str());
             if (pressed_start) break;
-            int button = baldr ? hit_start(e, Json::parse(frame)) : 14;
+            int button = 14;
+            if (baldr) {
+                StartHit hit = hit_start(e, Json::parse(frame));
+                button = hit.id;
+                start_x = hit.x;
+                start_y = hit.y;
+                start_hit = button >= 0;
+            }
             if (button < 0) break;
             pressed_start = true;
             if (!baldr) call(e, "{\"Op\":\"Hit\",\"X\":400,\"Y\":300}");
@@ -145,9 +183,12 @@ int main(int argc, char** argv) {
     call(e, "{\"Op\":\"Close\"}");
     nexas_engine_destroy(e);
 
-    // The player's sound: 20 s of 16 ms frames, a click each second (through the logos, then on
-    // はじめから, the title's layer 14 at 294, 464, into the first lines with their SE and voice), the
-    // mixed sound read after each frame as an audio callback would.
+    // The player's sound: 16 ms frames, a click each second for the legacy games (through the
+    // logos, then on はじめから, title layer 14 at 294, 464, into the first lines with their SE
+    // and voice). BALDR SKY gets a click every 250 ms at the dynamic title coordinates found by
+    // hit testing until State says CanSave and History is not empty; then clicks stop so the
+    // click wait stays open for the save UI checks below. The mixed sound is read after each
+    // frame as an audio callback would.
     NexasGame* g = nexas_game_create();
     std::string game_saves = args[2] + "/game";
     if (nexas_game_open(g, args[1].c_str(), game_saves.c_str(), (game_saves + "/settings.json").c_str()) != 0) {
@@ -167,12 +208,20 @@ int main(int argc, char** argv) {
     std::vector<float> buffer(44100 * 2 * 16 / 1000);
     int frames = 0, sounding = 0, first = -1;
     float peak = 0;
-    for (int ms = 0; ms < 20000; ms += 16, ++frames) {
+    const int player_ms = baldr ? 30000 : 20000;
+    const int click_every = baldr ? 250 : 1000;
+    const double click_x = baldr ? start_x : 320.0;
+    const double click_y = baldr ? start_y : 475.0;
+    bool story_ready = false;
+    int next_click = 0, next_check = 0;
+    for (int ms = 0; ms < player_ms; ms += 16, ++frames) {
         nexas_game_step(g, 16);
-        if (ms % 1000 == 0) {
-            nexas_game_pointer(g, 0, 320, 475, 0);
-            nexas_game_pointer(g, 1, 320, 475, 0);
-            nexas_game_pointer(g, 2, 320, 475, 0);
+        const bool click_now = baldr ? ms >= next_click : ms % 1000 == 0;
+        if (!story_ready && click_now) {
+            if (baldr) next_click = ms + click_every;
+            nexas_game_pointer(g, 0, static_cast<float>(click_x), static_cast<float>(click_y), 0);
+            nexas_game_pointer(g, 1, static_cast<float>(click_x), static_cast<float>(click_y), 0);
+            nexas_game_pointer(g, 2, static_cast<float>(click_x), static_cast<float>(click_y), 0);
         }
         nexas_game_events(g);
         nexas_game_audio_read(g, buffer.data(), static_cast<int32_t>(buffer.size()));
@@ -183,6 +232,22 @@ int main(int argc, char** argv) {
             if (first < 0) first = ms;
         }
         peak = std::max(peak, frame_peak);
+        if (baldr && !story_ready && ms >= next_check) {
+            next_check = ms + 250;
+            const auto state = Json::parse(nexas_game_call(g, R"({"Op":"State"})"));
+            if (state["CanSave"].as_bool()) {
+                const auto capture = Json::parse(nexas_game_call(g, R"({"Op":"Capture","AtChoice":false})"));
+                const auto history = Json::parse(nexas_game_call(g, R"({"Op":"History"})"));
+                story_ready = capture["Scene"]["WindowVisible"].as_bool() &&
+                              !capture["Summary"].as_string().empty() && history.size() > 0;
+            }
+        }
+    }
+    bool player_can_save = false, player_history = false, player_saved = false;
+    if (baldr) {
+        const auto state = Json::parse(nexas_game_call(g, R"({"Op":"State"})"));
+        player_can_save = state["CanSave"].as_bool();
+        player_history = Json::parse(nexas_game_call(g, R"({"Op":"History"})")).size() > 0;
     }
     printf("game audio: %d of %d frames with sound (first at %d ms), peak %.3f\n", sounding, frames, first, peak);
     nexas_game_call(g, R"({"Op":"DebugLog","Path":""})");
@@ -202,11 +267,15 @@ int main(int argc, char** argv) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
         support = nexas_game_call(g, R"({"Op":"SupportReport"})");
     }
-    printf("support: %s\n", support.c_str());
+    printf("support: %s\n", support_summary(support).c_str());
 
-    // The save list: save slot 3, open the load list, let it slide in, point at the third item,
-    // turn the wheel on it (protects slot 3, kept in global.json), and count what it draws.
-    nexas_game_call(g, R"({"Op":"SaveSlot","Slot":3})");
+    // The save list: save slot 3, verify it through SaveInfo (never print its summary), open the
+    // load list, let it slide in, point at the third item, turn the wheel on it (protects slot 3,
+    // kept in global.json), and count what it draws.
+    const auto save_result = Json::parse(nexas_game_call(g, R"({"Op":"SaveSlot","Slot":3})"));
+    const auto save_info = Json::parse(nexas_game_call(g, R"({"Op":"SaveInfo","Slot":3})"));
+    player_saved = save_result["Ok"].as_bool() && !save_info.is_null() &&
+                   !save_info["Summary"].as_string().empty();
     std::string opened = nexas_game_call(g, R"({"Op":"OpenScreen","Screen":"Load"})");
     int drawn = 0;
     for (int f = 0; f < 30; ++f) {
@@ -262,21 +331,35 @@ int main(int argc, char** argv) {
         for (int f = 0; f < 4; ++f) nexas_game_step(g, 16);
     }
 
-    // The save bar in play: the pointer in the right 30 px opens it; hover the first item.
+    // The save bar in play: the pointer in the right 30 px opens it; hover the first item for
+    // its CSaveInfo panel. BALDR SKY measures the bar without an item (y 32, between the up
+    // button and the first item) and then over item 0 (y 60), proving both the bar and panel
+    // change the draw.
     for (int f = 0; f < 30; ++f) nexas_game_step(g, 16);
-    int bar_drawn = 0, play_drawn = 0;
+    int bar_drawn = 0, play_drawn = 0, panel_drawn = 0;
     {
         const NexasDrawItem* items = nullptr;
         const char* strings = nullptr;
         int32_t size = 0;
         play_drawn = nexas_game_draw(g, &items, &strings, &size);
-        nexas_game_pointer(g, 0, 790, 60, -1);
-        for (int f = 0; f < 12; ++f) nexas_game_step(g, 16);
-        bar_drawn = nexas_game_draw(g, &items, &strings, &size);
+        if (baldr) {
+            nexas_game_pointer(g, 0, 790, 32, -1);
+            for (int f = 0; f < 20; ++f) nexas_game_step(g, 16);
+            bar_drawn = nexas_game_draw(g, &items, &strings, &size);
+            nexas_game_pointer(g, 0, 790, 60, -1);
+            for (int f = 0; f < 20; ++f) nexas_game_step(g, 16);
+            panel_drawn = nexas_game_draw(g, &items, &strings, &size);
+        } else {
+            nexas_game_pointer(g, 0, 790, 60, -1);
+            for (int f = 0; f < 12; ++f) nexas_game_step(g, 16);
+            bar_drawn = nexas_game_draw(g, &items, &strings, &size);
+            panel_drawn = bar_drawn;
+        }
         nexas_game_pointer(g, 0, 300, 300, -1);
         for (int f = 0; f < 12; ++f) nexas_game_step(g, 16);
     }
     printf("save bar: %d items drawn in play, %d with the bar\n", play_drawn, bar_drawn);
+    if (baldr) printf("save panel: %d items drawn with item hover\n", panel_drawn);
 
     // The backlog: a wheel notch up opens it; let its scroll bar slide in, press its up arrow
     // (Button.dat row 1 at the right edge) and count the draw.
@@ -296,6 +379,14 @@ int main(int argc, char** argv) {
     }
     printf("backlog: %d items drawn\n", backlog_drawn);
     nexas_game_destroy(g);
-    if (baldr && (!movies || !pressed_start || !restored_ok)) return 2;
+    if (baldr) {
+        const bool panel_changed = bar_drawn != play_drawn && panel_drawn != bar_drawn;
+        printf("Baldr player: start hit %d, can save %d, history %d, saved %d, panel changed %d\n",
+               start_hit, player_can_save, player_history, player_saved, panel_changed);
+        if (!start_hit || !movies || !pressed_start || !restored_ok || !story_ready ||
+            !player_can_save || !player_history || !player_saved || !panel_changed ||
+            backlog_drawn <= 0)
+            return 2;
+    }
     return sounding > 0 && drawn > 0 && debug_calls > 0 ? 0 : 2;
 }

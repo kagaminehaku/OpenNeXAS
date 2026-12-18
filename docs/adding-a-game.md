@@ -218,6 +218,32 @@ Timed but not drawn: 0x0f2 / 0x0b2 (background effects), 0x0f6, 0x0fc, 0x102 (sc
 0x05c (layer), 0x134 / 0x139 (stand). The transitions are drawn as a crossfade (or the rule
 wipe they name); 3D turns flat (|cos| of the angle).
 
+## The player smoke test's UI rules
+
+`nexas_api_test` runs the player as the frontend does. For BALDR SKY to pass, the
+title start must be found by hit testing (not a fixed coordinate), `State` must say `CanSave`,
+`History` must be non-empty, `SaveSlot` and `SaveInfo` must give a real save, and the draw must
+change for the save bar and its hover panel. The fixed legacy click is not enough: a title click
+that misses leaves the old bar/backlog counts unchanged.
+
+BALDR SKY is the reference for checking these rules in the exe instead of guessing:
+
+- Steam `System.bin` #1 @3613 calls `0x06c/5` with layer 50, @4085 calls `0x0ab/5`, and @4094
+  compares the returned layer with 50. The engine's title frame hit test finds layer 50 at
+  (400, 235); its SPM frame's bit-0 hitbox is loaded at Dive1 `0x6b65f1..0x6b667e`.
+- Dive1 (`Dive1/BaldrSky.exe`) builtin dispatcher: `0x5f34fd` (`jmp [eax*4+0x5f607c]`,
+  bound `0x192`). Script wait state is `[0x76faa4]`, dispatched at `0x5f7050`: click wait
+  `0x6229c9` writes 4; PlayMovie (`0x0e`) `0x5f35f7 -> 0x5f0040 -> 0x5f00c9` writes 0x8000;
+  OpenLoadMenu (`0x03`) `0x5f3541 -> 0x5ee920 -> 0x5ee949` writes 0x100000.
+- The Dive1 table's ids are not the Steam-script ids. Dive1 slot `0x0ab` (`0x5f46fd` ->
+  `0x622f30` -> `0x5bfe00`) clears the two `CEventInfo` singletons (ctor `0x603e00`, vtable
+  `0x7054a4`), not WaitButton. Dive1's `CSelectButtonManager` case is `0x0a9` (`0x5f46c3` ->
+  `0x623040`): it creates the 0x100-byte manager (ctor `0x5fe7d0`, vtable `0x704a5c`) and sets
+  wait type 0x40000 at `0x6230b4`. Check the handler body, not the id.
+- The support report lists the first script of each unsupported id/code, which can contain
+  story names; `nexas_api_test` prints only its aggregate counts and never prints dialogue,
+  script names or save summaries.
+
 ## When it plays through
 
 Record the game in GAMES.md (its line `[x]`), in [compatibility.md](compatibility.md) (its
