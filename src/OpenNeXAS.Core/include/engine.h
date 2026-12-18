@@ -102,6 +102,7 @@ public:
     const DatTable* stand_table() const { return stand_.get(); }
     const DatTable* bgm_table() const { return bgm_.get(); }
     const DatTable* event_table() const { return event_table_.get(); }
+    std::unique_ptr<DatTable> load_table(const std::string& name) const;
     // The background is an event CG: a Visual.dat row CGMode.dat lists (for the simple window).
     bool background_is_cg() const { return cg_visuals_.count(scene_.background_row) != 0; }
 
@@ -214,7 +215,6 @@ private:
     };
 
     const ScriptProgram* load_program(const std::string& name);
-    std::unique_ptr<DatTable> load_table(const std::string& name) const;
     Json background_json(int row, const ImageEffect& effect);
     void load_global();
     std::string slot_path(int slot) const;

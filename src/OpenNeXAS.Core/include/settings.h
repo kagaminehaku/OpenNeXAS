@@ -68,6 +68,7 @@ public:
     void set_profile_defaults(const GameProfile& profile);
 
     int option(int row) const;
+    bool voice_switch_on(const GameProfile& profile, int sw) const;
     double slider(int row) const;
     std::string key(int row) const;
     bool skip_unread() const { return option(SkipModeRow) == 0; }

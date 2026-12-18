@@ -292,24 +292,10 @@ void Game::request(Json event) {
     const std::string channel = e["Channel"].as_string();
     int fade = e["FadeMs"].as_int();
     if (op == "play") {
-        // Voice mute switch per character: Majikoi (0x46c3b0: rows 244+sw), Aozora (0x42fe60: rows 199..210),
-        // Parfait (0x427080:764: 0xa640 + sw*4, default 1). Returns before releasing the previous voice.
-        if (int sw = e["VoiceSwitch"].is_null() ? -1 : e["VoiceSwitch"].as_int(); sw >= 0) {
-            bool muted = false;
-            if (profile().generation == Generation::Aozora) {
-                auto it = settings_.options.find(0x20000 + 199 + sw);
-                muted = (it != settings_.options.end() && it->second == 0);
-            } else if (profile().generation == Generation::Parfait) {
-                auto it = settings_.options.find(0x40000 + 0xa640 + sw * 4);
-                muted = (it != settings_.options.end() && it->second == 0);
-            } else if (profile().is_majikoi_s_family()) {
-                // S EXE 0x5013f2 / 0x56f949; A-1 EXE 0x4e5cdc / 0x4e5efc / 0x4cb33c / 0x4b8d66 / 0x4b8f16:
-                // Char.dat col 2 (+0x20 in 0x48-byte row) indexes [0x83a630 + 4*sw] in S / [0x676960 + 4*sw] in A (1309+sw).
-                muted = (settings_.option(1309 + sw) == 0);
-            } else {
-                muted = (settings_.option(244 + sw) == 0);
-            }
-            if (muted) return;
+        // Voice mute switch per character (Settings::voice_switch_on). Returns before releasing the previous voice.
+        if (int sw = e["VoiceSwitch"].is_null() ? -1 : e["VoiceSwitch"].as_int();
+            sw >= 0 && !settings_.voice_switch_on(profile(), sw)) {
+            return;
         }
         if (e["IfIdle"].as_bool() && audio_.is_playing(channel)) return; // Aozora 0x0bc (0x41e790)
         auto data = engine_.read_file(e["Archive"].as_string(), e["File"].as_string());

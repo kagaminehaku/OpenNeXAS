@@ -23,6 +23,7 @@
 #include "pac_archive.h"
 #include "profile.h"
 #include "script_program.h"
+#include "settings.h"
 #include "support_check.h"
 #include "text.h"
 
@@ -958,6 +959,55 @@ int nmvcheck(const Game& game, const std::vector<std::string>& args) {
     return (failed_files || failed_frames) ? 2 : 0;
 }
 
+static int voicecheck(const std::string& dir, const std::string& part) {
+    Engine eng;
+    if (!eng.open(dir, "", part)) {
+        printf("cannot open engine in %s\n", dir.c_str());
+        return 2;
+    }
+    Settings settings;
+    settings.set_profile_defaults(eng.profile());
+
+    std::map<int, std::vector<std::string>> by_switch;
+    if (eng.profile().generation == Generation::Parfait) {
+        // Parfait (0x427080:764): char_id 1..10 -> sw = char_id - 1 (ConfigMenu rows 0x102..0x10b, [0xe9a640..0xe9a664]).
+        static const char* const kParfaitVoiceChars[10] = {
+            "由飛", "玲愛", "明日香", "かすり", "恵麻", "里伽子", "瑞奈", "板橋", "男性サブ", "女性サブ"};
+        for (int char_id = 1; char_id <= 10; ++char_id)
+            by_switch[char_id - 1].push_back(kParfaitVoiceChars[char_id - 1]);
+    } else {
+        auto chars = eng.load_table("Char.dat");
+        if (!chars || chars->columns() < 3 || chars->is_string(2)) {
+            printf("cannot read Char.dat voice switches\n");
+            return 2;
+        }
+        for (int c = 0; c < chars->count(); ++c) {
+            int sw = chars->get_int(c, 2);
+            if (sw < 0) continue;
+            std::string name = (chars->columns() >= 1 && chars->is_string(0)) ? chars->get_str(c, 0) : "";
+            if (name.empty()) name = "#" + std::to_string(c);
+            by_switch[sw].push_back(std::move(name));
+        }
+    }
+    if (by_switch.empty()) {
+        printf("no character voice switches found\n");
+        return 2;
+    }
+    int off = 0;
+    for (const auto& [sw, names] : by_switch) {
+        bool on = settings.voice_switch_on(eng.profile(), sw);
+        if (!on) ++off;
+        std::string joined;
+        for (size_t i = 0; i < names.size(); ++i) {
+            if (i > 0) joined += ", ";
+            joined += names[i];
+        }
+        printf("  switch %d: %s (%s)\n", sw, on ? "on" : "OFF", joined.c_str());
+    }
+    printf("switches used %zu, off by default %d\n", by_switch.size(), off);
+    return off > 0 ? 2 : 0;
+}
+
 int main(int argc, char** argv) {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
@@ -985,7 +1035,7 @@ int main(int argc, char** argv) {
         }
     }
     if (args.size() < 3) {
-        fprintf(stderr, "usage: nexas_tools probe|parts|arccheck|oggcheck|datcheck|support|opcheck [-a]|exeinfo|scenes <game> [--part <part>]\n"
+        fprintf(stderr, "usage: nexas_tools probe|parts|arccheck|oggcheck|datcheck|voicecheck|support|opcheck [-a]|exeinfo|scenes <game> [--part <part>]\n"
                         "       nexas_tools dat <game> <file.dat> [--part <part>]  |  nexas_tools spm <game> <file.spm> [anim]\n"
                         "       nexas_tools extract <game> <file> <out folder>\n"
                         "       nexas_tools calls <game> <id hex> [n] [--part <part>]  |  nexas_tools code <game> <file> <from> [count] [--part <part>]\n");
@@ -1001,7 +1051,7 @@ int main(int argc, char** argv) {
     }
     if (cmd == "exeinfo" && fs::is_regular_file(u8path_of(args[2])))
         return exeinfo_file(u8path_of(args[2]), u8str(u8path_of(args[2]).filename()));
-    if (cmd == "probe" && part_arg.empty()) {
+    if ((cmd == "probe" || cmd == "voicecheck") && part_arg.empty()) {
         auto parts = GameProfile::list_parts(args[2]);
         if (parts.size() > 1) {
             int rc = 0;
@@ -1009,6 +1059,10 @@ int main(int argc, char** argv) {
                 if (i > 0) printf("\n");
                 printf("=== part %zu/%zu: %s (%s.pac) ===\n", i + 1, parts.size(), parts[i].id.c_str(),
                        parts[i].system_archive.c_str());
+                if (cmd == "voicecheck") {
+                    if (voicecheck(args[2], parts[i].system_archive) != 0) rc = 2;
+                    continue;
+                }
                 Game pg;
                 if (!pg.open(args[2], parts[i].system_archive)) {
                     rc = 2;
@@ -1019,6 +1073,7 @@ int main(int argc, char** argv) {
             return rc;
         }
     }
+    if (cmd == "voicecheck") return voicecheck(args[2], part_arg);
     Game game;
     if (!game.open(args[2], part_arg)) {
         printf("no .pac archives in %s\n", args[2].c_str());

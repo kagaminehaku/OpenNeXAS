@@ -92,6 +92,29 @@ int Settings::option(int row) const {
     return row >= 244 && row <= 272 ? 1 : 0; // character voices start ON
 }
 
+bool Settings::voice_switch_on(const GameProfile& profile, int sw) const {
+    if (sw < 0) return true;
+    // Voice mute switch per character (every original exe initializes all switches to 1 = ON):
+    // - Aozora (0x4308bd: DAT_00a33f84[sw], Config rows 199..210; default 1 at 0x408954..0x408972)
+    // - Parfait (0x427080:764 / 0x427393: 0xe9a640 + sw*4; default 1 at 0x407a6d..0x407a77)
+    // - Majikoi S (0x5013f2 / 0x545700 / 0x56f949 / 0x56fb0b: [0x83a630 + 4*sw]; default 1 at 0x57d2c7..0x57d2eb)
+    //   and Majikoi A-1 (0x4e5cdc / 0x4e5efc / 0x4cb33c / 0x4b8d66 / 0x4b8f16: [0x676960 + 4*sw]; default 1 at 0x49490e):
+    //   stored at 1309 + sw.
+    // - Majikoi (0x46a328 / 0x450764 / 0x46c3b0: [0x64b4d4 + 4*sw], Config rows 244 + sw; default 1 at 0x40833c..0x408377).
+    if (profile.generation == Generation::Aozora) {
+        auto it = options.find(0x20000 + 199 + sw);
+        return it == options.end() || it->second != 0;
+    }
+    if (profile.generation == Generation::Parfait) {
+        auto it = options.find(0x40000 + 0xa640 + sw * 4);
+        return it == options.end() || it->second != 0;
+    }
+    if (profile.is_majikoi_s_family()) {
+        return option(1309 + sw) != 0;
+    }
+    return option(244 + sw) != 0;
+}
+
 double Settings::slider(int row) const {
     if (auto it = sliders.find(row); it != sliders.end()) return it->second;
     if (auto it = profile_sliders_.find(row); it != profile_sliders_.end()) return it->second;
