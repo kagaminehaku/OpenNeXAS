@@ -153,6 +153,13 @@ if(NOT ANDROID)
         target_compile_options(nexas_tools PRIVATE /utf-8 ${NEXAS_DEBUG_CHECKS})
     endif()
 
+    # Synthetic VM regression test, no game files required.
+    add_executable(baldr_effects_test EXCLUDE_FROM_ALL ../../tests/baldr_effects.cpp)
+    target_link_libraries(baldr_effects_test PRIVATE nexas_core_obj nexas_codecs_obj)
+    if(MSVC)
+        target_compile_options(baldr_effects_test PRIVATE /utf-8 ${NEXAS_DEBUG_CHECKS})
+    endif()
+
     # C API smoke test: nexas_api_test <game folder> <save folder> [max waits]
     # Parse API responses locally; the DLL exports only the C interface on Windows.
     add_executable(nexas_api_test tools/nexas_api_test.cpp src/formats/json.cpp src/formats/text.cpp)

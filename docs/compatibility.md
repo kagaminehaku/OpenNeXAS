@@ -184,8 +184,13 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   `0x6242e0`) includes both endpoints in either direction. Steam `0x15b` clears content
   without closing the window (`0x622990`); `0x15c` waits after continuing text and resets
   the auto delay (`0x6229c0`, `0x5f739e`). The player uses nonempty text as a proxy for
-  the original text object. This leaves 269 unhandled IDs, including 81 below `0x195`
-  (13,974 static calls).
+  the original text object.
+- Directional trails: all eight Steam `0x103` calls take five arguments between `0x102`
+  (three) and `0x104` (four). Dive1 table slot `0x101`, `0x5f5140` → `0x5ebf00` →
+  `0x5c2de0`, converts degrees to 65536 units per turn (`0x5c2e26`), tweens raw speed
+  (`0x5c30cc`), clears zoom and optionally waits on type `0xf` (`0x5ebf29`).
+  `baldr_effects_test` checks VM state, timing and switching trail modes; pixel parity
+  is unverified. This leaves 268 unhandled IDs, including 80 below `0x195` (13,966 calls).
 - `tests/baldr_choices.py` verified 20 choice saves in 18 entries. All 41 options matched
   the next wait after reload. `tests/baldr_lifecycle.py` forces a short write and verifies
   that the previous slot survives. Save writes now replace the destination only after close.

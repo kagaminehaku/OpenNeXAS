@@ -50,6 +50,7 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
     case 0x08f:
         r_[0] = baldr_layer_query(scene_, id, I(0), I(1), layer_size);
         break;
+    case 0x103:
     case 0x104: {
         r_[0] = 0;
         // Dive1 table[0x102] 0x5f6484 -> 0x5f5163 -> 0x5ebf50 -> 0x5c2de0, 4 args.
@@ -64,12 +65,17 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
         ScreenView& v = scene_.screen;
         int a = I(1);
         v.trail_alpha = a <= 0 ? 256 : 256 / (a + 1LL);
-        v.trail_zoom = I(2);
-        v.trail_speed = 0;
-        v.trail_angle = 0;
+        // Steam 0x103 (5 args), between 0x102 (3) and 0x104 (4): Dive1 table[0x101]
+        // 0x5f5140 -> 0x5ebf00 -> 0x5c2de0(time, level, degrees, speed, 0).
+        // +0x3c4 uses turns (0x5c2e26..0x5c2e6a). The live +0x3a8 tween takes
+        // raw speed (0x5c30cc), unlike the scaled copy at [0x824240].
+        const bool scroll = id == 0x103;
+        v.trail_zoom = scroll ? 0 : I(2);
+        v.trail_speed = scroll ? I(3) : 0;
+        v.trail_angle = scroll ? static_cast<int>(I(2) * 65536LL / 360) : 0;
         v.trail_ms = time_ms(I(0));
         v.trail_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0;
-        if (start_effect(Busy::Screen, 0, 0xf, v.trail_ms, I(3) != 0, wait)) return true;
+        if (start_effect(Busy::Screen, 0, 0xf, v.trail_ms, I(scroll ? 4 : 3) != 0, wait)) return true;
         break;
     }
     case 0x156: {
