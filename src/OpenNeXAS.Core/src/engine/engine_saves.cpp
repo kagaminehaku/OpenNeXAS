@@ -71,7 +71,7 @@ void Engine::load_global() {
     }
     // EXE 0x57d290..0x57d2c5 (FUN_0057ccc0): Majikoi S initializes ButtonEx.dat global flags
     // (col 2 = flag index, col 4 = default: e.g. flag 2 = 1 for exit skit ON, flag 4 = 0).
-    if (profile_.generation == Generation::MajikoiS) {
+    if (profile_.generation == Generation::MajikoiS || profile_.generation == Generation::MajikoiA) {
         if (auto tbl = load_table("ButtonEx.dat"); tbl && tbl->columns() >= 5) {
             for (int r = 0; r < tbl->count(); ++r) {
                 int flag = tbl->get_int(r, 2);
@@ -94,7 +94,7 @@ void Engine::set_global_flag(int index, int value) {
 }
 
 void Engine::reset_button_ex_defaults() {
-    if (profile_.generation != Generation::MajikoiS) return;
+    if (profile_.generation != Generation::MajikoiS && profile_.generation != Generation::MajikoiA) return;
     if (auto tbl = load_table("ButtonEx.dat"); tbl && tbl->columns() >= 5) {
         GlobalData& g = vm_->global();
         for (int r = 0; r < tbl->count(); ++r) {
@@ -107,7 +107,7 @@ void Engine::reset_button_ex_defaults() {
 
 Json Engine::button_ex_defs() const {
     Json arr = Json::array();
-    if (profile_.generation != Generation::MajikoiS) return arr;
+    if (profile_.generation != Generation::MajikoiS && profile_.generation != Generation::MajikoiA) return arr;
     if (auto tbl = load_table("ButtonEx.dat"); tbl && tbl->columns() >= 12) {
         for (int r = 0; r < tbl->count(); ++r) {
             Json d = Json::object();

@@ -746,21 +746,25 @@ public partial class MainView : UserControl
 
     // --- Opening / closing games ---
 
-    public void OpenGame(string path)
+    public void OpenGame(string keyOrPath)
     {
         try
         {
             DisposeCurrentGame(saveTime: true);
 
+            GameLibrary.SplitKey(keyOrPath, out string folder, out string part);
+            var libEntry = GameLibrary.Find(keyOrPath);
             var game = new NativeGame();
-            string title = Path.GetFileName(path.TrimEnd('/', '\\'));
-            string saveDir = GameLibrary.SaveFolderFor(path);
-            string settingsPath = Path.Combine(PlayerUiSettings.AppDataDir, "settings.json");
+            string title = libEntry?.Name is { Length: > 0 } n ? n : Path.GetFileName(folder.TrimEnd('/', '\\'));
+            string saveDir = GameLibrary.SaveFolderForKey(keyOrPath);
+            string settingsPath = string.IsNullOrEmpty(part)
+                ? Path.Combine(PlayerUiSettings.AppDataDir, "settings.json")
+                : Path.Combine(saveDir, "settings.json");
 
-            if (GameLibrary.IsUnlockAll(path))
+            if (GameLibrary.IsUnlockAll(keyOrPath))
                 game.SetUnlockAll(true);
 
-            if (!game.Open(path, saveDir, settingsPath))
+            if (!game.Open(folder, saveDir, settingsPath, part))
             {
                 string error = NativeApi.GetLastError();
                 game.Dispose();
@@ -769,10 +773,10 @@ public partial class MainView : UserControl
             }
 
             _game = game;
-            _gamePath = path;
+            _gamePath = keyOrPath;
             _saveDir = saveDir;
             _lastCoreError = "";
-            DebugLog.StartSession(game, path, saveDir);
+            DebugLog.StartSession(game, folder, saveDir);
             _perf = DebugLog.Enabled ? new DebugLog.Perf(saveDir) : null;
             _sessionStart = DateTime.UtcNow;
             _fpsFrames = 0;
@@ -781,7 +785,7 @@ public partial class MainView : UserControl
             _audio.Attach(_game);
             Canvas.Game = _game;
 
-            GameLibrary.RecordLaunch(path);
+            GameLibrary.RecordLaunch(keyOrPath);
 
             // System fonts for the in-game config font list (matches まじこい.exe 0x454ad0 / 0x454b00).
             var fonts = new JsonArray();
@@ -930,7 +934,7 @@ public partial class MainView : UserControl
 
         _library.Message = "";
         _library.ShowHome();
-        _library.Refresh(added[0].Folder);
+        _library.Refresh(added[0].Key);
         _library.ShowToast(string.Format(UiStrings.AddedGames, added.Count));
     }
 

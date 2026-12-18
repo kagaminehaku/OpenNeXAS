@@ -36,8 +36,9 @@ public:
     Engine();
     ~Engine();
 
-    // game_dir: folder with the .pac files; save_dir: where saves and global data go.
-    bool open(const std::string& game_dir, const std::string& save_dir);
+    // game_dir: folder with the .pac files; save_dir: where saves and global data go;
+    // part: optional part id or System.dat archive stem for multi-game folders ("" for single-game folders).
+    bool open(const std::string& game_dir, const std::string& save_dir, const std::string& part = "");
     void close();
     bool is_open() const { return !archives_.empty(); }
     const std::string& game_dir() const { return game_dir_; }

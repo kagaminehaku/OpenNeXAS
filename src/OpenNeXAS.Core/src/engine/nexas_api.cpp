@@ -384,6 +384,30 @@ static const char* json_result(NexasGame* g, const std::function<nexas::Json()>&
     return g->result.c_str();
 }
 
+NEXAS_API char* nexas_game_parts(const char* game_dir) {
+    if (!game_dir) return nullptr;
+    try {
+        nexas::Json arr = nexas::Json::array();
+        for (const auto& p : nexas::GameProfile::list_parts(game_dir)) {
+            nexas::Json item = nexas::Json::object();
+            item["Id"] = p.id;
+            item["Title"] = p.title;
+            item["Exe"] = p.exe;
+            item["SystemArchive"] = p.system_archive;
+            item["Generation"] = nexas::generation_name(p.generation);
+            item["Playable"] = p.playable;
+            arr.push_back(std::move(item));
+        }
+        std::string s = arr.dump();
+        char* out = reinterpret_cast<char*>(new uint8_t[s.size() + 1]);
+        std::memcpy(out, s.c_str(), s.size() + 1);
+        return out;
+    } catch (const std::exception& e) {
+        set_error(e.what());
+        return nullptr;
+    }
+}
+
 NEXAS_API NexasGame* nexas_game_create(void) {
     try {
         return new NexasGame();
@@ -395,16 +419,21 @@ NEXAS_API NexasGame* nexas_game_create(void) {
 
 NEXAS_API void nexas_game_destroy(NexasGame* game) { delete game; }
 
-NEXAS_API int32_t nexas_game_open(NexasGame* g, const char* game_dir, const char* save_dir, const char* settings_path) {
+NEXAS_API int32_t nexas_game_open_part(NexasGame* g, const char* game_dir, const char* part, const char* save_dir,
+                                       const char* settings_path) {
     if (!g || !game_dir || !save_dir || !settings_path) return -1;
     try {
-        if (g->game.open(game_dir, save_dir, settings_path)) return 0;
+        if (g->game.open(game_dir, save_dir, settings_path, part ? part : "")) return 0;
         set_error(g->game.open_error());
         return -1;
     } catch (const std::exception& e) {
         set_error(e.what());
         return -1;
     }
+}
+
+NEXAS_API int32_t nexas_game_open(NexasGame* g, const char* game_dir, const char* save_dir, const char* settings_path) {
+    return nexas_game_open_part(g, game_dir, "", save_dir, settings_path);
 }
 
 NEXAS_API void nexas_game_set_unlock_all(NexasGame* g, int32_t on) {

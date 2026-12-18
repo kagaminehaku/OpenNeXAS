@@ -51,8 +51,10 @@ public sealed class NativeGame : IDisposable
         if (_handle == nint.Zero) throw new InvalidOperationException("nexas_game_create failed: " + NativeApi.GetLastError());
     }
 
-    public bool Open(string gameDir, string saveDir, string settingsPath) =>
-        NativeApi.nexas_game_open(_handle, gameDir, saveDir, settingsPath) == 0;
+    public bool Open(string gameDir, string saveDir, string settingsPath, string part = "") =>
+        string.IsNullOrEmpty(part)
+            ? NativeApi.nexas_game_open(_handle, gameDir, saveDir, settingsPath) == 0
+            : NativeApi.nexas_game_open_part(_handle, gameDir, part, saveDir, settingsPath) == 0;
 
     public void SetUnlockAll(bool on) =>
         NativeApi.nexas_game_set_unlock_all(_handle, on ? 1 : 0);

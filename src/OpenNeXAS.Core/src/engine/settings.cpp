@@ -36,7 +36,7 @@ void Settings::set_profile_defaults(const GameProfile& p) {
     profile_options_.clear();
     profile_sliders_.clear();
     default_volume_ = p.rules.default_volume;
-    if (p.generation == Generation::MajikoiS) {
+    if (p.generation == Generation::MajikoiS || p.generation == Generation::MajikoiA) {
         // EXE 0x57ccc0: Majikoi S defaults live in cols 137..220 (backdrop RGB/A/interlace in layout.back_* = cols 158..162).
         profile_options_[CursorRow] = 0;
         profile_options_[74] = 0; // quick save bar ON

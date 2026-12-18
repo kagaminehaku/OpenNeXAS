@@ -16,6 +16,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     if (generation == Generation::Aozora) return call_builtin_aozora(prog, id, argc, wait);
     if (generation == Generation::Parfait) return call_builtin_parfait(prog, id, argc, wait);
     if (generation == Generation::MajikoiS) return call_builtin_majikoi_s(prog, id, argc, wait);
+    if (generation == Generation::MajikoiA) return call_builtin_majikoi_a(prog, id, argc, wait);
     argc = std::min(argc, static_cast<int>(args_.size()));
     std::vector<Arg> args(args_.end() - argc, args_.end());
     args_.resize(args_.size() - argc);
@@ -28,7 +29,9 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     auto S = [&](int i) -> const std::string& {
         static const std::string empty;
         if (i >= n || !args[i].is_string) return empty;
-        return generation == Generation::MajikoiS ? resolve_str(prog, args[i].value) : prog.str(args[i].value);
+        return (generation == Generation::MajikoiS || generation == Generation::MajikoiA)
+                   ? resolve_str(prog, args[i].value)
+                   : prog.str(args[i].value);
     };
     // Effect flags followed by its three values (see ImageEffect).
     auto effect_args = [&](int i) {

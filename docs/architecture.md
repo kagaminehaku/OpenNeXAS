@@ -64,7 +64,9 @@ go through `nexas_game_call` with JSON `{"Op": …}`. Engine queries are in `src
 | `src/ui/` | Shared screen plumbing (`ui_shared.h`, `game_ui.cpp`, `confirm_window.cpp`) |
 | `src/ui/classic/` | Shared UI kit and screens for Aozora (2006) & Parfait (2005): `classic_kit`, `ClassicSaveScreen`, `ClassicBacklogScreen`, `ClassicExtrasScreen` |
 | `src/games/majikoi/` | Majikoi (2009) builtins (`script_vm_majikoi.cpp`) and screens (`majikoi_save_screen.cpp`, `majikoi_extras_screen.cpp`, `majikoi_config_screen.cpp`) |
-| `src/games/aozora/` | Aozora (2006) builtins (`script_vm_aozora.cpp`), effects (`game_aozora.cpp`), config (`aozora_config_screen.cpp`), and event chart (`aozora_event_chart.cpp`) |
+| `src/games/majikoi_s/` | Majikoi S (2012) builtins (`script_vm_majikoi_s.cpp`); shares Majikoi screens via `GameProfile` column/button maps |
+| `src/games/majikoi_a/` | Majikoi A (2016) builtins (`script_vm_majikoi_a.cpp`) |
+| `src/games/aozora/` | Aozora (2006) builtins (`script_vm_aozora.cpp`), effects (`game_aozora.cpp`), config (`aozora_config_screen.cpp`), and event chart (`aozora_event_chart.cpp`); shares `ui/classic/` save/backlog/extras with Parfait |
 | `src/games/parfait/` | Parfait (2005) builtins (`script_vm_parfait.cpp`), effects (`game_parfait.cpp`), title/map/day screens (`game_ui_parfait.cpp`), config (`parfait_config_screen.cpp`), and event sheet (`parfait_event_sheet.cpp`) |
 
 ## Where things go
@@ -90,6 +92,8 @@ generation's folder under `src/games/<game>/`; everything else is shared:
 | Generation | Builtins (`ScriptVm::call_builtin*`) | `Game` & UI features of its own |
 |---|---|---|
 | マジこい！ (2009) | `games/majikoi/script_vm_majikoi.cpp` | `majikoi_save_screen.cpp`, `majikoi_extras_screen.cpp`, `majikoi_config_screen.cpp` |
+| まじこいＳ (2012) | `games/majikoi_s/script_vm_majikoi_s.cpp` | Reuses Majikoi screens through `GameProfile::ui_number` / `ui_text` / `ui_button_row`, `.nmv` overlays (`formats/nmv.cpp`), archive movies |
+| まじこいＡ (2016) | `games/majikoi_a/script_vm_majikoi_a.cpp` | Multi-part folder (`PackList.dat` per part); in progress |
 | Aozora (2006) | `games/aozora/script_vm_aozora.cpp` | `game_aozora.cpp` (shake, CMessageBox, emitters), `aozora_config_screen.cpp`, `aozora_event_chart.cpp`; shares `ui/classic/` save/backlog/extras with Parfait |
 | Parfait (2005) | `games/parfait/script_vm_parfait.cpp` | `game_parfait.cpp` (effect objects, title, scenario start), `game_ui_parfait.cpp` (title, map, day effect), `parfait_config_screen.cpp`, `parfait_event_sheet.cpp`; shares `ui/classic/` save/backlog/extras with Aozora |
 
@@ -166,6 +170,40 @@ per-generation hooks):
 | `ui/classic/classic_kit.cpp` | `ao_system`, `text_decoration` | behaviour | Parfait hardcoded button/bar table vs Aozora `System.dat`/`Button.dat` |
 | `ui/confirm_window.cpp` | `step`, `draw`, `button_at`, `confirm` | behaviour | Per-generation `CCheckWindow` layout, animation, and option keys |
 | `ui/game_ui.cpp` | `ui_colour`, `ScrollBar::{draw,track,in_button}`, `draw_help_chip`, `LegacyConfigScreen::draw`, `make_{save,config,extras}_screen`, `make_save_dock` | behaviour | Screen factory routing and legacy palette/widget fallback |
+
+## Multi-game folders
+
+Some releases pack several independent NeXAS games into one directory that shares common media
+archives (`Bgm.pac`, `Stand.pac`, `Visual.pac`, `System.pac`, `Effect.pac`, …) while giving each
+part its own `System.dat` table archive (for example `まじこいＡ－１.pac` … `まじこいＡ－５.pac`),
+its own `PackList.dat` naming `Script<n>` and `Voice<n>`, and its own executable.
+
+- **Core part model (`GamePart`, `GameProfile::list_parts`)**: a part is a `(game_dir, system_archive)`
+  pair. `GameProfile::list_parts(game_dir)` (exposed over the C API as `nexas_game_parts(game_dir)`
+  and `{"Op": "Parts", "GameDir": …}` on `NexasEngine`) scans non-overlay `.pac` archives
+  (excluding `Update*`, `Classic`, `Reorder*`) that hold a `System.dat` entry:
+  - **Single-game folders** (`0` or `1` base `System.dat` archive, such as `Config.pac` or
+    `Table.pac`): return one part with `system_archive = ""`, preserving the existing folder open path.
+  - **Multi-game folders** (`2` or more base `System.dat` archives): return one part per archive
+    with its `Id`, `Title`, `Exe`, `SystemArchive`, `Generation`, and `Playable` read from that
+    part's `System.dat`.
+- **Opening and archive isolation (`Engine::open`, `nexas_game_open_part`)**: `Engine::open` and
+  `Game::open` take an optional `part` selector (empty for single-game folders, or matching a
+  part's `SystemArchive` stem or `Id`). `nexas_game_open` remains unchanged for single-game folders;
+  `nexas_game_open_part` and `{"Op": "Open", "GameDir": …, "SaveDir": …, "Part": …}` open a chosen
+  part. When a part defines an archive list (such as `PackList.dat`), `Engine::open` keeps only that
+  part's `SystemArchive` and the archives named in its `PackList.dat` / `System.dat` (in table
+  order until verified from code), so sibling parts' table, script, and voice archives are never
+  mounted together.
+- **Frontend library and save isolation (`GameLibrary`, `LibraryView`, `MainView`)**: UI only.
+  When adding a folder, `GameLibrary` queries `nexas_game_parts`:
+  - A single-part folder produces one `LibraryGame` (`Part = ""`) using the existing save directory
+    `%APPDATA%/OpenNeXAS/<folder>` and `settings.json`.
+  - A multi-part folder produces one `LibraryGame` per part, titled from `System.dat` and using that
+    part's `.exe` icon, with saves, `global.json`, and `settings.json` isolated under
+    `%APPDATA%/OpenNeXAS/<PartId>/` (keyed by `Id`, e.g. `MAJIKOI_A1` … `MAJIKOI_A5`).
+- **Headless tools**: `nexas_tools`, `nexas_run`, `nexas_api_test`, `tests/sweep.ps1`, and
+  `tests/builtins.ps1` accept `--part <id|archive>` (`-Part` in PowerShell) to target one part.
 
 ## Tools
 

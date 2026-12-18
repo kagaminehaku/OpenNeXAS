@@ -85,8 +85,8 @@ public sealed class LibraryView : UserControl
         {
             if (e.Key == Key.Escape && !string.IsNullOrEmpty(_search.Text))
                 _search.Text = "";
-            else if (e.Key == Key.Enter && _games.FirstOrDefault(g => g.Folder == _chosen) is { } chosen
-                     && _tileOf.TryGetValue(chosen.Folder, out var tile) && _tiles.Children.Contains(tile))
+            else if (e.Key == Key.Enter && _games.FirstOrDefault(g => string.Equals(g.Key, _chosen, StringComparison.OrdinalIgnoreCase)) is { } chosen
+                     && _tileOf.TryGetValue(chosen.Key, out var tile) && _tiles.Children.Contains(tile))
                 PlayGame(chosen);
             else
                 return;
@@ -252,31 +252,33 @@ public sealed class LibraryView : UserControl
         if (compact != _compact)
         {
             _compact = compact;
-            Choose(_games.FirstOrDefault(g => g.Folder == _chosen));
+            Choose(_games.FirstOrDefault(g => string.Equals(g.Key, _chosen, StringComparison.OrdinalIgnoreCase)));
         }
     }
 
     private void OnWindowActivated(object? sender, EventArgs e)
     {
         if (_page.Content != _home || !IsEffectivelyVisible) return;
-        if (_games.Any(g => _available.TryGetValue(g.Folder, out bool was) && was != g.Available))
+        if (_games.Any(g => _available.TryGetValue(g.Key, out bool was) && was != g.Available))
             Refresh();
     }
 
-    public void Refresh(string? selectFolder = null)
+    public void Refresh(string? selectKey = null)
     {
-        if (!string.IsNullOrEmpty(selectFolder)) _chosen = selectFolder;
+        if (!string.IsNullOrEmpty(selectKey)) _chosen = selectKey;
         _games = GameLibrary.Load();
         _tiles.Children.Clear();
         _tileOf.Clear();
         _available.Clear();
         foreach (var game in _games)
         {
-            _available[game.Folder] = game.Available;
-            _tileOf[game.Folder] = Tile(game);
+            _available[game.Key] = game.Available;
+            _tileOf[game.Key] = Tile(game);
         }
         _empty.IsVisible = _games.Count == 0;
-        Choose(_games.FirstOrDefault(g => string.Equals(g.Folder, _chosen, StringComparison.OrdinalIgnoreCase)) ?? _games.FirstOrDefault());
+        Choose(_games.FirstOrDefault(g => string.Equals(g.Key, _chosen, StringComparison.OrdinalIgnoreCase))
+               ?? _games.FirstOrDefault(g => string.Equals(g.Folder, _chosen, StringComparison.OrdinalIgnoreCase))
+               ?? _games.FirstOrDefault());
         ShowTiles();
     }
 
@@ -288,14 +290,15 @@ public sealed class LibraryView : UserControl
         var shown = games.Where(g => query.Length == 0 || Matches(g, query)).ToList();
         _tiles.Children.Clear();
         foreach (var game in shown)
-            _tiles.Children.Add(_tileOf[game.Folder]);
+            _tiles.Children.Add(_tileOf[game.Key]);
         _noMatch.IsVisible = _games.Count > 0 && shown.Count == 0;
-        if (shown.Count > 0 && !shown.Any(g => string.Equals(g.Folder, _chosen, StringComparison.OrdinalIgnoreCase)))
+        if (shown.Count > 0 && !shown.Any(g => string.Equals(g.Key, _chosen, StringComparison.OrdinalIgnoreCase)))
             Choose(shown[0]);
     }
 
     private static bool Matches(LibraryGame game, string query) =>
         Folded(game.Name).Contains(query, StringComparison.Ordinal)
+        || Folded(game.PartId).Contains(query, StringComparison.Ordinal)
         || Folded(System.IO.Path.GetFileName(game.Folder)).Contains(query, StringComparison.Ordinal)
         || Folded(System.IO.Path.GetFileNameWithoutExtension(game.Exe)).Contains(query, StringComparison.Ordinal)
         || Folded(game.Generation).Contains(query, StringComparison.Ordinal);
@@ -305,9 +308,9 @@ public sealed class LibraryView : UserControl
 
     private void Choose(LibraryGame? game)
     {
-        _chosen = game?.Folder;
-        foreach (var (folder, tile) in _tileOf)
-            tile.Classes.Set("chosen", string.Equals(folder, _chosen, StringComparison.OrdinalIgnoreCase));
+        _chosen = game?.Key;
+        foreach (var (key, tile) in _tileOf)
+            tile.Classes.Set("chosen", string.Equals(key, _chosen, StringComparison.OrdinalIgnoreCase));
         _detail.Child = game == null ? Welcome() : Card(game);
         if (game != null)
             _ = MeasureAsync(game);
@@ -359,7 +362,7 @@ public sealed class LibraryView : UserControl
         var icon = IconBox(game, iconSize, colour => face.Background = PlayerTheme.Tint(colour, 0.30));
 
         var heading = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 4, 0) };
-        if (game.LastPlayed != null && _games.FirstOrDefault()?.Folder == game.Folder)
+        if (game.LastPlayed != null && _games.FirstOrDefault()?.Key == game.Key)
             heading.Children.Add(new TextBlock { Text = UiStrings.Continue, FontSize = 12.5, FontWeight = FontWeight.SemiBold }
                 .Use(TextBlock.ForegroundProperty, PlayerTheme.Keys.HighlightText));
 
@@ -486,7 +489,7 @@ public sealed class LibraryView : UserControl
             bool on = unlockSwitch.IsChecked == true;
             game.UnlockAll = on;
             unlockBadge.IsVisible = on;
-            GameLibrary.SetUnlockAll(game.Folder, on);
+            GameLibrary.SetUnlockAll(game.Key, on);
         };
         var unlockLabels = new StackPanel
         {
@@ -550,11 +553,11 @@ public sealed class LibraryView : UserControl
         if (game.Available)
         {
             Message = "";
-            Play?.Invoke(game.Folder);
+            Play?.Invoke(game.Key);
         }
         else
         {
-            if (_available.TryGetValue(game.Folder, out bool was) && was)
+            if (_available.TryGetValue(game.Key, out bool was) && was)
                 Refresh();
             Message = string.Format(UiStrings.FolderGoneMessage, game.Name, game.Folder);
         }
@@ -586,11 +589,11 @@ public sealed class LibraryView : UserControl
             long folder = game.Available ? GameLibrary.FolderBytes(game.Folder) : 0;
             long saves = GameLibrary.FolderBytes(game.SaveFolder);
             if (game.Available && folder != game.Bytes)
-                GameLibrary.SetBytes(game.Folder, folder);
+                GameLibrary.SetBytes(game.Key, folder);
             return (folder, saves);
         });
-        _sizes[game.Folder] = sizes;
-        if (string.Equals(_chosen, game.Folder, StringComparison.OrdinalIgnoreCase) && _detail.Child?.Tag is TextBlock size)
+        _sizes[game.Key] = sizes;
+        if (string.Equals(_chosen, game.Key, StringComparison.OrdinalIgnoreCase) && _detail.Child?.Tag is TextBlock size)
         {
             size.Text = SizeText(game);
             size.IsVisible = size.Text.Length > 0;
@@ -599,7 +602,7 @@ public sealed class LibraryView : UserControl
 
     private string SizeText(LibraryGame game)
     {
-        (long Game, long Saves)? known = _sizes.TryGetValue(game.Folder, out var sizes) ? sizes : null;
+        (long Game, long Saves)? known = _sizes.TryGetValue(game.Key, out var sizes) ? sizes : null;
         if (!game.Available)
             return known is { } k && k.Saves > 0 ? string.Format(UiStrings.SavesOnly, Bytes(k.Saves)) : "";
         long? folder = known?.Game ?? game.Bytes;
@@ -609,7 +612,7 @@ public sealed class LibraryView : UserControl
 
     private void ShowRemove(LibraryGame game)
     {
-        var sizes = _sizes.TryGetValue(game.Folder, out var s) ? s : (Game: game.Bytes ?? 0, Saves: 0L);
+        var sizes = _sizes.TryGetValue(game.Key, out var s) ? s : (Game: game.Bytes ?? 0, Saves: 0L);
         var listOnly = new RadioButton { Content = UiStrings.RemoveListOnly, GroupName = "remove", IsChecked = true };
         var delete = new RadioButton
         {
@@ -644,12 +647,12 @@ public sealed class LibraryView : UserControl
             CloseOverlay();
             if (!deleting)
             {
-                GameLibrary.Remove(game.Folder);
+                GameLibrary.Remove(game.Key);
                 Refresh();
                 ShowToast(string.Format(UiStrings.Removed, game.Name), () =>
                 {
                     GameLibrary.Restore(game);
-                    Refresh(game.Folder);
+                    Refresh(game.Key);
                 });
                 return;
             }

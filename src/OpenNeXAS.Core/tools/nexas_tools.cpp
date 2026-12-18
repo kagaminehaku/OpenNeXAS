@@ -78,22 +78,83 @@ fs::path u8path_of(const std::string& s) {
 
 struct Game {
     std::string dir;
+    std::string part_sys_arc;
+    std::vector<std::string> lookup_order;
     std::map<std::string, std::unique_ptr<PacArchive>> archives; // file stem → archive, in name order
 
-    bool open(const std::string& folder) {
+    bool open(const std::string& folder, const std::string& part = "") {
         dir = folder;
+        archives.clear();
+        lookup_order.clear();
+        part_sys_arc = GameProfile::resolve_part_archive(folder, part);
+
         std::error_code ec;
         std::vector<fs::path> pacs;
         for (const auto& e : fs::directory_iterator(u8path_of(folder), ec))
             if (e.is_regular_file(ec) && lower(u8str(e.path().extension())) == ".pac") pacs.push_back(e.path());
         std::sort(pacs.begin(), pacs.end());
-        for (const auto& p : pacs) {
-            auto arc = PacArchive::open(u8str(p));
-            if (!arc) {
-                printf("  cannot open %s\n", u8str(p.filename()).c_str());
-                continue;
+
+        if (part_sys_arc.empty()) {
+            for (const auto& p : pacs) {
+                auto arc = PacArchive::open(u8str(p));
+                if (!arc) {
+                    printf("  cannot open %s\n", u8str(p.filename()).c_str());
+                    continue;
+                }
+                archives[u8str(p.stem())] = std::move(arc);
             }
-            archives[u8str(p.stem())] = std::move(arc);
+            return !archives.empty();
+        }
+
+        // Part-isolated open: read System.dat / PackList.dat from part_sys_arc (and any Update*.pac)
+        // first, then mount only part_sys_arc + archives named in prof.archive_order.
+        std::map<std::string, fs::path> disk_pacs;
+        for (const auto& p : pacs) disk_pacs[lower(u8str(p.stem()))] = p;
+
+        std::vector<std::pair<std::string, std::unique_ptr<PacArchive>>> bootstrap;
+        for (const auto& [low, p] : disk_pacs) {
+            if (low == "update" || (low.size() > 6 && low.rfind("update", 0) == 0))
+                if (auto arc = PacArchive::open(u8str(p))) bootstrap.push_back({u8str(p.stem()), std::move(arc)});
+        }
+        if (auto it = disk_pacs.find(lower(part_sys_arc)); it != disk_pacs.end()) {
+            if (auto arc = PacArchive::open(u8str(it->second)))
+                bootstrap.push_back({u8str(it->second.stem()), std::move(arc)});
+        }
+        if (bootstrap.empty()) return false;
+
+        auto boot_find = [&](const std::string& name) -> std::optional<std::vector<uint8_t>> {
+            std::string key = lower(name);
+            for (int pass = 0; pass < 2; ++pass)
+                for (const auto& [stem, arc] : bootstrap)
+                    for (const auto& e : arc->entries()) {
+                        std::string entry = lower(sjis_to_utf8(e.name));
+                        bool hit = pass == 0 ? entry == key
+                                             : entry.size() > key.size() &&
+                                                   entry.compare(entry.size() - key.size(), key.size(), key) == 0 &&
+                                                   (entry[entry.size() - key.size() - 1] == '/' ||
+                                                    entry[entry.size() - key.size() - 1] == 0x5c);
+                        if (hit) return arc->read_entry(e);
+                    }
+            return std::nullopt;
+        };
+        GameProfile prof = GameProfile::detect(dir, boot_find, {part_sys_arc}, part_sys_arc);
+        std::vector<std::string> wanted = prof.archive_order;
+        if (std::none_of(wanted.begin(), wanted.end(),
+                         [&](const std::string& w) { return lower(w) == lower(part_sys_arc); }))
+            wanted.push_back(part_sys_arc);
+
+        for (const auto& w : wanted) {
+            auto it = disk_pacs.find(lower(w));
+            if (it == disk_pacs.end()) continue;
+            std::string stem = u8str(it->second.stem());
+            if (!archives.count(stem)) {
+                auto arc = PacArchive::open(u8str(it->second));
+                if (!arc) continue;
+                archives[stem] = std::move(arc);
+            }
+            if (std::none_of(lookup_order.begin(), lookup_order.end(),
+                             [&](const std::string& s) { return lower(s) == lower(stem); }))
+                lookup_order.push_back(stem);
         }
         return !archives.empty();
     }
@@ -101,25 +162,37 @@ struct Game {
     // The first archive holding the file (case-insensitive name), also under a folder (Table/x.dat).
     std::optional<std::vector<uint8_t>> find(const std::string& name, std::string* where = nullptr) const {
         std::string key = lower(name);
-        for (int pass = 0; pass < 2; ++pass)
-            for (const auto& [arc_name, arc] : archives)
-                for (const auto& e : arc->entries()) {
-                    std::string entry = lower(sjis_to_utf8(e.name));
-                    bool hit = pass == 0 ? entry == key
-                                         : entry.size() > key.size() && entry.compare(entry.size() - key.size(), key.size(), key) == 0 &&
-                                               (entry[entry.size() - key.size() - 1] == '/' || entry[entry.size() - key.size() - 1] == 0x5c);
-                    if (hit) {
-                        if (where) *where = arc_name;
-                        return arc->read_entry(e);
-                    }
+        auto check_arc = [&](const std::string& arc_name, const PacArchive& arc, int pass) -> std::optional<std::vector<uint8_t>> {
+            for (const auto& e : arc.entries()) {
+                std::string entry = lower(sjis_to_utf8(e.name));
+                bool hit = pass == 0 ? entry == key
+                                     : entry.size() > key.size() && entry.compare(entry.size() - key.size(), key.size(), key) == 0 &&
+                                           (entry[entry.size() - key.size() - 1] == '/' || entry[entry.size() - key.size() - 1] == 0x5c);
+                if (hit) {
+                    if (where) *where = arc_name;
+                    return arc.read_entry(e);
                 }
+            }
+            return std::nullopt;
+        };
+        for (int pass = 0; pass < 2; ++pass) {
+            if (!lookup_order.empty()) {
+                for (const auto& stem : lookup_order) {
+                    auto it = archives.find(stem);
+                    if (it != archives.end())
+                        if (auto d = check_arc(it->first, *it->second, pass)) return d;
+                }
+            }
+            for (const auto& [arc_name, arc] : archives)
+                if (auto d = check_arc(arc_name, *arc, pass)) return d;
+        }
         return std::nullopt;
     }
 
     GameProfile profile() const {
         std::vector<std::string> names;
         for (const auto& [name, arc] : archives) names.push_back(name);
-        return GameProfile::detect(dir, [this](const std::string& n) { return find(n); }, names);
+        return GameProfile::detect(dir, [this](const std::string& n) { return find(n); }, names, part_sys_arc);
     }
 
     const PacArchive* archive(const char* name) const {
@@ -370,7 +443,8 @@ int probe(const Game& game) {
     printf("exe         %s\n", p.exe.c_str());
     printf("id          %s\n", p.id.c_str());
     printf("title       %s\n", p.title.c_str());
-    if (p.generation == Generation::Majikoi || p.generation == Generation::MajikoiS) {
+    if (p.generation == Generation::Majikoi || p.generation == Generation::MajikoiS ||
+        p.generation == Generation::MajikoiA) {
         printf("version     %s\n", p.version.c_str());
         printf("screen      %dx%d\n", p.width, p.height);
         printf("font        %s\n", p.font.c_str());
@@ -403,19 +477,17 @@ struct Use {
 // Every script of Script.pac loaded as the VM loads it; opcodes past the known 60 and builtin ids
 // without a name in opcodes.h (NEXAS_BUILTINS). With -a every builtin id is listed.
 int opcheck(const Game& game, bool all) {
-    const PacArchive* scripts = game.archive("Script");
+    GameProfile prof = game.profile();
+    const PacArchive* scripts = game.archive(prof.script_archive.c_str());
     if (!scripts) {
-        printf("no Script.pac\n");
+        printf("no %s.pac\n", prof.script_archive.c_str());
         return 2;
     }
     std::map<uint32_t, Use> ops, builtins;
-    std::vector<std::string> arc_names;
-    for (const auto& [n, a] : game.archives) arc_names.push_back(n);
-    GameProfile prof = GameProfile::detect(game.dir, [&](const std::string& n) { return game.find(n); }, arc_names);
     int files = 0, failed = 0;
     size_t codes = 0;
     std::vector<const PacArchive*> script_arcs;
-    if (prof.generation == Generation::MajikoiS) {
+    if (prof.generation == Generation::MajikoiS || prof.generation == Generation::MajikoiA) {
         for (const auto& ov : prof.patch_archives)
             if (const PacArchive* a = game.archive(ov.c_str())) script_arcs.push_back(a);
     }
@@ -423,7 +495,7 @@ int opcheck(const Game& game, bool all) {
     std::set<std::string> seen_bins;
     auto is_known_op = [](uint32_t o, Generation g) {
         if (o <= op::JumpFwd38) return true;
-        if (g == Generation::MajikoiS)
+        if (g == Generation::MajikoiS || g == Generation::MajikoiA)
             return o == op::IntToStr || o == op::ReturnValue || o == op::JumpAbs ||
                    o == op::JumpAbsIfZero || o == op::JumpAbsIfNonZero || o == op::StrToInt;
         return false;
@@ -454,7 +526,10 @@ int opcheck(const Game& game, bool all) {
         printf("note: builtin names are the Majikoi generation's; %s numbers its builtins differently\n", generation_name(generation));
 
     if (ops.empty())
-        printf("opcodes: all known (%s)\n", generation == Generation::MajikoiS ? "0-59, 61-66" : "0-59");
+        printf("opcodes: all known (%s)\n",
+               generation == Generation::MajikoiS ? "0-59, 61-66"
+               : generation == Generation::MajikoiA ? "0-59, 63, 65-68"
+                                                    : "0-59");
     else {
         printf("opcodes: %zu unknown\n", ops.size());
         for (const auto& [o, u] : ops) printf("    op %u x%d (first in %s)\n", o, u.count, u.first.c_str());
@@ -554,14 +629,14 @@ int exeinfo(const Game& game) {
 // the result: "-> var N" when the next op stores it, "-> if" when a jump tests it. For reading
 // a builtin's meaning next to its handler in the exe.
 int calls(const Game& game, uint32_t id, int max) {
-    const PacArchive* scripts = game.archive("Script");
+    GameProfile prof = game.profile();
+    const PacArchive* scripts = game.archive(prof.script_archive.c_str());
     if (!scripts) {
-        printf("no Script.pac\n");
+        printf("no %s.pac\n", prof.script_archive.c_str());
         return 2;
     }
-    GameProfile prof = game.profile();
     std::vector<const PacArchive*> script_arcs;
-    if (prof.generation == Generation::MajikoiS) {
+    if (prof.generation == Generation::MajikoiS || prof.generation == Generation::MajikoiA) {
         for (const auto& ov : prof.patch_archives)
             if (const PacArchive* a = game.archive(ov.c_str())) script_arcs.push_back(a);
     }
@@ -637,7 +712,7 @@ int calls(const Game& game, uint32_t id, int max) {
 int code(const Game& game, const std::string& file, int from, int count) {
     GameProfile prof = game.profile();
     std::optional<std::vector<uint8_t>> data;
-    if (prof.generation == Generation::MajikoiS) {
+    if (prof.generation == Generation::MajikoiS || prof.generation == Generation::MajikoiA) {
         std::string key = lower(file);
         for (const auto& ov : prof.patch_archives) {
             if (const PacArchive* a = game.archive(ov.c_str())) {
@@ -730,17 +805,16 @@ int movie(const Game& game, const std::string& file, int at, const std::string& 
 // target), with its Event.dat title when it is a story event. Tab-separated: file, function,
 // messages, title.
 int scenes(const Game& game) {
-    const PacArchive* scripts = game.archive("Script");
+    GameProfile prof = game.profile();
+    const PacArchive* scripts = game.archive(prof.script_archive.c_str());
     if (!scripts) {
-        printf("no Script.pac\n");
+        printf("no %s.pac\n", prof.script_archive.c_str());
         return 2;
     }
-    std::vector<std::string> arc_names;
-    for (const auto& [n, a] : game.archives) arc_names.push_back(n);
-    GameProfile prof = GameProfile::detect(game.dir, [&](const std::string& n) { return game.find(n); }, arc_names);
     uint32_t msg_id = prof.generation == Generation::Aozora ? 0x0a4u
                     : prof.generation == Generation::Parfait ? 0x04du
-                    : prof.generation == Generation::MajikoiS ? 0x05du : builtin::Message;
+                    : prof.generation == Generation::MajikoiS ? 0x05du
+                    : prof.generation == Generation::MajikoiA ? 0x065u : builtin::Message;
     std::map<std::pair<std::string, int>, std::string> titles;
     if (prof.generation == Generation::Parfait) {
         if (auto data = game.find("EventInfo.dat")) {
@@ -764,7 +838,7 @@ int scenes(const Game& game) {
     int count = 0;
     std::set<std::string> seen_bins;
     std::vector<const PacArchive*> script_arcs;
-    if (prof.generation == Generation::MajikoiS) {
+    if (prof.generation == Generation::MajikoiS || prof.generation == Generation::MajikoiA) {
         for (const auto& ov : prof.patch_archives)
             if (const PacArchive* a = game.archive(ov.c_str())) script_arcs.push_back(a);
     } else {
@@ -891,18 +965,53 @@ int main(int argc, char** argv) {
 #else
     std::vector<std::string> args(argv, argv + argc);
 #endif
+    std::string part_arg;
+    for (size_t i = 1; i < args.size();) {
+        if (args[i] == "--part" && i + 1 < args.size()) {
+            part_arg = args[i + 1];
+            args.erase(args.begin() + static_cast<std::ptrdiff_t>(i),
+                       args.begin() + static_cast<std::ptrdiff_t>(i + 2));
+        } else {
+            ++i;
+        }
+    }
     if (args.size() < 3) {
-        fprintf(stderr, "usage: nexas_tools probe|arccheck|oggcheck|datcheck|support|opcheck [-a]|exeinfo|scenes <game>\n"
-                        "       nexas_tools dat <game> <file.dat>  |  nexas_tools spm <game> <file.spm> [anim]\n"
+        fprintf(stderr, "usage: nexas_tools probe|parts|arccheck|oggcheck|datcheck|support|opcheck [-a]|exeinfo|scenes <game> [--part <part>]\n"
+                        "       nexas_tools dat <game> <file.dat> [--part <part>]  |  nexas_tools spm <game> <file.spm> [anim]\n"
                         "       nexas_tools extract <game> <file> <out folder>\n"
-                        "       nexas_tools calls <game> <id hex> [n]  |  nexas_tools code <game> <file> <from> [count]\n");
+                        "       nexas_tools calls <game> <id hex> [n] [--part <part>]  |  nexas_tools code <game> <file> <from> [count] [--part <part>]\n");
         return 1;
     }
     const std::string& cmd = args[1];
+    if (cmd == "parts") {
+        auto parts = GameProfile::list_parts(args[2]);
+        for (const auto& pt : parts)
+            printf("%s\t%s\t%s\t%s\t%s\t%s\n", pt.id.c_str(), pt.title.c_str(), pt.exe.c_str(),
+                   pt.system_archive.c_str(), generation_name(pt.generation), pt.playable ? "plays" : "does not play yet");
+        return parts.empty() ? 2 : 0;
+    }
     if (cmd == "exeinfo" && fs::is_regular_file(u8path_of(args[2])))
         return exeinfo_file(u8path_of(args[2]), u8str(u8path_of(args[2]).filename()));
+    if (cmd == "probe" && part_arg.empty()) {
+        auto parts = GameProfile::list_parts(args[2]);
+        if (parts.size() > 1) {
+            int rc = 0;
+            for (size_t i = 0; i < parts.size(); ++i) {
+                if (i > 0) printf("\n");
+                printf("=== part %zu/%zu: %s (%s.pac) ===\n", i + 1, parts.size(), parts[i].id.c_str(),
+                       parts[i].system_archive.c_str());
+                Game pg;
+                if (!pg.open(args[2], parts[i].system_archive)) {
+                    rc = 2;
+                    continue;
+                }
+                if (probe(pg) != 0) rc = 2;
+            }
+            return rc;
+        }
+    }
     Game game;
-    if (!game.open(args[2])) {
+    if (!game.open(args[2], part_arg)) {
         printf("no .pac archives in %s\n", args[2].c_str());
         return 2;
     }
@@ -925,14 +1034,14 @@ int main(int argc, char** argv) {
     if (cmd == "datcheck") return datcheck(game);
     if (cmd == "support") { // what the player checks when the game opens (support_check.h)
         auto t0 = std::chrono::steady_clock::now();
-        Json r = check_support(game.dir);
+        Json r = check_support(game.dir, nullptr, part_arg);
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
         printf("%s\n%lld ms\n", r.dump().c_str(), static_cast<long long>(ms));
         return r["Issues"].as_int() > 0 ? 2 : 0;
     }
     if (cmd == "resolve" && args.size() > 3) {
         Engine eng;
-        if (!eng.open(args[2], "")) {
+        if (!eng.open(args[2], "", part_arg)) {
             printf("cannot open engine in %s\n", args[2].c_str());
             return 2;
         }

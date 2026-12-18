@@ -115,11 +115,11 @@ void Game::stop_support_check() {
     support_cancel_ = false;
 }
 
-void Game::start_support_check(const std::string& game_dir, const std::string& save_dir) {
+void Game::start_support_check(const std::string& game_dir, const std::string& save_dir, const std::string& part) {
     stop_support_check();
     support_report_ = Json();
     support_notice_ = false;
-    support_key_ = support_check_key(game_dir);
+    support_key_ = support_check_key(game_dir, part);
     support_path_ = save_dir.empty() ? "" : save_dir + "/support_check.json";
     if (!support_path_.empty()) {
         std::ifstream in(support_u8(support_path_), std::ios::binary);
@@ -131,7 +131,8 @@ void Game::start_support_check(const std::string& game_dir, const std::string& s
             return;
         }
     }
-    support_future_ = std::async(std::launch::async, [game_dir, this] { return check_support(game_dir, &support_cancel_); });
+    support_future_ = std::async(std::launch::async,
+                                 [game_dir, part, this] { return check_support(game_dir, &support_cancel_, part); });
 }
 
 void Game::poll_support_check() {
@@ -159,7 +160,8 @@ void Game::poll_support_check() {
     }
 }
 
-bool Game::open(const std::string& game_dir, const std::string& save_dir, const std::string& settings_path) {
+bool Game::open(const std::string& game_dir, const std::string& save_dir, const std::string& settings_path,
+                const std::string& part) {
     settings_path_ = settings_path;
     std::error_code sec;
     bool had_settings = !settings_path.empty() && std::filesystem::exists(std::filesystem::u8path(settings_path), sec);
@@ -184,7 +186,7 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     font_colors_loaded_ = false;
     char_color_groups_.clear();
     open_error_.clear();
-    if (!engine_.open(game_dir, save_dir)) {
+    if (!engine_.open(game_dir, save_dir, part)) {
         open_error_ = "No .pac archives found in " + game_dir;
         return false;
     }
@@ -220,7 +222,7 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
         mode_bar_pinned_[0] = pin(0x10840);
     }
     apply_settings();
-    start_support_check(game_dir, save_dir);
+    start_support_check(game_dir, save_dir, part);
     engine_.vm().clock = [this] { return now_; }; // effects the script waits for end on the frame clock
 
     // The boot script System.dat names (System.bin function 0: logo, then the game's own title menu).

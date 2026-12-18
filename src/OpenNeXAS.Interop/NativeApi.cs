@@ -53,6 +53,12 @@ public static partial class NativeApi
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     public static partial int nexas_game_open(nint game, string gameDir, string saveDir, string settingsPath);
 
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial int nexas_game_open_part(nint game, string gameDir, string part, string saveDir, string settingsPath);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial nint nexas_game_parts(string gameDir);
+
     [LibraryImport(Lib)]
     public static partial void nexas_game_set_unlock_all(nint game, int on);
 
@@ -109,5 +115,19 @@ public static partial class NativeApi
         var result = new ReadOnlySpan<byte>(data, (int)size).ToArray();
         nexas_free((nint)data);
         return result;
+    }
+
+    public static string? QueryGamePartsJson(string gameDir)
+    {
+        nint ptr = nexas_game_parts(gameDir);
+        if (ptr == nint.Zero) return null;
+        try
+        {
+            return Marshal.PtrToStringUTF8(ptr);
+        }
+        finally
+        {
+            nexas_free(ptr);
+        }
     }
 }

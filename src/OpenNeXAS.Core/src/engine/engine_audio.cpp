@@ -25,11 +25,21 @@ AssetRef Engine::audio_file(const AudioRequest& request) const {
         return request.has_name ? find_audio(request.name, {"Se"}) : AssetRef{};
     case AudioKind::Voice:
         if (!request.has_name || request.name.empty()) return {};
+        if (!profile_.voice_archives.empty()) {
+            for (const std::string& a : profile_.voice_archives)
+                if (AssetRef ref = find_audio(request.name, {a.c_str()}); ref.valid()) return ref;
+            return {};
+        }
         for (const char* a : kVoiceArchives)
             if (AssetRef ref = find_audio(request.name, {a}); ref.valid()) return ref;
         return {};
     case AudioKind::SystemVoice: // .ogg, else .wav (exe 0x4095d0 / 0x405010 / 0x4085f0)
         if (AssetRef ref = find_audio(request.name, {"System"}); ref.valid()) return ref;
+        if (!profile_.voice_archives.empty()) {
+            for (const std::string& a : profile_.voice_archives)
+                if (AssetRef ref = find_audio(request.name, {a.c_str()}); ref.valid()) return ref;
+            return {};
+        }
         for (const char* a : kVoiceArchives)
             if (AssetRef ref = find_audio(request.name, {a}); ref.valid()) return ref;
         return {};

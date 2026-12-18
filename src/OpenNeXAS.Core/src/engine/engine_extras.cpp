@@ -113,7 +113,13 @@ Json Engine::events() const {
 Json Engine::script_names() const {
     Json out = Json::array();
     std::set<std::string> seen;
-    for (const char* arc_key : {"update5", "update4", "update3", "update2", "update", "classic", "reorder", "reorder2", "script"}) {
+    std::vector<std::string> keys;
+    for (const std::string& p : profile_.patch_archives) keys.push_back(lower_ascii(p));
+    for (const char* k : {"update5", "update4", "update3", "update2", "update", "classic", "reorder", "reorder2"})
+        keys.push_back(k);
+    keys.push_back(lower_ascii(profile_.script_archive));
+    keys.push_back("script");
+    for (const std::string& arc_key : keys) {
         auto arc = archives_.find(arc_key);
         if (arc == archives_.end()) continue;
         if (arc->second.pac) {

@@ -18,10 +18,11 @@ namespace nexas {
 //  "Count", "First"}], "UnknownTextCodes": [{"Code", "Count", "First"}], "ApproximateTextCodes":
 //  [{"Code", "Count", "First", "Note"}], "Tables": [{"File", "Problem"}], "UnreadableScripts",
 //  "BuiltinCalls" and "TextCodes" (how many were looked at), "Issues": count}
-Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel = nullptr);
+Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel = nullptr,
+                   const std::string& part = "");
 
 // What the result depends on: the check's version, the VM's cases and each .pac's name, size and
 // time. A saved result with the same key is still right.
-std::string support_check_key(const std::string& game_dir);
+std::string support_check_key(const std::string& game_dir, const std::string& part = "");
 
 } // namespace nexas

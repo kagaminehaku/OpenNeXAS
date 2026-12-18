@@ -16,11 +16,23 @@ namespace nexas {
 //   Aozora   (2006)  Config.pac, System.dat of 0x80-byte string cells, other tables fixed-size records, .ani sprites
 //   Majikoi  (2009-) Config.pac tables with a column header (DatTable), System.dat one settings row (498 cols), .spm sprites
 //   MajikoiS (2012)  Config.pac DatTable System.dat with 740 columns (col 1 == "MAJIKOI_S"), renumbered builtins, .nmv effects
-enum class Generation { Unknown, Parfait, Aozora, Majikoi, MajikoiS };
+//   MajikoiA (2016)  Per-part .pac DatTable System.dat with 707 columns (col 5 == "MAJIKOI_A1".."MAJIKOI_A5") + PackList.dat
+enum class Generation { Unknown, Parfait, Aozora, Majikoi, MajikoiS, MajikoiA };
 
 const char* generation_name(Generation g);
 
 class DatTable;
+
+// One game inside a folder: single-game folders have one part with system_archive == "";
+// multi-game folders (e.g. Majikoi A's five parts) have one part per System.dat archive.
+struct GamePart {
+    std::string id;
+    std::string title;
+    std::string exe;
+    std::string system_archive; // empty for single-game folders; .pac stem for multi-part folders
+    Generation generation = Generation::Unknown;
+    bool playable = false;
+};
 
 // What a game folder says about itself, read before anything runs.
 struct GameProfile {
@@ -36,8 +48,11 @@ struct GameProfile {
     std::string exit_script;                      // MajikoiS System.dat col 59/60 (EXE 0x51662e/0x55cd63/0x569cbf): exit skit
     int exit_function = 1;
     std::vector<std::string> tables, sprites;     // System.dat 81-102 (.dat) and 103-113 (.spm); S: 242-265 and 266-276
-    std::vector<std::string> patch_archives;      // MajikoiS System.dat 73-88: patch archives (Update8..Update)
-    std::vector<std::string> archive_order;       // MajikoiS System.dat 73-112: patch archives then base archives
+    std::vector<std::string> patch_archives;      // MajikoiS System.dat 73-88 / MajikoiA PackList.dat: Update* patch archives
+    std::vector<std::string> archive_order;       // MajikoiS System.dat 73-112 / MajikoiA PackList.dat: archive lookup order
+    std::string system_archive;                   // Multi-part System.dat .pac stem (e.g. "まじこいＡ－１"); empty for single-part
+    std::string script_archive = "Script";        // Script .pac stem ("Script", or "Script1".."Script5" from PackList.dat)
+    std::vector<std::string> voice_archives;      // Voice .pac stems from PackList.dat (empty = default kVoiceArchives)
     // The message window and bars, from the System.dat columns まじこい.exe reads them from. The
     // exe copies System.dat column by column into one struct at 0x64a658 (strings 0x1c bytes,
     // numbers 4), so each column has a fixed address; the comments name the code that uses it.
@@ -157,7 +172,7 @@ struct GameProfile {
     // Shared Majikoi 1 / Majikoi S UI helpers: map Majikoi 1 System.dat columns and Button.dat rows
     // (0..67) to their verified Majikoi S equivalents (Task B4/B8); pass through unchanged otherwise.
     bool is_majikoi_family() const {
-        return generation == Generation::Majikoi || generation == Generation::MajikoiS;
+        return generation == Generation::Majikoi || generation == Generation::MajikoiS || generation == Generation::MajikoiA;
     }
     int ui_number(int m1_col, int fallback) const;
     std::string ui_text(int m1_col, const std::string& fallback) const;
@@ -179,7 +194,14 @@ struct GameProfile {
     // read: a file by name (case-insensitive) from any archive; archives: the .pac names without extension.
     static GameProfile detect(const std::string& game_dir,
                               const std::function<std::optional<std::vector<uint8_t>>(const std::string&)>& read,
-                              const std::vector<std::string>& archives);
+                              const std::vector<std::string>& archives,
+                              const std::string& system_archive = "");
+    // Lists the game parts of a folder (1 entry with system_archive == "" for single-game folders;
+    // N entries for multi-part folders; empty if not a NeXAS folder).
+    static std::vector<GamePart> list_parts(const std::string& game_dir);
+    // Resolves an optional part selector ("" / Id / SystemArchive stem / Exe) to a System.dat .pac stem:
+    // "" for single-game folders, a .pac stem for multi-part folders, or "__invalid_part__" if unknown.
+    static std::string resolve_part_archive(const std::string& game_dir, const std::string& part);
     Json to_json() const;
 
     // The settings of another System.dat-like table (builtin 0x000): what read_system_dat reads.

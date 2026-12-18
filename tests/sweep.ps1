@@ -1,5 +1,6 @@
 param(
     [Parameter(Mandatory)][string]$Folder,
+    [string]$Part = '',
     [string]$Out = '',
     [int]$Parallel = 4,
     [int]$Waits = 200000,
@@ -37,7 +38,8 @@ if (-not $Out) { $Out = 'sweep-' + (Split-Path -Leaf $Folder) }
 New-Item -ItemType Directory -Force (Join-Path $Out 'logs') | Out-Null
 $Out = (Resolve-Path -LiteralPath $Out).Path
 
-$scenes = @(& $tools scenes $Folder 2>$null | ForEach-Object {
+$partArgs = if ($Part) { @('--part', $Part) } else { @() }
+$scenes = @(& $tools scenes $Folder @partArgs 2>$null | ForEach-Object {
     $f = "$_" -split "`t"
     [pscustomobject]@{ File = $f[0]; Function = [int]$f[1]; Lines = [int]$f[2]; Title = $f[3] }
 })
@@ -58,8 +60,10 @@ while ($queue.Count -gt 0 -or $running.Count -gt 0) {
         $i = $queue.Dequeue()
         $s = $scenes[$i]
         $log = Join-Path $Out ('logs\{0:D3}' -f $i)
+        $runArgs = @("`"$Folder`"", "`"$($s.File)`"", $s.Function, $Waits, '--sweep')
+        if ($Part) { $runArgs += @('--part', "`"$Part`"") }
         $running[$i] = Start-Process -FilePath $run -NoNewWindow -PassThru `
-            -ArgumentList "`"$Folder`"", "`"$($s.File)`"", $s.Function, $Waits, '--sweep' `
+            -ArgumentList $runArgs `
             -RedirectStandardOutput "$log.txt" -RedirectStandardError "$log.err"
     }
     Start-Sleep -Milliseconds 200

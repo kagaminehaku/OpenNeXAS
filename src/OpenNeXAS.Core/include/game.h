@@ -106,7 +106,8 @@ public:
     Game();
     ~Game();
 
-    bool open(const std::string& game_dir, const std::string& save_dir, const std::string& settings_path);
+    bool open(const std::string& game_dir, const std::string& save_dir, const std::string& settings_path,
+              const std::string& part = "");
     void set_unlock_all(bool on) { engine_.set_unlock_all(on); }
     // Why the last open() returned false.
     const std::string& open_error() const { return open_error_; }
@@ -501,7 +502,7 @@ private:
     void drop_dead_stands_();
     // The support check (support_check.h): run on another thread when a game opens, or its saved
     // result (support_check.json in the save folder) reused while the archives are unchanged.
-    void start_support_check(const std::string& game_dir, const std::string& save_dir);
+    void start_support_check(const std::string& game_dir, const std::string& save_dir, const std::string& part = "");
     void poll_support_check();
     void stop_support_check();
     std::future<Json> support_future_;

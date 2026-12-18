@@ -155,10 +155,17 @@ typedef struct NexasDrawItem {
     float quad[8]; // kind 5 (sprite on a quad): the source rect's corners, TL TR BR BL
 } NexasDrawItem;
 
+// Lists the game parts of a folder as a UTF-8 JSON array:
+// [{"Id", "Title", "Exe", "SystemArchive", "Generation", "Playable"}, ...].
+// Single-game folders have one entry with SystemArchive == ""; non-NeXAS folders return "[]".
+// Caller frees the returned string with nexas_free().
+NEXAS_API char* nexas_game_parts(const char* game_dir);
+
 NEXAS_API NexasGame* nexas_game_create(void);
 NEXAS_API void nexas_game_destroy(NexasGame* game);
-// Opens the game folder and starts its boot script. Returns 0 on success.
+// Opens the game folder (or a specific part of a multi-game folder) and starts its boot script. Returns 0 on success.
 NEXAS_API int32_t nexas_game_open(NexasGame* game, const char* game_dir, const char* save_dir, const char* settings_path);
+NEXAS_API int32_t nexas_game_open_part(NexasGame* game, const char* game_dir, const char* part, const char* save_dir, const char* settings_path);
 // Enables/disables the non-destructive "Unlock All" overlay (call before nexas_game_open).
 NEXAS_API void nexas_game_set_unlock_all(NexasGame* game, int32_t on);
 // 0, or -1 when the step threw (the message in nexas_last_error).

@@ -16,7 +16,7 @@ bool Engine::stand_place(int slot, int& x, int& y) const {
         y = 0;
         return true;
     }
-    if ((profile_.generation != Generation::Majikoi && profile_.generation != Generation::MajikoiS) || !stand_pos_ ||
+    if (!profile_.is_majikoi_family() || !stand_pos_ ||
         slot < 0 || slot >= stand_pos_->count())
         return false;
     x = stand_pos_->get_int(slot, 0);
