@@ -134,14 +134,18 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
 - Profile & UI: 496-column `System.dat` (omitting Majikoi 1's cols `69–70`, shifting `ReplayMode.bin..end`
   by `-2`) and Baldr Sky `Button.dat` row mapping (`ControlBar` at row 60, `SaveTabBar` at 99,
   `SoundBar..ConfirmWindow` at `568..586`).
+- Fresh BALDR SKY settings default window opacity to 0.5 unless an explicit `WindowOpacity`
+  value is saved (`ec11662`): Dive1 default routine `0x58d7e0` sets row-150 `[0x833d00]` to
+  32 at `0x58d913`, then 16 at `0x58dbbe` (16/32); other generations keep 1.0.
 - Return to title uses `System.dat` columns 67/68 (`System.bin #1`, Dive1
   `0x5ea516..0x5ea524`). The player loads the bundled TrueType face from the active folder
   using column 13 (`0x58d803..0x58d81e`, `0x61a9ed..0x61aa23`), with system fallback for
   missing glyphs. An offscreen macOS reopen test resolved the custom face and mixed-script text.
-- `tests/baldr_sweep.py` baseline (10,000 waits per entry): 192/192 reached a script return
-  (99) or a file change (93), 78,684 click waits, 20 choices and 129,269 total waits. No
-  start failures, crashes, timeouts or exhausted wait budgets. Each entry starts independently
-  and takes the first option; this does not establish complete route progression.
+- `tests/baldr_sweep.py` baseline (10,000 waits per entry): 192 entries (99 ended, 93 left),
+  78,684 messages, 20 choices and 146,477 waits (+4 SE, +17,091 indexed polling, +113 mask).
+  No start failures, crashes, timeouts or exhausted wait budgets. Each entry starts
+  independently and takes the first option; this does not establish complete route
+  progression.
 - `--saves`: 192/192 first-message saves restored the same program, text and background row
   after advancing. This exercises the engine API separately from the interactive save screen.
 - Media baseline: 706/706 background rows and 15/15 transition masks resolved (Dive1
@@ -172,9 +176,8 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   not validate every setting or binding.
 - Boots through `Opening.mpg`, warning screen, and title screen (`TitleMenu3.spm` bit-0 hitboxes
   clickable, `Transition0ba` clears `screen_covered` per `0x5c13b0`) into dialogue.
-- `support` baseline: 279 issues across 215 scripts (302,492 builtin calls and 223,386 text
-  codes). Of 278 unhandled IDs, 90 are below `0x195` (30,286 static calls) and 188 in the
-  combat range. `opcheck` counts unnamed IDs separately from missing VM cases.
+- Latest `support`: 215 scripts, 266 unhandled IDs (78 below `0x195`, 13,102 calls) and zero
+  unknown text codes. `opcheck` counts unnamed IDs separately from missing VM cases.
 - The two reported `@M` occurrences were ruby readings. The scanner now consumes both
   `@r` delimiters (Dive1 `0x5e4108`, `0x5e41dd`, `0x5e4245`); zero unknown text codes remain.
 - Steam-specific cases: modal notices (`0x015`, Dive1 `0x5f388e` → `0x467790`, drawn
@@ -185,33 +188,53 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   without closing the window (`0x622990`); `0x15c` waits after continuing text and resets
   the auto delay (`0x6229c0`, `0x5f739e`). The player uses nonempty text as a proxy for
   the original text object.
+- `54bdebe` implements Steam `0xe6` mask-cross transition `(time, rule, noWait)` (Dive1 slot
+  `0xe4` → `0x5f4dcc` → `0x621ff0`; wait state `0x80` at `0x62202f`, no unconditional wait
+  when `noWait` is set); `baldr_effects_test` covers it.
+- `4f9e29b` implements BALDR SKY ruby atomic spans (`0x5e408e`; atomic max width
+  `0x5e424c..0x5e4284`, advance `0x5e4706`), reducing 29 overlaps to 0; `text_layout_ruby_test`
+  covers it. It also adds `707` read-at-once setting, text speed 32 and scripted holds
+  (Dive1 parser `0x5e35d0`, speed init `0x5e50ac..0x5e50db`, row `707`/`[0x833c70]`), tested
+  by `baldr_typing_test`.
+- `91d867f` wraps BALDR SKY keyboard Up/Down choice navigation at visible edges (Dive1
+  dispatcher `0x5cfe40`, fail path `0x5cfee2`); `tests/baldr_choice_keys.py` verifies edge
+  wraps and ordinary moves.
+- `a141c4b` implements Steam `0x00d` `(string, index)` ASCII byte lookup with bounds check
+  (Dive1 slot `0x00d` → `0x5f35d4` → `0x5eefd0`, epilogue `0x5f603d`). All 778 static sites
+  are covered; integration gains 17,091 extra scripted 50 ms polling waits; non-ASCII
+  parity is unverified.
+- Choice waits stop Auto Mode or Skip Mode after selection when Steam Button.dat rows `712`
+  or `715` are set (Dive1 `0x5f764a..0x5f775d`, `[0x833c7c]`/`[0x833c80]`; zero keeps them
+  running); selection, cancel and timeout share the path.
 - Directional trails: all eight Steam `0x103` calls take five arguments between `0x102`
   (three) and `0x104` (four). Dive1 table slot `0x101`, `0x5f5140` → `0x5ebf00` →
   `0x5c2de0`, converts degrees to 65536 units per turn (`0x5c2e26`), tweens raw speed
   (`0x5c30cc`), clears zoom and optionally waits on type `0xf` (`0x5ebf29`).
   `baldr_effects_test` checks VM state, timing and switching trail modes; pixel parity
-  is unverified. This leaves 268 unhandled IDs, including 80 below `0x195` (13,966 calls).
+  is unverified. This leaves 266 unhandled IDs, including 78 below `0x195` (13,102 calls).
 - `tests/baldr_choices.py` verified 20 choice saves in 18 entries. All 41 options matched
   the next wait after reload. `tests/baldr_lifecycle.py` forces a short write and verifies
   that the previous slot survives. Save writes now replace the destination only after close.
-- `bbd0aba` adds `tests/baldr_reload_state.py` (12 entries, 960 checks): resolved click-wait
-  reload mismatches fell from 105 to 0, with 0 missing fields, field mismatches or errors.
-  BALDR SKY saves carry optional validated `Scene.MessageEnd` for click waits (Steam `0x15c`,
-  Dive1 slot `0x15a` → `0x6229c0`; `0x5ba27a`, `0x5bc409`, `0x5bc498`); legacy saves without
-  it still restore, and 5 invalid values are rejected without changing state (legacy 1/1,
-  invalid 5/5).
+- `bbd0aba` added `tests/baldr_reload_state.py` (12 entries, 960 checks) and optional validated
+  `Scene.MessageEnd` for click waits (Steam `0x15c`, Dive1 slot `0x15a` → `0x6229c0`;
+  `0x5ba27a`, `0x5bc409`, `0x5bc498`); click-wait mismatches fell from 105 to 0.
+- `759cb87` adds optional validated `Scene.MessageShownBefore` for appended prefixes.
+  Reload-state mismatches fell from 12 to 0 in 960 checks; full redraw 31/180 frames, legacy
+  saves without the fields restore 1/1, and 10 invalid values are rejected without changing
+  state (10/10).
 - `284e4f2` fixes BALDR SKY `SetFlag` `0x160`: it stores its second argument (30 clears in
   the scripts). Dive1 slot `0x15e` → `0x5f5adf` → `0x61d6f0` stores at `0x61d745`; the third
   argument requests the `0x58e880` save/update callback, which runs conditionally when the
   stored value changes. The player does not mirror that callback; global data persists at
   script end and save points.
-- Steam `0x177` (`StopSe`) wait completion is verified: Dive1 `0x5f74bf` → `0x5fc580` waits
-  for all active flagged SEs (`+0xe8`); three observed waits target looping channels with
-  fade 200 (120 frames), with no unconditional delay for inactive channels. Audio behavior is
-  unchanged this cycle.
+- `00f1883` implements Steam `0x177` (`StopSe`) waits for tracked looping targets, covering
+  all 3 observed waits. Dive1 `0x5f74bf` → `0x5fc580` waits for active flagged SEs (`+0xe8`);
+  waits require BALDR SKY, nonzero third argument, channel >= 0, fade > 0 and an active
+  tracked looping channel. Other channels and zero-tick cases remain limitations.
 - Next leads: missing pictureless save/load tabs (confirm Steam rows `99..106` mapping
-  against Dive1 `0x435096` and hit `0x445900`); noise/mosaic (`0x0fa/0x0fb`, `0x106`) and
-  appended message state.
+  against Dive1 `0x435096` and hit `0x445900`); `0x10c` shake; noise `0x0fa/0x0fb`; mosaic
+  `0x106`; `0x44/0x45` sprite reuse; overwrite backup `0x5b9e7e` gated `0x833e90` needs
+  mapping; music replay clock + voice fade; `713` voice wait; zoom.
 - **Version constraint:** the Steam scripts and Dive1 dispatch table are not interchangeable.
   For example, `0x03b` has zero arguments and an expression result in the scripts, but
   Dive1 `0x5f3910..0x5f3926` passes three strings to `0x5ef0f0`. Both `0x03a` and `0x03b`
