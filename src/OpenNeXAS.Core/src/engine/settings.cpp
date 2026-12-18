@@ -51,6 +51,8 @@ void Settings::set_profile_defaults(const GameProfile& p) {
         profile_options_[158] = 0;
         profile_options_[159] = 0;
         if (p.generation == Generation::MajikoiA) {
+            // EXE A-1 0x4cc140:10029-10031: [0x67bf68] == 0 highlights window-size row 93 (800x600, index 2 in 91..98).
+            profile_options_[3091] = 2;
             // EXE A-1 0x4943a5: col 111 ([0x67c53c] = 1, Config row 119: background run when unfocused in window mode).
             profile_options_[3119] = p.number(111, 1) != 0 ? 1 : 0;
             // EXE A-1 0x4945df: col 172 ([0x67c6c4] = (col 172 > 0), Config row 222: show face even when stand is on screen).

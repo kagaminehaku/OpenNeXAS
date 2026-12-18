@@ -443,12 +443,23 @@ RowSpec classify(int raw) {
 } // namespace config_rows_s
 
 // Majikoi A config rows (EXE A-1 0x44fa60 fills 275 fixed Button entries, 0x48 bytes each, then
-// adds rows by loop). The fixed rows are S's (same kind, flags, value and setting for each, 173
-// pairs, 0 conflicts) moved by the rows A inserts: 91..98 window size (0x67bf68 = 1..8), 119 a
-// check (0x67c53c), 176..179 blink / lip sync (0x67c6c8 / 0x67c6cc), 222 a check (0x67c6c4).
-// From 0x113 (275): 4 rows per FontColor.dat row (0x12 sliders, max 16), then voice switches
-// (System.dat col 705 of them, 0x10 on [0x676960 + 4 sw]; a second run of the same count follows,
-// as in S, and is not shown here).
+// adds rows by loop; CConfigMenu 0x4cdbf0:10526 and CButton::Draw 0x4cc140 skip any row whose On and
+// Extra animations are both -1). The fixed rows are S's (173 pairs, 0 var conflicts) moved by the
+// rows A inserts:
+//   - 91..98: window size radios ([0x67bf68] = 1..8, EXE A-1 0x44fa60 / 0x4cc140:10029; rows 92..96
+//     have anims 247..256 for 640x480..1600x1200, while 91, 97, 98 have -1 anims and are skipped);
+//   - 119: unfocused window run check ([0x67c53c], default System.dat col 111 = 1, EXE A-1 0x45254a /
+//     0x4943a5 / 0x4952a0:8934; stored at 3119);
+//   - 176..179: stand eye-blink / voice lip-sync radios ([0x67c6c8] / [0x67c6cc], -1 anims in Button.dat);
+//   - 222: show CFace even when a stand of the same character is on screen ([0x67c6c4] with System.dat
+//     col 172, EXE A-1 0x454a0e / 0x4945df / 0x4cfa20; stored at 3222).
+// Dynamic blocks from 0x113 (275) (EXE A-1 0x44fa60:8606-8706, 0x4cdbf0:10531-10596):
+//   - 4 rows per FontColor.dat row (0x12 R/G/B sliders max 16 + 0x10 default button, 15 * 4 = 60);
+//   - System.dat col 705 voice switches ([0x676960 + 4*sw]), followed by a 2nd col 705 run of "？？？"
+//     masked-name switches for unmet characters (not shown here, matching config_rows_s);
+//   - 2 * SystemVoice.dat rows ([0x677dec] -> [0x67c678], col 218: 2 rows -> 4 Button.dat tail rows with
+//     out-of-range anims 509..510 -> frame -1, not drawn) and 2 * Mascot.dat rows ([0x677e0c] ->
+//     [0x676950 + 4*n], col 220: 0 rows in all 5 parts), then ButtonEx.dat ([0x677e6c] -> [0x67663c], 4 rows).
 namespace config_rows_a {
 constexpr int ColourFirst = 275;
 
@@ -483,8 +494,16 @@ config_rows_s::RowSpec classify(int row, int colours, int voices) {
         s.is_check = true;
         return s;
     }
-    // A-only fixed rows. 91..98 and 176..179 have no animations in Button.dat (not shown); 119 and
-    // 222 are checks whose effect is not read yet: kept as settings only.
+    // EXE A-1 0x44fa60 / 0x4cc140: rows 91..98 are window-size radios ([0x67bf68]); build() skips 91, 97, 98 (-1 anims).
+    if (row >= 91 && row <= 98) {
+        s.page = 0;
+        s.key = 3091 + (row - 91);
+        s.group = 3091;
+        s.index = row - 91;
+        s.is_radio = true;
+        return s;
+    }
+    // Rows 176..179 have -1 anims in Button.dat (skipped). Rows 119 ([0x67c53c]) and 222 ([0x67c6c4]) are checks.
     if (row == 119 || row == 222) {
         s.page = row == 119 ? 0 : 1;
         s.key = 3000 + row;

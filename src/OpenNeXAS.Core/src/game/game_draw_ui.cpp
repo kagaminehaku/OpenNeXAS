@@ -83,7 +83,15 @@ void Game::draw_message_items(DrawList& list) {
     bool has_face = false;
     if (window) {
         draw_msg_frame(frame_alpha);
-        AssetRef face = engine_.face();
+        // EXE A-1 0x4cfa20 / 0x4cfba0: System.dat col 172 (-1 always hide, 1 follow Config row 222 [0x67c6c4],
+        // 2 always show) suppresses CFace when an active CStand shares Stand.dat[row].col[0].
+        bool suppress_face = false;
+        if (profile().generation == Generation::MajikoiA) {
+            int policy = profile().number(172, 1);
+            if (policy == -1 || (policy != 2 && settings_.option(3222) == 0))
+                suppress_face = engine_.face_has_matching_stand();
+        }
+        AssetRef face = suppress_face ? AssetRef{} : engine_.face();
         int fw, fh;
         if (face.valid() && engine_.size_of(face, fw, fh)) {
             has_face = true;

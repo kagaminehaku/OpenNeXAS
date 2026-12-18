@@ -105,11 +105,16 @@ void Engine::reset_button_ex_defaults() {
     }
 }
 
-Json Engine::button_ex_defs() const {
+Json Engine::button_ex_defs() {
     Json arr = Json::array();
     if (profile_.generation != Generation::MajikoiS && profile_.generation != Generation::MajikoiA) return arr;
     if (auto tbl = load_table("ButtonEx.dat"); tbl && tbl->columns() >= 12) {
         for (int r = 0; r < tbl->count(); ++r) {
+            // S EXE 0x58468d / A-1 EXE 0x44fa60:8687-8706 & 0x4cc140: cols 8..10 are Interface.spm animation IDs.
+            auto frame = [&](int col) {
+                const SpmAnimation* a = spm_animation("Interface.spm", tbl->get_int(r, col));
+                return a ? a->frame_at(0, false) : -1;
+            };
             Json d = Json::object();
             d["Page"] = tbl->get_int(r, 1);
             d["Flag"] = tbl->get_int(r, 2);
@@ -118,9 +123,9 @@ Json Engine::button_ex_defs() const {
             d["X"] = tbl->get_int(r, 5);
             d["Y"] = tbl->get_int(r, 6);
             d["Width"] = tbl->get_int(r, 7);
-            d["On"] = tbl->get_int(r, 8);
-            d["Off"] = tbl->get_int(r, 9);
-            d["Extra"] = tbl->get_int(r, 10);
+            d["On"] = frame(8);
+            d["Off"] = frame(9);
+            d["Extra"] = frame(10);
             d["Help"] = tbl->get_str(r, 11);
             arr.push_back(std::move(d));
         }

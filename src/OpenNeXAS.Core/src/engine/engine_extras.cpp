@@ -238,8 +238,11 @@ std::vector<Engine::FontColorEntry> Engine::font_colors() const {
     }
     auto table = load_table("FontColor.dat");
     if (!table || table->columns() < 4) return out;
+    // Majikoi 1 FontColor.dat has 4 columns [name, R, G, B]; Majikoi S/A have 5 [name, masked_name, R, G, B]
+    // (0x44 bytes/row at EXE A-1 0x44fa60:8606-8642 / 0x494900).
+    int rgb_col = (table->columns() >= 5 && table->is_string(1)) ? 2 : 1;
     for (int r = 0; r < table->count(); ++r)
-        out.push_back({table->get_str(r, 0), table->get_int(r, 1), table->get_int(r, 2), table->get_int(r, 3)});
+        out.push_back({table->get_str(r, 0), table->get_int(r, rgb_col), table->get_int(r, rgb_col + 1), table->get_int(r, rgb_col + 2)});
     return out;
 }
 

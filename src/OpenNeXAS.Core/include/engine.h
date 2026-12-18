@@ -85,6 +85,8 @@ public:
     AssetRef face();
     // The face picture of a Stand.dat row, or a Face.pac file (which wins), as face() finds it.
     AssetRef face_of(int row, const std::string& file) const;
+    // EXE A-1 0x4cfa20: true when an active stand in scene_.stands shares Stand.dat[scene_.face_row].col[0].
+    bool face_has_matching_stand() const;
     // Parfait @h<SUFFIX> (0x427080:571-619): swap speaker's stand & face at segment time.
     void apply_stand_suffix(const std::string& suffix, int fade_ms);
     std::vector<std::pair<int, ImageLayer>> stands();
@@ -182,7 +184,7 @@ public:
     int global_flag(int index) const;
     void set_global_flag(int index, int value);
     void reset_button_ex_defaults();
-    Json button_ex_defs() const;
+    Json button_ex_defs();
     // Whether choice slot `slot` of the choice showing now was picked before, and recording it
     // (0x454990 / 0x4547d0: keyed by the script and its last Line operand).
     bool choice_chosen(int slot);
