@@ -163,8 +163,6 @@ void Game::poll_support_check() {
 bool Game::open(const std::string& game_dir, const std::string& save_dir, const std::string& settings_path,
                 const std::string& part) {
     settings_path_ = settings_path;
-    std::error_code sec;
-    bool had_settings = !settings_path.empty() && std::filesystem::exists(std::filesystem::u8path(settings_path), sec);
     settings_.load(settings_path);
     screen_.reset();
     closing_screens_.clear();
@@ -204,14 +202,8 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
         return false;
     }
     settings_.set_profile_defaults(profile);
-    if (!had_settings && !profile.is_majikoi_family()) {
-        // Parfait (0x407810) & Aozora (0x408680:945): volume channels default 0x40 (100%), no master slider.
-        settings_.master_volume = 1.0f;
-        settings_.bgm_volume = 1.0f;
-        settings_.se_volume = 1.0f;
-        settings_.voice_volume = 1.0f;
-        settings_.system_volume = 1.0f;
-    }
+    // Parfait (0x407810) & Aozora (0x408680:945): volume channels default 0x40 (100%), no master slider.
+    if (!settings_.volumes_chosen()) settings_.use_default_volumes();
     // Parfait 0x407810:103-104: ControlBar (DAT_00e9a670) and AutoModeBar (DAT_00e9a678) default pinned ON.
     // Aozora 0x409a10 / 0x426b50 / 0x401040: load persisted pin flags (0x10838/3c/40).
     if (profile.generation == Generation::Parfait) {

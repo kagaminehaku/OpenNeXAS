@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <map>
 #include <string>
 
@@ -76,6 +77,10 @@ public:
     // An effect-speed slider (rows 92-95) as the exe keeps it, 0..32 (default 16).
     int effect_speed(int row) const;
     void reset_to_defaults();
+    // Whether the player changed a volume in some game. While not, each game starts with its own
+    // default volumes (settings.json is shared by all games).
+    bool volumes_chosen() const { return volumes_chosen_; }
+    void use_default_volumes();
 
     bool load(const std::string& path);
     bool save(const std::string& path) const;
@@ -83,7 +88,9 @@ public:
 private:
     std::map<int, int> profile_options_;
     std::map<int, double> profile_sliders_;
-    float default_volume_ = 0.5f; // Parfait / Aozora: 1.0f (0x40/0x40), Majikoi: 0.5f (16/32)
+    // Master, BGM, SE, voice, system. Parfait / Aozora: 1 (0x40 / 0x40), Majikoi: 0.5 (16 / 32), Majikoi S: System.dat.
+    std::array<float, 5> default_volumes_{0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
+    bool volumes_chosen_ = false;
 };
 
 } // namespace nexas
