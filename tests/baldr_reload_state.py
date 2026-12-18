@@ -1,5 +1,6 @@
 """Spoiler-free reload-state checks for BALDR SKY saves (disposable temp save dirs)."""
 import argparse
+from collections import Counter
 import concurrent.futures
 import copy
 import ctypes as ct
@@ -309,8 +310,121 @@ def main():
                 lib.nexas_game_destroy(player)
     print(f"game prefix reload: {game_result}")
 
+    # Numeric Game check: tiled layers (0x06b) keep their repetitions across SaveSlot/LoadSlot.
+    tile_ok = False
+    tile_result = "not run"
+    if selected:
+        calls_rows = subprocess.check_output(
+            [args.build / "nexas_tools", "calls", game, "0x6b", "100000"], text=True).splitlines()
+        tile_groups = []
+        seen_tile_groups = set()
+        for row in calls_rows:
+            parts = row.split()
+            if len(parts) >= 2 and (parts[0], parts[1]) not in seen_tile_groups:
+                seen_tile_groups.add((parts[0], parts[1]))
+                tile_groups.append((parts[0], parts[1]))
+
+        def sprite_counts(game_player):
+            items = ct.POINTER(ct.c_uint8)()
+            strings = ct.POINTER(ct.c_char)()
+            size = ct.c_int32()
+            count = lib.nexas_game_draw(game_player, ct.byref(items), ct.byref(strings), ct.byref(size))
+            arr = ct.cast(items, ct.POINTER(DrawItem))
+            textures = Counter()
+            sprites = 0
+            for i in range(count):
+                item = arr[i]
+                if item.kind == 0:
+                    sprites += 1
+                    textures[item.texture] += 1
+            return sprites, (max(textures.values()) if textures else 0)
+
+        for group_file, group_function in tile_groups[:3]:
+            tile_player = lib.nexas_game_create()
+
+            def tile_gcall(op, **kwargs):
+                return json.loads(lib.nexas_game_call(
+                    tile_player, json.dumps(dict(Op=op, **kwargs)).encode()))
+
+            def tile_click():
+                for action in (0, 1, 2):
+                    lib.nexas_game_pointer(tile_player, action, ct.c_float(400), ct.c_float(540), 0)
+
+            found_tile = False
+            try:
+                with tempfile.TemporaryDirectory() as saves:
+                    if lib.nexas_game_open(tile_player, bytes(game), saves.encode(),
+                                           bytes(Path(saves) / "settings.json")) == 0 and \
+                            tile_gcall("StartScript", File=group_file, Function=group_function).get("Ok"):
+                        prev_sig = None
+                        stable = 0
+                        for tick in range(20000):
+                            lib.nexas_game_step(tile_player, 16)
+                            lib.nexas_game_events(tile_player)
+                            if tick % 18 == 17:
+                                tile_click()
+                            if tick % 30 != 0:
+                                continue
+                            state_json = tile_gcall("State")
+                            frame = tile_gcall("Frame", Skipping=False, BgmPlaying=True)
+                            message = frame.get("Message", {})
+                            sprites, top = sprite_counts(tile_player)
+                            sig = (sprites, message.get("End"), message.get("ShownBefore"),
+                                   len(frame.get("Images", [])))
+                            stable = stable + 1 if sig == prev_sig else 0
+                            prev_sig = sig
+                            if not (state_json.get("CanSave") and message.get("End") == 0 and
+                                    message.get("Text") and sprites >= 40 and top >= 100 and stable >= 1):
+                                continue
+                            capture = tile_gcall("Capture", AtChoice=False)
+                            images = capture.get("Scene", {}).get("Images", {}) \
+                                if isinstance(capture, dict) else {}
+                            tiled_ids = sorted(int(k) for k, v in images.items()
+                                               if v.get("TileX") is True or v.get("TileY") is True)
+                            saved_ok = tile_gcall("SaveSlot", Slot=1).get("Ok")
+                            loaded_ok = tile_gcall("LoadSlot", Slot=1).get("Ok")
+                            after_sprites, after_top = sprite_counts(tile_player)
+                            for _ in range(10):
+                                lib.nexas_game_step(tile_player, 16)
+                                lib.nexas_game_events(tile_player)
+                            _, step_top = sprite_counts(tile_player)
+                            legacy_tile_ok = False
+                            legacy = copy.deepcopy(capture)
+                            for lay in legacy.get("Scene", {}).get("Images", {}).values():
+                                lay.pop("TileX", None)
+                                lay.pop("TileY", None)
+                            if tile_gcall("Restore", Save=legacy).get("Ok"):
+                                restored = tile_gcall("Capture", AtChoice=False) \
+                                    .get("Scene", {}).get("Images", {})
+                                legacy_tile_ok = all(
+                                    "TileX" not in v and "TileY" not in v for v in restored.values())
+                            invalid_tile_ok = 0
+                            if tiled_ids:
+                                for bad in (1, "1", None):
+                                    invalid = copy.deepcopy(capture)
+                                    invalid["Scene"]["Images"][str(tiled_ids[0])]["TileX"] = bad
+                                    if tile_gcall("Restore", Save=invalid).get("Ok"):
+                                        restored = tile_gcall("Capture", AtChoice=False) \
+                                            .get("Scene", {}).get("Images", {})
+                                        if restored.get(str(tiled_ids[0]), {}).get("TileX") is not True:
+                                            invalid_tile_ok += 1
+                            tile_ok = bool(saved_ok and loaded_ok and tiled_ids and
+                                           abs(after_sprites - sprites) <= 2 and after_top == top and
+                                           step_top == top and legacy_tile_ok and invalid_tile_ok == 3)
+                            tile_result = (f"tiled layers {len(tiled_ids)}, sprites "
+                                           f"{sprites}->{after_sprites} (step10 top {step_top}/{top}), "
+                                           f"legacy {legacy_tile_ok}, invalid {invalid_tile_ok}/3")
+                            found_tile = True
+                            break
+            finally:
+                lib.nexas_game_destroy(tile_player)
+            if found_tile:
+                break
+    print(f"game tile reload: {tile_result}")
+
     failed = (end_mismatch or shown_mismatch or missing_end or missing_shown or field_mismatch or errors or
-              legacy_ok != legacy_checked or invalid_rejected != invalid_checked or not snapshot_kept or not game_ok)
+              legacy_ok != legacy_checked or invalid_rejected != invalid_checked or not snapshot_kept or not game_ok
+              or not tile_ok)
     if failed:
         raise SystemExit("Reload state checks failed")
 

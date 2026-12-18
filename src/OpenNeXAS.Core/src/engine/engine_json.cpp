@@ -117,6 +117,10 @@ Json Engine::layer_to_json(const ImageLayer& l) {
     j["ScalePulseX"] = pulse_to_json(l.scale_pulse_x);
     j["ScalePulseY"] = pulse_to_json(l.scale_pulse_y);
     if (l.bg_overlay) j["BgOverlay"] = true;
+    // 0x06b tiling flags, kept with the layer like the exe's whole-record save copy
+    // (Dive1 slot 0x06a -> 0x6261c0: record +0x75/+0x76, sprite +0x628/+0x629).
+    if (l.tile_x) j["TileX"] = true;
+    if (l.tile_y) j["TileY"] = true;
     if (l.spin_rate != 0) j["SpinRate"] = l.spin_rate;
     if (l.after.interval > 0 && l.after.p > 0) j["Afterimage"] = afterimage_to_json(l.after);
     if (l.shake_endless) {
@@ -165,6 +169,9 @@ ImageLayer Engine::layer_from_json(const Json& j) {
     if (j.has("ScalePulseX")) l.scale_pulse_x = pulse_from_json(j["ScalePulseX"]);
     if (j.has("ScalePulseY")) l.scale_pulse_y = pulse_from_json(j["ScalePulseY"]);
     l.bg_overlay = j["BgOverlay"].as_bool(false);
+    // Optional and type-strict: missing (legacy saves) or non-bool values stay untiled.
+    l.tile_x = j["TileX"].as_bool(false);
+    l.tile_y = j["TileY"].as_bool(false);
     if (j.has("SpinRate")) l.spin_rate = j["SpinRate"].as_int();
     if (j.has("Afterimage")) l.after = afterimage_from_json(j["Afterimage"]);
     if (j.has("ShakeAmp")) {
