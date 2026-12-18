@@ -60,6 +60,24 @@ struct Rig {
 
 std::string letters(int n) { return std::string(static_cast<size_t>(n), 'a'); }
 
+// Minimal 16-bit PCM mono WAV (silence) so the rig's mixer reports a playing
+// "voice" channel at position 0; Game::step does not consume samples, so the
+// position stays 0 until a seek moves it.
+std::vector<uint8_t> silent_wav(int seconds = 3, int rate = 8000) {
+    std::vector<uint8_t> w;
+    auto tag = [&](const char* s) { for (int i = 0; i < 4; ++i) w.push_back(static_cast<uint8_t>(s[i])); };
+    auto u32 = [&](uint32_t v) { for (int i = 0; i < 4; ++i) w.push_back(static_cast<uint8_t>(v >> (8 * i))); };
+    auto u16 = [&](uint16_t v) { w.push_back(static_cast<uint8_t>(v)); w.push_back(static_cast<uint8_t>(v >> 8)); };
+    uint32_t data_bytes = static_cast<uint32_t>(seconds * rate * 2);
+    tag("RIFF"); u32(36 + data_bytes); tag("WAVE");
+    tag("fmt "); u32(16); u16(1); u16(1); u32(static_cast<uint32_t>(rate)); u32(static_cast<uint32_t>(rate * 2)); u16(2); u16(16);
+    tag("data"); u32(data_bytes);
+    w.resize(w.size() + data_bytes, 0);
+    return w;
+}
+
+void play_voice(Game& g) { g.audio_.play("voice", silent_wav(), 1.0f, false, 0); }
+
 } // namespace
 
 int main() {
@@ -138,6 +156,43 @@ int main() {
         if (!r.g.typing_ || r.g.char_times_.size() != 20 || r.g.char_times_[19] <= r.g.char_times_[10]) return 24;
         r.until_done();
         if (r.g.typing_ || r.g.shown_chars_ != 20) return 25;
+    }
+    // 10: Baldr, voiced @t: a manual advance seeks the voice to the hold target and
+    // releases only that hold (Dive1 step 0x5e51f0, seek call 0x5e523c); typing
+    // resumes and stops again at the later @p.
+    {
+        Rig r(true, 16, false, false, letters(10) + "@t0100" + letters(5) + "@p" + letters(10));
+        play_voice(r.g);
+        for (int i = 0; i < 200 && r.g.hold_since_ < 0; ++i) r.g.step(16);
+        if (r.g.shown_chars_ != 10 || !r.g.hold_voice_ || r.g.audio_.position_ms("voice") != 0) return 26;
+        r.g.advance();
+        if (r.g.hold_since_ >= 0 || r.g.hold_next_ != 1 || r.g.shown_chars_ != 10 || !r.g.typing_) return 27;
+        if (r.g.audio_.position_ms("voice") != 1000) return 28;
+        for (int i = 0; i < 200 && r.g.hold_since_ < 0; ++i) r.g.step(16);
+        if (r.g.shown_chars_ != 15 || r.g.hold_since_ < 0) return 29;
+        r.g.advance(); // releases @p only
+        r.until_done();
+        if (r.g.typing_ || r.g.shown_chars_ != 25) return 30;
+    }
+    // 11: Baldr, unvoiced @t (no voice playing): advance releases only that hold, as @p.
+    {
+        Rig r(true, 16, false, false, letters(10) + "@t0100" + letters(10));
+        for (int i = 0; i < 200 && r.g.hold_since_ < 0; ++i) r.g.step(16);
+        if (r.g.shown_chars_ != 10 || r.g.hold_since_ < 0 || r.g.hold_voice_) return 31;
+        r.g.advance();
+        if (r.g.hold_since_ >= 0 || r.g.shown_chars_ != 10 || !r.g.typing_) return 32;
+        r.until_done();
+        if (r.g.typing_ || r.g.shown_chars_ != 20) return 33;
+    }
+    // 12: Non-Baldr Majikoi keeps its existing voiced-@t advance path (completes the
+    // text): the seek+release fix above is BALDR-only until other exes are verified.
+    {
+        Rig r(false, 16, false, false, letters(10) + "@t0100" + letters(10));
+        play_voice(r.g);
+        for (int i = 0; i < 200 && r.g.hold_since_ < 0; ++i) r.g.step(16);
+        if (r.g.shown_chars_ != 10 || !r.g.hold_voice_) return 34;
+        r.g.advance();
+        if (r.g.typing_ || r.g.shown_chars_ != 20) return 35;
     }
     return 0;
 }

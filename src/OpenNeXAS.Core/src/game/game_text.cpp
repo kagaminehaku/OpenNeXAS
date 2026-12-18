@@ -161,8 +161,12 @@ void Game::advance() {
     if (typing_ && hold_since_ >= 0 && hold_next_ < engine_.scene().message.holds.size()) {
         // Parfait 0x426fc0 (0x427002..0x42703b): clicking during voiced @tNNNN seeks voice to NNNN*10 ms
         // and releases only this hold instead of dumping the rest of the message.
+        // BALDR SKY Dive1 step 0x5e51f0 does the same on a manual advance (unsuppressed click at
+        // caller 0x5c01f6 -> step 0x5c0278): seek via call 0x5e523c when pos < target*10
+        // (0x5e5226), restore saved wait (0x5e5241), resume parsing (0x5e5276). Other
+        // Majikoi-family profiles keep falling through until their exes are verified.
         if (hold_voice_) {
-            if (!profile().is_majikoi_family()) {
+            if (!profile().is_majikoi_family() || profile().is_baldr_sky()) {
                 int target_ms = engine_.scene().message.holds[hold_next_].voice_ms;
                 if (target_ms >= 0 && audio_.is_playing("voice") && audio_.position_ms("voice") < target_ms)
                     audio_.seek_ms("voice", target_ms);
