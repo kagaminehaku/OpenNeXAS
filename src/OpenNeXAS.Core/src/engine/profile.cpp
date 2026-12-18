@@ -229,8 +229,18 @@ static void read_aozora_system_dat(GameProfile& p, const std::vector<uint8_t>& d
 }
 
 static void read_system_dat(GameProfile& p, const DatTable& t) {
-    auto str = [&](int col) { return col < t.columns() && t.is_string(col) ? t.get_str(0, col) : std::string(); };
-    auto num = [&](int col, int fallback) { return col < t.columns() && !t.is_string(col) ? t.get_int(0, col) : fallback; };
+    // Some Majikoi-era games (e.g. Baldr Sky Dive2: 496 cols) omit Majikoi 1's two columns at
+    // 69-70 (shifting ReplayMode.bin..end down by 2, so Visual.dat sits at col 79 instead of 81).
+    const int shift = (t.columns() == 496 && t.is_string(79) && ends_with(t.get_str(0, 79), ".dat")) ? 2 : 0;
+    auto map_col = [&](int col) { return (shift && col >= 71) ? col - shift : col; };
+    auto str = [&](int col) {
+        int c = map_col(col);
+        return c >= 0 && c < t.columns() && t.is_string(c) ? t.get_str(0, c) : std::string();
+    };
+    auto num = [&](int col, int fallback) {
+        int c = map_col(col);
+        return c >= 0 && c < t.columns() && !t.is_string(c) ? t.get_int(0, c) : fallback;
+    };
     p.exe = str(0);
     p.id = str(1);
     p.title = str(2);
@@ -247,17 +257,26 @@ static void read_system_dat(GameProfile& p, const DatTable& t) {
     } else {
         p.notes.push_back("System.dat column 65 is not a script: \"" + str(65) + "\"");
     }
-    for (int c = 81; c < t.columns() && t.is_string(c); ++c) {
-        const std::string& s = t.get_str(0, c);
+    p.tables.clear();
+    p.sprites.clear();
+    for (int c = 81; map_col(c) < t.columns(); ++c) {
+        std::string s = str(c);
+        if (s.empty()) break;
         if (ends_with(s, ".dat")) p.tables.push_back(s);
         else if (ends_with(s, ".spm")) p.sprites.push_back(s);
         else break;
     }
-    p.numbers.assign(t.columns(), std::nullopt);
-    p.texts.assign(t.columns(), std::string());
-    for (int c = 0; c < t.columns(); ++c)
-        if (!t.is_string(c)) p.numbers[c] = t.get_int(0, c);
-        else p.texts[c] = t.get_str(0, c);
+    const int logical_cols = t.columns() + shift;
+    p.numbers.assign(logical_cols, std::nullopt);
+    p.texts.assign(logical_cols, std::string());
+    for (int c = 0; c < logical_cols; ++c) {
+        if (shift && (c == 69 || c == 70)) continue;
+        int src = map_col(c);
+        if (src >= 0 && src < t.columns()) {
+            if (!t.is_string(src)) p.numbers[c] = t.get_int(0, src);
+            else p.texts[c] = t.get_str(0, src);
+        }
+    }
     GameProfile::Layout& l = p.layout;
     l.window_x = num(117, l.window_x);
     l.window_y = num(118, l.window_y);
@@ -522,6 +541,27 @@ std::string GameProfile::ui_text(int m1_col, const std::string& fallback) const 
 }
 
 int GameProfile::ui_button_row(int m1_row) const {
+    if (id.rfind("BALDRSKY", 0) == 0) {
+        // Baldr Sky Dive1/Dive2 Button.dat layout (verified against Button.dat dump):
+        //    0..2:   ScrollBar (+0)
+        //    3..35:  ControlBar / SaveBar / SystemBar / AutoBar / SkipBar -> 60..92 (+57)
+        //   36..43:  SaveTabBar -> 99..106 (+63)
+        //   44..48:  ConfigTabBar -> 107 (sys), 109 (msg, skip 108 battle), 110 (snd), 111 (key), 112 (def)
+        //   49..54:  SoundBar -> 568..573
+        //   55..59:  SlideShowBar -> 574..578
+        //   60..64:  ExtraBar -> 579..583
+        //   65..67:  ConfirmWindow (Yes/No/Check) -> 584..586
+        if (m1_row >= 0 && m1_row <= 2) return m1_row;
+        if (m1_row >= 3 && m1_row <= 35) return m1_row + 57;
+        if (m1_row >= 36 && m1_row <= 43) return m1_row + 63;
+        if (m1_row == 44) return 107;
+        if (m1_row >= 45 && m1_row <= 48) return m1_row + 64;
+        if (m1_row >= 49 && m1_row <= 54) return 568 + (m1_row - 49);
+        if (m1_row >= 55 && m1_row <= 59) return 574 + (m1_row - 55);
+        if (m1_row >= 60 && m1_row <= 64) return 579 + (m1_row - 60);
+        if (m1_row >= 65 && m1_row <= 67) return 584 + (m1_row - 65);
+        return m1_row;
+    }
     if (generation != Generation::MajikoiS) return m1_row;
     // Majikoi S Button.dat shifts (verified against Button.dat dump):
     //   0..24  (+0): ScrollBar, ControlBar, SaveBar up, Save items 0..9 (S adds 10 extra slot rows 25..34)

@@ -197,26 +197,27 @@ std::unique_ptr<SpmFile> SpmFile::parse(const uint8_t* data, size_t size) {
         SpmFrame frame{};
         frame.left = I(); frame.top = I(); frame.right = I(); frame.bottom = I();
         pos += 12;
-        // Count of extra blocks before the parts (e.g. a hit rectangle in the MCSD-*.spm
-        // character-select icons); 0 in ordinary sprites.
-        int extra = I();
-        if (overrun || extra < 0 || extra > 1000) return nullptr;
-        if (extra > 0) {
-            // The extra block's size varies (6-7 ints seen); the first part follows it, and its
-            // destination rectangle is the frame rectangle.
-            size_t found = 0;
-            bool ok = false;
-            for (size_t p = pos + 4; p + 16 <= size && p < pos + 4 * 64; p += 4) {
-                if (read_i32(data + p) == frame.left && read_i32(data + p + 4) == frame.top &&
-                    read_i32(data + p + 8) == frame.right && read_i32(data + p + 12) == frame.bottom) {
-                    found = p - 4;
-                    ok = true;
-                    break;
-                }
+        // 32-bit bitmask of present collision/hit boxes before the parts (Baldr Sky Dive1
+        // CAnime::LoadSpm 0x6b65f1..0x6b667e: 32 slots × 0x1c = 0x380 bytes, each set bit is a
+        // 7-int record: type, left, top, right, bottom, z0, z1). Bit 0 is the UI click hitbox
+        // (e.g. TitleMenu3.spm buttons and MCSD-*.spm character-select icons).
+        uint32_t hit_mask = static_cast<uint32_t>(I());
+        if (overrun) return nullptr;
+        for (int bit = 0; bit < 32; ++bit) {
+            if (!(hit_mask & (1u << bit))) continue;
+            int htype = I();
+            int hl = I(), ht = I(), hr = I(), hb = I();
+            I(); I(); // z0, z1
+            (void)htype;
+            if (bit == 0) {
+                frame.has_hit = true;
+                frame.hit_left = hl;
+                frame.hit_top = ht;
+                frame.hit_right = hr;
+                frame.hit_bottom = hb;
             }
-            if (!ok) return nullptr;
-            pos = found;
         }
+        if (overrun) return nullptr;
         frame.parts.resize(part_count);
         for (auto& part : frame.parts) {
             part.image = I();

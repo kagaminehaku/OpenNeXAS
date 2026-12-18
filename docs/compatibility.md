@@ -25,6 +25,7 @@ changes (see [Updating](#updating) at the end).
 | Kono Aozora ni Yakusoku o | この青空に約束を― | 2006-03-31 | [v182](https://vndb.org/v182) | Aozora | ✅ Plays through | 2026-12-16 |
 | Maji de Watashi ni Koi Shinasai! (Ver1.01.0) | 真剣で私に恋しなさい！ | 2009-08-28 | [v1143](https://vndb.org/v1143) | Majikoi | ✅ Plays through | 2026-12-16 |
 | Maji de Watashi ni Koishinasai! S (English patch) | 真剣で私に恋しなさい！Ｓ | 2012-01-27 | [v6245](https://vndb.org/v6245) | MajikoiS | 🟢 Plays | 2026-12-17 |
+| BALDR SKY (Steam, Dive1+Dive2) | BALDR SKY | 2019-12-20 | [v1913](https://vndb.org/v1913) | Majikoi | 🟡 Starts | 2026-12-17 |
 
 Other NeXAS games are not supported yet. Opening one shows what is missing. Try a game with
 `tests\newgame.ps1 -Folder <game>` first ([adding-a-game.md](adding-a-game.md)).
@@ -115,6 +116,26 @@ human player is the only step left before promoting to ✅ Plays through.
     (4 pages, 12 colour groups, 76 voice switches), and Extras 0–3.
 
   More in [engine-notes.md](engine-notes.md), section "Majikoi S".
+
+### BALDR SKY (Steam, Dive1+Dive2)
+
+Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010-02-26; unpacked
+`Dive1/BaldrSky.exe` built 2009-05-29 used for exe verification) on macOS arm64.
+
+- Files: `arccheck` 14/14 archives ok, `datcheck` 508 tables and 1,445/1,445 sprites ok (including
+  `SPM VER-2.00` hitbox bitmasks verified from `Dive1/BaldrSky.exe` `0x6b65f1..0x6b667e`), `opcheck`
+  215/215 scripts loaded with all opcodes `0–59` known, `oggcheck` 44,800/44,803 ok (3 files have a
+  stream granule/sample count mismatch).
+- Profile & UI: 496-column `System.dat` (omitting Majikoi 1's cols `69–70`, shifting `ReplayMode.bin..end`
+  by `-2`) and Baldr Sky `Button.dat` row mapping (`ControlBar` at row 60, `SaveTabBar` at 99,
+  `SoundBar..ConfirmWindow` at `568..586`).
+- `nexas_api_test`: OK (`EXIT=0`). Items drawn: Load 630, Config 237, Extras 136–160, Save bar 90,
+  Backlog 88.
+- Boots through `Opening.mpg`, warning screen, and title screen (`TitleMenu3.spm` bit-0 hitboxes
+  clickable, `Transition0ba` clears `screen_covered` per `0x5c13b0`) into `01：レイン編01.bin`
+  story dialogue.
+- **Not implemented:** Baldr Sky's real-time 2D mecha combat engine (`0x195..0x285` builtins,
+  279 unsupported items in `support_check.json`). Unhandled combat builtins return `0`.
 
 ## Platforms
 

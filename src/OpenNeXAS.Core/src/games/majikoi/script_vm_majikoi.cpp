@@ -315,8 +315,11 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         bool closes = white || id == builtin::Transition0bb || id == builtin::WipeOut || id == builtin::Transition0d0 ||
                       id == builtin::TransitionE1 || id == builtin::TransitionE3 || id == builtin::Transition0e8 ||
                       id == builtin::Transition0ec;
-        // Opening ones clear the flags only when there is a background (0x4444c0 ...).
-        if (closes || scene_.background_row >= 0) scene_.curtain_closed = scene_.screen_covered = closes;
+        // Opening transitions clear the saved curtain flag only when a background exists
+        // (Majikoi 0x4444c0 / Baldr Sky Dive1 0x621680), while always clearing the live
+        // screen_covered flag (Baldr Sky Dive1 0x5c13b0) so layer-only screens uncover cleanly.
+        if (closes || scene_.background_row >= 0) scene_.curtain_closed = closes;
+        scene_.screen_covered = closes;
         if (closes) scene_.curtain_color = white ? 0xffffff : 0;
         int ms = I(0) > 0 ? screen_ms(I(0)) : 0;
         scene_.transition_ms = std::max(ms, 1);

@@ -24,7 +24,7 @@ public sealed class GameCanvas : Control
     // MS Gothic on Windows; common Japanese-capable fallbacks on Linux / Android. The core lays
     // text out in MS Gothic's cells (half-width Latin, full-width kana and kanji), so Gothics with
     // the same half-width Latin come first: "Noto Sans CJK JP" has proportional Latin.
-    private const string Fallbacks = "MS Gothic, Noto Sans Mono CJK JP, IPAGothic, TakaoGothic, VL Gothic, "
+    private const string Fallbacks = "MS Gothic, Hiragino Kaku Gothic ProN, Hiragino Sans, Noto Sans Mono CJK JP, IPAGothic, TakaoGothic, VL Gothic, "
         + "Yu Gothic UI, Noto Sans CJK JP, Noto Sans JP, Droid Sans Fallback, sans-serif";
     private FontFamily MessageFont = new(Fallbacks);
 
