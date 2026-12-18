@@ -197,6 +197,9 @@ bool Game::save_bar_allowed() const {
         if (playing_extra_) return false;
         auto it = settings_.options.find(0x40000 + 0xa684); // Parfait 0x407810 (DAT_00e9a684): Quick Save bar ON/OFF
         if (it != settings_.options.end() && it->second == 0) return false;
+    } else if (engine_.is_open() && profile().is_majikoi_family()) {
+        // Majikoi 0x4827eb ([0x6328d8]), Majikoi S 0x5249df / 0x567cb7 ([0x82a0d8]), Majikoi A-1 0x475590 ([0x67c518]).
+        if (settings_.option(Settings::QuickSaveBarRow) != 0) return false;
     }
     return in_story() && !screen_ && !backlog_open_ && !confirm_ && !editing();
 }
@@ -323,7 +326,7 @@ void Game::run_bar_action(BarAction action) {
             if (legacy) err("ボイスがありません");
         } else {
             if (legacy) play_system_se(1);
-            play_voice(last_voice_);
+            play_voice(last_voice_, last_voice_char_);
         }
         break;
     case BarAction::PrevChoice: // confirmation 5 (0x42971b); none to go back to: an info line (0x429648)
@@ -418,9 +421,9 @@ void Game::run_bar_action(BarAction action) {
         if (legacy) play_system_se(1);
         confirm(7, [this] { return_to_title(); }); // 0x42a40c
         break;
-    case BarAction::Exit:                          // 0x42a6f0; Majikoi S EXE 0x544504 / 0x55cd53
+    case BarAction::Exit:                          // 0x42a6f0; S EXE 0x544504/0x55cd53, A-1 EXE 0x4cd537/0x46da70
         if (legacy) play_system_se(1);
-        if (profile().generation == Generation::MajikoiS && in_exit_skit_) {
+        if (profile().is_majikoi_s_family() && in_exit_skit_) {
             engine_.save_global();
             save_settings();
             finish_exit();

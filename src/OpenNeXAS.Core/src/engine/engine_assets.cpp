@@ -16,7 +16,7 @@ bool Engine::stand_place(int slot, int& x, int& y) const {
         y = 0;
         return true;
     }
-    if ((profile_.generation != Generation::Majikoi && profile_.generation != Generation::MajikoiS) || !stand_pos_ ||
+    if (!profile_.is_majikoi_family() || !stand_pos_ ||
         slot < 0 || slot >= stand_pos_->count())
         return false;
     x = stand_pos_->get_int(slot, 0);
@@ -406,6 +406,15 @@ AssetRef Engine::face_of(int row, const std::string& file) const {
     }
     if (!face.valid() && stand_ && row >= 0 && row < stand_->count()) face = find(stand_->get_str(row, 2), {"Face"});
     return face;
+}
+
+bool Engine::face_has_matching_stand() const {
+    if (!stand_ || scene_.face_row < 0 || scene_.face_row >= stand_->count()) return false;
+    int fch = stand_->get_int(scene_.face_row, 0);
+    if (fch < 0) return false;
+    for (const auto& [slot, s] : scene_.stands)
+        if (s.row >= 0 && s.row < stand_->count() && stand_->get_int(s.row, 0) == fch) return true;
+    return false;
 }
 
 Json Engine::frame(bool skipping, bool bgm_playing) {

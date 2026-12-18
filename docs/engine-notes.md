@@ -1672,7 +1672,7 @@ All 33 task batches derived from the full 14-report exe audit (`Aozora.exe` `A1`
 
 ## Majikoi S (2012, `Generation::MajikoiS`)
 
-Phase B analysis from the unpacked memory dump (`E:\NeXAS\MajikoiS\まじこいＳ.DMP`, base `0x400000`, `System.dat` struct at `0x0083a680..0x0083bd08`).
+Phase B analysis from the memory dump (`E:\NeXAS\MajikoiS\まじこいＳ.DMP`, base `0x400000`, `System.dat` struct at `0x0083a680..0x0083bd08`).
 Labels: `EXE <addr>` (verified from decompiled code in the dump) and `DATA` (from game `.dat`/`.spm`/`.bin`/`.pac` files).
 
 ### System.dat column map (`Config.pac/System.dat`: 1 row × 740 columns, loaded into `0x0083a680..0x0083bd08` at `EXE 0x514e80`)
@@ -1824,3 +1824,146 @@ Majikoi S keeps the Majikoi 1 UI screen classes (`CMessageWindow` `0x53eee0`, `C
   3. **Window close X / Alt+F4** (`CMainWindow::OnClose` `EXE 0x516490..0x5166e0`, routed via `{"Op":"RequestClose"}`): shows confirm if `[0x82a174]` is ON and `!in_exit_skit_`, then closes PanicMode (`0x551a00`) / UI (`0x517060`) and starts `System.bin #1`; a second close during the exit skit skips confirm and closes immediately.
   4. **Direct `Quit(0)`** (`0x002(0)` at the end of `System.bin #1` or `@20652`): closes immediately without starting the skit.
   5. **During the skit**: left-click advances dialogue and skip fast-forwards to `Quit(0)`; no dedicated Exit keyboard shortcut exists besides Alt+F4.
+
+## Majikoi A (2016, `Generation::MajikoiA` — Executable & Data Reference)
+
+Verified on the 2016 5-in-1 Package Edition (`真剣で私に恋しなさい！Ａ`, Japanese, unpatched; five executables `まじこいＡ－１.exe` … `まじこいＡ－５.exe` built `2015-11-24 13:24:01 UTC`, timestamp `0x565464f1`, memory dumps of A-1, A-2, A-4, and A-5).
+`GameProfile::playable()` is `true` for all five parts (`MAJIKOI_A1` … `MAJIKOI_A5`).
+
+### Multi-part folder & `PackList.dat` (`EXE A-1 0x48b450, 0x4719c0, 0x59bc80`)
+
+One folder holds all five games (`MAJIKOI_A1` … `MAJIKOI_A5`, 23 `.pac` archives, compression mode 4, no `Config.pac` and no `Movie\` folder):
+- **Shared archives (8)**: `Bgm.pac` (95 entries), `Effect.pac` (460 entries: 26 `.mpg` + 434 `.nmv`), `Face.pac` (4,196 entries), `Se.pac` (761 entries), `Stand.pac` (9,960 entries), `System.pac` (576 entries), `Thumbnail.pac` (2,202 entries), `Visual.pac` (3,536 entries).
+- **Per-part archives (5 × 3 = 15)**:
+  - `まじこいＡ－１..５.pac`: 27 `.dat` tables each (`System.dat` 6,643–6,645 B, `PackList.dat` 14×2, `Visual.dat`, `Stand.dat`, `StandPos.dat`, `Char.dat`, `Bgm.dat`, `Button.dat`, `ButtonEx.dat`, `SystemVoiceFileName.dat`, `Key.dat`, `WatchFlg.dat`, etc.).
+  - `Script1..5.pac`: `90`, `106`, `94`, `66`, and `136` `.bin` files (`492` total).
+  - `Voice1..5.pac`: `12,055`, `11,656`, `10,448`, `9,333`, and `12,718` `.ogg` files (`56,210` voice files total).
+- **`PackList.dat` (`col[207]` of `System.dat`, `EXE A-1 0x48b450, 0x4719c0, 0x471800, 0x59bc80`)**: 14 rows × 2 columns `(archive_stem, type_code)`:
+  `Update<n> (0), Update (0), Config (0), System (0), Script<n> (0), Voice<n> (0), Stand (0), Face (0), Thumbnail (0), Bgm (0), Visual (0), Se (0), Effect (0), Movie (0)`.
+  - `CPack::Mount` (`0x59bc80`, `0x59b9b0`, `0x59bba0`) aliases `"Config.pac"` (`0x59be47`) to `"<exe_stem>.pac"` (`"まじこいＡ－<n>.pac"`), ignores missing `.pac` files (`0x59be85` returns `0`), and inserts lowercased entry names **first-wins** (`0x59c5b6` / `0x41afd0`).
+  - Bootstrap `0x48b450` mounts `"Config.pac"` first to read `System.dat` (`0x48db90`) and `PackList.dat` (`0x493720`), resets, mounts `PackList.dat` rows up to the first `type != 0` row, and reloads `.dat` tables; runtime `0x4719c0` mounts all 14 rows in row order (`type 0` optional, `type 1` disc-prompted via `col 8`/`6`/`9`, `type 2..3` skipped on `[0x676537]`, `type 3` loose-folder fallback `0x59c650`).
+
+### 707-column `System.dat` map (`EXE A-1 0x6769b0..0x677d2c`)
+
+Detected by `columns() == 707 && is_string(5) && col[5].rfind("MAJIKOI_A", 0) == 0` (`sysdat_a1_refs.txt`). Relative to Majikoi S's 740-column `System.dat`, Majikoi A externalizes the 64-column inline archive table (`S[73..136]`) into `PackList.dat` and shifts remaining blocks piecewise:
+
+| A columns | S columns | Shift (`A - S`) | Contents (`EXE A-1`) |
+|---|---|---|---|
+| `0..4` | `0` (+4 new) | — | Five tool exe names: `0` `まじこいＡ－n.exe` (`0x48b516`), `1` `StartUpTool.exe`, `2` `Filechk.exe`, `3` `AutoUpdate.exe` (`0x470e32`), `4` `Uninstall.exe` |
+| `5..24` | `1..20` | `+4` | `5`: `MAJIKOI_A<n>` (`0x488a46`), `6`: `真剣で私に恋しなさい！Ａ－<n>` (`0x471a8c`), `7`: `1.00` (`0x42607b`), `8`: disc volume label (`0x4718cb`), `9`: disc message (`0x471aaa`), `10`: `みなとそふと\真剣で私に恋しなさい！Ａ－<n>\` (`0x472936`), `19..20`: auto-update prompts (`0x470d40`, `0x428910`), `21..22`: `PanicMode.bmp` / `無題 - メモ帳` (`0x475030`), `23`: debug flag `0` (`0x480538`), `24`: ASCII title (`0x44c0b8`, `0x4959f0`) |
+| `25..36` | — | A-only | 16-byte product GUID (`25..35`: `16783919, 49286, 13828, 158, 159, 0, 96, 82, 3, 106, 216`, `EXE A-1 0x498ff0`) and product ID (`36`: `1752922444`, 0 code refs); unused by player |
+| `37..60` | `21..44` | `+16` | `37`: save-folder location flag `1` (`0x4729bc`), `38..39`: base resolution `800×600` (`0x46a531`), `40..41`: surface cap `1024×1024` (`0x488d13`), `42..57`: 8 window sizes (`320×240` .. `1600×1200`, `-1×-1`×2, `0x45ab70`, `0x488d2b`), `59..60`: `CStand` pivot Y `150, 600` (`0x4abf5b`) |
+| `61..68` | — | A-only | `CStand` eye-blink & `CLipsynch` defaults (`EXE A-1 0x4aa980, 0x4ab580, 0x4ac4a0, 0x4aaee0`): `61..62` blink interval min/max `75, 300` (`1/100 s`), `63` blink step `10`, `64` double-blink pause `20`, `65` double-blink chance `50` (5%), `66` lip-sync amplitude threshold `150` (`983/65536`), `67` lip-sync step `8`, `68` end margin `20` |
+| `69` | — | A-only | Automatic `CStand` expression sync on `@h`/`@H` face codes (`0` = disabled, `EXE A-1 0x4740a0, 0x4baca0, 0x4baf90, 0x4c5830, 0x4c6430, 0x4e69b0`) |
+| `70..97` | `45..72` | `+25` | **12 camera defaults** (`70..81`, `EXE A-1 0x46e640, 0x4ca5d0`: scroll `0, 0` incl. `71` scroll Y `0x46e7b0`, scale `100, 100`, center `400, 300`, zoom `100`, eye `400, 150`, rot `0, 0, 0`), 6 `(script, func)` slots (`82..93`: `System.bin` `#0, #1, #2, #3, #4, #11`), `ReplayMode.bin #0` (`94..95`), `EventMode.bin #0` (`96..97`) |
+| `98..118` | *(replaces `137..154`)* | — | **21 SYSTEM Config defaults** (`EXE A-1 0x4942e0` at `0x49431e..0x4943f5`): `98` screen mode `2` (`[0x67c510]`, `0x48a3e0`), `99` boot auto-load `0` (`[0x67c514]`, `0x4c2f70`), `100` quick-save bar `1` (`[0x67c518]`, `0x475590`), `101` quick-config/PanicMode `1` (`[0x67c51c]`, `0x474e80`), `102` `NEW` save icon `1` (`[0x67c520]`, `0x4d5b20`), `103` `CHelpChip` `1` (`[0x67c524]`, `0x487e10`), `104` `CInfoMessage` `1` (`[0x67c528]`, `0x488200`), `105` voice gauge `0` (`[0x67c52c]`, `0x4aef30`), `106` auto gauge `0` (`[0x67c530]`, `0x473a60`), `107` `CBgmName` toast `0` (`[0x67c534]`, `0x4af840`, OFF in A vs ON in S), `108` `CLoading` `1` (`[0x67c538]`, `0x48a130`), **`109` blink disable `0`** (`[0x67c6c8]`, `0x4ab580`), **`110` lip-sync disable `0`** (`[0x67c6cc]`, `0x4ab580`), **`111` unfocused window run `1`** (`[0x67c53c]`, `0x4952a0`, Config row `119`), `112` unfocused audio `1` (`[0x67c540]`, `0x488dd0`), `113` fullscreen `ClipCursor` `0` (`[0x67c544]`, `0x48a260`), `114` fullscreen minimize on focus loss `0` (`[0x67c548]`, `0x488dd0`), `115` auto-hide cursor `0` (`[0x67c54c]`, `0x489680`), `116` screensaver block `1` (`[0x67c550]`, `0x46e0c0`), `117` filtered save thumb `1` (`[0x67c554]`, `0x476d70`), `118` lock window resize border `0` (`[0x67c6d0]`, `0x488a00`) |
+| `119..171` | `155..207` | `-36` | `119`: default mouse cursor `4` = OS cursor (`[0x67c558]`, `0x494400`, vs `0` in S), backdrop RGB/alpha/interlace (`122..126`), window speed (`129`), confirm & choice auto-save flags (`131..145`), font `"ＭＳ ゴシック"` (`163`, `0x5020d5`), hide-name (`171`) |
+| `172` | — | A-only | `CFace` duplicate-stand suppression policy `1` (`EXE A-1 0x4945df, 0x472772, 0x4cfa20`: `-1` always hide face when character's stand is on screen, `2` always show face, `1` controlled by Config row `222` `[0x67c6c4]`, default `1` = show) |
+| `173..206` | `208..241` | `-35` | `173`: audio flag `0`, `174..180`: default volumes (`32,24,32,32,32,32,32`), `185`: system voice char `-1` (`[0x67c678]`), key labels `Ｚ,Ｘ,Ｃ,Ｖ`, pad `0..3`, `Ｆ１..Ｆ７`, input functions `1,4,1,4,4,2` (`0x4942e0`) |
+| `207..231` | `242..265` (+1) | `-35`..`-34` | **25 `.dat` table names** (`PackList.dat` at `207` followed by S's 24 tables `Visual.dat` .. `WatchFlg.dat`, `EXE A-1 0x48b524..0x48bb9d, 0x50cb30`) |
+| `232..242` | `266..276` | `-34` | **11 `.spm` sprite names** (`Interface.spm` .. `CharaModeBG.spm`, `EXE A-1 0x471515, 0x506061..0x50d260`) |
+| `243..352` | `277..386` | `-34` | Message window `(0, 436)`, text `(+170, +34)` width `600`, click-wait/read anims, face `(+0, -35)`, name window `(120, 430)`, gauges, confirm anims `18..27` at `(185, 245)`, `CBackLogVoice` (`x = 0`) + `CBackLog` (`x = 135`), `CScrollBar`, control/save/system/auto/skip bars, `352` quick-config bar anim `287` (`0x4ff314`) |
+| `353` | — | A-only | Allow `CQuickConfigBar` / PanicMode shortcut (`[0x67c51c]`) while a system menu is open (`1`, `EXE A-1 0x474e80`) |
+| `354..696` | `387..729` | `-33` | Extra/sound/slideshow/tab bars, save list & preview (`398` = 40-byte comment `0x4d3a30`), sample lines, config page anims `84..87` (`415..418`), choice metrics, cursors `111..114` (`444..447`), extra grids (`268..286`), 19 RGB UI colours (`546..604`), 4 fade alphas (`605..608`), **22 font groups** (`609..696`) |
+| `697..706` | `730..739` | `-33` | `697`: script benchmark/auto-loop mode `0` (`EXE A-1 0x4831f1, 0x4a8b19, 0x4cb353, 0x4e1b60..0x4e1e65`), `698..703`: missing-asset error log selectors (`698` CG `1` `0x4ad444, 0x4fc8ab`; `699` stand `1` `0x4ab95d`; `700` unused `1`; `701` BGM `1` `0x499841`; `702` SE/loop-voice `1` `0x49a96b, 0x4a9c77`; `703` voice `0` `0x4af083`), `704`: unused `3` (0 refs), **`705` = `voice_switch_count`** (`59, 67, 69, 61, 63`, `0x455cea`), **`706` = `default_save_font_color`** (`120`, `0x4ce604`) |
+
+- **`Interface.spm` animation shift (`DATA`)**: `System.pac/Interface.spm` has **509 animations** (`525` frames, `63` images, vs S's 437 animations). Animations `0..244` match Majikoi S 1-for-1; Majikoi A inserts **12 window-size radio button animations at `245..256`**, shifting every animation ID `>= 245` by **`+12`** (quick-config bar `275 -> 287`, cursors `256..259 -> 268..271`, voice play/stop icons `376..377 -> 388..389`).
+- **Cross-part differences (`DATA`)**: across all 707 columns of A-1..A-5, **699 columns are byte-identical**; only **8 columns** vary per part (`0` exe name, `5`/`8` ID `MAJIKOI_A1..5`, `6` title, `9` disc prompt, `10` registry/save company path, `24` a 20-digit string, and `705` `voice_switch_count` = `59, 67, 69, 61, 63`).
+
+### Script container, opcodes, and 181 builtins (`EXE A-1`)
+
+- **Container & opcodes (`DATA` + `EXE A-1 0x591270`)**: `Script::parse_majikoi_s` loads **492/492** `.bin` scripts across `Script1..5.pac` (`62,487,669` main codes, `0` parse failures). Opcodes above 59 that occur in scripts are **`63, 65, 66, 67, 68`** (Majikoi S's `61, 63..66` shifted by `+2`), while `47` and `58` shift `48..57` (`AddVar..ShlVar`) by `+1`; see "VM opcodes from the exe" below.
+- **Builtin ID map (`EXE A-1 0x49cc50`)**: scripts call **181 unique builtin IDs** (`0x000..0x1c2`; `1,488,222` total call sites across A-1..A-5), **181/181** verified and handled (`0` unhandled builtins). Of these, `162` align piecewise onto Majikoi S with 100% identical arity (`+0` on `0x000..0x009`, `+4` on `0x010..0x027`, `+6` on `0x03b..0x048`, `+8` on `0x052..0x072`, `+9` on `0x076`, `+11` on `0x084..0x107`, `+12` on `0x10a..0x174`, `+14` on `0x177..0x17b`, `+21` on `0x192..0x1ac`, `+22` on `0x1ba..0x1c2`), and `19` are not called in Majikoi S:
+  - **148 initial builtins** in `games/majikoi_a/script_vm_majikoi_a.cpp`: `147` S-aligned entries forwarding through `kMajikoiAIdMap[]` to `ScriptVm::call_builtin_majikoi_s`, plus **`0x19d GetCurrentBgm() -> row|-1`** (6,912 story BGM macro sites `if (row != 0x19d()) { StopBgm; PlayBgmEx; }`).
+  - **33 builtins verified from `EXE A-1` and implemented** (see "Executables from memory dumps" below): 18 IDs not called in S (`0x007, 0x008`, `0x050, 0x051`, `0x075`, `0x13c`, `0x145, 0x149`, 9 `Sakura.spm` particle ops in `0x17a..0x187`, `0x19a`) and 15 S-matched IDs (`0x010..0x012`, `0x01d`, `0x03b`, `0x0c1..0x0c6`, `0x0ce..0x0cf`, `0x0d1`, `0x144`).
+
+### Executables from memory dumps (`EXE`, A-1, A-2, A-4, A-5)
+
+Images rebuilt with `tools/re/mdmp_extract.py` from the user's dumps (`まじこいＡ－１/２/４/５.DMP`; 50/50 random pages byte-identical to each dump, 284/284 imports resolved). Ghidra project `majikoi_a` holds A-1.
+- **The five parts run one program.** The game code (`.text`, `0x401000..0x5f3fff`, 2,043,904 B) is byte-identical across A-1, A-2, A-4 and A-5; `.rdata` differs only in the import address table (`0x5f4000..0x5f44ab`, DLL addresses of each run). A-3's exe has the same timestamp and version (1.3.1.2). Everything per part lives in the data (`まじこいＡ－n.pac`, `Script<n>.pac`, `Voice<n>.pac`): per-part `Button.dat` (457..477 rows; the trailing rows shift with the CG grid), `Char.dat`, `FontColor.dat`, `CGMode` / `EventMode` / `MusicMode` / `ReplayMode.dat`, `System.dat` (8 columns). Code must take row numbers from the tables, never from one part.
+- **VM opcodes from the exe** (`EXE A-1 0x591270`, 69-case switch `0x591436`, table `0x5920f8`, case by case against Majikoi S's `0x4e5920`):
+
+| A opcode | Does | Majikoi S |
+|---|---|---|
+| `0..46` | as S | `0..46` |
+| `47` | `R0 = (uint32)R1 >> R0` (new; 0 uses in scripts) | — |
+| `48..57` | `AddVar` … `ShlVar` (compound assignment) | `47..56` |
+| `58` | `var = (uint32)var >> R` (new; 0 uses) | — |
+| `59..62` | switch default (nothing) | `57..60` |
+| `63..68` | `IntToStr`, `ReturnValue`, `JumpAbs`, `JumpAbsIfZero`, `JumpAbsIfNonZero`, `StrToInt` | `61..66` |
+
+  Scripts use `48` 1,134 times (`AddVar`), `49` 14 times (`SubVar`) and `55` 45 times (`XorVar`, flag toggles in `System.bin`); the data-only build ran them as `SubVar`, `MulVar` and `ShrVar`. `ScriptProgram::load` now maps them (`normalize_opcode`). Case 6 (`Pop` into a register) skips an empty stack where S reports an error.
+- **Builtin dispatcher** (`EXE A-1 0x49cc50`, switch `0x49cd06`, 451 cases `0x000..0x1c2`, table `0x4a7b50`): every id has its own handler except `0x00f, 0x02e, 0x02f, 0x0e4, 0x153` (default `0x49ce34`, none called by scripts). All 162 `{A id, S id}` pairs of `kMajikoiAIdMap` read the same number of arguments and agree on returning a value (`ref code` check against S's `0x570b70`).
+- **Builtins verified from the exe** (engine-variable names read from the dump's `std::string` keys):
+
+| A id | Handler | Does | Player |
+|---|---|---|---|
+| `0x007` / `0x008` | `0x4c9f30` / `0x4c9f50` | `演出速度変更無効` = 0 / 1 (end / start of the opening, `System.bin #41` / `#40`) | `effect_speed_locked`: HideStand / MoveStand take their time unscaled (S reads the variable there, `0x546150` / `0x548fe0`) |
+| `0x010` / `0x011` / `0x012` | `0x4b9b30` / `0x4b9b50` / `0x4b9bd0` | `メニュー表示` = 1; `メニュー表示` = 0 and the bar hides; `セーブ無効` = 0 | S `0x00c` / `0x00d` / `0x00e` |
+| `0x01d` | `0x4c2f70` | load the latest save (same body as S `0x50c670`) | S `0x019` |
+| `0x03b` | `0x4bb2b0` | cursor object vt+0x10 (as S `0x50c980`) | S `0x035` |
+| `0x050` / `0x051` | `0x508190` / `0x4b1fc0` | place of the playing entry (1-based; or `count` when playing an unlisted event) / number of entries in the Event Mode play list (`[0x67ca2c]`, toggled on middle-click at `0x5091d0`); `EventMode.bin #1` shows `イベントモード終了` when equal | `extras_playlist_index(3)` / `extras_playlist_count(3)` (`0 / 0` when playlist is empty; steps through queued events via `0x019(8, -1)`) |
+| `0x075` | `0x4b9e40` → `0x49cb80` | returns `[0x6765c8]`, set only while `0x47aac0` silently re-runs the script up to `クイックジャンプID` | 0 (the player restores snapshots) |
+| `0x0c1..0x0c6`, `0x0ce`, `0x0cf`, `0x0d1` | `0x4b0a90..0x4b0d60`, `0x4b1120`, `0x4b11c0`, `0x4b12e0` | one screen-effect constructor each in S's order, same arities, wait `0x80` (trail `0xf`, mosaic `0x11`) | S `0x0b6..0x0bb`, `0x0c3`, `0x0c4`, `0x0c6` |
+| `0x144` | `0x4bf460` | `ラスタータイプ` = 0, `波振幅 / 波波長 / 波周期`, wait `0x80000` type `0xc` (S `0x589600`) | S `0x138` |
+| `0x19a` | `0x4af3f0` | forget `BGM番号`, `CBgm` (RTTI) vt+0x24 (`0x4f6640`): every track stops at once | BGM stop without fade; `0x19d` then returns -1 |
+
+- **Implemented from the exe in Phase B** (used by few scripts):
+  - `0x13c(layer, time, speed, queued, wait)` (`0x4be870`, `0x4ebce0`, `0x4ecba0`, `0x4f4440`): `回転速度` = speed × 65536 / 36000, a continuous spin, wait `0x80000` type 6 (15 calls).
+  - `0x145(layer, period, amp, speed, axis, fade_time, wait)` (`0x4bf5d0`, `0x4ec010`, `0x5a80b0`): as `0x144` with `ラスタータイプ` = 1 (1 px vertical column slices, 2 calls in `A3/g1_1031_2.bin`).
+  - `0x149(layer, count, interval, priority, fade, mode, param %, sx %, sy %, queued, wait)` (`0x4bfb60`, `0x4e9130`, `0x4ed160`, `0x4f33d0`): an afterimage on a layer (`残像間隔`, `残像優先度`, `残像フェード時間`, `残像描画モード` from `{0, 0x10, 0x20, 0x80, 0x100, 0x200, 0x100000}[mode]`, `残像描画パラメータ`, `残像X/Y軸拡大率` × 256 / 100), wait type `0xf` (4 calls).
+  - `0x17a..0x187` (`0x4c1ca0..0x4c2dd0`, `CParticle` vtable `0x60623c`, `0x4fcbd0` / `0x4fdf20` / `0x4fdca0`): the `Sakura.spm` particle group (8 calls each to 9 builtins in `A1/c1_0999_0.bin`, `A3/h1_0500_0.bin`).
+
+### `CStand` eye-blink, `CLipsynch`, and `CGFont` (`EXE A-1`)
+
+- **Defaults and hidden Config rows (`0x4942e0`, `0x4cdbf0`)**:
+  - `EXE A-1 0x4942e0` initializes `[0x67c6c8]` (blink disable, Config rows `176..177`) from `System.dat` col `109 = 0` and `[0x67c6cc]` (lip-sync disable, Config rows `178..179`) from col `110 = 0`, so **both eye-blink and voice lip-sync are ON by default** in all five parts.
+  - In all five parts' `Button.dat`, rows `176..179` carry animation IDs `-1, -1, -1`, which `CConfigMenu` (`0x4cdbf0`) skips creating, so the user cannot toggle them off in Config.
+- **`Stand.dat` + `SPM VER-2.00` sub-state lookup (`0x4ab580`, `0x401a40`)**:
+  - Each `100`-byte `Stand.dat` record at `[0x677dbc]` holds `+0x00` `char_id`, `+0x3c` `.spm` filename (`Stand.pac/*.spm`), `+0x58` `pose_group` (`col 4`), `+0x5c` `default_eye` (`col 5`, `-1` = none), and `+0x60` `default_mouth` (`col 6`, `-1` = none).
+  - `CAnime` resolves `(pose_group, eye_state, mouth_state)` to an animation index via `0x401a40` using the two sub-state integers stored per `SPM VER-2.00` animation header.
+- **`CStand` automatic eye-blink (`0x4aa980`, `0x4ab580`, `0x4ac4a0`)**:
+  - Runs on every active `CStand` while `[0x67c6c8] == 0` and `default_eye >= 0`.
+  - Waits a random interval between `System.dat` cols `61..62` (`75..300` units → `45..179` frames at 60 Hz via `0x4695f0`), steps through closing/opening eye sub-states every col `63` (`10` units → `6` frames), and with probability `col 65 / 1000` (`50 / 1000 = 5%`) performs a double-blink after col `64` (`20` units → `12` frames).
+- **`CLipsynch` (`vtable 0x5fabac`, `0x480cd0..0x480e30`, `0x4aaaf0`, `0x4aaee0`)**:
+  - Runs on an active `CStand` while `[0x67c6cc] == 0`, `default_mouth >= 0`, a `CVoice` stream is active (`[0x679528] != 0`), and `Stand.dat.char_id` appears in the engine variable `"ボイスキャラ番号リスト"` (`0x4aaaf0`).
+  - Every `0x4695f0(col 67 = 8) = 4` frames (stopping `col 68 = 20` units before the end of the voice buffer), `CStand` (`0x4aaee0`) samples the decoded `CVoice` PCM amplitude (`0x4ae8d0` → `0x58b180`) against `(col 66 << 16) / 10000` (`col 66 = 150` → `983 / 65536`) to choose the mouth sub-state and spawns a `CLipsynch(stand, mouth_state, target_voice_pos)` (`0x480d80`).
+  - `CLipsynch::Update` (`0x480cd0`) polls the live hardware playback cursor `0x4ae800()` each frame and, once it reaches `target_voice_pos`, writes `*(stand + 0x2880) = mouth_state` (`0x480d20`) and destroys itself (`0x480de0`).
+  - **Not implemented in the player:** `SpmFile::parse` currently skips the two `VER-2.00` sub-state integers, and the player mixes voice audio asynchronously on the frontend callback (with no audio stream cursor in headless runs), so stands remain static (no automatic eye-blink or mouth movement).
+- **`CGFont` (`vtable 0x63142c`) and `CGFontManager` (`vtable 0x631434`, `0x5aac50..0x5aafa0`, `0x573130`, `0x572ec0`, `0x4f5140`)**:
+  - `CGFontManager` (`0x5aac50`, `Get` `0x5aafa0`, `Clear` `0x5aaa90`) is a thread-safe (`CCriticalSection` at `+4`) red-black-tree cache of `CGFont` objects (`0x41a3b0`, `Open` `0x573130`, `Parse` `0x572ec0`) wrapped in `std::shared_ptr` by `0x4f5140`.
+  - `CGFont::Parse` (`0x572ec0`) reads `"FNT\0"` bitmap font files (`glyph_w` at `+0x28`, `glyph_h` at `+0x2c`, a `12`-byte-per-glyph file-offset directory at `+0x04..+0x0c`, and a `16`-byte-per-glyph surface cache vector at `+0x14..+0x1c`).
+  - **Unused by Majikoi A data (`DATA`)**: none of the 23 `.pac` archives in `真剣で私に恋しなさい！Ａ` contain any `.fnt` file (`0` matches). All dialogue and UI strings continue to render through Win32 GDI `CFont` (`System.dat` col `163 = "ＭＳ ゴシック"`, `CString` `0x4e41d0` / `0x4e2160`, 22 font size groups `cols 609..696`), unchanged from Majikoi S.
+
+### Config, Saves, UI screens, and Extras (`EXE A-1`)
+
+- **`CConfigMenu` (`0x4cdbf0`) and `Button.dat` page heights (`0x44fa60`)**:
+  - `Button.dat` has `457 / 473 / 477 / 461 / 465` rows across A-1..A-5 (`275 + 4 * 15 FontColor + 2 * col_705 + 4 SystemVoice`).
+  - Relative to Majikoi S (`88..260`), A shifts fixed Config rows `+8` on `99..118` (`8` window-size radios `91..98` `[0x67bf68]`, where `92..96` use anims `247..256` and `91, 97, 98` carry `-1`), `+9` on `120..175` (row `119` `[0x67c53c]` unfocused window execution), `+13` on `180..221` (rows `176..179` `[0x67c6c8]` blink / `[0x67c6cc]` lip-sync, `-1` anims), and `+14` on `223..274` (row `222` `[0x67c6c4]` + `System.dat` col `172 = 1`: hides `CFace` when an active `CStand` shares `Stand.dat[row].col[0]`, `EXE A-1 0x4cfa20, 0x472772`).
+  - After the `15 × 4` `FontColor.dat` rows (`275..334`, 5-column `[name, masked_name, R, G, B]`) come two runs of `col 705` voice rows on `SOUND`: the named voice switches (`[0x676960 + 4*sw]`) and a second `col 705` run (`[0x676648]`, `0x44fa60:8645-8656`, `0x4cdbf0:10533-10550`) of `"？？？"` masked-name switches at identical `(X, Y)` for unmet characters (`0x474f00(sw) == 0`), followed by `2 × 2` `SystemVoice.dat` rows (`[0x677dec] -> [0x67c678]`, out-of-range anims `509..510`), `0` `Mascot.dat` rows (`[0x677e0c] -> [0x676950]`), and `4` `ButtonEx.dat` rows (`flag 2` default `1` on `SYSTEM` page `0`, `flag 4` default `0` on `MESSAGE` page `1`).
+- **Per-part saves (`CSaveData` `0x476900, 0x47b060, 0x47dff0, 0x47e260`, `Config.dat` `0x494980`)**:
+  - Matches Majikoi S's `Save\Save%03d.dat` (`99` user slots + `20` autosaves `100..119`, `col 706 = 120` narrator colour) and `Save\Config.dat` (`magic 0x6e`, `col 6` title, `col 705` voice flags, `15 × 3` `FontColor`), stored per part under `<save_root>/MAJIKOI_A1..A5`.
+- **UI screens, Replay/Event parameter binding, and Event Mode playlist (`0x4d4900, 0x4db0a0, 0x4cd3c0, 0x50c8d0, 0x4a8fdf, 0x5091d0`)**:
+  - `CSaveMenu` (`0x4d4900`), split `CBackLogVoice` + `CBackLog` (`0x4db0a0`), `CCheckWindow` (`0x4cd3c0`), 11 of 12 `C*Bar` classes (`0x4fe690..0x501a70`; `CQuickConfigBar` `rows 46..55`, anim `287` at `col 352` remains unimplemented as in Majikoi S), and `CExtraMode` (`0x50c8d0`, reading dynamic per-part `CGMode` / `MusicMode` / `ReplayMode` / `EventMode.dat`; `CharaMode.dat` has `0` rows) share Majikoi S's layouts via `ui_number` / `ui_text` / `ui_button_row`.
+  - Launching Replay or Event Mode (`0x4a8fdf..0x4a9044` -> `0x58eec0`) starts `ReplayMode.bin #0` (`cols 94..95`) or `EventMode.bin #0` (`cols 96..97`) with `table[entry][0]` bound directly to `function_params[0][0]` (`var[44]` in A, `var[297]` in S) without wiping VM globals.
+  - Middle-clicking entries in Event Mode toggles `CPlayList` (`0x5091d0`, `[0x67ca28]`, count `[0x67ca2c]`, iterator `[0x67ca34]`), queried by `0x050` (`0x508190`) and `0x051` (`0x4b1fc0`) so `EventMode.bin #1` chains all queued events through `0x019(8, -1)` before showing `イベントモード終了` and returning to Event Mode.
+
+### Headless sweeps & standalone tutorial loops (`DATA`)
+
+All five parts boot cleanly from `System.bin #0` through the title screen (`base1.png`, `TitleMenu_0..5.png`) and route selection into route dialogue, and complete `-Waits 50000` sweeps across all **1,463** scenes (`A-1: 296/296`, `A-2: 290/290`, `A-3: 257/257`, `A-4: 152/164`, `A-5: 445/456`).
+Every one of the **23** `out of waits` scenes is a standalone tutorial replay loop in `x4_0000_0.bin` (12 scenes) and `x5_0000_0.bin` (11 scenes):
+- In real play, `System.bin` calls `x<n>_0000_0.bin` via `CallFile` (`0x046`), so `ReturnCall` (`0x048`) pops `calls_` back to `System.bin`. In standalone scene sweeps (`calls_` empty), `ScriptVm::return_from_function()` steps to the next `FuncStart` (`op 27`) in the file.
+- In `x1_0000_0.bin` (`#100, #101` at EOF) and `x2..x3_0000_0.bin` (`JumpLocal 102` to `#102` at EOF), Choice `0` reaches EOF and ends (`0` loops).
+- In **`x4_0000_0.bin` (`#1, #200, #2, #3, #4, #5, #6, #7, #17, #18, #19, #201`)**, the tutorial body `#200` (`@12627..44073`) sits *before* `#2` (`@44074`) and ends with `44072: ReturnCall(0x048)`, stepping into `#2 -> JumpLocal(99) -> #99 (@139194 RunChoice 0="聞いていく") -> #101 -> 139324: JumpLocal(200)` (52 waits/cycle; `#7` enters `#200` via `#301`, `#18` advances to `#19 -> #99`, `#201` advances to `#99`).
+- In **`x5_0000_0.bin` (`#1, #101, #2, #3, #4, #5, #6, #7, #17, #18, #19`; tail scenes `#93, #94, #102` end cleanly)**, the tutorial body `#101` (`@6309..24924`) sits *before* `#2` (`@24925`) and ends with `24923: ReturnCall(0x048)`, stepping into `#2 (@30818 RunChoice 0="聞いていく") -> #21 -> 30948: JumpLocal(101)` (39 waits/cycle; `#3..#7, #17` enter `#101` via `#31..#81`, `#18` advances to `#19`, `#19` enters `#101` via `#91` on `0="サービスをうけいていく"`).
+
+### Media and `Launcher.dat` (`DATA` / static `EXE Launcher.exe`)
+
+- **Media & archives (`DATA`)**:
+  - `Effect.pac` `.mpg` (`nexas_tools movie --entry`): **26/26** clips decode cleanly (`800×600`, `30.000 fps`, `6,227` frames total; 15 with `44100 Hz × 2` stereo audio including the 130.0 s `京大勝利.mpg` ending movie, 11 silent battle/eyecatch clips).
+  - `Effect.pac` `.nmv` (`nexas_tools nmvcheck`): **434/434** files (**12,191/12,191** frames, `0` failed) across the same 4 `(flag, bpp)` variants as Majikoi S: `(0, 4)` × 12, `(3, 3)` × 119, `(3, 4)` × 227, `(4, 4)` × 76.
+  - Audio (`nexas_tools oggcheck`): **57,066/57,066** `.ogg` files decode with `0` granule mismatches (`Bgm.pac` 95, `Se.pac` 761, `Voice1..5.pac` `12,055 + 11,656 + 10,448 + 9,333 + 12,718 = 56,210`; `14.9–20.9` hours per part).
+- **`Launcher.dat` (`485,669 B`, `EXE Launcher.exe 0x414b60, 0x416a60, 0x416e76, 0x4174ef`)**:
+  - Custom 2-entry obfuscated archive (`u32 count ^ 0x26aca46e = 2`, followed by two 21-byte CRC-64 directory records and 8 zero bytes, with payloads block-XORed by the ASCII entry path):
+    1. `Launcher/Launcher.csv` (`offset 54`, `706 B`, CP932): configures a `480×540` launcher window (`d3dx9_35.dll`), 5 launch buttons (`まじこいＡ－１..５.exe`), 5 per-part config buttons (`StartUpTool.exe -p まじこいＡ－１..５`), `readme.txt`, `Filechk.exe`, `Uninstall.exe`, and `終了`.
+    2. `Launcher/Setup.png` (`offset 760`, `484,909 B`, `470×470` 8-bit RGB): single composite banner image for the launcher window (each `まじこいＡ－n.exe` carries its own distinct per-part `.rsrc` icon, which the OpenNeXAS library already uses).

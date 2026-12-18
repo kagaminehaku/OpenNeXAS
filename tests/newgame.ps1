@@ -9,9 +9,10 @@ param(
 #
 #   .\tests\newgame.ps1 -Folder "E:\NeXAS\<game>" [-Out newgame-<game>] [-NoSweep]
 #
-# Steps: nexas_tools probe (generation and System.dat profile), arccheck, oggcheck, datcheck, opcheck,
-# exeinfo; then, for a generation that plays, nexas_run from the boot script for $BootWaits waits
-# and tests\sweep.ps1 (not with -NoSweep). Each tool's output is kept in $Out\<step>.txt.
+# Steps: nexas_tools probe (generation and System.dat profile), arccheck, oggcheck, datcheck,
+# voicecheck, opcheck, exeinfo; then, for a generation that plays, nexas_run from the boot script
+# for $BootWaits waits and tests\sweep.ps1 (not with -NoSweep). Each tool's output is kept in
+# $Out\<step>.txt.
 # The script ends with exit code 2 when there is something to do. Nothing is written to the game
 # folder. Build the tools first (build.ps1, or cmake --build build\cpp-Release --config Release).
 
@@ -79,6 +80,12 @@ $dat = Run 'datcheck' $tools @('datcheck', $Folder)
 $dat.Lines | Where-Object { $_ -match 'tables, .* sprites|cannot parse|ignored\)' } | Select-Object -First 12 | ForEach-Object { Note $_.Trim() }
 if ($dat.Code -ne 0 -and $plays) { Finding "Tables or sprites that do not parse ($($dat.File)) - adding-a-game.md, ""Tables and sprites""." }
 elseif ($dat.Code -ne 0) { Note "(expected for the $generation generation: its tables are fixed-size records)" }
+
+Step 'Character voice switches (nexas_tools voicecheck)'
+$voice = Run 'voicecheck' $tools @('voicecheck', $Folder)
+$voice.Lines | Where-Object { $_ -match '^=== part |^switches used |: OFF |^cannot |^no character' } | ForEach-Object { Note $_.Trim() }
+if ($voice.Code -ne 0 -and $plays) { Finding "Character voices switched off by default ($($voice.File)) - check Settings::voice_switch_on and Settings::set_profile_defaults." }
+elseif ($voice.Code -ne 0) { Note "(expected until Char.dat and voice switches are wired for the $generation generation)" }
 
 # 4. Scripts
 Step 'Scripts (nexas_tools opcheck)'

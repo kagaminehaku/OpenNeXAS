@@ -15,23 +15,35 @@ static uint32_t normalize_opcode(uint32_t opcode, Generation generation) {
         if (opcode >= 18) return opcode + 3;
         if (opcode >= 13) return opcode + 1;
     }
+    // Majikoi A (EXE A-1 0x591270, 69-case switch, table 0x5920f8; cases checked against Majikoi S's
+    // 0x4e5920): 0..46 match S. A inserts an unsigned R0 = R1 >> R0 at 47 and an unsigned var >>= at 58,
+    // so A's 48..57 are S's 47..56 (AddVar..ShlVar; DATA: 1,134 uses of 48 = AddVar, 14 of 49 = SubVar,
+    // 45 of 55 = XorVar). 59..62 fall to the switch default, and 63..68 are S's 61..66.
+    if (generation == Generation::MajikoiA) {
+        if (opcode == 47) return op::ShrUnsigned;
+        if (opcode >= 48 && opcode <= 57) return opcode - 1;
+        if (opcode == 58) return op::ShrUnsignedVar;
+        if (opcode >= 59 && opcode <= 62) return op::NoOp;
+        if (opcode >= 63 && opcode <= 68) return opcode - 2;
+    }
     return opcode;
 }
 
 std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, const uint8_t* data, size_t size,
                                                    Generation generation) {
-    auto script = generation == Generation::MajikoiS ? Script::parse_majikoi_s(data, size)
-                                                     : Script::parse(data, size);
+    const bool has_str_container = (generation == Generation::MajikoiS || generation == Generation::MajikoiA);
+    auto script = has_str_container ? Script::parse_majikoi_s(data, size)
+                                    : Script::parse(data, size);
     if (!script) return nullptr;
 
     auto program = std::make_unique<ScriptProgram>();
     program->name = name;
-    if (generation == Generation::MajikoiS) {
+    if (has_str_container) {
         const auto& init_codes = script->init_codes();
         program->init_ops.reserve(init_codes.size());
         program->init_operands.reserve(init_codes.size());
         for (const auto& c : init_codes) {
-            program->init_ops.push_back(c.opcode);
+            program->init_ops.push_back(normalize_opcode(c.opcode, generation));
             program->init_operands.push_back(c.operand);
         }
     }
@@ -48,14 +60,14 @@ std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, cons
         program->function_params[def.id] = def.param_vars;
         program->function_defaults[def.id] = def.param_defaults;
     }
-    if (generation == Generation::MajikoiS) {
+    if (has_str_container) {
         for (const auto& uf : script->user_functions()) {
             auto sub = std::make_unique<ScriptProgram>();
             sub->name = name + "#u" + std::to_string(uf.id);
             sub->ops.reserve(uf.codes.size());
             sub->operands.reserve(uf.codes.size());
             for (const auto& c : uf.codes) {
-                sub->ops.push_back(c.opcode);
+                sub->ops.push_back(normalize_opcode(c.opcode, generation));
                 sub->operands.push_back(c.operand);
             }
             sub->strings.reserve(uf.strings.size());

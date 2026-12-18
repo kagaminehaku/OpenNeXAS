@@ -131,8 +131,23 @@ Json Engine::call(const Json& r) {
         else resume();
         return Json();
     }
+    if (op == "Parts") {
+        Json arr = Json::array();
+        for (const auto& p : GameProfile::list_parts(r["GameDir"].as_string())) {
+            Json item = Json::object();
+            item["Id"] = p.id;
+            item["Title"] = p.title;
+            item["Exe"] = p.exe;
+            item["SystemArchive"] = p.system_archive;
+            item["Generation"] = generation_name(p.generation);
+            item["Playable"] = p.playable;
+            arr.push_back(std::move(item));
+        }
+        return arr;
+    }
     if (op == "Open") {
-        Json j = ok(open(r["GameDir"].as_string(), r["SaveDir"].as_string()));
+        std::string part = r.has("Part") ? r["Part"].as_string() : "";
+        Json j = ok(open(r["GameDir"].as_string(), r["SaveDir"].as_string(), part));
         j["ScriptNames"] = script_names();
         j["Events"] = events();
         return j;

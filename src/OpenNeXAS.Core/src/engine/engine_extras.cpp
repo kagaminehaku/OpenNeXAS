@@ -113,7 +113,13 @@ Json Engine::events() const {
 Json Engine::script_names() const {
     Json out = Json::array();
     std::set<std::string> seen;
-    for (const char* arc_key : {"update5", "update4", "update3", "update2", "update", "classic", "reorder", "reorder2", "script"}) {
+    std::vector<std::string> keys;
+    for (const std::string& p : profile_.patch_archives) keys.push_back(lower_ascii(p));
+    for (const char* k : {"update5", "update4", "update3", "update2", "update", "classic", "reorder", "reorder2"})
+        keys.push_back(k);
+    keys.push_back(lower_ascii(profile_.script_archive));
+    keys.push_back("script");
+    for (const std::string& arc_key : keys) {
         auto arc = archives_.find(arc_key);
         if (arc == archives_.end()) continue;
         if (arc->second.pac) {
@@ -232,8 +238,11 @@ std::vector<Engine::FontColorEntry> Engine::font_colors() const {
     }
     auto table = load_table("FontColor.dat");
     if (!table || table->columns() < 4) return out;
+    // Majikoi 1 FontColor.dat has 4 columns [name, R, G, B]; Majikoi S/A have 5 [name, masked_name, R, G, B]
+    // (0x44 bytes/row at EXE A-1 0x44fa60:8606-8642 / 0x494900).
+    int rgb_col = (table->columns() >= 5 && table->is_string(1)) ? 2 : 1;
     for (int r = 0; r < table->count(); ++r)
-        out.push_back({table->get_str(r, 0), table->get_int(r, 1), table->get_int(r, 2), table->get_int(r, 3)});
+        out.push_back({table->get_str(r, 0), table->get_int(r, rgb_col), table->get_int(r, rgb_col + 1), table->get_int(r, rgb_col + 2)});
     return out;
 }
 
@@ -269,6 +278,14 @@ void Engine::set_unlock_all(bool on) {
         // Majikoi S clear/route/extra flags (non-destructive Unlock All overlay); leave ButtonEx.dat config flags (2, 4) untouched.
         for (int f = 0; f <= 30; ++f)
             if (f != 2 && f != 4) vm_->unlock_flags[f] = 1;
+        break;
+    case Generation::MajikoiA:
+        // DATA System.bin / Script1..5.pac: 0 (OP/common), 7 (boot counter), 8/10/12/14/16 (A-1..A-5 route/clear bitmasks),
+        // 768..999 (exit-skit & tutorial gallery flags in System.bin #32/#1). Leave ButtonEx (2, 4), 6, and tutorial cursors (9,11,13,15,17) untouched.
+        vm_->unlock_flags[0] = 1;
+        vm_->unlock_flags[7] = 1;
+        for (int f : {8, 10, 12, 14, 16}) vm_->unlock_flags[f] = 0x7fffffff;
+        for (int f = 768; f <= 999; ++f) vm_->unlock_flags[f] = 1;
         break;
     case Generation::Aozora:
         // 0..5 heroines (Rinna..Saeri), 6 Akane cleared (2), 7 Extra unlocked (1), 8 Grand Ending cleared (2).

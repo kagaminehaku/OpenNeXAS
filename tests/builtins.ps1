@@ -8,6 +8,7 @@
 # list adding-a-game.md "Builtins" works from). Build the tools first (build.ps1).
 param(
     [Parameter(Mandatory)][string]$Folder,
+    [string]$Part = '',
     [string]$Out = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -33,7 +34,8 @@ foreach ($m in [regex]::Matches($vm, 'case builtin::(\w+)\s*:')) { [void]$cases.
 $rows = [Collections.Generic.List[string]]::new()
 $rows.Add("id`tname`tcalls`tfirst file`tvm`tnote")
 $missing = 0
-foreach ($line in & $tools opcheck $Folder -a) {
+$partArgs = if ($Part) { @('--part', $Part) } else { @() }
+foreach ($line in & $tools opcheck $Folder -a @partArgs) {
     if ($line -notmatch '^\s+0x([0-9a-f]+) x(\d+) (\S+) \(first in (.+)\)$') { continue }
     $id = [Convert]::ToInt32($Matches[1], 16)
     $entry = $names[$id]

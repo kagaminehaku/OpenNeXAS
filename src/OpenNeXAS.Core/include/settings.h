@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <map>
 #include <string>
 
@@ -43,7 +44,7 @@ public:
     // Button.dat rows of the options the player acts on.
     static constexpr int ScreenModeRow = 68;   // フルスクリーン / 仮想フルスクリーン / ウィンドウ
     static constexpr int CursorRow = 71;       // マウスカーソル: TYPE1 / TYPE2 / システム
-    static constexpr int CursorAutoHideRow = 74; // カーソル自動非表示 (0x6328d8: 0 = ON, 1 = OFF)
+    static constexpr int QuickSaveBarRow = 74; // クイックセーブ機能 (0x6328d8: 0 = ON, 1 = OFF)
     static constexpr int HelpRow = 78;         // 簡易ヘルプ: 表示 / 非表示
     static constexpr int BgmTitleRow = 82;     // BGMタイトル表示 (0x6328f8: 0 = ON, 1 = OFF)
     static constexpr int SkipModeRow = 121;    // 全文 / 既読文のみ
@@ -60,14 +61,15 @@ public:
     static constexpr int KeyPanic = 169, KeyFast = 170, KeyScreenshot = 171, KeyScreenMode = 172,
                          KeySave = 173, KeyLoad = 174, KeyConfig = 175;
 
-    // Functions for right-click / wheel / B / C / CTRL / SHIFT (rows 176-199).
-    enum class InputFunction { CloseWindow, Auto, ReadSkip, AllSkip };
+    // Functions for right-click / wheel / B / C / CTRL / SHIFT (rows 176-199). SystemMenu: Baldr Sky only.
+    enum class InputFunction { CloseWindow, Auto, ReadSkip, AllSkip, SystemMenu };
 
     // Defaults the exe reads from System.dat (columns 14-26, 0x40802c-0x408228), kept separate
     // from saved overrides so reset_to_defaults() restores them.
     void set_profile_defaults(const GameProfile& profile);
 
     int option(int row) const;
+    bool voice_switch_on(const GameProfile& profile, int sw) const;
     double slider(int row) const;
     std::string key(int row) const;
     bool skip_unread() const { return option(SkipModeRow) == 0; }
@@ -75,6 +77,10 @@ public:
     // An effect-speed slider (rows 92-95) as the exe keeps it, 0..32 (default 16).
     int effect_speed(int row) const;
     void reset_to_defaults();
+    // Whether the player changed a volume in some game. While not, each game starts with its own
+    // default volumes (settings.json is shared by all games).
+    bool volumes_chosen() const { return volumes_chosen_; }
+    void use_default_volumes();
 
     bool load(const std::string& path);
     bool save(const std::string& path) const;
@@ -82,7 +88,9 @@ public:
 private:
     std::map<int, int> profile_options_;
     std::map<int, double> profile_sliders_;
-    float default_volume_ = 0.5f; // Parfait / Aozora: 1.0f (0x40/0x40), Majikoi: 0.5f (16/32)
+    // Master, BGM, SE, voice, system. Parfait / Aozora: 1 (0x40 / 0x40), Majikoi: 0.5 (16 / 32), Majikoi S: System.dat.
+    std::array<float, 5> default_volumes_{0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
+    bool volumes_chosen_ = false;
 };
 
 } // namespace nexas

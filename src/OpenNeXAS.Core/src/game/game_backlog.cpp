@@ -48,7 +48,7 @@ void Game::open_backlog() {
         for (const auto& run : layout_text(utf8_to_utf32(text), sizes, style)) bottom = std::max(bottom, run.y + run.h);
         double rows_height = std::max(0.0, bottom - style.font_size);
         double height = rows_height + l.font_height + 22;
-        BacklogEntry entry{total, height, text, h.voice};
+        BacklogEntry entry{total, height, text, h.voice, h.char_id};
         entry.sizes = std::move(sizes);
         backlog_.push_back(std::move(entry));
         total += height;
@@ -138,7 +138,7 @@ void Game::backlog_pointer(int type, double x, double y, int button) {
         double vx = l.backlog_voice_x, vy = e.y + (l.backlog_voice_y < 0 ? std::trunc(e.height / 2) : l.backlog_voice_y);
         for (const auto& p : frame_pieces(interface_frame(l.backlog_voice_anim))) {
             if (x >= vx + p.dx && x < vx + p.dx + p.dw && cy >= vy + p.dy && cy < vy + p.dy + p.dh) {
-                play_voice(e.voice);
+                play_voice(e.voice, e.char_id);
                 return;
             }
         }

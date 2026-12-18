@@ -51,11 +51,21 @@ AssetRef Engine::audio_file(const AudioRequest& request) const {
         return find_audio(request.name, {"Se"});
     case AudioKind::Voice:
         if (!request.has_name || request.name.empty()) return {};
+        if (!profile_.voice_archives.empty()) {
+            for (const std::string& a : profile_.voice_archives)
+                if (AssetRef ref = find_audio(request.name, {a.c_str()}); ref.valid()) return ref;
+            return {};
+        }
         for (const char* a : kVoiceArchives)
             if (AssetRef ref = find_audio(request.name, {a}); ref.valid()) return ref;
         return {};
     case AudioKind::SystemVoice: // .ogg, else .wav (exe 0x4095d0 / 0x405010 / 0x4085f0)
         if (AssetRef ref = find_audio(request.name, {"System"}); ref.valid()) return ref;
+        if (!profile_.voice_archives.empty()) {
+            for (const std::string& a : profile_.voice_archives)
+                if (AssetRef ref = find_audio(request.name, {a.c_str()}); ref.valid()) return ref;
+            return {};
+        }
         for (const char* a : kVoiceArchives)
             if (AssetRef ref = find_audio(request.name, {a}); ref.valid()) return ref;
         return {};
@@ -75,6 +85,20 @@ Json Engine::voice_file(const std::string& voice) const {
     r.has_name = true;
     r.name = voice;
     return asset_json(audio_file(r));
+}
+
+int Engine::char_voice_switch(int char_id) {
+    // Majikoi (0x46a328 / 0x46c3b0), Majikoi S (0x5013f2), Majikoi A-1 (0x4e5cdc) & Aozora (0x4308bd):
+    // Char.dat col 2 names the voice switch index (-1 when unattributed).
+    // Parfait (0x427080:764 / 0x427393): (&DAT_00e9a63c)[char_id] where char_id 1..10 map to sw 0..9.
+    if (profile_.generation == Generation::Parfait)
+        return (char_id >= 1 && char_id <= 10) ? char_id - 1 : -1;
+    if (!voice_switches_built_) {
+        voice_switches_built_ = true;
+        if (auto chars = load_table("Char.dat"); chars && chars->columns() >= 3 && !chars->is_string(2))
+            for (int c = 0; c < chars->count(); ++c) char_voice_switch_.push_back(chars->get_int(c, 2));
+    }
+    return (char_id >= 0 && char_id < static_cast<int>(char_voice_switch_.size())) ? char_voice_switch_[char_id] : -1;
 }
 
 void Engine::play_bgm(int row) {
@@ -356,22 +380,9 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
             break;
         }
         case AudioKind::Voice: {
-            if (skipping) { stop("voice", 0); break; }
+            if (!request.has_name || request.name.empty() || skipping) { stop("voice", request.fade_ms); break; }
             AssetRef ref = audio_file(request);
-            // Majikoi (0x46c3b0) & Aozora (0x42fe60): Char.dat col 2 names the voice switch index (0..11 in Aozora).
-            // Parfait (0x427080:764): (&DAT_00e9a63c)[char_id] where char_id 1..10 map to Config 0x102..0x10b (0xa640..0xa664).
-            int sw = -1;
-            if (profile_.generation == Generation::Parfait) {
-                if (request.voice_char >= 1 && request.voice_char <= 10) sw = request.voice_char - 1;
-            } else {
-                if (!voice_switches_built_) {
-                    voice_switches_built_ = true;
-                    if (auto chars = load_table("Char.dat"); chars && chars->columns() >= 3 && !chars->is_string(2))
-                        for (int c = 0; c < chars->count(); ++c) char_voice_switch_.push_back(chars->get_int(c, 2));
-                }
-                if (request.voice_char >= 0 && request.voice_char < static_cast<int>(char_voice_switch_.size()))
-                    sw = char_voice_switch_[request.voice_char];
-            }
+            int sw = char_voice_switch(request.voice_char);
             if (ref.valid()) {
                 voice_request_volume_ = static_cast<float>(volume);
                 play("voice", ref, volume * voice_volume_, false, 0, -1, 100, sw);

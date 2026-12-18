@@ -169,9 +169,11 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
         if (x + advance > style.max_row_width && x > 0) {
             new_line(i, true);
         } else if (style.kinsoku && x > 0) {
-            // 0x46b7f0 (Majikoi) / 0x4301c0:2085 (Aozora): with fewer than 4 cells left after this glyph
-            // and more text after them, when this glyph and the n after it are all of the line-break classes,
-            // the row ends here, stretched to the full width.
+            // 0x46b7f0 (Majikoi) / 0x4ffdd0 (Majikoi S) / 0x4301c0:2085 (Aozora): with fewer than 4 cells left
+            // after this glyph and more text after them, the row ends here, stretched to the full width, when
+            // no later place in it may end the row. Majikoi (0x46b880-0x46b8a5) / S (0x4ffe01-0x4ffe8e): each of
+            // the next n + 1 glyphs may not end a row (class 2) or is followed by one that may not begin one
+            // (class 1); a code such as @n before or among them leaves the row as it is.
             int n = static_cast<int>((style.max_row_width - (x + advance)) / style.char_width);
             if (n < 4) {
                 int bytes = 0;
@@ -180,8 +182,14 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
                     bool all = true;
                     for (int k = 0; k <= n && all; ++k) {
                         size_t at = static_cast<size_t>(i + k);
-                        if (at >= text.size() || text[at] == U'\n' || kinsoku_class(text[at], style.aozora_wrap) == 0)
+                        if (at >= text.size() || text[at] == U'\n') {
                             all = false;
+                        } else if (style.aozora_wrap) {
+                            all = kinsoku_class(text[at], true) != 0;
+                        } else {
+                            bool next_no_head = at + 1 < text.size() && kinsoku_class(text[at + 1]) == 1;
+                            all = next_no_head || kinsoku_class(text[at]) == 2;
+                        }
                     }
                     if (all) {
                         stretch_row(i);

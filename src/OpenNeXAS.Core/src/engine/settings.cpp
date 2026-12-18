@@ -35,30 +35,55 @@ static const std::map<int, int>& default_options() {
 void Settings::set_profile_defaults(const GameProfile& p) {
     profile_options_.clear();
     profile_sliders_.clear();
-    default_volume_ = p.rules.default_volume;
-    if (p.generation == Generation::MajikoiS) {
-        // EXE 0x57ccc0: Majikoi S defaults live in cols 137..220 (backdrop RGB/A/interlace in layout.back_* = cols 158..162).
-        profile_options_[CursorRow] = 0;
-        profile_options_[74] = 0; // quick save bar ON
-        profile_options_[HelpRow] = 0; // help ON
-        profile_options_[80] = 0; // info ON
-        profile_options_[82] = 0; // BGM title ON
-        profile_options_[SkipModeRow] = 1; // read text only
-        profile_options_[158] = 0;
-        profile_options_[159] = 0;
+    default_volumes_.fill(p.rules.default_volume);
+    if (p.is_majikoi_s_family()) {
+        // S EXE 0x57ccc0 / A-1 EXE 0x4942e0: settings defaults live in System.dat (backdrop RGB/A/interlace in layout.back_*).
+        // S EXE 0x57cddb (col 155, [0x82a118]) / A-1 EXE 0x494400 (col 119, [0x67c558]): 4 = the system's cursor.
+        profile_options_[CursorRow] = std::clamp(p.s_number(155, 4), 0, 4);
+        // S EXE 0x57cd25 (col 139 = 1, [0x82a0d8], rows 93/94) / A-1 EXE 0x494345 (col 100 = 1, [0x67c518], rows 101/102).
+        profile_options_[QuickSaveBarRow] = (p.generation == Generation::MajikoiA ? p.number(100, 1) : p.number(139, 1)) != 0 ? 0 : 1;
+        profile_options_[HelpRow] = 0; // help ON (S col 141 / A col 103 = 1, EXE A-1 0x49434b)
+        profile_options_[80] = 0; // info ON (S col 142 / A col 104 = 1, EXE A-1 0x494356)
+        // S EXE 0x57cd75 (col 146, [0x82a0f4]) / A-1 EXE 0x494378 (col 107, [0x67c534]): 0 = BGM title OFF (radio index 1).
+        profile_options_[82] = p.number(p.generation == Generation::MajikoiA ? 107 : 146, 0) != 0 ? 0 : 1;
+        profile_options_[SkipModeRow] = 1; // read text only (S col 185 / A col 149 = 1, EXE A-1 0x49454a)
+        // S EXE 0x57cdf1 (col 157 = 1, [0x82a120], Config row 126) / A-1 EXE 0x494433 (col 121 = 1, [0x67c560], Config row 135):
+        // cursor idle auto-hide checkbox (canonical key 1126) starts ON (1).
+        profile_options_[1126] = (p.generation == Generation::MajikoiA ? p.number(121, 1) : p.number(157, 1)) != 0 ? 1 : 0;
+        // S EXE 0x57d061 / 0x57d06b (cols 216 / 217, [0x82a228] / [0x82a22c]), A-1 cols 181 / 182 ([0x67c668] / [0x67c66c]):
+        // BGM and SE get lower under a voice, both ON.
+        profile_options_[158] = p.s_number(216, 1) != 0 ? 1 : 0;
+        profile_options_[159] = p.s_number(217, 1) != 0 ? 1 : 0;
+        if (p.generation == Generation::MajikoiA) {
+            // EXE A-1 0x4cc140:10029-10031: [0x67bf68] == 0 highlights window-size row 93 (800x600, index 2 in 91..98).
+            profile_options_[3091] = 2;
+            // EXE A-1 0x4943a5: col 111 ([0x67c53c] = 1, Config row 119: background run when unfocused in window mode).
+            profile_options_[3119] = p.number(111, 1) != 0 ? 1 : 0;
+            // EXE A-1 0x4945df: col 172 ([0x67c6c4] = (col 172 > 0), Config row 222: show face even when stand is on screen).
+            profile_options_[3222] = p.number(172, 1) > 0 ? 1 : 0;
+        }
         profile_sliders_[86] = std::clamp(p.layout.back_red, 0, 16) / 16.0;
         profile_sliders_[87] = std::clamp(p.layout.back_green, 0, 16) / 16.0;
         profile_sliders_[88] = std::clamp(p.layout.back_blue, 0, 16) / 16.0;
         profile_sliders_[90] = std::clamp(p.layout.back_alpha, 0, 32) / 32.0;
         profile_sliders_[91] = std::clamp(p.layout.interlace_alpha, 0, 32) / 32.0;
-        // EXE 0x57d2c7..0x57d2eb: all 76 character voice switches (Button.dat 309..384, stored at 1309+sw) start ON.
+        // S EXE 0x57ce35-0x57ce57 (cols 163..166, [0x82a138-0x82a144]) / A-1 cols 127..130 ([0x67c578-0x67c584]):
+        // screen, stand, window (24) and menu effect speeds.
+        for (int i = 0; i < 4; ++i)
+            profile_sliders_[92 + i] = std::clamp(p.s_number(163 + i, i == 2 ? 24 : 16), 0, 32) / 32.0;
+        // S EXE 0x57d011-0x57d049 ([0x82a20c-0x82a220]) / A-1 cols 174..177, 179 ([0x67c64c-0x67c660]):
+        // master, BGM (24), SE, voice; 213 is the loop voice; system.
+        static constexpr int kVolumeColumns[5] = {209, 210, 211, 212, 214};
+        for (int i = 0; i < 5; ++i)
+            default_volumes_[i] = std::clamp(p.s_number(kVolumeColumns[i], i == 1 ? 24 : 32), 0, 32) / 32.0f;
+        // S EXE 0x57d2c7..0x57d2eb / A-1 EXE 0x49490e: all character voice switches ([0x83a630] / [0x676960], 1309+sw) start ON (1).
         for (int i = 0; i < p.voice_switch_count; ++i)
             profile_options_[1309 + i] = 1;
         return;
     }
     // 0x40802c-0x408228: System.dat columns 14-26 copied into settings variables.
     profile_options_[CursorRow] = std::clamp(p.number(14, 0), 0, 2); // 0x632978
-    profile_options_[74] = p.number(15, 1) != 0 ? 0 : 1;             // 0x6328d8 (74=1 ON, 75=0 OFF)
+    profile_options_[QuickSaveBarRow] = p.number(15, 1) != 0 ? 0 : 1; // 0x6328d8 (74=1 ON, 75=0 OFF)
     profile_options_[HelpRow] = p.number(16, 1) != 0 ? 0 : 1;        // 0x6328e8
     profile_options_[80] = p.number(17, 1) != 0 ? 0 : 1;             // 0x6328ec (info)
     profile_options_[82] = p.number(18, 0) != 0 ? 0 : 1;             // 0x6328f8 (BGM title)
@@ -71,6 +96,14 @@ void Settings::set_profile_defaults(const GameProfile& p) {
     profile_sliders_[88] = std::clamp(p.number(21, 0), 0, 16) / 16.0;
     profile_sliders_[90] = std::clamp(p.number(22, 16), 0, 32) / 32.0;
     profile_sliders_[91] = std::clamp(p.number(23, 16), 0, 32) / 32.0;
+    if (p.is_baldr_sky()) {
+        // Dive1 of 2009-03-12, 0x58c330: what it sets otherwise than Majikoi.
+        profile_options_[137] = 3;           // 0x58c806 ([0x8716b4]): bright gradient
+        profile_options_[RightClickRow] = 4; // 0x58c713 / 0x58c718 ([0x8716c4] / [0x8716cc] = 16): system menu
+        profile_options_[BButtonRow] = 4;
+        profile_options_[1126] = 1;          // 0x58c76e ([0x871828]): the cursor hides when idle
+        default_volumes_.fill(1.0f);         // 0x58c445-0x58c45e ([0x871684-0x871698] = 32)
+    }
 }
 
 int Settings::option(int row) const {
@@ -78,6 +111,29 @@ int Settings::option(int row) const {
     if (auto it = profile_options_.find(row); it != profile_options_.end()) return it->second;
     if (auto it = default_options().find(row); it != default_options().end()) return it->second;
     return row >= 244 && row <= 272 ? 1 : 0; // character voices start ON
+}
+
+bool Settings::voice_switch_on(const GameProfile& profile, int sw) const {
+    if (sw < 0) return true;
+    // Voice mute switch per character (every original exe initializes all switches to 1 = ON):
+    // - Aozora (0x4308bd: DAT_00a33f84[sw], Config rows 199..210; default 1 at 0x408954..0x408972)
+    // - Parfait (0x427080:764 / 0x427393: 0xe9a640 + sw*4; default 1 at 0x407a6d..0x407a77)
+    // - Majikoi S (0x5013f2 / 0x545700 / 0x56f949 / 0x56fb0b: [0x83a630 + 4*sw]; default 1 at 0x57d2c7..0x57d2eb)
+    //   and Majikoi A-1 (0x4e5cdc / 0x4e5efc / 0x4cb33c / 0x4b8d66 / 0x4b8f16: [0x676960 + 4*sw]; default 1 at 0x49490e):
+    //   stored at 1309 + sw.
+    // - Majikoi (0x46a328 / 0x450764 / 0x46c3b0: [0x64b4d4 + 4*sw], Config rows 244 + sw; default 1 at 0x40833c..0x408377).
+    if (profile.generation == Generation::Aozora) {
+        auto it = options.find(0x20000 + 199 + sw);
+        return it == options.end() || it->second != 0;
+    }
+    if (profile.generation == Generation::Parfait) {
+        auto it = options.find(0x40000 + 0xa640 + sw * 4);
+        return it == options.end() || it->second != 0;
+    }
+    if (profile.is_majikoi_s_family()) {
+        return option(1309 + sw) != 0;
+    }
+    return option(244 + sw) != 0;
 }
 
 double Settings::slider(int row) const {
@@ -106,7 +162,7 @@ std::string Settings::key(int row) const {
 }
 
 Settings::InputFunction Settings::function(int row) const {
-    return static_cast<InputFunction>(std::clamp(option(row), 0, 3));
+    return static_cast<InputFunction>(std::clamp(option(row), 0, 4));
 }
 
 int Settings::effect_speed(int row) const { return std::clamp(static_cast<int>(std::lround(slider(row) * 32)), 0, 32); }
@@ -114,12 +170,21 @@ int Settings::effect_speed(int row) const { return std::clamp(static_cast<int>(s
 void Settings::reset_to_defaults() {
     auto po = std::move(profile_options_);
     auto ps = std::move(profile_sliders_);
-    float dv = default_volume_;
+    auto dv = default_volumes_;
     *this = Settings{};
     profile_options_ = std::move(po);
     profile_sliders_ = std::move(ps);
-    default_volume_ = dv;
-    master_volume = bgm_volume = se_volume = voice_volume = system_volume = dv;
+    default_volumes_ = dv;
+    use_default_volumes();
+}
+
+void Settings::use_default_volumes() {
+    master_volume = default_volumes_[0];
+    bgm_volume = default_volumes_[1];
+    se_volume = default_volumes_[2];
+    voice_volume = default_volumes_[3];
+    system_volume = default_volumes_[4];
+    volumes_chosen_ = false;
 }
 
 static std::filesystem::path u8path_of(const std::string& s) {
@@ -158,6 +223,11 @@ bool Settings::load(const std::string& path) {
     se_volume = static_cast<float>(j["SeVolume"].as_double(se_volume));
     voice_volume = static_cast<float>(j["VoiceVolume"].as_double(voice_volume));
     system_volume = static_cast<float>(j["SystemVolume"].as_double(system_volume));
+    // Files written before "VolumesChosen" have all five volumes; 0.5 in each is the default of then.
+    volumes_chosen_ = j.has("VolumesChosen")
+                          ? j["VolumesChosen"].as_bool()
+                          : master_volume != 0.5f || bgm_volume != 0.5f || se_volume != 0.5f ||
+                                voice_volume != 0.5f || system_volume != 0.5f;
     auto key_int = [](const std::string& k) { try { return std::stoi(k); } catch (...) { return -1; } };
     for (const auto& [k, v] : j["Options"].members()) options[key_int(k)] = v.as_int();
     for (const auto& [k, v] : j["Sliders"].members()) sliders[key_int(k)] = v.as_double();
@@ -179,6 +249,8 @@ bool Settings::save(const std::string& path) const {
     j["SeVolume"] = static_cast<double>(se_volume);
     j["VoiceVolume"] = static_cast<double>(voice_volume);
     j["SystemVolume"] = static_cast<double>(system_volume);
+    const std::array<float, 5> volumes{master_volume, bgm_volume, se_volume, voice_volume, system_volume};
+    j["VolumesChosen"] = volumes_chosen_ || volumes != default_volumes_;
     Json o = Json::object(), s = Json::object(), k = Json::object();
     for (const auto& [row, v] : options) o[std::to_string(row)] = v;
     for (const auto& [row, v] : sliders) s[std::to_string(row)] = v;

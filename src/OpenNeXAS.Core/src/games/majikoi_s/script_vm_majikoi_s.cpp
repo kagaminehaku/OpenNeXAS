@@ -1,7 +1,7 @@
 // Majikoi S (2012, Generation::MajikoiS) builtin dispatcher (まじこいＳ.exe FUN_00570b70,
 // 429-case switch at 0x570c28, jump table 0x57bf4c).
 // Every id used across all 264 scripts (169 builtins + 3 user-defined functions 0x8000-0x8002)
-// is verified against the unpacked exe image (Phase B Task B3). Builtins whose exe handlers
+// is verified against the exe image from the memory dump (Phase B Task B3). Builtins whose exe handlers
 // match まじこい.exe forward through kMajikoiSIdMap to ScriptVm::call_builtin_majikoi without
 // duplicating code (docs/adding-a-game.md).
 #include "script_vm.h"
@@ -527,9 +527,10 @@ bool ScriptVm::call_builtin_majikoi_s(const ScriptProgram& prog, uint32_t id, in
     }
     case 0x134: // EXE 0x589bf0: SwingLayer(layer, time, yawA, pitchA, yawB, pitchB, queued) — no wait
         break;
-    case 0x138: { // EXE 0x589600: LayerWave2(layer, time, amp, wavelength, period, queued, wait)
+    case 0x138: { // EXE 0x589600 (A 0x144, EXE A-1 0x4bf460): LayerWave2(layer, time, amp, wavelength, period, queued, wait)
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
             SpriteWave& w = it->second.wave;
+            w.raster_type = 0;
             w.b_amp = I(2); w.b_freq = I(3); w.b_speed = I(4);
             w.b_ms = time_ms(I(1)); w.b_easing = fade_easing(I(1)); ++w.b_serial;
         }

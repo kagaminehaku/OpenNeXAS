@@ -46,12 +46,14 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND} -DSRC_MAJIKOI=${CMAKE_CURRENT_SOURCE_DIR}/src/games/majikoi/script_vm_majikoi.cpp
             -DSRC_AOZORA=${CMAKE_CURRENT_SOURCE_DIR}/src/games/aozora/script_vm_aozora.cpp
             -DSRC_PARFAIT=${CMAKE_CURRENT_SOURCE_DIR}/src/games/parfait/script_vm_parfait.cpp
-            -DSRC_MAJIKOI_S=${CMAKE_CURRENT_SOURCE_DIR}/src/games/majikoi_s/script_vm_majikoi_s.cpp -DOUT=${NEXAS_VM_CASES}
+            -DSRC_MAJIKOI_S=${CMAKE_CURRENT_SOURCE_DIR}/src/games/majikoi_s/script_vm_majikoi_s.cpp
+            -DSRC_MAJIKOI_A=${CMAKE_CURRENT_SOURCE_DIR}/src/games/majikoi_a/script_vm_majikoi_a.cpp -DOUT=${NEXAS_VM_CASES}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/vm_cases.cmake
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/games/majikoi/script_vm_majikoi.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/games/aozora/script_vm_aozora.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/games/parfait/script_vm_parfait.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/games/majikoi_s/script_vm_majikoi_s.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/games/majikoi_a/script_vm_majikoi_a.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/cmake/vm_cases.cmake
     COMMENT "Listing the VM's builtin cases")
 
@@ -107,6 +109,7 @@ add_library(nexas_core_obj OBJECT
     src/games/majikoi/majikoi_extras_screen.cpp
     src/games/majikoi/majikoi_config_screen.cpp
     src/games/majikoi_s/script_vm_majikoi_s.cpp
+    src/games/majikoi_a/script_vm_majikoi_a.cpp
     src/games/aozora/script_vm_aozora.cpp
     src/games/aozora/game_aozora.cpp
     src/games/aozora/aozora_config_screen.cpp

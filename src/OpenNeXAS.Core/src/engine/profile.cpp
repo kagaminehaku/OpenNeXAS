@@ -1,5 +1,6 @@
 #include "profile.h"
 #include "formats.h"
+#include "pac_archive.h"
 #include "text.h"
 
 #include <algorithm>
@@ -16,6 +17,7 @@ const char* generation_name(Generation g) {
     case Generation::Aozora: return "Aozora";
     case Generation::Majikoi: return "Majikoi";
     case Generation::MajikoiS: return "MajikoiS";
+    case Generation::MajikoiA: return "MajikoiA";
     default: return "unknown";
     }
 }
@@ -74,6 +76,10 @@ GameProfile::Rules GameProfile::rules_for(Generation g) {
         // DATA (Task A5/A6): System.bin calls local subroutines via 0x041 (returning via 0x042).
         r.call_local_builtin = 0x041u;
         break;
+    case Generation::MajikoiA:
+        // DATA (Script1..5.pac System.bin): local subroutines are called via 9-arg 0x047 (returning via 0-arg 0x048).
+        r.call_local_builtin = 0x047u;
+        break;
     case Generation::Majikoi:
     case Generation::Unknown:
     default:
@@ -112,7 +118,8 @@ static fs::path utf8_path(const std::string& s) {
 
 // The game's own .exe in the folder: not the installer, checker or launcher tools that come with it.
 static std::vector<std::string> game_exes(const std::string& game_dir) {
-    static const char* const helpers[] = {"uninstall.exe", "filechk.exe", "startuptool.exe", "alphacheck.exe"};
+    static const char* const helpers[] = {"uninstall.exe", "filechk.exe", "startuptool.exe", "alphacheck.exe",
+                                          "launcher.exe", "autoupdate.exe"};
     std::vector<std::string> out;
     std::error_code ec;
     for (const auto& e : fs::directory_iterator(utf8_path(game_dir), ec)) {
@@ -490,61 +497,286 @@ static void read_majikoi_s_system_dat(GameProfile& p, const DatTable& t) {
     }
 }
 
+static void read_majikoi_a_system_dat(
+    GameProfile& p, const DatTable& t,
+    const std::function<std::optional<std::vector<uint8_t>>(const std::string&)>& read = {}) {
+    auto str = [&](int col) { return col < t.columns() && t.is_string(col) ? t.get_str(0, col) : std::string(); };
+    auto num = [&](int col, int fallback) { return col < t.columns() && !t.is_string(col) ? t.get_int(0, col) : fallback; };
+
+    // EXE A-1 0x48db90: System.dat (1 row x 707 columns) loaded into 0x6769b0..0x677d2c.
+    p.exe = str(0);      // EXE A-1 0x48b516 / 0x48b5e4 ("まじこいＡ－１.exe" .. "まじこいＡ－５.exe")
+    p.id = str(5);       // EXE A-1 0x488a46 / 0x4955c2 ("MAJIKOI_A1" .. "MAJIKOI_A5"; col 8 disc label at 0x4718cb)
+    p.title = str(6);    // EXE A-1 0x471a8c / 0x4724e0 / 0x488a00 ("真剣で私に恋しなさい！Ａ－１" .. "Ａ－５")
+    p.version = str(7);  // EXE A-1 0x42607b / 0x42648a ("1.00")
+    p.width = num(38, 800);  // EXE A-1 0x46a53d / 0x470962 / 0x472719: base screen size 800x600 (40-41: 1024x1024 cap; 42-57: window sizes)
+    p.height = num(39, 600); // EXE A-1 0x46a531 / 0x470959
+    p.font = str(163);   // EXE A-1 0x4942f7 / 0x5020d5 ("ＭＳ ゴシック")
+    // EXE A-1 0x4740a0 (col 69: @h/@H auto stand-face sync = 0) and 0x46e640 / 0x4ca5d0 (cols 70..81: 12 camera defaults; no CDayWindow).
+    p.weekday_base = 0;
+    p.leap_year = false;
+
+    // EXE A-1 0x472e02 / 0x4a8b53 (82/83 boot System.bin #0), 0x489970 / 0x46da70 / 0x4c94f0 (84/85 exit skit System.bin #1),
+    // 0x472de8 (86/87 alt boot #2), 0x472e41 / 0x4881d3 (88/89 #3), 0x472e7e / 0x488107 (90/91 #4),
+    // 0x46d9a0 (92/93 return to title System.bin #11), 0x4a8fdf / 0x4b994d (94/95 ReplayMode.bin #0),
+    // 0x4a9016 / 0x4b9a28 (96/97 EventMode.bin #0).
+    if (ends_with(str(82), ".bin")) {
+        p.boot_script = str(82);
+        p.boot_function = num(83, 0);
+    } else {
+        p.notes.push_back("System.dat column 82 is not a script: \"" + str(82) + "\"");
+    }
+    if (ends_with(str(84), ".bin")) {
+        p.exit_script = str(84);
+        p.exit_function = num(85, 1);
+    }
+    if (ends_with(str(92), ".bin")) {
+        p.title_script = str(92);
+        p.title_function = num(93, 11);
+    }
+
+    // EXE A-1 0x48b450 (bootstrap CPack loads System.dat at 0x48db90 and PackList.dat col 207 at 0x493720,
+    // resets at 0x59b3c0, and mounts PackList.dat rows up to the first type != 0 row before reloading tables),
+    // 0x4719c0 / 0x471800 (runtime CPack mounts all PackList.dat rows 0..N-1 in row order: type 0 optional,
+    // type 1 required/disc, type 2..3 optional on [0x676537], type 3 directory fallback 0x59c650), and
+    // 0x59bc80 ("Config.pac" -> "<exe_stem>.pac" alias at 0x59be47 via 0x59b9b0 / 0x59bba0; missing .pac
+    // ignored at 0x59be85; first-wins hash insertion at 0x59c5b6 / 0x41afd0).
+    p.patch_archives.clear();
+    p.archive_order.clear();
+    p.voice_archives.clear();
+    p.script_archive = "Script";
+    std::string cfg_stem = p.system_archive;
+    if (cfg_stem.empty() && !p.exe.empty()) {
+        size_t dot = p.exe.find('.');
+        cfg_stem = dot == std::string::npos ? p.exe : p.exe.substr(0, dot);
+    }
+    std::string pack_list_name = str(207);
+    if (!pack_list_name.empty() && read) {
+        if (auto pack_raw = read(pack_list_name)) {
+            if (auto pack_tbl = DatTable::parse(pack_raw->data(), pack_raw->size());
+                pack_tbl && pack_tbl->columns() >= 1 && pack_tbl->is_string(0)) {
+                bool has_config_row = false;
+                for (int r = 0; r < pack_tbl->count(); ++r)
+                    if (lower(pack_tbl->get_str(r, 0)) == "config") { has_config_row = true; break; }
+                bool before_config = has_config_row;
+                for (int r = 0; r < pack_tbl->count(); ++r) {
+                    std::string a = pack_tbl->get_str(r, 0);
+                    if (a.empty()) continue;
+                    int type = pack_tbl->columns() >= 2 && !pack_tbl->is_string(1) ? pack_tbl->get_int(r, 1) : 0;
+                    std::string low = lower(a);
+                    if (low == "config") {
+                        before_config = false;
+                        if (!cfg_stem.empty()) a = cfg_stem;
+                        p.archive_order.push_back(a);
+                        continue;
+                    }
+                    bool is_patch = has_config_row
+                                        ? (before_config && type == 0)
+                                        : (type == 0 && (low == "update" || (low.size() > 6 && low.rfind("update", 0) == 0)));
+                    if (is_patch) p.patch_archives.push_back(a);
+                    p.archive_order.push_back(a);
+                    if (low.rfind("script", 0) == 0) p.script_archive = a;
+                    if (low.rfind("voice", 0) == 0) p.voice_archives.push_back(a);
+                }
+            }
+        }
+    }
+    if (!cfg_stem.empty() &&
+        std::none_of(p.archive_order.begin(), p.archive_order.end(),
+                     [&](const std::string& s) { return lower(s) == lower(cfg_stem); })) {
+        p.archive_order.push_back(cfg_stem);
+    }
+
+    // EXE A-1 0x48b609..0x48bb9d / 0x50cb30 (cols 207-231: 25 .dat tables) and 0x471515 / 0x506061..0x50d260 (cols 232-242: 11 .spm sprites).
+    p.tables.clear();
+    p.sprites.clear();
+    for (int c = 207; c < t.columns() && t.is_string(c); ++c) {
+        const std::string& s = t.get_str(0, c);
+        if (ends_with(s, ".dat")) p.tables.push_back(s);
+        else if (ends_with(s, ".spm")) p.sprites.push_back(s);
+        else break;
+    }
+
+    p.numbers.assign(t.columns(), std::nullopt);
+    p.texts.assign(t.columns(), std::string());
+    for (int c = 0; c < t.columns(); ++c)
+        if (!t.is_string(c)) p.numbers[c] = t.get_int(0, c);
+        else p.texts[c] = t.get_str(0, c);
+
+    // Every layout column below is verified against A1_mem.exe (sysdat_a1_refs.txt, 0x6769b0..0x677d2c).
+    GameProfile::Layout& l = p.layout;
+    l.kinsoku = num(244, 1) != 0;            // EXE A-1 0x4e2728 / 0x4e4349 (1)
+    l.hang_indent = num(245, 1) != 0;        // EXE A-1 0x4e2a77 / 0x4e313d (1)
+    l.window_x = num(252, l.window_x);       // EXE A-1 0x4d1b32 / 0x4e1043 (0)
+    l.window_y = num(253, l.window_y);       // EXE A-1 0x4d1b27 / 0x4e104f (436)
+    l.text_x = num(254, l.text_x);           // EXE A-1 0x474466 / 0x4e09fa (170)
+    l.text_y = num(255, l.text_y);           // EXE A-1 0x474456 / 0x4c9899 (34)
+    l.text_width = num(256, l.text_width);   // EXE A-1 0x474444 / 0x4e0a13 (600)
+    l.row_inset = num(257, l.row_inset);     // EXE A-1 0x4e493f (0)
+    l.wait_anim = num(258, l.wait_anim);             // EXE A-1 0x4d1da5 (Interface.spm anim 10)
+    l.wait_anim_read = num(259, l.wait_anim_read);   // EXE A-1 0x4d1dcc (Interface.spm anim 11)
+    l.enter_mark_anim = num(260, l.enter_mark_anim); // EXE A-1 0x4d1c98 (Interface.spm anim 12)
+    l.wait_anim_x = num(261, l.wait_anim_x);         // EXE A-1 0x4d1b56 (760)
+    l.wait_anim_y = num(262, l.wait_anim_y);         // EXE A-1 0x4d1b50 (130)
+    l.read_mark_anim = num(263, l.read_mark_anim);   // EXE A-1 0x4d1cc4 (Interface.spm anim 13)
+    l.wait_icon_x = num(264, l.wait_icon_x);         // EXE A-1 0x4d1bb8 (750)
+    l.wait_icon_y = num(265, l.wait_icon_y);         // EXE A-1 0x4d1bb3 (-10)
+    l.face_x = num(267, l.face_x);                   // EXE A-1 0x4cfc30 (0; cols 269-271 are mascot offsets 0x49b227 / 0x4e11ad)
+    l.face_y = num(268, l.face_y);                   // EXE A-1 0x4cfc49 (-35)
+    l.name_x = num(280, l.name_x);                   // EXE A-1 0x474015 / 0x4d2034 (120)
+    l.name_y = num(281, l.name_y);                   // EXE A-1 0x474023 / 0x4d2040 (430)
+    l.name_text_x = num(286, l.name_text_x);         // EXE A-1 0x47457d (108, centered when col 284/285 != 0)
+    l.name_text_y = num(287, l.name_text_y);         // EXE A-1 0x474583 (24)
+    l.notice_box_x = num(311, l.notice_box_x);       // EXE A-1 0x4e064f (200; anim 28 at col 310 EXE A-1 0x4e06e3)
+    l.notice_box_y = num(312, l.notice_box_y);       // EXE A-1 0x4e065a (260)
+    if (std::string s = str(313); !s.empty()) l.name_open = s;  // EXE A-1 0x4ba3e0 ("【")
+    if (std::string s = str(314); !s.empty()) l.name_close = s; // EXE A-1 0x4ba3eb ("】")
+    l.backlog_voice_anim = num(321, l.backlog_voice_anim); // EXE A-1 0x4dbd56 / 0x4dc948 (Interface.spm anim 41)
+    l.backlog_voice_x = num(324, l.backlog_voice_x);       // EXE A-1 0x4dc408 (14; col 322=9 at 0x4dc8a5)
+    l.backlog_voice_y = num(325, l.backlog_voice_y);       // EXE A-1 0x4dc445 (-1 = vertically centered)
+    l.backlog_top_anim = num(328, l.backlog_top_anim);     // EXE A-1 0x4da901 (Interface.spm anim 35)
+    l.backlog_middle_anim = num(329, l.backlog_middle_anim); // EXE A-1 0x4da958 (Interface.spm anim 36)
+    l.backlog_bottom_anim = num(330, l.backlog_bottom_anim); // EXE A-1 0x4da9af (Interface.spm anim 37)
+    l.backlog_cursor_top_anim = num(331, l.backlog_cursor_top_anim);       // EXE A-1 0x4daa0e (anim 38)
+    l.backlog_cursor_middle_anim = num(332, l.backlog_cursor_middle_anim); // EXE A-1 0x4daa6d (anim 39)
+    l.backlog_cursor_bottom_anim = num(333, l.backlog_cursor_bottom_anim); // EXE A-1 0x4daacc (anim 40)
+    l.backlog_text_x = num(334, 135) + num(335, 10);       // EXE A-1 0x4db1cc (135) + 0x4dabc4 (10) = 145
+    l.scroll_bar_width = num(337, l.scroll_bar_width);     // EXE A-1 0x4d357c / 0x4d419e (30; anims 42-45 at cols 339-342 EXE A-1 0x4ffdb0)
+    l.control_bar_x = num(344, l.control_bar_x);           // EXE A-1 0x4feb4e (195; anim 46 at col 343)
+    l.system_bar_x = num(347, l.system_bar_x);             // EXE A-1 0x5013be (505; anim 48 at col 346)
+    l.auto_bar_anim = num(348, l.auto_bar_anim);           // EXE A-1 0x4fe734 (Interface.spm anim 49)
+    l.mode_bar_x = num(349, l.mode_bar_x);                 // EXE A-1 0x4fe6be (430)
+    l.skip_bar_anim = num(350, l.skip_bar_anim);           // EXE A-1 0x50083a (Interface.spm anim 50)
+    l.skip_bar_x = num(351, l.skip_bar_x);                 // EXE A-1 0x5007ce (430)
+    // EXE A-1 0x494422..0x49444f / 0x460824: menu backdrop RGB (cols 122-124), alpha (125), interlace alpha (126).
+    l.back_red = num(122, l.back_red);
+    l.back_green = num(123, l.back_green);
+    l.back_blue = num(124, l.back_blue);
+    l.back_alpha = num(125, l.back_alpha);
+    l.interlace_alpha = num(126, l.interlace_alpha);
+    // EXE A-1 0x4e4841 / 0x502102 (22 font groups, stride 4 at cols 609..696; group 2 at 617..620,
+    // group 6 ruby at 633..636 EXE A-1 0x4e304f / 0x4e3611, group 7 name at 637..640 EXE A-1 0x474595,
+    // group 8 choice at 641..644 EXE A-1 0x4d8eff).
+    l.font_width = num(617, l.font_width);
+    l.font_height = num(618, l.font_height);
+    l.font_spacing = num(619, l.font_spacing);
+    l.line_gap = num(620, l.line_gap);
+    l.ruby_width = num(633, l.ruby_width);
+    l.ruby_height = num(634, l.ruby_height);
+    l.ruby_gap = num(635, l.ruby_gap);
+    l.name_font_width = num(637, l.name_font_width);
+    l.name_font_height = num(638, l.name_font_height);
+    l.name_font_spacing = num(639, l.name_font_spacing);
+    l.choice_char_width = num(641, l.choice_char_width);
+
+    p.save_comment_bytes = num(398, 40);       // EXE A-1 0x4d3a30 / 0x4e42ff (40)
+    p.voice_switch_count = num(705, 59);       // EXE A-1 0x455cea / 0x49490e (59/67/69/61/63 across A-1..A-5)
+    p.default_save_font_color = num(706, 120); // EXE A-1 0x474ebb / 0x48a213 / 0x4ce604 (120)
+
+    // EXE A-1 0x46e640 / 0x4ca5d0: cols 70..81 are the 12 camera defaults (99999 leaves counter unchanged);
+    // cols 76..78 = zoom (100), eye_x (400), eye_y (150).
+    auto cam = [&](int col, int& v) { if (int n = num(col, 99999); n != 99999) v = n; };
+    cam(76, p.camera.zoom);
+    cam(77, p.camera.eye_x);
+    cam(78, p.camera.eye_y);
+
+    if (p.width <= 0 || p.height <= 0) {
+        p.notes.push_back("System.dat columns 38/39 are not a screen size");
+        p.width = 800;
+        p.height = 600;
+    }
+}
+
 void GameProfile::read_system(const DatTable& table) {
     if (generation == Generation::MajikoiS) read_majikoi_s_system_dat(*this, table);
+    else if (generation == Generation::MajikoiA) read_majikoi_a_system_dat(*this, table);
     else read_system_dat(*this, table);
 }
 
+static int s_to_a_col(int s_col) {
+    // EXE A-1 (sysdat_a1_refs.txt): 17/18 -> 21/22 (PanicMode, 0x475030), 45..56 -> 70..81 (12 camera defaults,
+    // 0x46e640 / 0x4ca5d0), 57..72 -> 82..97 (script slots, 0x472de8..0x4b9a28), 155..207 -> 119..171 (settings,
+    // 0x4942e0), 208..241 -> 173..206 (volumes & keys, 0x4942e0), 242..386 -> 207..352 (-34 on 243..352 layout),
+    // 387..739 -> 354..706 (-33 after A-only col 353 at 0x474e80).
+    if (s_col >= 1 && s_col <= 20) return s_col + 4;
+    if (s_col >= 22 && s_col <= 44) return s_col + 16;
+    if (s_col >= 45 && s_col <= 72) return s_col + 25;
+    if (s_col >= 155 && s_col <= 207) return s_col - 36;
+    if (s_col >= 208 && s_col <= 241) return s_col - 35;
+    if (s_col >= 242 && s_col <= 386) return s_col - 34;
+    if (s_col >= 387 && s_col <= 739) return s_col - 33;
+    return -1;
+}
+
+int GameProfile::s_number(int s_col, int fallback) const {
+    if (generation != Generation::MajikoiA) return number(s_col, fallback);
+    int c = s_to_a_col(s_col);
+    return c >= 0 ? number(c, fallback) : fallback;
+}
+
+std::string GameProfile::s_text(int s_col, const std::string& fallback) const {
+    if (generation != Generation::MajikoiA) return text(s_col, fallback);
+    int c = s_to_a_col(s_col);
+    return c >= 0 ? text(c, fallback) : fallback;
+}
+
 int GameProfile::ui_number(int m1_col, int fallback) const {
-    if (generation != Generation::MajikoiS) return number(m1_col, fallback);
-    // Verified 1:1 mapping from Majikoi 1 System.dat columns to Majikoi S System.dat columns (Task B4/B8).
-    if (m1_col >= 19 && m1_col <= 23) return number(158 + (m1_col - 19), fallback);     // menu backdrop RGB/A/interlace
-    if (m1_col == 38) return number(436, fallback);                                      // save preview thumb w (144)
-    if (m1_col == 39) return number(437, fallback);                                      // save preview thumb h (108)
-    if (m1_col == 40) return number(438, fallback);                                      // save preview caption flag (0)
-    if (m1_col == 41) return number(435, fallback);                                      // save preview panel width (400)
-    if (m1_col == 42) return number(371, fallback);                                      // scroll bar width (30)
-    if (m1_col == 43) return number(372, fallback);                                      // scroll bar min thumb (64)
-    if (m1_col == 114) return number(281, fallback);                                     // message window normal anim (0)
-    if (m1_col == 115) return number(283, fallback);                                     // message window simple anim (2)
-    if (m1_col == 116) return number(285, fallback);                                     // message line anim (4)
-    if (m1_col == 138) return number(309, fallback);                                     // name window anim (-1)
-    if (m1_col >= 140 && m1_col <= 149) return number(314 + (m1_col - 140), fallback);   // name window pos/center/text
-    if (m1_col >= 154 && m1_col <= 160) return number(332 + (m1_col - 154), fallback);   // confirm anims 0..6 (18..24)
-    if (m1_col >= 161 && m1_col <= 162) return number(340 + (m1_col - 161), fallback);   // confirm title/quit (26..27; 25=quickjump)
-    if (m1_col >= 163 && m1_col <= 167) return number(342 + (m1_col - 163), fallback);   // confirm pos + notice anim/pos
-    if (m1_col >= 180 && m1_col <= 183) return number(373 + (m1_col - 180), fallback);   // scroll bar anims 42..45
-    if (m1_col == 184 || m1_col == 185) return -1;                                       // S has no separate scroll arrow glow anims
-    if (m1_col >= 186 && m1_col <= 194) return number(377 + (m1_col - 186), fallback);   // control/save/system/auto/skip bars
-    if (m1_col >= 195 && m1_col <= 200) return number(387 + (m1_col - 195), fallback);   // extra/sound/slideshow bars (skip 386 quickcfg)
-    if (m1_col >= 201 && m1_col <= 202) return number(393 + (m1_col - 201), fallback);   // tab bar save/config
-    if (m1_col >= 203 && m1_col <= 227) return number(396 + (m1_col - 203), fallback);   // save box/prot/digits/auto/NEW
-    if (m1_col == 228) return number(433, fallback);                                     // NoData preview anim (81)
-    if (m1_col == 229) return number(431, fallback);                                     // save comment max bytes (40)
-    if (m1_col == 230) return number(427, fallback);                                     // save date X (-1)
-    if (m1_col == 231) return number(430, fallback);                                     // save comment X (100)
-    if (m1_col == 232) return number(432, fallback);                                     // save timestamp X (560)
-    if (m1_col >= 233 && m1_col <= 250) return number(448 + (m1_col - 233), fallback);   // config pages 0..3, title bars, choice box 0..5
-    if (m1_col >= 251 && m1_col <= 259) return number(468 + (m1_col - 251), fallback);   // help chip 9-slice (102..110)
-    if (m1_col >= 260 && m1_col <= 263) return number(477 + (m1_col - 260), fallback);   // mouse cursor anims (111..114)
-    if (m1_col >= 264 && m1_col <= 318) return number(482 + (m1_col - 264), fallback);   // extra BG, thumbs, grids, badges, page digits
-    if (m1_col >= 361 && m1_col <= 417) return number(579 + (m1_col - 361), fallback);   // 19 RGB interface colours
-    if (m1_col >= 424 && m1_col <= 475) return number(642 + (m1_col - 424), fallback);   // font groups 0..12
-    if (m1_col >= 476 && m1_col <= 479) return number(698 + (m1_col - 476), fallback);   // save timestamp font group (18x24)
-    if (m1_col >= 480 && m1_col <= 483) return number(706 + (m1_col - 480), fallback);   // save preview / event info font group (16x21)
-    if (m1_col == 497) return number(739, fallback);                                     // default narrator char ID (102)
+    if (generation != Generation::MajikoiS && generation != Generation::MajikoiA) return number(m1_col, fallback);
+    auto col = [&](int s_col) {
+        int c = generation == Generation::MajikoiA ? s_to_a_col(s_col) : s_col;
+        return c >= 0 ? number(c, fallback) : fallback;
+    };
+    // Verified 1:1 mapping from Majikoi 1 System.dat columns to Majikoi S/A System.dat columns.
+    if (m1_col >= 19 && m1_col <= 23) return col(158 + (m1_col - 19));                    // menu backdrop RGB/A/interlace
+    if (m1_col == 38) return col(436);                                                    // save preview thumb w (144)
+    if (m1_col == 39) return col(437);                                                    // save preview thumb h (108)
+    if (m1_col == 40) return col(438);                                                    // save preview caption flag (0)
+    if (m1_col == 41) return col(435);                                                    // save preview panel width (400)
+    if (m1_col == 42) return col(371);                                                    // scroll bar width (30)
+    if (m1_col == 43) return col(372);                                                    // scroll bar min thumb (64)
+    if (m1_col == 114) return col(281);                                                   // message window normal anim (0)
+    if (m1_col == 115) return col(283);                                                   // message window simple anim (2)
+    if (m1_col == 116) return col(285);                                                   // message line anim (4)
+    if (m1_col == 138) return col(309);                                                   // name window anim (-1)
+    if (m1_col >= 140 && m1_col <= 149) return col(314 + (m1_col - 140));                 // name window pos/center/text
+    if (m1_col >= 154 && m1_col <= 160) return col(332 + (m1_col - 154));                 // confirm anims 0..6 (18..24)
+    if (m1_col >= 161 && m1_col <= 162) return col(340 + (m1_col - 161));                 // confirm title/quit (26..27; 25=quickjump)
+    if (m1_col >= 163 && m1_col <= 167) return col(342 + (m1_col - 163));                 // confirm pos + notice anim/pos
+    if (m1_col >= 180 && m1_col <= 183) return col(373 + (m1_col - 180));                 // scroll bar anims 42..45
+    if (m1_col == 184 || m1_col == 185) return -1;                                        // S/A have no separate scroll arrow glow anims
+    if (m1_col >= 186 && m1_col <= 194) return col(377 + (m1_col - 186));                 // control/save/system/auto/skip bars
+    if (m1_col >= 195 && m1_col <= 200) return col(387 + (m1_col - 195));                 // extra/sound/slideshow bars (skip quickcfg)
+    if (m1_col >= 201 && m1_col <= 202) return col(393 + (m1_col - 201));                 // tab bar save/config
+    if (m1_col >= 203 && m1_col <= 227) return col(396 + (m1_col - 203));                 // save box/prot/digits/auto/NEW
+    if (m1_col == 228) return col(433);                                                   // NoData preview anim (81)
+    if (m1_col == 229) return col(431);                                                   // save comment max bytes (40)
+    if (m1_col == 230) return col(427);                                                   // save date X (-1)
+    if (m1_col == 231) return col(430);                                                   // save comment X (100)
+    if (m1_col == 232) return col(432);                                                   // save timestamp X (560)
+    if (m1_col >= 233 && m1_col <= 250) return col(448 + (m1_col - 233));                 // config pages 0..3, title bars, choice box 0..5
+    if (m1_col >= 251 && m1_col <= 259) return col(468 + (m1_col - 251));                 // help chip 9-slice (102..110)
+    if (m1_col >= 260 && m1_col <= 263) return col(477 + (m1_col - 260));                 // mouse cursor anims (111..114)
+    if (m1_col >= 264 && m1_col <= 318) return col(482 + (m1_col - 264));                 // extra BG, thumbs, grids, badges, page digits
+    if (m1_col >= 361 && m1_col <= 417) return col(579 + (m1_col - 361));                 // 19 RGB interface colours
+    if (m1_col >= 424 && m1_col <= 475) return col(642 + (m1_col - 424));                 // font groups 0..12
+    if (m1_col >= 476 && m1_col <= 479) return col(698 + (m1_col - 476));                 // save timestamp font group (18x24)
+    if (m1_col >= 480 && m1_col <= 483) return col(706 + (m1_col - 480));                 // save preview / event info font group (16x21)
+    if (m1_col == 497) return col(739);                                                   // default narrator char ID
     return fallback;
 }
 
 std::string GameProfile::ui_text(int m1_col, const std::string& fallback) const {
-    if (generation != Generation::MajikoiS) return text(m1_col, fallback);
-    if (m1_col == 13) return text(199, fallback);                                        // default font face
-    if (m1_col >= 27 && m1_col <= 31) return text(443 + (m1_col - 27), fallback);        // config sample message lines
-    if (m1_col == 34) return text(307, fallback);                                        // name prefix
-    if (m1_col == 35) return text(308, fallback);                                        // name suffix
-    if (m1_col == 36) return text(347, fallback);                                        // backlog name open
-    if (m1_col == 37) return text(348, fallback);                                        // backlog name close
-    if (m1_col >= 103 && m1_col <= 113) return text(266 + (m1_col - 103), fallback);     // .spm filenames
+    if (generation != Generation::MajikoiS && generation != Generation::MajikoiA) return text(m1_col, fallback);
+    auto col = [&](int s_col) {
+        int c = generation == Generation::MajikoiA ? s_to_a_col(s_col) : s_col;
+        return c >= 0 ? text(c, fallback) : fallback;
+    };
+    if (m1_col == 13) return col(199);                                                    // default font face
+    if (m1_col >= 27 && m1_col <= 31) return col(443 + (m1_col - 27));                    // config sample message lines
+    if (m1_col == 34) return col(307);                                                    // name prefix
+    if (m1_col == 35) return col(308);                                                    // name suffix
+    if (m1_col == 36) return col(347);                                                    // backlog name open
+    if (m1_col == 37) return col(348);                                                    // backlog name close
+    if (m1_col >= 103 && m1_col <= 113) return col(266 + (m1_col - 103));                 // .spm filenames
     return fallback;
 }
 
@@ -570,7 +802,7 @@ int GameProfile::ui_button_row(int m1_row) const {
         if (m1_row >= 65 && m1_row <= 67) return 584 + (m1_row - 65);
         return m1_row;
     }
-    if (generation != Generation::MajikoiS) return m1_row;
+    if (generation != Generation::MajikoiS && generation != Generation::MajikoiA) return m1_row;
     // Majikoi S Button.dat shifts (verified against Button.dat dump):
     //   0..24  (+0): ScrollBar, ControlBar, SaveBar up, Save items 0..9 (S adds 10 extra slot rows 25..34)
     //  25..35 (+10): SaveBar down/pin (35..36), SystemBar (37..39), AutoModeBar (40..42), SkipModeBar (43..45)
@@ -583,8 +815,10 @@ int GameProfile::ui_button_row(int m1_row) const {
 
 GameProfile GameProfile::detect(const std::string& game_dir,
                                  const std::function<std::optional<std::vector<uint8_t>>(const std::string&)>& read,
-                                 const std::vector<std::string>& archives) {
+                                 const std::vector<std::string>& archives,
+                                 const std::string& system_archive) {
     GameProfile p;
+    p.system_archive = system_archive;
     auto has_archive = [&](const char* name) {
         return std::any_of(archives.begin(), archives.end(), [&](const std::string& a) { return lower(a) == name; });
     };
@@ -594,9 +828,13 @@ GameProfile GameProfile::detect(const std::string& game_dir,
     if (system) {
         if (auto table = DatTable::parse(system->data(), system->size()); table && table->count() == 1) {
             // DATA (System.dat dump, 2026-12-16): Majikoi S has 740 columns and col 1 == "MAJIKOI_S" (Majikoi has 498).
+            // DATA (System.dat dump, 2026-12-18): Majikoi A has 707 columns and col 5 == "MAJIKOI_A1".."MAJIKOI_A5".
             if (table->columns() == 740 && table->is_string(1) && table->get_str(0, 1) == "MAJIKOI_S") {
                 p.generation = Generation::MajikoiS;
                 read_majikoi_s_system_dat(p, *table);
+            } else if (table->columns() == 707 && table->is_string(5) && table->get_str(0, 5).rfind("MAJIKOI_A", 0) == 0) {
+                p.generation = Generation::MajikoiA;
+                read_majikoi_a_system_dat(p, *table, read);
             } else {
                 p.generation = Generation::Majikoi;
                 read_system_dat(p, *table);
@@ -660,6 +898,145 @@ GameProfile GameProfile::detect(const std::string& game_dir,
     return p;
 }
 
+static bool is_overlay_archive_stem(const std::string& low) {
+    return low == "update" || (low.size() > 6 && low.rfind("update", 0) == 0) ||
+           low == "classic" || low == "reorder" || low == "reorder2";
+}
+
+static std::optional<std::vector<uint8_t>> read_pac_file(const PacArchive& pac, const std::string& want_lower) {
+    for (int pass = 0; pass < 2; ++pass) {
+        for (const auto& e : pac.entries()) {
+            std::string entry = lower(sjis_to_utf8(e.name));
+            bool hit = pass == 0 ? entry == want_lower
+                                 : (entry.size() > want_lower.size() &&
+                                    entry.compare(entry.size() - want_lower.size(), want_lower.size(), want_lower) == 0 &&
+                                    (entry[entry.size() - want_lower.size() - 1] == '/' ||
+                                     entry[entry.size() - want_lower.size() - 1] == '\\'));
+            if (hit) return pac.read_entry(e);
+        }
+    }
+    return std::nullopt;
+}
+
+std::vector<GamePart> GameProfile::list_parts(const std::string& game_dir) {
+    std::error_code ec;
+    if (!fs::is_directory(utf8_path(game_dir), ec)) return {};
+
+    struct PacItem {
+        std::string stem;
+        std::string low;
+        std::unique_ptr<PacArchive> pac;
+    };
+    std::vector<fs::path> pac_paths;
+    for (const auto& e : fs::directory_iterator(utf8_path(game_dir), ec)) {
+        if (e.is_regular_file(ec) && lower(path_utf8(e.path().extension())) == ".pac")
+            pac_paths.push_back(e.path());
+    }
+    std::sort(pac_paths.begin(), pac_paths.end(), [](const fs::path& a, const fs::path& b) {
+        return path_utf8(a.stem()) < path_utf8(b.stem());
+    });
+
+    std::vector<PacItem> all_pacs;
+    std::vector<size_t> sys_indices;
+    bool has_table_pac = false;
+    for (const auto& p : pac_paths) {
+        auto pac = PacArchive::open(path_utf8(p));
+        if (!pac) continue;
+        std::string stem = path_utf8(p.stem());
+        std::string low = lower(stem);
+        if (low == "table") has_table_pac = true;
+        bool has_sys = !is_overlay_archive_stem(low) && read_pac_file(*pac, "system.dat").has_value();
+        size_t idx = all_pacs.size();
+        all_pacs.push_back({stem, low, std::move(pac)});
+        if (has_sys) sys_indices.push_back(idx);
+    }
+
+    // Multi-game folder: 2 or more non-overlay .pac archives each holding their own System.dat.
+    if (sys_indices.size() > 1) {
+        std::vector<GamePart> out;
+        for (size_t idx : sys_indices) {
+            const PacItem& base = all_pacs[idx];
+            // Check PackList.dat in base.pac so any part-specific Update*.pac overrides System.dat cleanly.
+            std::vector<const PacArchive*> part_arcs;
+            if (auto pack_raw = read_pac_file(*base.pac, "packlist.dat")) {
+                if (auto pack_tbl = DatTable::parse(pack_raw->data(), pack_raw->size());
+                    pack_tbl && pack_tbl->columns() >= 1 && pack_tbl->is_string(0)) {
+                    for (int r = 0; r < pack_tbl->count(); ++r) {
+                        std::string low = lower(pack_tbl->get_str(r, 0));
+                        if (low == "update" || (low.size() > 6 && low.rfind("update", 0) == 0)) {
+                            for (const auto& cand : all_pacs)
+                                if (cand.low == low) part_arcs.push_back(cand.pac.get());
+                        }
+                    }
+                }
+            }
+            part_arcs.push_back(base.pac.get());
+            auto read_fn = [&](const std::string& name) -> std::optional<std::vector<uint8_t>> {
+                std::string want = lower(name);
+                for (const PacArchive* a : part_arcs)
+                    if (auto d = read_pac_file(*a, want)) return d;
+                return std::nullopt;
+            };
+            GameProfile prof = detect(game_dir, read_fn, {base.stem}, base.stem);
+            out.push_back({prof.id, prof.title.empty() ? base.stem : prof.title, prof.exe, base.stem,
+                           prof.generation, prof.playable()});
+        }
+        return out;
+    }
+
+    // Single-game folder: check that it actually holds a NeXAS game.
+    bool has_loose_sys = fs::is_regular_file(utf8_path(game_dir) / "Config" / "System.dat", ec);
+    if (sys_indices.empty() && !has_table_pac && !has_loose_sys) return {};
+
+    std::vector<std::string> arc_names;
+    for (const auto& it : all_pacs) arc_names.push_back(it.low);
+    static const char* const kOverlays[] = {"update8", "update7", "update6", "update5", "update4", "update3",
+                                            "update2", "update", "classic", "reorder", "reorder2"};
+    auto read_all = [&](const std::string& name) -> std::optional<std::vector<uint8_t>> {
+        std::string want = lower(name);
+        if (!has_table_pac) {
+            for (const char* ov : kOverlays)
+                for (const auto& it : all_pacs)
+                    if (it.low == ov)
+                        if (auto d = read_pac_file(*it.pac, want)) return d;
+        } else {
+            for (const char* ov : {"update", "classic", "reorder", "reorder2"})
+                for (const auto& it : all_pacs)
+                    if (it.low == ov)
+                        if (auto d = read_pac_file(*it.pac, want)) return d;
+        }
+        for (const auto& it : all_pacs)
+            if (auto d = read_pac_file(*it.pac, want)) return d;
+        return std::nullopt;
+    };
+    GameProfile prof = detect(game_dir, read_all, arc_names);
+    if (prof.generation == Generation::Unknown) return {};
+    std::string fallback_title = path_utf8(utf8_path(game_dir).filename());
+    return {{prof.id, prof.title.empty() ? fallback_title : prof.title, prof.exe, "", prof.generation, prof.playable()}};
+}
+
+std::string GameProfile::resolve_part_archive(const std::string& game_dir, const std::string& part) {
+    auto parts = list_parts(game_dir);
+    if (parts.size() <= 1) {
+        if (part.empty()) return "";
+        if (!parts.empty()) {
+            std::string want = lower(part);
+            if (lower(parts[0].id) == want || lower(parts[0].exe) == want) return "";
+        }
+        return "__invalid_part__";
+    }
+    if (part.empty()) return parts[0].system_archive;
+    std::string want = lower(part);
+    if (ends_with(want, ".pac") || ends_with(want, ".exe")) want.resize(want.size() - 4);
+    for (const auto& gp : parts) {
+        std::string exe_stem = gp.exe;
+        if (ends_with(exe_stem, ".exe")) exe_stem.resize(exe_stem.size() - 4);
+        if (lower(gp.system_archive) == want || lower(gp.id) == want || lower(exe_stem) == want)
+            return gp.system_archive;
+    }
+    return "__invalid_part__";
+}
+
 Json GameProfile::to_json() const {
     Json j = Json::object();
     j["Generation"] = generation_name(generation);
@@ -668,6 +1045,7 @@ Json GameProfile::to_json() const {
     j["Id"] = id;
     j["Title"] = title;
     j["Version"] = version;
+    if (!system_archive.empty()) j["SystemArchive"] = system_archive;
     j["Font"] = font;
     j["Width"] = width;
     j["Height"] = height;

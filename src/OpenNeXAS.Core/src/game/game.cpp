@@ -115,11 +115,11 @@ void Game::stop_support_check() {
     support_cancel_ = false;
 }
 
-void Game::start_support_check(const std::string& game_dir, const std::string& save_dir) {
+void Game::start_support_check(const std::string& game_dir, const std::string& save_dir, const std::string& part) {
     stop_support_check();
     support_report_ = Json();
     support_notice_ = false;
-    support_key_ = support_check_key(game_dir);
+    support_key_ = support_check_key(game_dir, part);
     support_path_ = save_dir.empty() ? "" : save_dir + "/support_check.json";
     if (!support_path_.empty()) {
         std::ifstream in(support_u8(support_path_), std::ios::binary);
@@ -131,7 +131,8 @@ void Game::start_support_check(const std::string& game_dir, const std::string& s
             return;
         }
     }
-    support_future_ = std::async(std::launch::async, [game_dir, this] { return check_support(game_dir, &support_cancel_); });
+    support_future_ = std::async(std::launch::async,
+                                 [game_dir, part, this] { return check_support(game_dir, &support_cancel_, part); });
 }
 
 void Game::poll_support_check() {
@@ -159,10 +160,9 @@ void Game::poll_support_check() {
     }
 }
 
-bool Game::open(const std::string& game_dir, const std::string& save_dir, const std::string& settings_path) {
+bool Game::open(const std::string& game_dir, const std::string& save_dir, const std::string& settings_path,
+                const std::string& part) {
     settings_path_ = settings_path;
-    std::error_code sec;
-    bool had_settings = !settings_path.empty() && std::filesystem::exists(std::filesystem::u8path(settings_path), sec);
     settings_.load(settings_path);
     screen_.reset();
     closing_screens_.clear();
@@ -174,6 +174,7 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     dying_layers_.clear();
     dying_stands_.clear();
     ghosts_.clear();
+    emitters_.clear();
     textures_.clear();
     texture_ids_.clear();
     frame_pieces_.clear();
@@ -183,8 +184,12 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     font_colors_.clear();
     font_colors_loaded_ = false;
     char_color_groups_.clear();
+    last_voice_.clear();
+    last_voice_char_ = -1;
+    last_voice_volume_ = 100;
+    extras_reset();
     open_error_.clear();
-    if (!engine_.open(game_dir, save_dir)) {
+    if (!engine_.open(game_dir, save_dir, part)) {
         open_error_ = "No .pac archives found in " + game_dir;
         return false;
     }
@@ -197,14 +202,8 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
         return false;
     }
     settings_.set_profile_defaults(profile);
-    if (!had_settings && !profile.is_majikoi_family()) {
-        // Parfait (0x407810) & Aozora (0x408680:945): volume channels default 0x40 (100%), no master slider.
-        settings_.master_volume = 1.0f;
-        settings_.bgm_volume = 1.0f;
-        settings_.se_volume = 1.0f;
-        settings_.voice_volume = 1.0f;
-        settings_.system_volume = 1.0f;
-    }
+    // Parfait (0x407810) & Aozora (0x408680:945): volume channels default 0x40 (100%), no master slider.
+    if (!settings_.volumes_chosen()) settings_.use_default_volumes();
     // Parfait 0x407810:103-104: ControlBar (DAT_00e9a670) and AutoModeBar (DAT_00e9a678) default pinned ON.
     // Aozora 0x409a10 / 0x426b50 / 0x401040: load persisted pin flags (0x10838/3c/40).
     if (profile.generation == Generation::Parfait) {
@@ -220,8 +219,10 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
         mode_bar_pinned_[0] = pin(0x10840);
     }
     apply_settings();
-    start_support_check(game_dir, save_dir);
+    start_support_check(game_dir, save_dir, part);
     engine_.vm().clock = [this] { return now_; }; // effects the script waits for end on the frame clock
+    engine_.vm().event_playlist_index = [] { return extras_playlist_index(3); };
+    engine_.vm().event_playlist_count = [] { return extras_playlist_count(3); };
 
     // The boot script System.dat names (System.bin function 0: logo, then the game's own title menu).
     Json names = engine_.script_names();
@@ -299,8 +300,22 @@ void Game::apply_settings() {
 
 void Game::save_settings() { settings_.save(settings_path_); }
 
+// The animated cursors Config offers; the type after them is the system's. Baldr Sky (Dive1 of 2009-03-12,
+// 0x625b03-0x625b1a) has four, at the Interface.spm animation of System.dat column 258 (260 here) + type.
+int Game::custom_cursors() const {
+    return engine_.is_open() && (profile().is_majikoi_s_family() || profile().is_baldr_sky()) ? 4 : 2;
+}
+
+int Game::cursor_anim(int type) const {
+    if (!profile().is_baldr_sky()) return profile().ui_number(260 + type, -1);
+    int base = profile().ui_number(260, -1);
+    return base < 0 ? -1 : base + type;
+}
+
 void Game::update_cursor() {
-    int max_custom = (engine_.is_open() && profile().generation == Generation::MajikoiS) ? 4 : 2;
+    // CMouseCursor: Majikoi S & Majikoi A (EXE A-1 0x49b570 / 0x49b790 / 0x49b840) have 4 custom
+    // animated cursors (System.dat cols 477..480 in S, 444..447 in A; type 4 = OS cursor).
+    int max_custom = custom_cursors();
     int type = std::clamp(settings_.option(Settings::CursorRow), 0, max_custom);
     if (panic_mode_) {
         // Aozora 0x411e00:1080 / Parfait 0x411810: Panic Mode shows the standard OS cursor (ShowCursor(1)).
@@ -322,7 +337,7 @@ void Game::update_cursor() {
     bool use_ani = false;
     if (!hidden_scene && type < max_custom && engine_.is_open()) {
         if (profile().is_majikoi_family()) {
-            int anim_id = profile().ui_number(260 + type, -1);
+            int anim_id = cursor_anim(type);
             anim_avail = anim_id >= 0 && engine_.spm_animation(InterfaceSpm, anim_id) != nullptr;
         } else {
             const SpmFile* ani = engine_.load_spm("Mouse.ani");
@@ -352,16 +367,20 @@ void Game::step_cursor() {
     bool pf = profile().generation == Generation::Parfait;
     int idle_ms = profile().rules.cursor_idle_hide_ms; // Aozora 0x410800 / Parfait 0x4128f0: 300 frames (5 s)
     // Parfait 0x4128f0: auto-hide on 300-frame idle ONLY during Auto Mode (0x10000); key press hides immediately.
+    // Majikoi 0x41f3ac / 0x41f41f: unconditional idle auto-hide in story mode (no Config toggle; row 74 is Quick-Save Bar).
+    // Majikoi S 0x511c52 / 0x511d25 ([0x82a120], row 126) & A-1 0x49b4c0 / 0x49b5c7 ([0x67c560], row 135): checkbox 1126.
+    // Baldr Sky Dive1 (2009-03-12) 0x625bbb / 0x625c39 ([0x871828], Button.dat row 612): kept in 1126 too.
+    bool mjk_auto_hide = !(profile().is_majikoi_s_family() || profile().is_baldr_sky()) || settings_.option(1126) != 0;
     bool auto_hide = ao
         ? (cursor_key_hidden_ || (now_ - last_pointer_move_ > idle_ms))
         : pf
             ? (cursor_key_hidden_ || (auto_ && !screen_ && !backlog_open_ && !confirm_ && (now_ - last_pointer_move_ > idle_ms)))
-            : (settings_.option(Settings::CursorAutoHideRow) == 0 && in_story() && !screen_ && !backlog_open_ &&
+            : (mjk_auto_hide && in_story() && !screen_ && !backlog_open_ &&
                !confirm_ && (now_ - last_pointer_move_ > idle_ms));
     bool show = !hidden && in_bounds && !auto_hide;
     cursor_alpha_ = std::clamp(cursor_alpha_ + (show ? 32 : -32), 0, 256);
-    if (!cursor_canvas_ && !hidden && (ao || pf || settings_.option(Settings::CursorAutoHideRow) == 0)) {
-        int max_custom = profile().generation == Generation::MajikoiS ? 4 : 2;
+    if (!cursor_canvas_ && !hidden && (ao || pf || mjk_auto_hide)) {
+        int max_custom = custom_cursors();
         int cur = std::clamp(settings_.option(Settings::CursorRow), 0, max_custom);
         int want = show ? (cur >= max_custom ? 2 : cur) : 3;
         if (want != cursor_type_) {
@@ -376,7 +395,7 @@ void Game::step_cursor() {
 
 void Game::draw_cursor(DrawList& list) {
     if (!cursor_canvas_ || cursor_alpha_ <= 0 || !pointer_seen_ || panic_mode_) return;
-    int max_custom = profile().generation == Generation::MajikoiS ? 4 : 2;
+    int max_custom = custom_cursors();
     int type = std::clamp(settings_.option(Settings::CursorRow), 0, max_custom - 1);
     if (cursor_ani_) {
         int fi = -1;
@@ -392,7 +411,7 @@ void Game::draw_cursor(DrawList& list) {
         draw_spm(list, "Mouse.ani", fi, pointer_x_, pointer_y_, cursor_alpha_ / 256.0);
         return;
     }
-    int anim_id = profile().ui_number(260 + type, -1);
+    int anim_id = cursor_anim(type);
     if (anim_id < 0) return;
     draw_interface_anim(list, anim_id, cursor_ticks_, pointer_x_, pointer_y_, cursor_alpha_ / 256.0);
 }
@@ -418,7 +437,10 @@ void Game::toggle_panic_mode() {
     }
     Json t = Json::object();
     t["Op"] = "title";
-    t["Title"] = panic_mode_ ? (profile().generation == Generation::MajikoiS ? profile().text(18, "無題 - メモ帳") : profile().text(8, "無題 - メモ帳")) : "";
+    // PanicMode window title: S col 18 / A col 22 (EXE A-1 0x47514d); earlier games col 8.
+    t["Title"] = panic_mode_
+        ? (profile().is_majikoi_s_family() ? profile().s_text(18, "無題 - メモ帳") : profile().text(8, "無題 - メモ帳"))
+        : "";
     request(t);
     update_cursor();
 }

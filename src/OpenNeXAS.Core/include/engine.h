@@ -36,8 +36,9 @@ public:
     Engine();
     ~Engine();
 
-    // game_dir: folder with the .pac files; save_dir: where saves and global data go.
-    bool open(const std::string& game_dir, const std::string& save_dir);
+    // game_dir: folder with the .pac files; save_dir: where saves and global data go;
+    // part: optional part id or System.dat archive stem for multi-game folders ("" for single-game folders).
+    bool open(const std::string& game_dir, const std::string& save_dir, const std::string& part = "");
     void close();
     bool is_open() const { return !archives_.empty(); }
     const std::string& game_dir() const { return game_dir_; }
@@ -56,6 +57,7 @@ public:
     // True when the file loads and defines the function; start() checks this before resetting state.
     bool can_start(const std::string& file, int function);
     bool start(const std::string& file, int function);
+    bool start(const std::string& file, int function, const std::vector<int>& args);
     VmWait run();
     void resume();
     void resume(int value);
@@ -86,6 +88,8 @@ public:
     AssetRef face();
     // The face picture of a Stand.dat row, or a Face.pac file (which wins), as face() finds it.
     AssetRef face_of(int row, const std::string& file) const;
+    // EXE A-1 0x4cfa20: true when an active stand in scene_.stands shares Stand.dat[scene_.face_row].col[0].
+    bool face_has_matching_stand() const;
     // Parfait @h<SUFFIX> (0x427080:571-619): swap speaker's stand & face at segment time.
     void apply_stand_suffix(const std::string& suffix, int fade_ms);
     std::vector<std::pair<int, ImageLayer>> stands();
@@ -100,6 +104,7 @@ public:
     const DatTable* stand_table() const { return stand_.get(); }
     const DatTable* bgm_table() const { return bgm_.get(); }
     const DatTable* event_table() const { return event_table_.get(); }
+    std::unique_ptr<DatTable> load_table(const std::string& name) const;
     // The background is an event CG: a Visual.dat row CGMode.dat lists (for the simple window).
     bool background_is_cg() const { return cg_visuals_.count(scene_.background_row) != 0; }
 
@@ -127,6 +132,7 @@ public:
     };
     std::vector<FontColorEntry> font_colors() const;
     int char_color_group(int char_id) const;
+    int char_voice_switch(int char_id);
     // The scripts' unlock lists (0x162 CG by Visual row, 0x164 BGM by Bgm.dat row, 0x166 回想 by
     // Scene.dat row, 0x168 events by Event.dat row): the value set, 0 when never set.
     int global_list(int list, int index);
@@ -183,7 +189,7 @@ public:
     int global_flag(int index) const;
     void set_global_flag(int index, int value);
     void reset_button_ex_defaults();
-    Json button_ex_defs() const;
+    Json button_ex_defs();
     // Whether choice slot `slot` of the choice showing now was picked before, and recording it
     // (0x454990 / 0x4547d0: keyed by the script and its last Line operand).
     bool choice_chosen(int slot);
@@ -221,7 +227,6 @@ private:
     };
 
     const ScriptProgram* load_program(const std::string& name);
-    std::unique_ptr<DatTable> load_table(const std::string& name) const;
     Json background_json(int row, const ImageEffect& effect);
     void load_global();
     std::string slot_path(int slot) const;

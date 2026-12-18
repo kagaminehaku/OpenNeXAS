@@ -106,7 +106,8 @@ public:
     Game();
     ~Game();
 
-    bool open(const std::string& game_dir, const std::string& save_dir, const std::string& settings_path);
+    bool open(const std::string& game_dir, const std::string& save_dir, const std::string& settings_path,
+              const std::string& part = "");
     void set_unlock_all(bool on) { engine_.set_unlock_all(on); }
     // Why the last open() returned false.
     const std::string& open_error() const { return open_error_; }
@@ -235,14 +236,14 @@ public:
     void request(Json event);
     void close_screen();
     void run_next_choice_jump();
-    bool start_script(const std::string& file, int function);
+    bool start_script(const std::string& file, int function, const std::vector<int>& args = {});
     void return_to_title();
     bool save_slot(int slot);
     bool load_slot(int slot);
     void swap_slots(int a, int b);
     void delete_slot(int slot);
     bool can_save() const;
-    void play_voice(const std::string& voice);
+    void play_voice(const std::string& voice, int char_id = -1);
     std::string thumbnail_path(int slot) const;
     void continue_vm(std::optional<int> result = std::nullopt);
     bool playing_extra() const { return playing_extra_; }
@@ -420,6 +421,7 @@ private:
         double y, height;   // in the backlog's own space (screen y = y - backlog_scroll_)
         std::string text;   // as the exe composes it: 【name】, a line break, the message
         std::string voice;
+        int char_id = -1;
         std::vector<CharSize> sizes; // @s sizes per character of text (the name line keeps the default)
         int cursor = 0;     // the pointer box's counter +0x178: up a frame while under the pointer, else down
     };
@@ -492,16 +494,18 @@ private:
     ModeBar mode_bar();
     void frame_size(int frame, double& width, double& height);
     void update_cursor();
+    int custom_cursors() const;
+    int cursor_anim(int type) const;
 
     void draw_world(DrawList& list);
     void follow_wave(LayerView& view, const SpriteWave& wave);
     void advance_wave(LayerView& view);
-    void step_afterimages(int slot, LayerView& view);
+    void step_afterimages(int slot, LayerView& view, bool is_stand = true);
     void drop_dead_layers();
     void drop_dead_stands_();
     // The support check (support_check.h): run on another thread when a game opens, or its saved
     // result (support_check.json in the save folder) reused while the archives are unchanged.
-    void start_support_check(const std::string& game_dir, const std::string& save_dir);
+    void start_support_check(const std::string& game_dir, const std::string& save_dir, const std::string& part = "");
     void poll_support_check();
     void stop_support_check();
     std::future<Json> support_future_;
@@ -582,6 +586,7 @@ private:
     mutable std::map<int, int> char_color_groups_; // the extras' 回想 / event picked (mode, entry)
     std::vector<Json> choice_points_;
     std::string last_voice_;
+    int last_voice_char_ = -1;
     int last_voice_volume_ = 100;
     std::map<std::string, bool> held_;
 
@@ -657,6 +662,7 @@ private:
         int scale_x = 256, scale_y = 256;
         int op = 0, op_from = 0, op_to = 0, op_frames = 0, op_pos = 0, blit = 0;
         int anim = 0, ticks = 0;
+        bool rot_link = false;
     };
     struct Emitter {
         int serial = 0, countdown = -1;
@@ -1034,5 +1040,9 @@ std::unique_ptr<GameScreen> make_parfait_event_sheet_screen(Game& game);
 std::unique_ptr<GameScreen> make_aozora_event_chart_screen(Game& game, int focus_row);
 // The play list's next entry after the one played last in that mode (-1: none; 0x48e980).
 int extras_next_listed(int mode);
+int extras_playlist_index(int mode);
+int extras_playlist_count(int mode);
+void extras_clear_playlist();
+void extras_reset();
 
 } // namespace nexas

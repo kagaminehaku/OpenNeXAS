@@ -17,6 +17,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     if (generation == Generation::Aozora) return call_builtin_aozora(prog, id, argc, wait);
     if (generation == Generation::Parfait) return call_builtin_parfait(prog, id, argc, wait);
     if (generation == Generation::MajikoiS) return call_builtin_majikoi_s(prog, id, argc, wait);
+    if (generation == Generation::MajikoiA) return call_builtin_majikoi_a(prog, id, argc, wait);
     argc = std::min(argc, static_cast<int>(args_.size()));
     std::vector<Arg> args(args_.end() - argc, args_.end());
     args_.resize(args_.size() - argc);
@@ -25,7 +26,7 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
 }
 
 // BALDR SKY (Steam Script.pac). The Steam scripts use the newer builtin ids, while the
-// unprotected Dive1 exe (2009-05-29) keeps its older dispatcher table at 0x5f607c
+// Dive1 exe (2009-05-29) keeps its older dispatcher table at 0x5f607c
 // (0x5f34f2 cmp eax, 0x192; 0x5f34fd jmp dword ptr [eax*4 + 0x5f607c]). Each id here is
 // matched individually to its older slot by adjacent anchors, arity and behavior:
 //   0x159 Message (4 args) -> table[0x157] -> 0x5f4709 -> 0x622ae0; 0x158 ClearMessage ->
@@ -124,7 +125,9 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     auto S = [&](int i) -> const std::string& {
         static const std::string empty;
         if (i >= n || !args[i].is_string) return empty;
-        return generation == Generation::MajikoiS ? resolve_str(prog, args[i].value) : prog.str(args[i].value);
+        return (generation == Generation::MajikoiS || generation == Generation::MajikoiA)
+                   ? resolve_str(prog, args[i].value)
+                   : prog.str(args[i].value);
     };
     // Effect flags followed by its three values (see ImageEffect).
     auto effect_args = [&](int i) {
@@ -253,9 +256,13 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
             for (const auto& [g, ids] : scene_.object_groups)
                 for (int lid : ids) scene_.images.erase(lid);
             scene_.object_groups.clear();
-        } else if (auto it = scene_.object_groups.find(group); it != scene_.object_groups.end()) {
-            for (int lid : it->second) scene_.images.erase(lid);
-            scene_.object_groups.erase(it);
+            scene_.particle_sets.clear(); // Majikoi A 0x17b (EXE A-1 0x4c1e40: erases all CScriptObjectGroup emitters)
+        } else {
+            if (auto it = scene_.object_groups.find(group); it != scene_.object_groups.end()) {
+                for (int lid : it->second) scene_.images.erase(lid);
+                scene_.object_groups.erase(it);
+            }
+            scene_.particle_sets.erase(group); // Majikoi A 0x17b (EXE A-1 0x4c1e40: erases CScriptObjectGroup emitter)
         }
         break;
     }
@@ -325,6 +332,7 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
             } else {
                 it->second.angle = I(2);
                 it->second.spin = 0;
+                it->second.spin_rate = it->second.spin_ms = it->second.spin_easing = 0; // S 0x58a310 / A 0x4be6c0: 回転速度 = 0
             }
             it->second.rotate_ms = time_ms(I(1));
             if (id == builtin::RotateLayer) // (layer, time, angle, queued, wait): 0x4476e0
@@ -885,7 +893,7 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     case builtin::HideStand: {
         // (slot | -1, slide, time, noWait) (0x44b610): the sprite fades out while sliding away
         // by the entry table (0x4220b0); at once when stands are still.
-        int ms = stands_still() ? 0 : stand_ms(I(2));
+        int ms = stands_still() ? 0 : effect_speed_locked ? time_ms(I(2)) : stand_ms(I(2));
         if (I(0) < 0) scene_.stands.clear();
         else scene_.stands.erase(I(0));
         forget_stand_motion(I(0));
@@ -1062,7 +1070,7 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         // (0x454c70 = 1) they are put there at once and nobody waits.
         int from = I(0), to = I(1);
         bool still = stands_still();
-        int ms = still ? 0 : stand_ms(I(2));
+        int ms = still ? 0 : effect_speed_locked ? time_ms(I(2)) : stand_ms(I(2));
         if (from != to) {
             if (!still && scene_.stands.count(from)) scene_.queued_actions.push_back({true, from, QueuedSpriteAction::Kind::Clear});
             auto swap_maps = [&](auto& m) {

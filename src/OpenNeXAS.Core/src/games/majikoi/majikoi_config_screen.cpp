@@ -313,7 +313,7 @@ const std::vector<RadioDef>& radios() {
     static const std::vector<RadioDef> r = {
         {88, 3, Settings::ScreenModeRow},  // fullscreen / aspect / window
         {91, 2, 1091},                     // boot auto-load
-        {93, 2, 1093},                     // quick save panel
+        {93, 2, Settings::QuickSaveBarRow}, // quick save panel ([0x82a0d8] / [0x67c518])
         {95, 2, 1095},                     // quick config panel
         {97, 2, 1097},                     // NEW icon
         {99, 2, Settings::HelpRow},        // help chip
@@ -445,6 +445,12 @@ RowSpec classify(int raw) {
             s.key = r.canonical_group + (raw - r.first);
             s.group = r.canonical_group;
             s.index = raw - r.first;
+            // S EXE 0x58279c..0x5828a8 ([0x82a1e8], rows 191..194) & A-1 EXE 0x4543b0..0x4544bc ([0x67c628], rows 204..207):
+            // Button.dat orders X left-to-right as 無効(0), 明るめ(3), 標準(2), 暗め(1) while keeping mode values 0..3 (0x503b48 / 0x4dd839).
+            if (r.first == 191) {
+                static constexpr int kGradValues[4] = {0, 3, 2, 1};
+                s.index = kGradValues[raw - 191];
+            }
             s.is_radio = true;
             return s;
         }
@@ -461,6 +467,78 @@ RowSpec classify(int raw) {
     return s;
 }
 } // namespace config_rows_s
+
+// Majikoi A config rows (EXE A-1 0x44fa60 fills 275 fixed Button entries, 0x48 bytes each, then
+// adds rows by loop; CConfigMenu 0x4cdbf0:10526 and CButton::Draw 0x4cc140 skip any row whose On and
+// Extra animations are both -1). The fixed rows are S's (173 pairs, 0 var conflicts) moved by the
+// rows A inserts:
+//   - 91..98: window size radios ([0x67bf68] = 1..8, EXE A-1 0x44fa60 / 0x4cc140:10029; rows 92..96
+//     have anims 247..256 for 640x480..1600x1200, while 91, 97, 98 have -1 anims and are skipped);
+//   - 119: unfocused window run check ([0x67c53c], default System.dat col 111 = 1, EXE A-1 0x45254a /
+//     0x4943a5 / 0x4952a0:8934; stored at 3119);
+//   - 176..179: stand eye-blink / voice lip-sync radios ([0x67c6c8] / [0x67c6cc], -1 anims in Button.dat);
+//   - 222: show CFace even when a stand of the same character is on screen ([0x67c6c4] with System.dat
+//     col 172, EXE A-1 0x454a0e / 0x4945df / 0x4cfa20; stored at 3222).
+// Dynamic blocks from 0x113 (275) (EXE A-1 0x44fa60:8606-8706, 0x4cdbf0:10531-10596):
+//   - 4 rows per FontColor.dat row (0x12 R/G/B sliders max 16 + 0x10 default button, 15 * 4 = 60);
+//   - System.dat col 705 voice switches ([0x676960 + 4*sw]), followed by a 2nd col 705 run of "？？？"
+//     masked-name switches for unmet characters (not shown here, matching config_rows_s);
+//   - 2 * SystemVoice.dat rows ([0x677dec] -> [0x67c678], col 218: 2 rows -> 4 Button.dat tail rows with
+//     out-of-range anims 509..510 -> frame -1, not drawn) and 2 * Mascot.dat rows ([0x677e0c] ->
+//     [0x676950 + 4*n], col 220: 0 rows in all 5 parts), then ButtonEx.dat ([0x677e6c] -> [0x67663c], 4 rows).
+namespace config_rows_a {
+constexpr int ColourFirst = 275;
+
+// Majikoi S row for a fixed A row, or -1 for a row S does not have.
+int to_s(int row) {
+    if (row >= 88 && row <= 90) return row;
+    if (row >= 99 && row <= 118) return row - 8;
+    if (row >= 120 && row <= 175) return row - 9;
+    if (row >= 180 && row <= 221) return row - 13;
+    if (row >= 223 && row <= 274) return row - 14;
+    return -1;
+}
+
+config_rows_s::RowSpec classify(int row, int colours, int voices) {
+    config_rows_s::RowSpec s;
+    if (int sr = to_s(row); sr >= 0) {
+        s = config_rows_s::classify(sr);
+        return s;
+    }
+    if (row >= ColourFirst && row < ColourFirst + 4 * colours) {
+        s.page = 1;
+        s.key = 200 + (row - ColourFirst);
+        s.group = s.key;
+        s.slider_max = ((row - ColourFirst) % 4 < 3) ? 16 : 0;
+        return s;
+    }
+    int vfirst = ColourFirst + 4 * colours;
+    if (row >= vfirst && row < vfirst + voices) {
+        s.page = 2;
+        s.key = 1309 + (row - vfirst); // the same keys as S's switches (Game::request, Settings defaults)
+        s.group = s.key;
+        s.is_check = true;
+        return s;
+    }
+    // EXE A-1 0x44fa60 / 0x4cc140: rows 91..98 are window-size radios ([0x67bf68]); build() skips 91, 97, 98 (-1 anims).
+    if (row >= 91 && row <= 98) {
+        s.page = 0;
+        s.key = 3091 + (row - 91);
+        s.group = 3091;
+        s.index = row - 91;
+        s.is_radio = true;
+        return s;
+    }
+    // Rows 176..179 have -1 anims in Button.dat (skipped). Rows 119 ([0x67c53c]) and 222 ([0x67c6c4]) are checks.
+    if (row == 119 || row == 222) {
+        s.page = row == 119 ? 0 : 1;
+        s.key = 3000 + row;
+        s.group = s.key;
+        s.is_check = true;
+    }
+    return s;
+}
+} // namespace config_rows_a
 
 int ConfigScreen::option_index(const Control& c) const {
     const Settings& s = game_.settings();
@@ -528,12 +606,12 @@ void ConfigScreen::build_baldr() {
     for (int i = 0; i < 5; ++i) radio(590 + i, 0, Settings::CursorRow, i, 0);
     for (int i = 0; i < 3; ++i) radio(595 + i, 0, 595, i, 1); // wheel speed (values 1/2/4)
     pair(598, 0, 598, 1);                                      // auto load (default off = title)
-    pair(600, 0, 600, 0);                                      // quick save panel
+    pair(600, 0, Settings::QuickSaveBarRow, 0);                // quick save panel
     pair(602, 0, 602, 0);                                      // quick config panel
     pair(606, 0, Settings::HelpRow, 0);
     pair(608, 0, 80, 0);                                       // info messages
     pair(610, 0, Settings::BgmTitleRow, 1);
-    check(612, 0, Settings::CursorAutoHideRow, -1, true);      // hide cursor when idle
+    check(612, 0, 1126, -1);                                   // hide cursor when idle
     check(613, 0, 613, 1);                                     // ask to save at chapter end
     check(614, 0, 614, 0);                                     // keep running while inactive
     check(615, 0, 615, 0);                                     // keep sounds while inactive
@@ -595,9 +673,9 @@ void ConfigScreen::build_baldr() {
     slider(744, 3, 744, 32); slider(745, 3, 156, 32);           // system SFX
     slider(746, 3, 746, 32); slider(747, 3, 747, 32);
     slider(748, 3, 748, 32);                                   // mascot voice (Steam row)
-    check(749, 3, 749, 0); check(750, 3, 750, 0);               // duck BGM / SFX during voice
+    check(749, 3, 158, -1); check(750, 3, 159, -1);             // duck BGM / SFX during voice
     slider(751, 3, 751, 32);                                   // voice playback speed (Steam row)
-    check(753, 3, 753, 1);                                     // keep voice until next line
+    check(753, 3, 160, -1);                                    // stop the voice when going on ([0x871638])
     for (int i = 0; i < 17; ++i) check(868 + i, 3, 244 + i, -1);
     // 885-891 (SystemVoice rows) have no picture and are skipped by the exe's control loop.
 
@@ -617,9 +695,13 @@ void ConfigScreen::build() {
     controls_.clear();
     if (baldr()) {
         build_baldr();
-    } else if (game_.profile().generation == Generation::MajikoiS) {
-        for (int raw = 88; raw <= 384; ++raw) {
-            auto spec = config_rows_s::classify(raw);
+    } else if (game_.profile().is_majikoi_s_family()) {
+        const bool is_a = game_.profile().generation == Generation::MajikoiA;
+        const int colours = static_cast<int>(font_colors_.size());
+        const int voices = game_.profile().voice_switch_count;
+        const int last = is_a ? config_rows_a::ColourFirst + 4 * colours + voices - 1 : 384;
+        for (int raw = 88; raw <= last; ++raw) {
+            auto spec = is_a ? config_rows_a::classify(raw, colours, voices) : config_rows_s::classify(raw);
             if (spec.page < 0) continue;
             Json d = game_.raw_button_def(raw);
             if (d.is_null() || (d["On"].as_int(-1) < 0 && d["Extra"].as_int(-1) < 0)) continue;

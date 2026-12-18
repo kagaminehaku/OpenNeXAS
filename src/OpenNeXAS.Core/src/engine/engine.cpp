@@ -220,29 +220,29 @@ Engine::~Engine() { close(); }
 
 // --- Files ---
 
-bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
+bool Engine::open(const std::string& game_dir, const std::string& save_dir, const std::string& part) {
     close();
     game_dir_ = game_dir;
     save_dir_ = save_dir;
 
+    std::string sys_arc = GameProfile::resolve_part_archive(game_dir, part);
+    if (sys_arc == "__invalid_part__") return false;
+
     std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(u8(game_dir), ec)) {
-        if (!entry.is_regular_file(ec)) continue;
-        std::string ext = lower_ascii(path_utf8(entry.path().extension()));
-        if (ext != ".pac") continue;
-        auto pac = PacArchive::open(path_utf8(entry.path()));
+    auto mount_pac = [&](const fs::path& p) {
+        auto pac = PacArchive::open(path_utf8(p));
         if (!pac) {
-            fprintf(stderr, "[engine] cannot open %s\n", path_utf8(entry.path().filename()).c_str());
-            continue;
+            fprintf(stderr, "[engine] cannot open %s\n", path_utf8(p.filename()).c_str());
+            return;
         }
         Archive arc;
         arc.pac = std::move(pac);
         for (const auto& e : arc.pac->entries())
             arc.by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), Archive::Entry{arc.pac.get(), &e});
-        archives_[lower_ascii(path_utf8(entry.path().stem()))] = std::move(arc);
-    }
+        archives_[lower_ascii(path_utf8(p.stem()))] = std::move(arc);
+    };
     // Baldr Sky Dive2 (Steam): Dive1/Visual.pac and Dive1/Voice.pac overlay the root archives.
-    // Root Dive2 exe (encrypted .text): .rdata VA 0x7039cc/0x703a9c "Visual.pac"/"Voice.pac",
+    // Root Dive2 exe: .rdata VA 0x7039cc/0x703a9c "Visual.pac"/"Voice.pac",
     // VA 0x719620/0x71962c next to VA 0x7195fc "Software\GIGA\BALDRSKY" and VA 0x719614
     // "DIRECTORY"; its .patch imports BaldrUtil.dll!InitDive1 at VA 0xbc1268. InitDive1
     // (BaldrUtil.dll VA 0x100039f0) builds <cwd>\Dive1\ (GetCurrentDirectoryW at 0x10003a14,
@@ -266,26 +266,86 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
         }
     };
     fs::path dive1;
-    // CPack::MountDirectory (Aozora 0x437ef0): loose directories (e.g. Update/, Script/, Config/) act as fallback archives.
-    for (const auto& entry : fs::directory_iterator(u8(game_dir), ec)) {
-        if (!entry.is_directory(ec)) continue;
-        std::string key = lower_ascii(path_utf8(entry.path().filename()));
-        if (key == "dive1") dive1 = entry.path();
-        if (key.empty() || key == "save" || key == "screenshot") continue;
-        Archive& arc = archives_[key];
-        for (const auto& f : fs::recursive_directory_iterator(entry.path(), ec)) {
-            if (!f.is_regular_file(ec)) continue;
-            std::string fname = lower_ascii(path_utf8(f.path().filename()));
-            if (!arc.by_name.count(fname)) arc.loose_files.emplace(fname, path_utf8(f.path()));
-        }
-        if (arc.by_name.empty() && arc.loose_files.empty()) archives_.erase(key);
-    }
-    if (archives_.empty()) return false;
 
-    std::vector<std::string> archive_names;
-    for (const auto& [name, arc] : archives_) archive_names.push_back(name);
-    profile_ = GameProfile::detect(game_dir, [this](const std::string& n) { return read_any(n); }, archive_names);
-    if (profile_.is_baldr_sky() && !dive1.empty()) mount_dive1(dive1);
+    if (!sys_arc.empty()) {
+        // Multi-game folder: detect the chosen part's profile first, then mount only the archives
+        // named by its System.dat / PackList.dat (plus its own System.dat archive).
+        std::map<std::string, fs::path> disk_pacs;
+        for (const auto& entry : fs::directory_iterator(u8(game_dir), ec)) {
+            if (!entry.is_regular_file(ec)) continue;
+            if (lower_ascii(path_utf8(entry.path().extension())) != ".pac") continue;
+            disk_pacs[lower_ascii(path_utf8(entry.path().stem()))] = entry.path();
+        }
+        auto sys_it = disk_pacs.find(lower_ascii(sys_arc));
+        if (sys_it == disk_pacs.end()) return false;
+        mount_pac(sys_it->second);
+        // EXE A-1 0x48b450: read System.dat / PackList.dat from Config (<part>.pac) first, then mount
+        // only this part's patch_archives (if present on disk) and reload System.dat / PackList.dat.
+        profile_ = GameProfile::detect(game_dir, [this](const std::string& n) { return read_any(n); }, {sys_arc}, sys_arc);
+        bool mounted_patch = false;
+        for (const std::string& patch : profile_.patch_archives) {
+            auto dit = disk_pacs.find(lower_ascii(patch));
+            if (dit != disk_pacs.end()) {
+                mount_pac(dit->second);
+                mounted_patch = true;
+            }
+        }
+        if (mounted_patch)
+            profile_ = GameProfile::detect(game_dir, [this](const std::string& n) { return read_any(n); }, {sys_arc}, sys_arc);
+        // Keep only sys_arc and the archives named in profile_.archive_order.
+        std::set<std::string> allowed = {lower_ascii(sys_arc)};
+        for (const auto& a : profile_.archive_order) allowed.insert(lower_ascii(a));
+        for (auto it = archives_.begin(); it != archives_.end();) {
+            if (!allowed.count(it->first)) it = archives_.erase(it);
+            else ++it;
+        }
+        for (const auto& low : allowed) {
+            if (!archives_.count(low)) {
+                auto dit = disk_pacs.find(low);
+                if (dit != disk_pacs.end()) mount_pac(dit->second);
+            }
+        }
+        for (const auto& entry : fs::directory_iterator(u8(game_dir), ec)) {
+            if (!entry.is_directory(ec)) continue;
+            std::string key = lower_ascii(path_utf8(entry.path().filename()));
+            if (key.empty() || key == "save" || key == "screenshot" || !allowed.count(key)) continue;
+            Archive& arc = archives_[key];
+            for (const auto& f : fs::recursive_directory_iterator(entry.path(), ec)) {
+                if (!f.is_regular_file(ec)) continue;
+                std::string fname = lower_ascii(path_utf8(f.path().filename()));
+                if (!arc.by_name.count(fname)) arc.loose_files.emplace(fname, path_utf8(f.path()));
+            }
+            if (arc.by_name.empty() && arc.loose_files.empty()) archives_.erase(key);
+        }
+        if (archives_.empty()) return false;
+    } else {
+        for (const auto& entry : fs::directory_iterator(u8(game_dir), ec)) {
+            if (!entry.is_regular_file(ec)) continue;
+            std::string ext = lower_ascii(path_utf8(entry.path().extension()));
+            if (ext != ".pac") continue;
+            mount_pac(entry.path());
+        }
+        // CPack::MountDirectory (Aozora 0x437ef0): loose directories (e.g. Update/, Script/, Config/) act as fallback archives.
+        for (const auto& entry : fs::directory_iterator(u8(game_dir), ec)) {
+            if (!entry.is_directory(ec)) continue;
+            std::string key = lower_ascii(path_utf8(entry.path().filename()));
+            if (key == "dive1") dive1 = entry.path();
+            if (key.empty() || key == "save" || key == "screenshot") continue;
+            Archive& arc = archives_[key];
+            for (const auto& f : fs::recursive_directory_iterator(entry.path(), ec)) {
+                if (!f.is_regular_file(ec)) continue;
+                std::string fname = lower_ascii(path_utf8(f.path().filename()));
+                if (!arc.by_name.count(fname)) arc.loose_files.emplace(fname, path_utf8(f.path()));
+            }
+            if (arc.by_name.empty() && arc.loose_files.empty()) archives_.erase(key);
+        }
+        if (archives_.empty()) return false;
+
+        std::vector<std::string> archive_names;
+        for (const auto& [name, arc] : archives_) archive_names.push_back(name);
+        profile_ = GameProfile::detect(game_dir, [this](const std::string& n) { return read_any(n); }, archive_names);
+        if (profile_.is_baldr_sky() && !dive1.empty()) mount_dive1(dive1);
+    }
     // Parfait 0x40 (64), Aozora 0x41a890:2163 (100), Majikoi (200).
     SceneState::HistoryLimit = profile_.rules.history_limit;
     {
@@ -299,6 +359,12 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir) {
             groups.push_back(CharSize{0, 0});
             for (int h = 1; h < 15; ++h)
                 groups.push_back(CharSize{profile_.number(638 + 4 * h, 0), profile_.number(639 + 4 * h, 0)});
+            MessageText::set_dialect(MessageText::Dialect::MajikoiS);
+        } else if (profile_.generation == Generation::MajikoiA) {
+            // DATA: Majikoi A font groups sit at cols 609..668 (-33 shift from S cols 642..701).
+            groups.push_back(CharSize{0, 0});
+            for (int h = 1; h < 15; ++h)
+                groups.push_back(CharSize{profile_.number(605 + 4 * h, 0), profile_.number(606 + 4 * h, 0)});
             MessageText::set_dialect(MessageText::Dialect::MajikoiS);
         } else if (profile_.generation == Generation::Parfait) {
             // Parfait 0x427080 case 's' (table 0x461db0): HH 0..6 presets.
@@ -402,9 +468,10 @@ std::optional<std::vector<uint8_t>> Engine::read_file(const std::string& archive
 
 std::optional<std::vector<uint8_t>> Engine::read_any(const std::string& name) const {
     std::string key = lower_ascii(name);
-    if (profile_.generation == Generation::MajikoiS && !profile_.archive_order.empty()) {
-        // DATA (System.dat cols 73-112, hash-checked Update3 vs Script & Update2 vs Config/System/Visual):
-        // patch archives Update8..Update checked first, then base archives in table order.
+    if ((profile_.generation == Generation::MajikoiS || profile_.generation == Generation::MajikoiA) &&
+        !profile_.archive_order.empty()) {
+        // EXE S 0x514f94 / EXE A-1 0x4719c0 & 0x59bc80 (first-wins CPack hash table in PackList.dat row order):
+        // patch archives checked first, then base archives in table order.
         for (const std::string& ord : profile_.archive_order) {
             auto it = archives_.find(lower_ascii(ord));
             if (it != archives_.end()) {
@@ -450,8 +517,8 @@ AssetRef Engine::find(const std::string& name, std::initializer_list<const char*
     if (name.empty()) return {};
     std::string key = lower_ascii(name);
     auto has_key = [&](const Archive& a) { return a.by_name.count(key) || a.loose_files.count(key); };
-    if (profile_.generation == Generation::MajikoiS && !profile_.patch_archives.empty()) {
-        // DATA (System.dat cols 73-88): Update8..Update checked before requested base archives.
+    if (profile_.generation == Generation::MajikoiS || profile_.generation == Generation::MajikoiA) {
+        // EXE S 0x514f94 / EXE A-1 0x48b450 & 0x59bc80: patch archives checked before requested base archives.
         for (const std::string& p : profile_.patch_archives) {
             auto arc = archives_.find(lower_ascii(p));
             if (arc != archives_.end() && has_key(arc->second)) return {p, name};
@@ -588,7 +655,8 @@ std::unique_ptr<DatTable> Engine::load_table(const std::string& name) const {
         if (!data) return nullptr;
         return parse_parfait_table(low, data->data(), data->size());
     }
-    AssetRef ref = find(name, {"Config"});
+    AssetRef ref = !profile_.system_archive.empty() ? find(name, {profile_.system_archive.c_str(), "Config"})
+                                                    : find(name, {"Config"});
     auto data = ref.valid() ? read_file(ref.archive, ref.file) : std::nullopt;
     if (!data) return nullptr;
     if (profile_.generation == Generation::Aozora)
@@ -601,7 +669,7 @@ const ScriptProgram* Engine::load_program(const std::string& name) {
     auto it = programs_.find(key);
     if (it != programs_.end()) return it->second.get();
     std::unique_ptr<ScriptProgram> program;
-    AssetRef ref = find(name, {"Script"});
+    AssetRef ref = find(name, {profile_.script_archive.c_str(), "Script"});
     if (ref.valid())
         if (auto data = read_file(ref.archive, ref.file))
             program = ScriptProgram::load(name, data->data(), data->size(), profile_.generation);
@@ -692,6 +760,17 @@ bool Engine::start(const std::string& file, int function) {
     scene_.reset();
     vm_->reset_state();
     return vm_->start(file, function);
+}
+
+bool Engine::start(const std::string& file, int function, const std::vector<int>& args) {
+    stop_all_audio_ = true;
+    bgm_row_ = -1;
+    bgm2_row_ = -1;
+    se_channels_.clear();
+    se_request_volumes_.clear();
+    voice_request_volume_ = 1;
+    scene_.reset();
+    return vm_->start_with_args(file, function, args);
 }
 
 VmWait Engine::run() {

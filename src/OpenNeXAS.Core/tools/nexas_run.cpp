@@ -75,10 +75,21 @@ int main(int argc, char** argv) {
     bool media = std::find(args.begin(), args.end(), "--media") != args.end();
     args.erase(std::remove(args.begin(), args.end(), "--media"), args.end());
     bool sweep = false;
-    args.erase(std::remove_if(args.begin(), args.end(), [&](const std::string& a) { return a == "--sweep" && (sweep = true); }),
-               args.end());
+    std::string part_arg;
+    for (size_t i = 1; i < args.size();) {
+        if (args[i] == "--sweep") {
+            sweep = true;
+            args.erase(args.begin() + static_cast<std::ptrdiff_t>(i));
+        } else if (args[i] == "--part" && i + 1 < args.size()) {
+            part_arg = args[i + 1];
+            args.erase(args.begin() + static_cast<std::ptrdiff_t>(i),
+                       args.begin() + static_cast<std::ptrdiff_t>(i + 2));
+        } else {
+            ++i;
+        }
+    }
     if (args.size() < 2) {
-        fprintf(stderr, "usage: nexas_run <game folder> [file] [function] [max waits] [--sweep] [--media]\n");
+        fprintf(stderr, "usage: nexas_run <game folder> [file] [function] [max waits] [--sweep] [--part <part>] [--media]\n");
         return 2;
     }
     std::string game = args[1];
@@ -86,29 +97,29 @@ int main(int argc, char** argv) {
     int function = args.size() > 3 ? std::stoi(args[3]) : 0;
     int max_waits = args.size() > 4 ? std::stoi(args[4]) : 60;
 
-    auto pac = PacArchive::open(game + "/Script.pac");
-    if (!pac) {
-        fprintf(stderr, "cannot open Script.pac\n");
-        return 1;
-    }
+    std::string sys_arc = GameProfile::resolve_part_archive(game, part_arg);
     std::vector<std::unique_ptr<PacArchive>> overlays;
     for (const char* ov : {"Update.pac", "Reorder.pac", "Reorder2.pac"})
         if (auto p = PacArchive::open(game + "/" + ov)) overlays.push_back(std::move(p));
-    std::map<std::string, std::pair<PacArchive*, const PacEntry*>> by_name;
-    for (auto& ov : overlays)
-        for (const auto& e : ov->entries()) by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), std::make_pair(ov.get(), &e));
-    for (const auto& e : pac->entries()) by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), std::make_pair(pac.get(), &e));
 
-    // Detect generation from Config.pac / Table.pac so Aozora / Parfait scripts normalize opcodes & dispatch cleanly.
+    // Detect generation from Config.pac / Table.pac (or part_sys_arc.pac for multi-part games)
+    // so scripts normalize opcodes & dispatch cleanly.
     std::vector<std::string> cfg_names;
-    auto cfg_pac = PacArchive::open(game + "/Config.pac");
-    if (cfg_pac) cfg_names.push_back("Config");
-    auto tbl_pac = PacArchive::open(game + "/Table.pac");
-    if (tbl_pac) cfg_names.push_back("Table");
+    std::unique_ptr<PacArchive> cfg_pac, tbl_pac, part_pac;
+    if (!sys_arc.empty()) {
+        part_pac = PacArchive::open(game + "/" + sys_arc + ".pac");
+        if (part_pac) cfg_names.push_back(sys_arc);
+    } else {
+        cfg_pac = PacArchive::open(game + "/Config.pac");
+        if (cfg_pac) cfg_names.push_back("Config");
+        tbl_pac = PacArchive::open(game + "/Table.pac");
+        if (tbl_pac) cfg_names.push_back("Table");
+    }
     auto read_cfg = [&](const std::string& name) -> std::optional<std::vector<uint8_t>> {
         std::string key = lower_ascii(name);
         std::vector<PacArchive*> order;
         for (auto& ov : overlays) order.push_back(ov.get());
+        if (part_pac) order.push_back(part_pac.get());
         if (cfg_pac) order.push_back(cfg_pac.get());
         if (tbl_pac) order.push_back(tbl_pac.get());
         for (PacArchive* a : order) {
@@ -121,16 +132,27 @@ int main(int argc, char** argv) {
         }
         return std::nullopt;
     };
-    GameProfile profile = GameProfile::detect(game, read_cfg, cfg_names);
-    if (profile.generation == Generation::MajikoiS) {
+    GameProfile profile = GameProfile::detect(game, read_cfg, cfg_names, sys_arc);
+
+    std::string script_pac_name = profile.script_archive.empty() ? "Script" : profile.script_archive;
+    auto pac = PacArchive::open(game + "/" + script_pac_name + ".pac");
+    if (!pac) {
+        fprintf(stderr, "cannot open %s.pac\n", script_pac_name.c_str());
+        return 1;
+    }
+    std::map<std::string, std::pair<PacArchive*, const PacEntry*>> by_name;
+    if (profile.generation == Generation::MajikoiS || profile.generation == Generation::MajikoiA) {
         std::vector<std::unique_ptr<PacArchive>> s_overlays;
         for (const auto& name : profile.patch_archives)
             if (auto p = PacArchive::open(game + "/" + name + ".pac")) s_overlays.push_back(std::move(p));
-        by_name.clear();
         for (auto& ov : s_overlays)
             for (const auto& e : ov->entries()) by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), std::make_pair(ov.get(), &e));
         for (const auto& e : pac->entries()) by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), std::make_pair(pac.get(), &e));
         overlays = std::move(s_overlays);
+    } else {
+        for (auto& ov : overlays)
+            for (const auto& e : ov->entries()) by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), std::make_pair(ov.get(), &e));
+        for (const auto& e : pac->entries()) by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), std::make_pair(pac.get(), &e));
     }
 
     std::map<std::string, std::unique_ptr<ScriptProgram>> cache;
@@ -148,7 +170,7 @@ int main(int argc, char** argv) {
     };
 
     SceneState scene;
-    if (profile.generation == Generation::MajikoiS)
+    if (profile.generation == Generation::MajikoiS || profile.generation == Generation::MajikoiA)
         MessageText::set_dialect(MessageText::Dialect::MajikoiS);
     ScriptVm vm(load, scene);
     vm.generation = profile.generation;
@@ -226,7 +248,7 @@ int main(int argc, char** argv) {
             return cnt;
         };
     }
-    if (profile.generation == Generation::MajikoiS) {
+    if (profile.generation == Generation::MajikoiS || profile.generation == Generation::MajikoiA) {
         auto all_files = std::make_shared<std::unordered_set<std::string>>();
         auto indexed = std::make_shared<bool>(false);
         vm.file_exists = [game, &profile, all_files, indexed](const std::string& name) {

@@ -246,10 +246,12 @@ void Game::step(int dt_ms) {
     }
     for (auto& [id, v] : layer_views_) {
         advance_wave(v);
+        step_afterimages(id, v, false);
         step_queue(v);
     }
     for (auto& [id, v] : dying_layers_) {
         advance_wave(v);
+        step_afterimages(id, v, false);
         step_queue(v);
     }
     for (auto& [id, v] : dying_stands_) {
@@ -283,6 +285,10 @@ void Game::step(int dt_ms) {
         } else if (profile().generation == Generation::Parfait) {
             step_aozora_shake(); // Parfait.exe CMain_Sub_00412b90 (0x040..0x042)
             step_parfait_effects();
+        } else if (profile().is_majikoi_family() && (!engine_.scene().particle_sets.empty() || !emitters_.empty()) &&
+                   !engine_.scene().sprites_paused && !screen_ && !backlog_open_ && !confirm_) {
+            // Majikoi A CScriptObjectGroup::Update (EXE A-1 0x4fdf20, vtable 0x6062ac): 60 Hz particle step.
+            step_particles();
         }
         step_hold();
         for (auto& [id, v] : stand_views_) {

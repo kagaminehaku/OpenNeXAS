@@ -73,6 +73,11 @@ constexpr uint32_t JumpAbs = 63;           // pc = operand + 1 (DATA: 844,442 us
 constexpr uint32_t JumpAbsIfZero = 64;     // if R0 == 0: pc = operand + 1 (DATA: 424,605 uses)
 constexpr uint32_t JumpAbsIfNonZero = 65;  // if R0 != 0: pc = operand + 1 (DATA: 372,673 uses)
 constexpr uint32_t StrToInt = 66;          // R[op & 3] = atoi(string in R[op & 3]) (DATA: 58,534 uses, op 0)
+// Majikoi A (2015 build, VM switch EXE A-1 0x591270) inserts two unsigned right shifts that no other
+// generation has. They get ids past every file opcode; ScriptProgram::load maps A's 47 and 58 to them.
+constexpr uint32_t ShrUnsigned = 0x100;    // R0 = (uint32)R1 >> R0 (EXE A-1 case 0x2f)
+constexpr uint32_t ShrUnsignedVar = 0x101; // var = (uint32)var >> R (EXE A-1 case 0x3a)
+constexpr uint32_t NoOp = 0x102;           // A's 59..62 reach the switch default (EXE A-1 0x591ffc)
 } // namespace op
 
 // Builtin ids (op 7) identified in マジこい！ scripts; exe dispatcher 0x43d620 (table 0x440cf0).

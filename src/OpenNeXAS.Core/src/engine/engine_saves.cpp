@@ -73,7 +73,7 @@ void Engine::load_global() {
     }
     // EXE 0x57d290..0x57d2c5 (FUN_0057ccc0): Majikoi S initializes ButtonEx.dat global flags
     // (col 2 = flag index, col 4 = default: e.g. flag 2 = 1 for exit skit ON, flag 4 = 0).
-    if (profile_.generation == Generation::MajikoiS) {
+    if (profile_.generation == Generation::MajikoiS || profile_.generation == Generation::MajikoiA) {
         if (auto tbl = load_table("ButtonEx.dat"); tbl && tbl->columns() >= 5) {
             for (int r = 0; r < tbl->count(); ++r) {
                 int flag = tbl->get_int(r, 2);
@@ -96,7 +96,7 @@ void Engine::set_global_flag(int index, int value) {
 }
 
 void Engine::reset_button_ex_defaults() {
-    if (profile_.generation != Generation::MajikoiS) return;
+    if (profile_.generation != Generation::MajikoiS && profile_.generation != Generation::MajikoiA) return;
     if (auto tbl = load_table("ButtonEx.dat"); tbl && tbl->columns() >= 5) {
         GlobalData& g = vm_->global();
         for (int r = 0; r < tbl->count(); ++r) {
@@ -107,11 +107,16 @@ void Engine::reset_button_ex_defaults() {
     }
 }
 
-Json Engine::button_ex_defs() const {
+Json Engine::button_ex_defs() {
     Json arr = Json::array();
-    if (profile_.generation != Generation::MajikoiS) return arr;
+    if (profile_.generation != Generation::MajikoiS && profile_.generation != Generation::MajikoiA) return arr;
     if (auto tbl = load_table("ButtonEx.dat"); tbl && tbl->columns() >= 12) {
         for (int r = 0; r < tbl->count(); ++r) {
+            // S EXE 0x58468d / A-1 EXE 0x44fa60:8687-8706 & 0x4cc140: cols 8..10 are Interface.spm animation IDs.
+            auto frame = [&](int col) {
+                const SpmAnimation* a = spm_animation("Interface.spm", tbl->get_int(r, col));
+                return a ? a->frame_at(0, false) : -1;
+            };
             Json d = Json::object();
             d["Page"] = tbl->get_int(r, 1);
             d["Flag"] = tbl->get_int(r, 2);
@@ -120,9 +125,9 @@ Json Engine::button_ex_defs() const {
             d["X"] = tbl->get_int(r, 5);
             d["Y"] = tbl->get_int(r, 6);
             d["Width"] = tbl->get_int(r, 7);
-            d["On"] = tbl->get_int(r, 8);
-            d["Off"] = tbl->get_int(r, 9);
-            d["Extra"] = tbl->get_int(r, 10);
+            d["On"] = frame(8);
+            d["Off"] = frame(9);
+            d["Extra"] = frame(10);
             d["Help"] = tbl->get_str(r, 11);
             arr.push_back(std::move(d));
         }
@@ -406,6 +411,8 @@ Json Engine::capture(bool at_choice) {
             p["Vel"] = std::move(vel); p["Scale"] = std::move(scale); p["Spin"] = std::move(spin);
             p["RotMin"] = ps.rot_min; p["RotMax"] = ps.rot_max;
             p["Blit"] = ps.blit; p["Value"] = ps.value;
+            if (ps.exe_units) p["ExeUnits"] = true;
+            if (ps.rot_link) p["RotLink"] = true;
             psets.push_back(std::move(p));
         }
         sc["ParticleSets"] = std::move(psets);
@@ -675,6 +682,8 @@ bool Engine::restore(const Json& save) {
             ps.vel_serial = ps.spin_serial = ps.fade_serial = 1;
             ps.rot_min = p["RotMin"].as_int(); ps.rot_max = p["RotMax"].as_int();
             ps.blit = p["Blit"].as_int(); ps.value = p["Value"].as_int();
+            ps.exe_units = p["ExeUnits"].as_bool(false);
+            ps.rot_link = p["RotLink"].as_bool(false);
             ps.serial = ++scene_.particle_serial;
             scene_.particle_sets[p["Slot"].as_int()] = std::move(ps);
         }

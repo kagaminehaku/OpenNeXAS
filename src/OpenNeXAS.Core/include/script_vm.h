@@ -83,6 +83,7 @@ public:
     ScriptVm(ProgramLoader loader, SceneState& scene);
 
     bool start(const std::string& file, int function);
+    bool start_with_args(const std::string& file, int function, const std::vector<int>& args);
     void reset_state(); // forget variables and system variables for a fresh start
     void resume() {}
     void resume(int result);
@@ -138,6 +139,10 @@ public:
     // 画面 / 立ちキャラの演出速度 (Button.dat rows 92 / 93, [0x632abc] / [0x632ac0], 0..32,
     // default 16): the screen transitions and the stand builtins run (32 - speed) / 16 as long.
     int screen_effect_speed = 16, stand_effect_speed = 16;
+    // 演出速度変更無効 (Majikoi A builtins 0x008 = 1 / 0x007 = 0, EXE A-1 0x4c9f50 / 0x4c9f30, around
+    // the opening in System.bin #40 / #41): HideStand and MoveStand then take their time unscaled
+    // (Majikoi S reads the same variable there, EXE 0x546150 / 0x548fe0).
+    bool effect_speed_locked = false;
     // ウィンドウの演出速度 (row 94, [0x632ac4]): the window opens / closes in max(1, 32 - speed) frames.
     int window_effect_speed = 16;
     // Milliseconds since some start, for the effects the script waits for. When unset, the VM
@@ -188,6 +193,9 @@ public:
     std::function<int(const std::string&)> se_length;
     // Archive existence query (Majikoi S 0x023, EXE 0x56aae0 -> 0x4e4150).
     std::function<bool(const std::string&)> file_exists;
+    // Event Mode play list queries (Majikoi A 0x050 / 0x051, EXE A-1 0x508190 / 0x4b1fc0).
+    std::function<int()> event_playlist_index;
+    std::function<int()> event_playlist_count;
 
     // Builtin id → calls the VM had no case for (they did nothing and returned 0). For the tools.
     const std::map<uint32_t, int>& unhandled() const { return unhandled_; }
@@ -230,6 +238,7 @@ private:
     bool call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_majikoi_s(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
+    bool call_builtin_majikoi_a(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     int64_t now() const { return clock ? clock() : own_clock_; }
     // A builtin's time scaled by an effect speed: frames × (32 - speed) / 16.
     int screen_ms(int value) const;

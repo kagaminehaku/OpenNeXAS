@@ -46,16 +46,23 @@ std::string utf8(const fs::path& p) {
 #endif
 }
 
-template <size_t N> std::set<uint32_t> to_set(const uint32_t (&a)[N]) { return std::set<uint32_t>(a, a + N); }
+template <size_t N> std::set<uint32_t> to_set(const uint32_t (&a)[N]) {
+    std::set<uint32_t> s;
+    for (size_t i = 0; i < N; ++i)
+        if (a[i] != 0xffffffffu) s.insert(a[i]);
+    return s;
+}
 
 const std::set<uint32_t>& vm_cases(Generation g) {
     static const std::set<uint32_t> majikoi = to_set(kMajikoiCases), aozora = to_set(kAozoraCases),
-                                    parfait = to_set(kParfaitCases), majikoi_s = to_set(kMajikoiSCases), none;
+                                    parfait = to_set(kParfaitCases), majikoi_s = to_set(kMajikoiSCases),
+                                    majikoi_a = to_set(kMajikoiACases), none;
     switch (g) {
     case Generation::Majikoi: return majikoi;
     case Generation::Aozora: return aozora;
     case Generation::Parfait: return parfait;
     case Generation::MajikoiS: return majikoi_s;
+    case Generation::MajikoiA: return majikoi_a;
     default: return none;
     }
 }
@@ -95,9 +102,10 @@ std::string hex(uint32_t v) {
 
 } // namespace
 
-std::string support_check_key(const std::string& game_dir) {
+std::string support_check_key(const std::string& game_dir, const std::string& part) {
     std::string key = "v" + std::to_string(CheckVersion);
-    for (Generation g : {Generation::Majikoi, Generation::Aozora, Generation::Parfait, Generation::MajikoiS}) {
+    if (!part.empty()) key += ";part=" + lower(part);
+    for (Generation g : {Generation::Majikoi, Generation::Aozora, Generation::Parfait, Generation::MajikoiS, Generation::MajikoiA}) {
         uint32_t h = 2166136261u; // FNV-1a over the case ids
         for (uint32_t id : vm_cases(g)) h = (h ^ id) * 16777619u;
         key += ";" + std::to_string(h);
@@ -118,16 +126,28 @@ std::string support_check_key(const std::string& game_dir) {
     return key;
 }
 
-Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel) {
+Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel, const std::string& part) {
     auto cancelled = [&] { return cancel && cancel->load(); };
+    std::string sys_arc = GameProfile::resolve_part_archive(game_dir, part);
+    if (sys_arc == "__invalid_part__") return Json();
+
     std::map<std::string, std::unique_ptr<PacArchive>> archives;
     std::error_code ec;
     for (const auto& e : fs::directory_iterator(u8(game_dir), ec)) {
         if (!e.is_regular_file(ec) || lower(utf8(e.path().extension())) != ".pac") continue;
         if (auto pac = PacArchive::open(utf8(e.path()))) archives[lower(utf8(e.path().stem()))] = std::move(pac);
     }
-    auto find = [&](const std::string& name) -> std::optional<std::vector<uint8_t>> {
+    auto find_in = [&](const std::string& name, const std::vector<std::string>& order) -> std::optional<std::vector<uint8_t>> {
         std::string want = lower(name);
+        if (!order.empty()) {
+            for (const auto& arc_name : order) {
+                auto it = archives.find(lower(arc_name));
+                if (it == archives.end()) continue;
+                for (const auto& entry : it->second->entries())
+                    if (lower(sjis_to_utf8(entry.name)) == want) return it->second->read_entry(entry);
+            }
+            return std::nullopt;
+        }
         for (const auto& [_, pac] : archives)
             for (const auto& entry : pac->entries())
                 if (lower(sjis_to_utf8(entry.name)) == want) return pac->read_entry(entry);
@@ -135,7 +155,23 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel)
     };
     std::vector<std::string> names;
     for (const auto& [n, _] : archives) names.push_back(n);
-    GameProfile profile = GameProfile::detect(game_dir, find, names);
+    std::vector<std::string> part_seed;
+    if (!sys_arc.empty()) {
+        for (const auto& [n, _] : archives)
+            if (n == "update" || (n.size() > 6 && n.rfind("update", 0) == 0)) part_seed.push_back(n);
+        part_seed.push_back(sys_arc);
+    }
+    GameProfile profile = GameProfile::detect(
+        game_dir, [&](const std::string& n) { return find_in(n, part_seed); },
+        sys_arc.empty() ? names : std::vector<std::string>{sys_arc}, sys_arc);
+    if (!sys_arc.empty()) {
+        std::set<std::string> allowed = {lower(sys_arc)};
+        for (const auto& a : profile.archive_order) allowed.insert(lower(a));
+        for (auto it = archives.begin(); it != archives.end();) {
+            if (!allowed.count(it->first)) it = archives.erase(it);
+            else ++it;
+        }
+    }
 
     Json report = Json::object();
     report["Generation"] = generation_name(profile.generation);
@@ -148,7 +184,7 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel)
     static const auto baldr_cases = to_set(kBaldrCases);
     const auto& cases = profile.uses_baldr_steam_builtins() ? baldr_cases : vm_cases(profile.generation);
     const std::string known = KnownTextCodes;
-    if (auto it = archives.find("script"); it != archives.end()) {
+    if (auto it = archives.find(lower(profile.script_archive)); it != archives.end()) {
         for (const auto& entry : it->second->entries()) {
             if (cancelled()) return Json();
             std::string name = sjis_to_utf8(entry.name);
@@ -163,14 +199,17 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel)
             for (size_t i = 0; i < program->ops.size(); ++i) {
                 uint32_t o = program->ops[i];
                 bool known_op = o <= op::JumpFwd38 ||
-                                (profile.generation == Generation::MajikoiS &&
+                                ((profile.generation == Generation::MajikoiS || profile.generation == Generation::MajikoiA) &&
                                  (o == op::IntToStr || o == op::ReturnValue || o == op::JumpAbs ||
-                                  o == op::JumpAbsIfZero || o == op::JumpAbsIfNonZero || o == op::StrToInt));
+                                  o == op::JumpAbsIfZero || o == op::JumpAbsIfNonZero || o == op::StrToInt)) ||
+                                (profile.generation == Generation::MajikoiA &&
+                                 (o == op::ShrUnsigned || o == op::ShrUnsignedVar || o == op::NoOp));
                 if (!known_op) ops[o].add(name);
                 else if (o == op::Call) {
                     ++calls;
                     uint32_t bid = program->operands[i] & 0xffffu;
-                    bool is_user_fn = profile.generation == Generation::MajikoiS && (bid & 0x8000u) != 0;
+                    bool is_user_fn = (profile.generation == Generation::MajikoiS || profile.generation == Generation::MajikoiA) &&
+                                      (bid & 0x8000u) != 0;
                     if (!is_user_fn && !cases.count(bid)) builtins[bid].add(name);
                 }
             }

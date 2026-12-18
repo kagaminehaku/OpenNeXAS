@@ -89,7 +89,7 @@ void Game::apply_text_gradient(TextStyle& s, uint32_t rgb) const {
 
 void Game::cycle_font(int d) {
     if (fonts_.empty()) return;
-    std::string now = settings_.font.empty() ? profile().text(13, "ＭＳ ゴシック") : settings_.font;
+    std::string now = settings_.font.empty() ? profile().ui_text(13, "ＭＳ ゴシック") : settings_.font;
     auto at = std::find(fonts_.begin(), fonts_.end(), now);
     int n = static_cast<int>(fonts_.size());
     int i = at == fonts_.end() ? 0 : static_cast<int>((at - fonts_.begin() + d + n) % n);
@@ -168,6 +168,7 @@ void Game::show_restored(bool at_choice) {
     dying_layers_.clear();
     dying_stands_.clear();
     ghosts_.clear();
+    emitters_.clear();
     trail_frame_.clear();
     transition_.reset();
     hovered_button_ = -1;
@@ -208,10 +209,20 @@ void Game::go_to_previous_choice() {
     if (engine_.restore(target)) show_restored(target["AtChoice"].as_bool());
 }
 
-void Game::play_voice(const std::string& voice) {
+void Game::play_voice(const std::string& voice, int char_id) {
     Json ref = engine_.voice_file(voice);
     if (ref.is_null()) return;
     Json j = ref;
+    // Replay voice-switch rule per generation:
+    // - Majikoi (まじこい.exe 0x46c3b0, called by Control Bar replay 0x42963b and CBackLog 0x466198):
+    //   checks [0x64b4d4 + 4*sw] == 0 at 0x46c46a and mutes replay too.
+    // - Majikoi S (0x500d40, called by 0x527172 and CBackLogVoice 0x50528f), Majikoi A-1
+    //   (0x4e3820, called by 0x459f68 and CBackLogVoice 0x4dc9da), Aozora (0x42fe60), and
+    //   Parfait (0x404e90; 0x427393 is inline @v only) do not check the voice switch on replay.
+    if (profile().generation == Generation::Majikoi) {
+        int sw = engine_.char_voice_switch(char_id);
+        if (sw >= 0) j["VoiceSwitch"] = sw;
+    }
     j["Op"] = "play";
     j["Channel"] = "voice";
     double scale = (profile().generation == Generation::Parfait && voice == last_voice_)

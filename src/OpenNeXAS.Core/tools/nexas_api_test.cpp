@@ -79,6 +79,19 @@ static std::string support_summary(const std::string& raw) {
     return safe.dump();
 }
 
+static std::string field_str(const std::string& json, const char* key) {
+    std::string k = std::string("\"") + key + "\":\"";
+    size_t p = json.find(k);
+    if (p == std::string::npos) return "";
+    p += k.size();
+    std::string out;
+    for (; p < json.size() && json[p] != '"'; ++p) {
+        if (json[p] == '\\' && p + 1 < json.size()) ++p;
+        out += json[p];
+    }
+    return out;
+}
+
 int main(int argc, char** argv) {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
@@ -96,16 +109,39 @@ int main(int argc, char** argv) {
 #else
     std::vector<std::string> args(argv, argv + argc); // argv is already UTF-8 here
 #endif
+    std::string part_arg;
+    for (size_t i = 1; i < args.size();) {
+        if (args[i] == "--part" && i + 1 < args.size()) {
+            part_arg = args[i + 1];
+            args.erase(args.begin() + static_cast<std::ptrdiff_t>(i),
+                       args.begin() + static_cast<std::ptrdiff_t>(i + 2));
+        } else {
+            ++i;
+        }
+    }
     if (args.size() < 3) {
-        fprintf(stderr, "usage: nexas_api_test <game folder> <save folder> [max waits]\n");
+        fprintf(stderr, "usage: nexas_api_test <game folder> <save folder> [max waits] [--part <part>]\n");
         return 2;
     }
     int max_waits = args.size() > 3 ? std::stoi(args[3]) : 200;
 
+    if (!part_arg.empty()) {
+        if (char* parts_json = nexas_game_parts(args[1].c_str())) {
+            size_t parts_len = std::strlen(parts_json);
+            printf("parts (%zu bytes): %.240s%s\n", parts_len, parts_json, parts_len > 240 ? " ..." : "");
+            nexas_free(parts_json);
+        }
+    }
+
     NexasEngine* e = nexas_engine_create();
-    std::string open = call(e, "{\"Op\":\"Open\",\"GameDir\":\"" + esc(args[1]) + "\",\"SaveDir\":\"" + esc(args[2]) + "\"}", false);
+    std::string open_req = "{\"Op\":\"Open\",\"GameDir\":\"" + esc(args[1]) + "\",\"SaveDir\":\"" + esc(args[2]) + "\"";
+    if (!part_arg.empty()) open_req += ",\"Part\":\"" + esc(part_arg) + "\"";
+    open_req += "}";
+    std::string open = call(e, open_req, false);
     const bool baldr = Json::parse(call(e, "{\"Op\":\"Profile\"}", false))["Id"].as_string().rfind("BALDRSKY", 0) == 0;
     if (!baldr) printf("open: %.200s\n", open.c_str());
+    std::string prof = !part_arg.empty() ? call(e, "{\"Op\":\"Profile\"}", false) : "";
+    if (!prof.empty()) printf("profile: %.240s%s\n", prof.c_str(), prof.size() > 240 ? " ..." : "");
     call(e, "{\"Op\":\"Start\",\"File\":\"System.bin\",\"Function\":0}");
 
     int messages = 0;
@@ -172,9 +208,17 @@ int main(int argc, char** argv) {
 
     uint8_t* data = nullptr;
     uint32_t size = 0;
+    bool read_visual = false;
+    std::string sys_arc = field_str(prof, "SystemArchive");
     if (nexas_engine_read_file(e, "Config", "Visual.dat", &data, &size) == 0) {
         printf("Visual.dat: %u bytes\n", size);
         nexas_free(data);
+        read_visual = true;
+    } else if (!part_arg.empty() && !sys_arc.empty() &&
+               nexas_engine_read_file(e, sys_arc.c_str(), "Visual.dat", &data, &size) == 0) {
+        printf("Visual.dat (%s): %u bytes\n", sys_arc.c_str(), size);
+        nexas_free(data);
+        read_visual = true;
     }
     if (nexas_engine_rule_mask(e, 1, &data, &size) == 0) {
         printf("Rule01: %u bytes\n", size);
@@ -191,7 +235,16 @@ int main(int argc, char** argv) {
     // frame as an audio callback would.
     NexasGame* g = nexas_game_create();
     std::string game_saves = args[2] + "/game";
-    if (nexas_game_open(g, args[1].c_str(), game_saves.c_str(), (game_saves + "/settings.json").c_str()) != 0) {
+    int open_rc = part_arg.empty()
+                      ? nexas_game_open(g, args[1].c_str(), game_saves.c_str(), (game_saves + "/settings.json").c_str())
+                      : nexas_game_open_part(g, args[1].c_str(), part_arg.c_str(), game_saves.c_str(),
+                                             (game_saves + "/settings.json").c_str());
+    if (open_rc != 0) {
+        if (!part_arg.empty() && prof.find("\"Playable\":false") != std::string::npos) {
+            printf("game open gated (not playable yet): %s\n", nexas_last_error());
+            nexas_game_destroy(g);
+            return (open.find("\"Ok\":true") != std::string::npos && read_visual) ? 0 : 2;
+        }
         printf("game open failed: %s\n", nexas_last_error());
         nexas_game_destroy(g);
         return 2;

@@ -143,6 +143,7 @@ struct ImageEffect {
 // ampB + 0x200) >> 10, y on the screen. Amplitudes and speeds are counters going to their values
 // over ms (easing as 0x064's); each phase restarts at 0 and moves by speed << 6 a frame.
 struct SpriteWave {
+    int raster_type = 0; // EXE A-1 0x4bf460 (0: horizontal rows, +0xb4) vs 0x4bf5d0 (1: vertical columns, +0xc0)
     int a_amp = 0, a_freq = 0, a_speed = 0, a_ms = 0, a_easing = 0, a_serial = 0;
     int b_amp = 0, b_freq = 0, b_speed = 0, b_ms = 0, b_easing = 0, b_serial = 0;
 };
@@ -249,7 +250,7 @@ struct ImageLayer {
     //   and is added every frame (0x42a090); the view keeps the sums.
     int drift_x = 0, drift_y = 0, drift_ms = 0;
     int speed = 0, direction = 0, speed_ms = 0;
-    int spin_rate = 0, spin_ms = 0;
+    int spin_rate = 0, spin_ms = 0, spin_easing = 0; // Majikoi A 0x13c (EXE A-1 0x4be870 -> 0x4ebce0 / 0x4ecba0)
     // Aozora 0x03f (+0x19c..+0x1a8, draw 0x4286c0): a parallax against the screen scroll — with
     //   an x divisor the sprite's x is base + x mul × scroll x / x div and y ignores the scroll;
     //   else with a y divisor the same down y, x ignoring the scroll.
@@ -298,6 +299,7 @@ struct ImageLayer {
     bool shake_endless = false;
     int shake_flags = 0, shake_amp = 0, shake_period = 0;
     SpriteWave wave; // 0x05c (stands: 0x134)
+    Afterimage after; // Majikoi A 0x149 (EXE A-1 0x4bfb60 -> 0x4e9130 / 0x4ed160)
     int value081_a = 0, value081_b = 0; // 0x081 (sprite +0x158 / +0x15c): added to the position (0x4737ca)
     int depth = 100; // stands: StandState::depth
     int depth_ms = 0, depth_easing = 0; // 0x128
@@ -453,7 +455,7 @@ struct ScreenView {
 // A queued sprite action (exe sprite FIFO queue +0x110, 0x4792a0 / 0x479320 → 0x47a180), used when
 // the `queued` argument of 0x064 / 0x065 / 0x130 / 0x13a / 0x13b is non-zero.
 struct QueuedSpriteAction {
-    enum class Kind { Clear, Fade, Pulse, Swing, Move, Scale, Rotate, Turn, Remove, Shake };
+    enum class Kind { Clear, Fade, Pulse, Swing, Move, Scale, Rotate, Turn, Remove, Shake, Spin, Afterimage };
     bool is_stand = false;
     int target = 0; // stand slot or image layer id
     Kind kind = Kind::Clear;
@@ -461,6 +463,7 @@ struct QueuedSpriteAction {
     int ms = 0, easing = 0, blit = 0x80;
     Pulse pulse;
     Turn3d turn;
+    Afterimage after; // Majikoi A 0x149 (EXE A-1 0x4ed160, queue action 0x1b)
     int move_x = 0, move_y = 0; // Move: the stand's offset from its StandPos.dat place (0x127), a layer's place (0x04f)
     double a = 0, b = 0;        // Scale: x / y (0x053); Rotate: degrees (0x055); Turn: yaw / pitch (0x058)
     // Not queued (layers): the sprite's queue is applied at once (0x475c50), then this starts now
@@ -640,7 +643,12 @@ public:
         int spin_serial = 0;
         int blit = 0, value = 0;              // 0x05d: blit flag and value × 256 / 100
         int fade_frames = 0, fade_serial = 0;
-        int serial = 0;                       // a new set (0x04e on an empty slot)
+        // Majikoi A CScriptObjectGroup (0x17a..0x187, EXE A-1 0x4c1ca0..0x4c2db0, vtable 0x6062ac):
+        // handlers pre-convert speed/scale to 1/256 and angle/spin to 1/65536 turn, and step via exe_trig().
+        bool exe_units = false;
+        bool rot_link = false; // 0x186 (EXE A-1 0x4c2ce0, +0x24d -> CScriptObject +0x27ed)
+        int shake_flags = 0, shake_amp = 0, shake_period = 1; // 0x184 (EXE A-1 0x4c2a70)
+        int serial = 0;                       // a new set (0x04e on an empty slot; 0x17a always)
     };
     std::map<int, ParticleSet> particle_sets;
     int particle_serial = 0;

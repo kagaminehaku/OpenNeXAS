@@ -16,8 +16,8 @@ bool Game::can_save() const {
     // Baldr Sky Dive1 waits ([0x76faa4], dispatcher 0x5f7050): movie 0x8000 (PlayMovie case
     // 0x5f35f7 -> 0x5f00c9), button 0x40000 (0x6230b4, Dive1 slot 0x0a9), load menu
     // 0x100000 (0x5ee949) and explicit click wait 4 (0x6229c9).
-    if (engine_.is_open() && profile().generation == Generation::MajikoiS && in_exit_skit_)
-        return false; // System.bin #1 calls 0x00f ("終了時の掛け合いでは使用出来ません")
+    if (engine_.is_open() && profile().is_majikoi_s_family() && in_exit_skit_)
+        return false; // System.bin #1 disables save ("終了時の掛け合いでは使用出来ません": S 0x00f, A 0x013)
     if (engine_.is_open() && !profile().is_majikoi_family() && playing_extra_)
         return false; // Aozora 0x4130f0:2035 / Parfait 0x4143c0:2743: Save/Load blocked in Replay/Event Mode
     return engine_.is_open() && waiting_ &&
@@ -26,7 +26,7 @@ bool Game::can_save() const {
            !const_cast<Engine&>(engine_).vm().is_ended();
 }
 
-bool Game::start_script(const std::string& file, int function) {
+bool Game::start_script(const std::string& file, int function, const std::vector<int>& args) {
     if (!engine_.can_start(file, function)) {
         status("Cannot start " + file + " #" + std::to_string(function));
         return false;
@@ -41,7 +41,8 @@ bool Game::start_script(const std::string& file, int function) {
     system_bar_ = false;
     timer_at_ = -1;
     waiting_.reset();
-    if (!engine_.start(file, function)) {
+    bool ok = args.empty() ? engine_.start(file, function) : engine_.start(file, function, args);
+    if (!ok) {
         status("Cannot start " + file + " #" + std::to_string(function));
         return false;
     }
@@ -69,6 +70,7 @@ void Game::return_to_title() {
     typing_ = false;
     typed_serial_ = -1;
     playing_extra_ = false;
+    extras_clear_playlist();
     choice_points_.clear();
     choices_.clear();
     closing_choices_.clear();
@@ -78,6 +80,7 @@ void Game::return_to_title() {
     dying_layers_.clear();
     dying_stands_.clear();
     ghosts_.clear();
+    emitters_.clear();
     trail_frame_.clear();
     transition_.reset();
     exe_shake_ = ExeShake{};
@@ -91,12 +94,12 @@ void Game::return_to_title() {
         open_parfait_title(true);
         return;
     }
-    if (profile().generation == Generation::Aozora || profile().generation == Generation::MajikoiS ||
+    if (profile().generation == Generation::Aozora || profile().is_majikoi_s_family() ||
         !profile().title_script.empty()) {
         // Aozora: System.dat +0x428 / +0x4a8 (Aozora.exe 0x411867: CMain_0041ff50(&DAT_00a86fa8, DAT_00a87028)).
-        // Majikoi S: System.dat columns 67/68, System.bin #11 (EXE 0x55d48a); it has no #30.
-        // Majikoi/Baldr Sky: System.dat columns 67/68 (Baldr Sky Dive1 EXE 0x5ea516/0x5ea51d,
-        // 0x9d2cf8 / 0x9d2cdc -> 0x5f6ed0): Baldr Sky starts System.bin #1 (title wrapper), not #30.
+        // Majikoi S (cols 67/68, EXE 0x55d48a) & Majikoi A (cols 92/93, EXE A-1 0x46d9a0): System.bin #11 (neither has #30).
+        // Baldr Sky: System.dat columns 67/68 (Dive1 EXE 0x5ea516/0x5ea51d, 0x9d2cf8 / 0x9d2cdc -> 0x5f6ed0):
+        // System.bin #1 (title wrapper), not #30.
         const std::string& script = profile().title_script.empty() ? std::string("System.bin") : profile().title_script;
         start_script(script, profile().title_function);
         return;
@@ -240,7 +243,7 @@ void Game::continue_vm(std::optional<int> result) {
         break;
     case WaitKind::Ended:
         engine_.save_global();
-        if (profile().generation == Generation::MajikoiS && (in_exit_skit_ || engine_.scene().quit_requested)) {
+        if (profile().is_majikoi_s_family() && (in_exit_skit_ || engine_.scene().quit_requested)) {
             save_settings();
             finish_exit();
         } else {
@@ -322,7 +325,7 @@ void Game::run_next_choice_jump() {
         open_system_menu(wait.ms);
     } else if (wait.kind == WaitKind::Ended) {
         engine_.save_global();
-        if (profile().generation == Generation::MajikoiS && (in_exit_skit_ || engine_.scene().quit_requested)) {
+        if (profile().is_majikoi_s_family() && (in_exit_skit_ || engine_.scene().quit_requested)) {
             save_settings();
             finish_exit();
         } else {
@@ -363,6 +366,13 @@ void Game::start_extra(int mode, int entry) {
     last_extra_entry_ = entry;
     if (mode == 2 && !p.is_majikoi_family()) {
         start_script(p.generation == Generation::Parfait ? "Replay.bin" : "ReplayMode.bin", entry);
+        return;
+    }
+    if (p.is_majikoi_s_family()) {
+        // EXE A-1 0x4a8fdf..0x4a9044: loads ReplayMode.bin / EventMode.bin function 0 (s_text 69/71,
+        // s_number 70/72 -> A cols 94..97) and binds ReplayMode.dat / EventMode.dat col 0 as arg 0.
+        start_script(p.s_text(mode == 2 ? 69 : 71, mode == 2 ? "ReplayMode.bin" : "EventMode.bin"),
+                     p.s_number(mode == 2 ? 70 : 72, 0), {table[entry][0]});
         return;
     }
     start_script(p.text(mode == 2 ? 71 : 72, mode == 2 ? "ReplayMode.bin" : "EventMode.bin"), table[entry][0]);
@@ -645,9 +655,11 @@ void Game::present() {
 
     if (!scene.message.voice.empty()) {
         last_voice_ = scene.message.voice;
+        last_voice_char_ = scene.speaker_char;
         last_voice_volume_ = scene.message.voice_volume;
     } else if (!profile().is_majikoi_family() && scene.message_serial != typed_serial_) {
         last_voice_.clear(); // Parfait 0x427080 & Aozora 0x42fe60: voice replay only replays current line's voice
+        last_voice_char_ = -1;
         last_voice_volume_ = 100;
     }
     if (scene.message_serial != typed_serial_) start_typing();
@@ -975,7 +987,22 @@ void Game::update_images() {
         rate(view.drift_y, layer.drift_y, layer.drift_ms);
         rate(view.speed, layer.speed, layer.speed_ms);
         rate(view.direction, layer.direction, layer.speed_ms);
-        rate(view.spin, layer.spin_rate, layer.spin_ms);
+        if (!queued(QueuedSpriteAction::Kind::Spin) && view.spin.to != layer.spin_rate) {
+            if (fast() || layer.spin_ms <= 0) view.spin.set(layer.spin_rate);
+            else view.spin.go(layer.spin_rate, now_, layer.spin_ms, layer.spin_easing);
+        }
+        if (!queued(QueuedSpriteAction::Kind::Afterimage) && layer.after.serial != view.after.serial) {
+            const Afterimage& a = layer.after;
+            view.after = a;
+            int ams = fast() ? 0 : a.ms;
+            for (auto [tw, to] : {std::pair<Tween*, int>{&view.after_p, a.p}, {&view.after_q, a.q}, {&view.after_r, a.r}}) {
+                double from = tw->at(now_);
+                tw->set(from);
+                if (ams > 0) tw->go(to, now_, ams, a.easing);
+                else tw->set(to);
+            }
+            if (view.after_frame < 0) view.after_frame = now_ * 60 / 1000;
+        }
         if ((view.scale_x.to != layer.scale_x || view.scale_y.to != layer.scale_y) && !queued(QueuedSpriteAction::Kind::Scale)) {
             int scale_ms = fast() || (created && !from_show) ? 0 : layer.scale_ms;
             if (scale_ms > 0) {
