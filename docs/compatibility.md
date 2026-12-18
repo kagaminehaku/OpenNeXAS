@@ -134,7 +134,7 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   using column 13 (`0x58d803..0x58d81e`, `0x61a9ed..0x61aa23`), with system fallback for
   missing glyphs. An offscreen macOS reopen test resolved the custom face and mixed-script text.
 - `tests/baldr_sweep.py` baseline (10,000 waits per entry): 192/192 reached a script return
-  (99) or a file change (93), 72,079 click waits, 20 choices and 122,663 total waits. No
+  (99) or a file change (93), 78,684 click waits, 20 choices and 129,269 total waits. No
   start failures, crashes, timeouts or exhausted wait budgets. Each entry starts independently
   and takes the first option; this does not establish complete route progression.
 - `--saves`: 192/192 first-message saves restored the same program, text and background row
@@ -154,7 +154,7 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   checked audio, drawing and debug activity: the VM stopped at movie wait 0, with zero
   messages and a failed slot reload. Draw counts alone do not verify button mappings.
 - `nexas_api_test` now resumes movies (`0x5f00c9`), hits a visible title button and checks
-  the saved message after reload. With 500 waits: exit 0, two movies, 225 click waits, save
+  the saved message after reload. With 500 waits: exit 0, two movies, 227 click waits, save
   metadata and restored text verified. With one wait it correctly returns 2.
 - Boots through `Opening.mpg`, warning screen, and title screen (`TitleMenu3.spm` bit-0 hitboxes
   clickable, `Transition0ba` clears `screen_covered` per `0x5c13b0`) into dialogue.
@@ -167,8 +167,11 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   without fade), trail zoom (`0x104` → `0x5ebf50`), stand occupancy (`0x156` → `0x61dac0`)
   and SE channel volume (`0x178` → `0x61c9a0`). Layer width and height (`0x08c/08d` →
   `0x626a60/0x626ab0`) use the engine's piece bounds. Free-layer search (`0x08f` →
-  `0x6242e0`) includes both endpoints in either direction. This leaves 271 unhandled IDs,
-  including 83 below `0x195` (21,819 static calls).
+  `0x6242e0`) includes both endpoints in either direction. Steam `0x15b` clears content
+  without closing the window (`0x622990`); `0x15c` waits after continuing text and resets
+  the auto delay (`0x6229c0`, `0x5f739e`). The player uses nonempty text as a proxy for
+  the original text object. This leaves 269 unhandled IDs, including 81 below `0x195`
+  (13,974 static calls).
 - `tests/baldr_choices.py` verified 20 choice saves in 18 entries. All 41 options matched
   the next wait after reload. `tests/baldr_lifecycle.py` forces a short write and verifies
   that the previous slot survives. Save writes now replace the destination only after close.

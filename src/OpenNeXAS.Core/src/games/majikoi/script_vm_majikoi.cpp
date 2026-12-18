@@ -84,6 +84,18 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
         r_[0] = it != scene_.stands.end() && it->second.row >= 0 ? 1 : 0;
         break;
     }
+    // Between AppendMessage and SetSysVar, both zero-argument calls are distinct from
+    // closing the window. Steam 0x15c follows @k and often immediately precedes 0x15b.
+    case 0x15b: // Dive1 table[0x159] 0x622990 clears content, keeps the window open.
+        r_[0] = 0;
+        scene_.clear_message();
+        break;
+    case 0x15c: // table[0x15a] 0x6229c0 resets +0x148; 0x5f739e releases if no text.
+        r_[0] = 0;
+        if (scene_.message.text.empty()) break;
+        scene_.message.end = MessageEnd::Click;
+        wait = {WaitKind::Click, 0, 0, true};
+        return true;
     case 0x178: {
         r_[0] = 0;
         // Dive1 table[0x176] 0x5f6654 -> 0x5f5dbe -> 0x61c9a0, 3 args, void, no wait.

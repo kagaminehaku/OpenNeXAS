@@ -208,6 +208,7 @@ void Game::continue_vm(std::optional<int> result) {
             timer_at_ = -1;
         break;
     case WaitKind::Click:
+        if (wait.restart_auto_delay) message_start_ = now_;
         if (!typing_) on_typing_done();
         break;
     case WaitKind::Choice: {

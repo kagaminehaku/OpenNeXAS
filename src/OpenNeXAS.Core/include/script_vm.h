@@ -25,6 +25,7 @@ struct VmWait {
     WaitKind kind = WaitKind::Ended;
     int ms = 0;
     int skip_mode = 0; // Wait(time, mode): 0 = click+skip, 1 = skip only, 2 = unskippable
+    bool restart_auto_delay = false; // explicit click wait after a continuing message
 };
 
 // Shared by all saves: global flags (0x160/0x161), lines already read, CG unlocks.
