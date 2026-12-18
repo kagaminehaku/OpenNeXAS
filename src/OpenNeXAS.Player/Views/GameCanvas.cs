@@ -1,10 +1,12 @@
 ﻿using System.Globalization;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Fonts;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using OpenNeXAS.Interop;
@@ -28,13 +30,159 @@ public sealed class GameCanvas : Control
         + "Yu Gothic UI, Noto Sans CJK JP, Noto Sans JP, Droid Sans Fallback, sans-serif";
     private FontFamily MessageFont = new(Fallbacks);
 
+    // Bundled game fonts (Baldr Sky): System.dat column 13 is the font face ("BaldrSkyCustom") and
+    // the game folder ships BaldrSkyCustom.dat (TrueType, internal family BaldrSkyCustom, Medium,
+    // 403 Latin/Latin-ext glyphs, no kana/kanji). The Windows launcher adds BaldrSkyCustom.ttf
+    // with AddFontResourceA (BaldrSky.exe .patch 0xbc1222 / 0xbc1243); the Dive1 exe itself only
+    // asks CreateFontA(..., SHIFTJIS_CHARSET 0x80, ..., 0x833c2c) at 0x61aa23, where 0x833c2c is
+    // System.dat column 13 (copied by 0x58d81e from the loaded System.dat string at 0x9d2ae8).
+    // Avalonia's system font manager does not see files beside the .pac archives, so load the
+    // bundled TrueType file into a font collection of its own; keep the fallbacks for the glyphs
+    // it does not cover (kana/kanji).
+    private const string BundledFontKey = "fonts:OpenNeXAS.BundledFont";
+    private string? _bundledFamily;
+
     /// <summary>The config's font type (the core's "font" request); the fallbacks stay behind it.</summary>
     public void SetFont(string name)
     {
-        MessageFont = new FontFamily(string.IsNullOrEmpty(name) ? Fallbacks : name + ", " + Fallbacks);
+        string family = string.IsNullOrEmpty(name) ? Fallbacks : name + ", " + Fallbacks;
+        if (_bundledFamily != null && name == _bundledFamily)
+            family = BundledFontKey + "#" + name + ", " + Fallbacks;
+        MessageFont = new FontFamily(family);
         _glyphs.Clear();
         _cellMetrics.Clear();
         InvalidateVisual();
+    }
+
+    // Called once on open, before any saved "font" event overrides the default.
+    public void LoadGameFont(string folder)
+    {
+        if (_game == null) return;
+        try
+        {
+            using var doc = JsonDocument.Parse(_game.Call("{\"Op\":\"Profile\"}"));
+            var profile = doc.RootElement;
+            if (profile.GetProperty("Id").GetString()?.StartsWith("BALDRSKY", StringComparison.Ordinal) != true)
+                return;
+            string? name = profile.GetProperty("Font").GetString();
+            if (string.IsNullOrEmpty(name) || Path.GetFileName(name) != name) return;
+            string path = Path.Combine(folder, name + ".dat");
+            if (IsTrueTypeFile(path) && TryRegisterBundledFont(name, path))
+            {
+                _bundledFamily = name;
+                SetFont(name);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine("[font] profile: " + ex.Message);
+        }
+    }
+
+    private static bool IsTrueTypeFile(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            Span<byte> head = stackalloc byte[4];
+            if (stream.Read(head) < 4) return false;
+            uint tag = (uint)(head[0] << 24 | head[1] << 16 | head[2] << 8 | head[3]);
+            return tag == 0x00010000u || tag == 0x74727565u; // 1.0 TrueType or 'true'
+        }
+        catch { return false; }
+    }
+
+    private static bool TryRegisterBundledFont(string familyName, string path)
+    {
+        try
+        {
+            var collection = new BundledFontCollection(new Uri(BundledFontKey), familyName, path);
+            FontManager.Current.AddFontCollection(collection);
+            if (!collection.Loaded)
+            {
+                FontManager.Current.RemoveFontCollection(collection.Key);
+                return false;
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[font] cannot load {path}: {ex.Message}");
+            return false;
+        }
+    }
+
+    // Avalonia 11's reference assembly hides IFontManagerImpl's members, but the runtime interface
+    // exposes TryCreateGlyphTypeface(Stream, FontSimulations, out IGlyphTypeface); this is how
+    // EmbeddedFontCollection itself creates faces from font files. The collection only supplies
+    // the bundled family; anything missing falls through to the normal fallbacks.
+    private sealed class BundledFontCollection : IFontCollection
+    {
+        private readonly List<FontFamily> _families = [];
+        private readonly string _familyName;
+        private readonly byte[] _data;
+        private IGlyphTypeface? _regular, _bold;
+        private static readonly MethodInfo? s_create = typeof(IFontManagerImpl).GetMethod(
+            "TryCreateGlyphTypeface", BindingFlags.Public | BindingFlags.Instance, null,
+            [typeof(Stream), typeof(FontSimulations), typeof(IGlyphTypeface).MakeByRefType()], null);
+
+        public BundledFontCollection(Uri key, string familyName, string path)
+        {
+            Key = key;
+            _familyName = familyName;
+            _data = File.ReadAllBytes(path);
+        }
+
+        public Uri Key { get; }
+        public int Count => _families.Count;
+        public FontFamily this[int index] => _families[index];
+        public bool Loaded => _regular != null;
+
+        public void Initialize(IFontManagerImpl fontManager)
+        {
+            if (s_create == null) return;
+            _regular = Create(fontManager, FontSimulations.None) ?? Create(fontManager, FontSimulations.Bold);
+            _bold = Create(fontManager, FontSimulations.Bold) ?? _regular;
+            _families.Add(new FontFamily(_familyName));
+        }
+
+        private IGlyphTypeface? Create(IFontManagerImpl fontManager, FontSimulations simulations)
+        {
+            try
+            {
+                using var stream = new MemoryStream(_data, writable: false);
+                object?[] args = [stream, simulations, null];
+                return s_create!.Invoke(fontManager, args) is true ? args[2] as IGlyphTypeface : null;
+            }
+            catch { return null; }
+        }
+
+        public bool TryGetGlyphTypeface(string familyName, FontStyle style, FontWeight weight, FontStretch stretch,
+            out IGlyphTypeface glyphTypeface)
+        {
+            glyphTypeface = null!;
+            if (!string.Equals(familyName, _familyName, StringComparison.OrdinalIgnoreCase)) return false;
+            var glyph = weight >= FontWeight.Bold && _bold != null ? _bold : _regular;
+            if (glyph == null) return false;
+            glyphTypeface = glyph;
+            return true;
+        }
+
+        public bool TryMatchCharacter(int codepoint, FontStyle style, FontWeight weight, FontStretch stretch,
+            string? familyName, CultureInfo? culture, out Typeface match)
+        {
+            match = default;
+            return false;
+        }
+
+        public IEnumerator<FontFamily> GetEnumerator() => _families.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        public void Dispose()
+        {
+            if (!ReferenceEquals(_regular, _bold)) _bold?.Dispose();
+            _regular?.Dispose();
+            _regular = _bold = null;
+        }
     }
 
     private NativeGame? _game;
@@ -93,6 +241,12 @@ public sealed class GameCanvas : Control
         {
             _game = value;
             ClearCaches();
+            if (_bundledFamily != null)
+            {
+                _bundledFamily = null;
+                MessageFont = new FontFamily(Fallbacks);
+                FontManager.Current.RemoveFontCollection(new Uri(BundledFontKey));
+            }
         }
     }
 
