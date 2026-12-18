@@ -27,6 +27,8 @@ public:
     int config_scroll = 0, save_scroll = 0;
     // ウィンドウの不透明度 (row 150, [0x63298c], 0..32 kept as / 32, default 32): the message window
     // is drawn at its fade × opacity / 32 (CMessageWindow 0x468a40), nothing else.
+    // Baldr Sky differs: Dive1 sets [0x833d00] to 32 at 0x58d913, then 16 at 0x58dbbe,
+    // so its profile default is 16/32 (see set_profile_defaults).
     double window_opacity = 1;
     // 文字のフォントタイプ ([0x6328b8], System.dat 13 at start): the font's name, "" for that default.
     std::string font;
@@ -91,6 +93,11 @@ private:
     // Master, BGM, SE, voice, system. Parfait / Aozora: 1 (0x40 / 0x40), Majikoi: 0.5 (16 / 32), Majikoi S: System.dat.
     std::array<float, 5> default_volumes_{0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
     bool volumes_chosen_ = false;
+    // Row 150 profile default: 1 (32/32) except Baldr Sky, 0.5 (16/32, Dive1 0x58dbbe).
+    // Applied by set_profile_defaults/load/reset while no saved WindowOpacity key chose it.
+    double default_window_opacity_ = 1;
+    bool window_opacity_chosen_ = false;
+    void use_default_window_opacity();
 };
 
 } // namespace nexas

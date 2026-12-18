@@ -36,6 +36,7 @@ void Settings::set_profile_defaults(const GameProfile& p) {
     profile_options_.clear();
     profile_sliders_.clear();
     default_volumes_.fill(p.rules.default_volume);
+    default_window_opacity_ = 1;
     if (p.is_majikoi_s_family()) {
         // S EXE 0x57ccc0 / A-1 EXE 0x4942e0: settings defaults live in System.dat (backdrop RGB/A/interlace in layout.back_*).
         // S EXE 0x57cddb (col 155, [0x82a118]) / A-1 EXE 0x494400 (col 119, [0x67c558]): 4 = the system's cursor.
@@ -79,6 +80,7 @@ void Settings::set_profile_defaults(const GameProfile& p) {
         // S EXE 0x57d2c7..0x57d2eb / A-1 EXE 0x49490e: all character voice switches ([0x83a630] / [0x676960], 1309+sw) start ON (1).
         for (int i = 0; i < p.voice_switch_count; ++i)
             profile_options_[1309 + i] = 1;
+        if (!window_opacity_chosen_) use_default_window_opacity();
         return;
     }
     // 0x40802c-0x408228: System.dat columns 14-26 copied into settings variables.
@@ -103,7 +105,11 @@ void Settings::set_profile_defaults(const GameProfile& p) {
         profile_options_[BButtonRow] = 4;
         profile_options_[1126] = 1;          // 0x58c76e ([0x871828]): the cursor hides when idle
         default_volumes_.fill(1.0f);         // 0x58c445-0x58c45e ([0x871684-0x871698] = 32)
+        // Dive1 0x58d7e0: [0x833d00] (row 150 slider, max 32 at 0x5a0932) = 32 at 0x58d913,
+        // then 16 at 0x58dbbe; the window draw multiplies its fade by it / 32 at 0x603121.
+        default_window_opacity_ = 0.5;
     }
+    if (!window_opacity_chosen_) use_default_window_opacity();
 }
 
 int Settings::option(int row) const {
@@ -171,11 +177,14 @@ void Settings::reset_to_defaults() {
     auto po = std::move(profile_options_);
     auto ps = std::move(profile_sliders_);
     auto dv = default_volumes_;
+    auto dwo = default_window_opacity_;
     *this = Settings{};
     profile_options_ = std::move(po);
     profile_sliders_ = std::move(ps);
     default_volumes_ = dv;
+    default_window_opacity_ = dwo;
     use_default_volumes();
+    use_default_window_opacity();
 }
 
 void Settings::use_default_volumes() {
@@ -185,6 +194,11 @@ void Settings::use_default_volumes() {
     voice_volume = default_volumes_[3];
     system_volume = default_volumes_[4];
     volumes_chosen_ = false;
+}
+
+void Settings::use_default_window_opacity() {
+    window_opacity = default_window_opacity_;
+    window_opacity_chosen_ = false;
 }
 
 static std::filesystem::path u8path_of(const std::string& s) {
@@ -206,9 +220,11 @@ bool Settings::load(const std::string& path) {
     if (!ok) return false;
     auto po = std::move(profile_options_);
     auto ps = std::move(profile_sliders_);
+    auto dwo = default_window_opacity_;
     *this = Settings{};
     profile_options_ = std::move(po);
     profile_sliders_ = std::move(ps);
+    default_window_opacity_ = dwo;
     if (j.has("TextSpeed")) text_speed = std::clamp(j["TextSpeed"].as_int(text_speed), 0, 32);
     else if (j.has("TextSpeedMs")) // earlier settings: ms a character
         text_speed = std::clamp(32 - static_cast<int>(std::lround(j["TextSpeedMs"].as_int() * 0.48)), 0, 32);
@@ -216,7 +232,10 @@ bool Settings::load(const std::string& path) {
     skip_speed = std::clamp(j["SkipSpeed"].as_int(skip_speed), 0, 8);
     config_scroll = std::max(0, j["ConfigScroll"].as_int(0));
     save_scroll = std::max(0, j["SaveScroll"].as_int(0));
-    window_opacity = j["WindowOpacity"].as_double(window_opacity);
+    if (j.has("WindowOpacity")) {
+        window_opacity = j["WindowOpacity"].as_double(window_opacity);
+        window_opacity_chosen_ = true;
+    }
     font = j["Font"].as_string();
     master_volume = static_cast<float>(j["MasterVolume"].as_double(master_volume));
     bgm_volume = static_cast<float>(j["BgmVolume"].as_double(bgm_volume));
@@ -232,6 +251,7 @@ bool Settings::load(const std::string& path) {
     for (const auto& [k, v] : j["Options"].members()) options[key_int(k)] = v.as_int();
     for (const auto& [k, v] : j["Sliders"].members()) sliders[key_int(k)] = v.as_double();
     for (const auto& [k, v] : j["Keys"].members()) keys[key_int(k)] = v.as_string();
+    if (!window_opacity_chosen_) use_default_window_opacity();
     return true;
 }
 
