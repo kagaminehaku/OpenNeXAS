@@ -1908,11 +1908,32 @@ Images rebuilt with `tools/re/mdmp_extract.py` from the user's dumps (`まじこ
 | `0x144` | `0x4bf460` | `ラスタータイプ` = 0, `波振幅 / 波波長 / 波周期`, wait `0x80000` type `0xc` (S `0x589600`) | S `0x138` |
 | `0x19a` | `0x4af3f0` | forget `BGM番号`, `CBgm` (RTTI) vt+0x24 (`0x4f6640`): every track stops at once | BGM stop without fade; `0x19d` then returns -1 |
 
-- **Read but not implemented yet** (used by few scripts):
-  - `0x13c(layer, time, speed, queued, wait)` (`0x4be870`): `回転速度` = speed × 65536 / 36000, a continuous spin, wait `0x80000` type 6 (15 calls).
-  - `0x145(layer, time, amp, wavelength, period, queued, wait)` (`0x4bf5d0`): as `0x144` with `ラスタータイプ` = 1 (2 calls in `A3/g1_1031_2.bin`).
-  - `0x149(layer, time, interval, priority, fade, mode, param %, sx %, sy %, queued, wait)` (`0x4bfb60`): an afterimage on a layer (`残像間隔`, `残像優先度`, `残像フェード時間`, `残像描画モード` from `{0, 0x10, 0x20, 0x80, 0x100, 0x200, 0x100000}[mode]`, `残像描画パラメータ`, `残像X/Y軸拡大率` × 256 / 100), wait type `0xf` (4 calls). The player has afterimages on stands only.
-  - `0x17a, 0x17c..0x17e, 0x180..0x183, 0x185` (`0x4c1ca0..0x4c2b80`): the `Sakura.spm` particle group (8 calls each in `A1/c1_0999_0.bin`, `A3/h1_0500_0.bin`).
+- **Implemented from the exe in Phase B** (used by few scripts):
+  - `0x13c(layer, time, speed, queued, wait)` (`0x4be870`, `0x4ebce0`, `0x4ecba0`, `0x4f4440`): `回転速度` = speed × 65536 / 36000, a continuous spin, wait `0x80000` type 6 (15 calls).
+  - `0x145(layer, period, amp, speed, axis, fade_time, wait)` (`0x4bf5d0`, `0x4ec010`, `0x5a80b0`): as `0x144` with `ラスタータイプ` = 1 (1 px vertical column slices, 2 calls in `A3/g1_1031_2.bin`).
+  - `0x149(layer, count, interval, priority, fade, mode, param %, sx %, sy %, queued, wait)` (`0x4bfb60`, `0x4e9130`, `0x4ed160`, `0x4f33d0`): an afterimage on a layer (`残像間隔`, `残像優先度`, `残像フェード時間`, `残像描画モード` from `{0, 0x10, 0x20, 0x80, 0x100, 0x200, 0x100000}[mode]`, `残像描画パラメータ`, `残像X/Y軸拡大率` × 256 / 100), wait type `0xf` (4 calls).
+  - `0x17a..0x187` (`0x4c1ca0..0x4c2dd0`, `CParticle` vtable `0x60623c`, `0x4fcbd0` / `0x4fdf20` / `0x4fdca0`): the `Sakura.spm` particle group (8 calls each to 9 builtins in `A1/c1_0999_0.bin`, `A3/h1_0500_0.bin`).
+
+### `CStand` eye-blink, `CLipsynch`, and `CGFont` (`EXE A-1`)
+
+- **Defaults and hidden Config rows (`0x4942e0`, `0x4cdbf0`)**:
+  - `EXE A-1 0x4942e0` initializes `[0x67c6c8]` (blink disable, Config rows `176..177`) from `System.dat` col `109 = 0` and `[0x67c6cc]` (lip-sync disable, Config rows `178..179`) from col `110 = 0`, so **both eye-blink and voice lip-sync are ON by default** in all five parts.
+  - In all five parts' `Button.dat`, rows `176..179` carry animation IDs `-1, -1, -1`, which `CConfigMenu` (`0x4cdbf0`) skips creating, so the user cannot toggle them off in Config.
+- **`Stand.dat` + `SPM VER-2.00` sub-state lookup (`0x4ab580`, `0x401a40`)**:
+  - Each `100`-byte `Stand.dat` record at `[0x677dbc]` holds `+0x00` `char_id`, `+0x3c` `.spm` filename (`Stand.pac/*.spm`), `+0x58` `pose_group` (`col 4`), `+0x5c` `default_eye` (`col 5`, `-1` = none), and `+0x60` `default_mouth` (`col 6`, `-1` = none).
+  - `CAnime` resolves `(pose_group, eye_state, mouth_state)` to an animation index via `0x401a40` using the two sub-state integers stored per `SPM VER-2.00` animation header.
+- **`CStand` automatic eye-blink (`0x4aa980`, `0x4ab580`, `0x4ac4a0`)**:
+  - Runs on every active `CStand` while `[0x67c6c8] == 0` and `default_eye >= 0`.
+  - Waits a random interval between `System.dat` cols `61..62` (`75..300` units → `45..179` frames at 60 Hz via `0x4695f0`), steps through closing/opening eye sub-states every col `63` (`10` units → `6` frames), and with probability `col 65 / 1000` (`50 / 1000 = 5%`) performs a double-blink after col `64` (`20` units → `12` frames).
+- **`CLipsynch` (`vtable 0x5fabac`, `0x480cd0..0x480e30`, `0x4aaaf0`, `0x4aaee0`)**:
+  - Runs on an active `CStand` while `[0x67c6cc] == 0`, `default_mouth >= 0`, a `CVoice` stream is active (`[0x679528] != 0`), and `Stand.dat.char_id` appears in the engine variable `"ボイスキャラ番号リスト"` (`0x4aaaf0`).
+  - Every `0x4695f0(col 67 = 8) = 4` frames (stopping `col 68 = 20` units before the end of the voice buffer), `CStand` (`0x4aaee0`) samples the decoded `CVoice` PCM amplitude (`0x4ae8d0` → `0x58b180`) against `(col 66 << 16) / 10000` (`col 66 = 150` → `983 / 65536`) to choose the mouth sub-state and spawns a `CLipsynch(stand, mouth_state, target_voice_pos)` (`0x480d80`).
+  - `CLipsynch::Update` (`0x480cd0`) polls the live hardware playback cursor `0x4ae800()` each frame and, once it reaches `target_voice_pos`, writes `*(stand + 0x2880) = mouth_state` (`0x480d20`) and destroys itself (`0x480de0`).
+  - **Not implemented in the player:** `SpmFile::parse` currently skips the two `VER-2.00` sub-state integers, and the player mixes voice audio asynchronously on the frontend callback (with no audio stream cursor in headless runs), so stands remain static (no automatic eye-blink or mouth movement).
+- **`CGFont` (`vtable 0x63142c`) and `CGFontManager` (`vtable 0x631434`, `0x5aac50..0x5aafa0`, `0x573130`, `0x572ec0`, `0x4f5140`)**:
+  - `CGFontManager` (`0x5aac50`, `Get` `0x5aafa0`, `Clear` `0x5aaa90`) is a thread-safe (`CCriticalSection` at `+4`) red-black-tree cache of `CGFont` objects (`0x41a3b0`, `Open` `0x573130`, `Parse` `0x572ec0`) wrapped in `std::shared_ptr` by `0x4f5140`.
+  - `CGFont::Parse` (`0x572ec0`) reads `"FNT\0"` bitmap font files (`glyph_w` at `+0x28`, `glyph_h` at `+0x2c`, a `12`-byte-per-glyph file-offset directory at `+0x04..+0x0c`, and a `16`-byte-per-glyph surface cache vector at `+0x14..+0x1c`).
+  - **Unused by Majikoi A data (`DATA`)**: none of the 23 `.pac` archives in `真剣で私に恋しなさい！Ａ` contain any `.fnt` file (`0` matches). All dialogue and UI strings continue to render through Win32 GDI `CFont` (`System.dat` col `163 = "ＭＳ ゴシック"`, `CString` `0x4e41d0` / `0x4e2160`, 22 font size groups `cols 609..696`), unchanged from Majikoi S.
 
 ### Headless sweeps & standalone tutorial loops (`DATA`)
 
