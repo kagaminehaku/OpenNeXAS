@@ -38,14 +38,24 @@ void Settings::set_profile_defaults(const GameProfile& p) {
     default_volume_ = p.rules.default_volume;
     if (p.is_majikoi_s_family()) {
         // S EXE 0x57ccc0 / A-1 EXE 0x4942e0: settings defaults live in System.dat (backdrop RGB/A/interlace in layout.back_*).
-        profile_options_[CursorRow] = 0;
-        profile_options_[74] = 0; // quick save bar ON
-        profile_options_[HelpRow] = 0; // help ON
-        profile_options_[80] = 0; // info ON
-        profile_options_[82] = 0; // BGM title ON
-        profile_options_[SkipModeRow] = 1; // read text only
+        // EXE A-1 0x494400: col 119 ([0x67c558]) is 4 (OS cursor); keep S's baseline default (0) unchanged.
+        profile_options_[CursorRow] = p.generation == Generation::MajikoiA ? std::clamp(p.number(119, 4), 0, 4) : 0;
+        profile_options_[74] = 0; // quick save bar ON (S col 138 / A col 100 = 1, EXE A-1 0x494329)
+        profile_options_[HelpRow] = 0; // help ON (S col 141 / A col 103 = 1, EXE A-1 0x49434b)
+        profile_options_[80] = 0; // info ON (S col 142 / A col 104 = 1, EXE A-1 0x494356)
+        // EXE A-1 0x494378: col 107 ([0x67c534]) is 0 (BGM title OFF, radio index 1) in A vs col 145 = 1 (ON) in S.
+        profile_options_[82] = p.generation == Generation::MajikoiA
+                                   ? (p.number(107, 0) != 0 ? 0 : 1)
+                                   : 0;
+        profile_options_[SkipModeRow] = 1; // read text only (S col 185 / A col 149 = 1, EXE A-1 0x49454a)
         profile_options_[158] = 0;
         profile_options_[159] = 0;
+        if (p.generation == Generation::MajikoiA) {
+            // EXE A-1 0x4943a5: col 111 ([0x67c53c] = 1, Config row 119: background run when unfocused in window mode).
+            profile_options_[3119] = p.number(111, 1) != 0 ? 1 : 0;
+            // EXE A-1 0x4945df: col 172 ([0x67c6c4] = (col 172 > 0), Config row 222: show face even when stand is on screen).
+            profile_options_[3222] = p.number(172, 1) > 0 ? 1 : 0;
+        }
         profile_sliders_[86] = std::clamp(p.layout.back_red, 0, 16) / 16.0;
         profile_sliders_[87] = std::clamp(p.layout.back_green, 0, 16) / 16.0;
         profile_sliders_[88] = std::clamp(p.layout.back_blue, 0, 16) / 16.0;
