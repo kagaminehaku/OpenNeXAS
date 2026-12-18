@@ -82,6 +82,10 @@ def main():
                 ("missing script", "StartScript", dict(File="__missing__.bin", Function=0)),
                 ("missing function", "StartScript", dict(File=name, Function=2147483647)),
                 ("missing scene data", "Restore", dict(Save={"Vm": saved["Vm"]})),
+                ("invalid audio channel", "Restore", dict(Save=dict(saved, Scene=dict(
+                    saved["Scene"], LoopingSe={"invalid": {"Name": "", "Volume": 0}})))),
+                ("missing user function", "Restore", dict(Save=dict(saved, Vm=dict(
+                    saved["Vm"], UserCalls=[dict(Owner=name, Uid=2147483647, Pc=0)], Vars={})))),
                 ("invalid program counter", "Restore", dict(Save=dict(saved, Vm=dict(saved["Vm"], Pc=-1)))),
             ]:
                 before = snapshot()

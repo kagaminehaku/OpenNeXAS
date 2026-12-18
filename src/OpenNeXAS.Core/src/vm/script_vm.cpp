@@ -170,56 +170,73 @@ VmSnapshot ScriptVm::capture() const {
 }
 
 bool ScriptVm::restore(const VmSnapshot& s) {
+    auto valid_pc = [](const ScriptProgram* p, int pc) {
+        return p && !p->ops.empty() && pc >= 0 && pc < static_cast<int>(p->ops.size());
+    };
     const ScriptProgram* program = loader_(s.program);
-    if (!program) return false;
+    if (!valid_pc(program, s.pc)) return false;
 
+    // Check every program, execution position and user frame before touching live state:
+    // a rejected snapshot must leave the current variables and call stack intact.
     std::vector<Frame> frames;
+    frames.reserve(s.calls.size());
     for (const auto& f : s.calls) {
         const ScriptProgram* p = loader_(f.program);
-        if (!p) return false;
+        if (!valid_pc(p, f.pc)) return false;
         frames.push_back({p, f.pc});
     }
 
-    vars_by_program_.clear();
+    std::vector<std::pair<const ScriptProgram*, std::unordered_map<int, int>>> restored_vars;
+    restored_vars.reserve(s.vars.size());
     for (const auto& [name, vars] : s.vars)
         if (const ScriptProgram* p = loader_(name))
-            vars_by_program_[p] = std::unordered_map<int, int>(vars.begin(), vars.end());
+            restored_vars.emplace_back(p, std::unordered_map<int, int>(vars.begin(), vars.end()));
 
-    str_vars_by_program_.clear();
+    std::vector<std::pair<const ScriptProgram*, std::unordered_map<int, std::string>>> restored_str_vars;
+    restored_str_vars.reserve(s.str_vars.size());
     for (const auto& [name, svars] : s.str_vars)
         if (const ScriptProgram* p = loader_(name))
-            str_vars_by_program_[p] = std::unordered_map<int, std::string>(svars.begin(), svars.end());
+            restored_str_vars.emplace_back(p, std::unordered_map<int, std::string>(svars.begin(), svars.end()));
 
-    global_int_vars_.clear();
-    global_int_vars_.insert(s.global_int_vars.begin(), s.global_int_vars.end());
-    global_str_vars_.clear();
-    global_str_vars_.insert(s.global_str_vars.begin(), s.global_str_vars.end());
-
-    initialized_programs_.clear();
+    std::unordered_set<const ScriptProgram*> restored_initialized;
     for (const auto& name : s.initialized_programs)
         if (const ScriptProgram* p = loader_(name))
-            initialized_programs_.insert(p);
+            restored_initialized.insert(p);
     // Any program already present in restored vars/str_vars must not re-run init_codes on enter().
-    for (const auto& [p, _] : vars_by_program_) initialized_programs_.insert(p);
-    for (const auto& [p, _] : str_vars_by_program_) initialized_programs_.insert(p);
-    initialized_programs_.insert(program);
+    for (const auto& [p, _] : restored_vars) restored_initialized.insert(p);
+    for (const auto& [p, _] : restored_str_vars) restored_initialized.insert(p);
+    restored_initialized.insert(program);
 
-    user_calls_.clear();
+    std::vector<UserFrame> restored_user_calls;
+    restored_user_calls.reserve(s.user_calls.size());
     for (const auto& us : s.user_calls) {
         const ScriptProgram* owner = loader_(us.owner);
         if (!owner) return false;
         auto uit = owner->user_functions.find(us.uid);
-        if (uit == owner->user_functions.end()) return false;
+        if (uit == owner->user_functions.end() || !uit->second) return false;
+        const ScriptProgram* user_program = uit->second.get();
+        if (!valid_pc(user_program, us.pc)) return false;
         UserFrame uf;
         uf.owner = owner;
         uf.uid = us.uid;
-        uf.program = uit->second.get();
+        uf.program = user_program;
         uf.pc = us.pc;
         uf.int_vars.insert(us.int_vars.begin(), us.int_vars.end());
         uf.str_vars.insert(us.str_vars.begin(), us.str_vars.end());
-        user_calls_.push_back(std::move(uf));
+        restored_user_calls.push_back(std::move(uf));
     }
 
+    // Commit: nothing below can reject the snapshot.
+    vars_by_program_.clear();
+    for (auto& [p, vars] : restored_vars) vars_by_program_[p] = std::move(vars);
+    str_vars_by_program_.clear();
+    for (auto& [p, svars] : restored_str_vars) str_vars_by_program_[p] = std::move(svars);
+    global_int_vars_.clear();
+    global_int_vars_.insert(s.global_int_vars.begin(), s.global_int_vars.end());
+    global_str_vars_.clear();
+    global_str_vars_.insert(s.global_str_vars.begin(), s.global_str_vars.end());
+    initialized_programs_ = std::move(restored_initialized);
+    user_calls_ = std::move(restored_user_calls);
     sys_vars_ = s.sys_vars;
     calls_ = std::move(frames);
     expr_stack_ = s.expr_stack;
