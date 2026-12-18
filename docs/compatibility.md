@@ -161,6 +161,10 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   to 62 with the save bar and 60 on hover. Backlog drew 108 items. These are smoke checks;
   the counts alone do not establish visual accuracy. Extras now uses press coordinates
   and retains item animation state on scroll (Dive1 `0x5d1af0`, `0x60a970`).
+- Config uses the Steam five-page layout and raw control rows 587–891 (Dive1
+  `0x601ea0`, `0x6024a2`). The smoke test drew 378 items. Pictureless tab hit areas
+  are approximate. Battle settings have no combat implementation, and the test does
+  not validate every setting or binding.
 - Boots through `Opening.mpg`, warning screen, and title screen (`TitleMenu3.spm` bit-0 hitboxes
   clickable, `Transition0ba` clears `screen_covered` per `0x5c13b0`) into dialogue.
 - `support` baseline: 279 issues across 215 scripts (302,492 builtin calls and 223,386 text

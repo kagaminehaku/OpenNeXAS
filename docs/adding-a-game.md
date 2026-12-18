@@ -244,6 +244,28 @@ BALDR SKY is the reference for checking these rules in the exe instead of guessi
   story names; `nexas_api_test` prints only its aggregate counts and never prints dialogue,
   script names or save summaries.
 
+BALDR SKY config screen (`Dive1/BaldrSky.exe`, 2009-05-29; `majikoi_config_screen.cpp`):
+- `CConfigMenu` vtable `0x705034`, ctor `0x601ea0` (five page frames from the base animation
+  `[0x9d338c]` = 65 → 65..69 System/Battle/Message/Sound/Input, heights 1140/580/1180/660/700).
+  It makes controls for `Button.dat` entries with head kind 12 (`CButton`) / 13 (`CSlider`)
+  when `On (+0x20) >= 0 || Extra (+0x28) >= 0` (`0x6024a2`, skipping rows with both -1).
+- System init `0x58fa40..0x5a2b03` fills 776 local heads (copied to rows 0..775 at
+  `0x5a22f7`), then dynamic rows: 17×4 font-colour rows from `0x5a239b` (R/G/B sliders max
+  16, default button), 17 per-character voice switches `0x5a2619` (toggle, default 1),
+  7 `SystemVoice.dat` rows `0x5a26d6`, and 24 mascot rows `0x5a27a1` (not present in the
+  Steam `Button.dat`). Page offsets in `0x5a2873..0x5a2a8f` place controls on the five pages.
+- Config defaults/copy `0x58d7e0` (System.dat cols 19-23 → menu RGB/opacity/interlacing,
+  24-26 → skip mode, etc.); `CButton`/`CSlider` vtable ctor `0x5d1ca0`/`0x5d0d10`;
+  click switch `0x614ad0`, jump table `0x618598`, per-row group bytes `0x61876c`
+  (generic radio group 108, toggle 109, default button 110, difficulty 111, sample 112,
+  key bindings 113/114/115, dynamic rows >0x307 at `0x617de5`).
+- Steam `Config.pac/Button.dat` has the 5-page config controls at raw rows 587-891 (587-659
+  System, 660-698 Battle, 699-737 and 800-867 Message, 738-753 and 868-884 Sound, 754-799
+  Input; 7 SystemVoice rows 885-891 have no pictures and are skipped). Steam inserts
+  rows within the static controls and drops the 24 Dive1 mascot rows. Match each group
+  separately. The six pictureless tab rows 107-112 give positions but no hit masks;
+  the player approximates their clickable area using the tab spacing and footer.
+
 ## When it plays through
 
 Record the game in GAMES.md (its line `[x]`), in [compatibility.md](compatibility.md) (its
