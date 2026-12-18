@@ -145,5 +145,46 @@ int main() {
     if (start_loop(1) != 0 || run(0x177, {1, 200, 1}) != 0) return 27;
     if (scene.looping_se.count(1)) return 28;
     vm.baldr_sky = true;
+
+    // BALDR SKY 0x00d -> Dive1 slot 0x00d (0x5f35d4 -> 0x5eefd0): (string, index) ->
+    // unsigned byte at index, 0 when the unsigned index is out of range. Observed
+    // Steam sites are single-byte strings; stored strings are UTF-8, so input that
+    // is not single-byte is out of scope and returns 0 rather than guessing bytes.
+    program.strings = {"x@y", std::string("\xc3\xa9", 2)};
+    auto byte_at = [&](int string_index, int index, bool string_typed) {
+        auto emit = [&](uint32_t opcode, uint32_t operand) {
+            program.ops.push_back(opcode);
+            program.operands.push_back(operand);
+        };
+        program.ops = {op::FuncStart};
+        program.operands = {0};
+        emit(op::LoadImm, static_cast<uint32_t>(string_index));
+        emit(op::PushArg, string_typed ? 1 : 0);
+        emit(op::LoadImm, static_cast<uint32_t>(index));
+        emit(op::PushArg, 0);
+        emit(op::Call, 0x00du | (2u << 16));
+        emit(op::Push, 0);
+        emit(op::LoadImm, 7); emit(op::PushArg, 0);
+        emit(op::Pop, 0);
+        emit(op::PushArg, 0);
+        emit(op::Call, 0x15eu | (2u << 16)); // SetSysVar(7, R0) readback
+        emit(op::Return, 0);
+        if (!vm.start("test", 0)) return -999;
+        return vm.run().kind == WaitKind::Ended ? vm.read_sys_var(7) : -998;
+    };
+    const int unhandled_before = vm.unhandled().count(0x00d) ? vm.unhandled().at(0x00d) : 0;
+    if (byte_at(0, 0, true) != 120) return 30;
+    if (byte_at(0, 1, true) != 64) return 31;
+    if (byte_at(0, 2, true) != 121) return 32;
+    if (byte_at(0, 3, true) != 0) return 33;
+    if (byte_at(0, 100, true) != 0) return 34;
+    if (byte_at(0, -1, true) != 0) return 35;
+    if (byte_at(1, 0, true) != 0) return 36;
+    if (byte_at(0, 1, false) != 0) return 37;
+    const int unhandled_baldr = vm.unhandled().count(0x00d) ? vm.unhandled().at(0x00d) : 0;
+    if (unhandled_baldr != unhandled_before) return 39;
+    vm.baldr_sky = false; // other profiles have no 0x00d case and keep returning 0
+    if (byte_at(0, 1, true) != 0) return 38;
+    vm.baldr_sky = true;
     return 0;
 }

@@ -34,11 +34,31 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
 //   0x5f5aad -> 0x61d6c0; 0x174 PlaySe (5) -> table[0x172] -> 0x5f5d26 -> 0x61cbe0;
 //   0x177 StopSe (3) -> table[0x175] -> 0x5f5da3 -> 0x61caf0; 0x17b StopSeNow (1) ->
 //   table[0x179] -> 0x5f5e03 -> 0x61ca60; 0x107 SpeedLine (11) -> table[0x105] -> 0x5ebfe0;
-//   0x108 RadialLine (13) -> table[0x106] -> 0x5ec080.
+//   0x108 RadialLine (13) -> table[0x106] -> 0x5ec080. Low ids are identity-mapped
+//   (0x003/0x00c/0x00e anchors): 0x00d (string, index) -> table[0x00d] -> 0x5f35d4 ->
+//   0x5eefd0, value epilogue 0x5f603d.
 bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args, VmWait& wait) {
     const int n = static_cast<int>(args.size());
     auto I = [&](int i) { return i < n ? args[i].value : 0; };
     switch (id) {
+    case 0x00d: {
+        // (string, index) -> unsigned byte at index; 0 when the unsigned index is
+        // out of range (0x5eefd0: jb against length at +0x14, then movzx byte).
+        // Dive1 indexes raw script bytes; stored strings are UTF-8, so only
+        // single-byte input (where the encodings coincide, as at every observed
+        // Steam site) is handled here rather than guessing an encoding.
+        r_[0] = 0;
+        if (n > 0 && args[0].is_string) {
+            const std::string& s = prog.str(I(0));
+            int idx = I(1);
+            bool single_byte = true;
+            for (unsigned char c : s)
+                if (c >= 0x80) { single_byte = false; break; }
+            if (single_byte && idx >= 0 && idx < static_cast<int>(s.size()))
+                r_[0] = static_cast<unsigned char>(s[static_cast<size_t>(idx)]);
+        }
+        break;
+    }
     case 0x015: // Dive1 0x5f388e -> 0x5f0260: nonzero selects debug logging, no modal wait.
         r_[0] = 0;
         if (I(1) != 0) return false;
