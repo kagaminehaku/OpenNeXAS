@@ -230,6 +230,9 @@ Checked with the 2016 5-in-1 Japanese Package Edition (`真剣で私に恋しな
     - **A-4**: Load 527, Config 399, Extras 78–101 (`99, 79, 101, 78`), Save bar 11, Backlog 9 (in-story probe: Save/Load 530, Config 399, Backlog 117, Extras `97, 103, 99, 336`).
     - **A-5**: Load 527, Config 401, Extras 67–109 (`88, 76, 109, 67`), Save bar 11, Backlog 9 (in-story probe: Save/Load 527, Config 398, Backlog 114, Extras `84, 97, 104, 322`).
 
+- **The editions sold one part at a time (2013) do not play yet** (checked with A-3): their scripts use other opcode and builtin
+  numbers, and their archives are numbered (`System3.pac`). They are listed as not playing.
+
   More in [engine-notes.md](engine-notes.md), section "Majikoi A".
 
 ## Platforms

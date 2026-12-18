@@ -1,4 +1,5 @@
 #include "profile.h"
+#include "script.h"
 #include "formats.h"
 #include "pac_archive.h"
 #include "text.h"
@@ -835,6 +836,19 @@ GameProfile GameProfile::detect(const std::string& game_dir,
             } else if (table->columns() == 707 && table->is_string(5) && table->get_str(0, 5).rfind("MAJIKOI_A", 0) == 0) {
                 p.generation = Generation::MajikoiA;
                 read_majikoi_a_system_dat(p, *table, read);
+                // DATA: the 2016 scripts jump with opcodes 67 / 68 and never use 64; the single editions the other way round.
+                if (auto boot = p.boot_script.empty() ? std::nullopt : read(p.boot_script)) {
+                    if (auto script = Script::parse_majikoi_s(boot->data(), boot->size())) {
+                        const auto& codes = script->codes();
+                        auto uses = [&](uint32_t op) {
+                            return std::any_of(codes.begin(), codes.end(), [op](const auto& c) { return c.opcode == op; });
+                        };
+                        p.older_script_numbers = uses(64) && !uses(67) && !uses(68);
+                    }
+                }
+                if (p.older_script_numbers)
+                    p.notes.push_back("This is the edition of Majikoi A sold as a single game. Its scripts are numbered "
+                                      "differently from the 2016 five-part bundle, which plays.");
             } else {
                 p.generation = Generation::Majikoi;
                 read_system_dat(p, *table);

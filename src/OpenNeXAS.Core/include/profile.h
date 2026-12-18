@@ -200,8 +200,11 @@ struct GameProfile {
     int voice_switch_count = 12;
     int default_save_font_color = 13;
 
+    // Majikoi A sold one part at a time (2013): its scripts use other opcode and builtin numbers than the 2016 bundle.
+    bool older_script_numbers = false;
+
     bool playable() const {
-        return (generation == Generation::Majikoi || generation == Generation::MajikoiS ||
+        return !older_script_numbers && (generation == Generation::Majikoi || generation == Generation::MajikoiS ||
                 generation == Generation::MajikoiA || generation == Generation::Aozora ||
                 generation == Generation::Parfait) && !boot_script.empty() &&
                !(is_baldr_sky() && !uses_baldr_steam_builtins()); // Dive1 alone: its own builtins and rows are not done

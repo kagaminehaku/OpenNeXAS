@@ -220,7 +220,10 @@ bool Game::start_exit_skit() {
     audio_.stop_all();
     engine_.reset_audio();
     in_exit_skit_ = true;
-    start_script(profile().exit_script, profile().exit_function);
+    if (!start_script(profile().exit_script, profile().exit_function)) {
+        finish_exit();
+        return false;
+    }
     return true;
 }
 
@@ -420,7 +423,8 @@ Json Game::call(const Json& r) {
     if (op == "RequestClose") {
         // Window close button / Alt+F4: Majikoi S (EXE 0x516490) & Majikoi A (EXE A-1 0x489970).
         Json r2 = Json::object();
-        if (!engine_.is_open() || !profile().is_majikoi_s_family()) {
+        // Nothing runs (the scripts could not start): no scene to ask in, so the window just closes.
+        if (!engine_.is_open() || !profile().is_majikoi_s_family() || engine_.vm().is_ended()) {
             r2["Handled"] = false;
             return r2;
         }

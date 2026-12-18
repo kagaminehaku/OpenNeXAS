@@ -195,8 +195,10 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     }
     const GameProfile& profile = engine_.profile();
     if (!profile.playable()) {
-        open_error_ = "This game is NeXAS generation \"" + std::string(generation_name(profile.generation)) +
-                      "\"; OpenNeXAS plays the Majikoi generation (2009 on) only so far.";
+        open_error_ = profile.older_script_numbers || profile.is_baldr_sky()
+                          ? std::string("OpenNeXAS does not play this edition yet.")
+                          : "This game is NeXAS generation \"" + std::string(generation_name(profile.generation)) +
+                                "\"; OpenNeXAS plays the Majikoi generation (2009 on) only so far.";
         for (const auto& note : profile.notes) open_error_ += "\n" + note;
         engine_.close();
         return false;
@@ -242,7 +244,7 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     }
     if (first.empty() && names.size() > 0) first = names.items().front().as_string();
     if (!first.empty()) start_script(first, 0);
-    else status("No scripts found in Script.pac");
+    else status("No scripts found in " + profile.script_archive + ".pac");
     return true;
 }
 
