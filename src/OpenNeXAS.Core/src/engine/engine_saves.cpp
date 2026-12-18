@@ -347,6 +347,8 @@ Json Engine::capture(bool at_choice) {
         sc["LoopingSe"] = loops;
     }
     sc["MessageSource"] = scene_.message.source;
+    // BALDR SKY: 0x15c turns a @k message into an explicit click wait at runtime.
+    if (profile_.is_baldr_sky()) sc["MessageEnd"] = static_cast<int>(scene_.message.end);
     sc["FaceRow"] = scene_.face_row;
     sc["FaceFile"] = scene_.face_file.empty() ? Json() : Json(scene_.face_file);
     Json choices = Json::array();
@@ -481,6 +483,19 @@ Json Engine::capture(bool at_choice) {
 bool Engine::restore(const Json& save) {
     const Json& v = save["Vm"];
     const Json& sc = save["Scene"];
+    bool has_saved_message_end = false;
+    MessageEnd saved_message_end = MessageEnd::Click;
+    if (profile_.is_baldr_sky() && sc.has("MessageEnd")) {
+        const Json& me = sc["MessageEnd"];
+        if (me.type() != Json::Type::Number) return false;
+        double value = me.as_double(-1);
+        if (value < static_cast<int>(MessageEnd::Click) ||
+            value > static_cast<int>(MessageEnd::AfterVoice) ||
+            value != static_cast<double>(me.as_int(-1)))
+            return false;
+        has_saved_message_end = true;
+        saved_message_end = static_cast<MessageEnd>(me.as_int());
+    }
     // Validate the common capture fields before changing the VM, audio or scene.
     // Older saves can omit generation-specific fields and effects.
     auto valid_position = [](const Json& frame) {
@@ -635,6 +650,7 @@ bool Engine::restore(const Json& save) {
     for (const auto& [ch, l] : sc["LoopingSe"].members())
         scene_.looping_se[key_int(ch)] = {l["Name"].as_string(), l["Volume"].as_int(100)};
     scene_.message = MessageText::parse(sc["MessageSource"].as_string());
+    if (has_saved_message_end) scene_.message.end = saved_message_end;
     ++scene_.message_serial;
     scene_.face_row = sc["FaceRow"].as_int(-1);
     scene_.face_file = sc["FaceFile"].as_string();
