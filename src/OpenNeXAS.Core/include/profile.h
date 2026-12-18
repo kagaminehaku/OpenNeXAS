@@ -43,7 +43,10 @@ struct GameProfile {
     bool leap_year = false;                       // System.dat 64: February has 29 days (0x454367)
     std::string boot_script;                      // System.dat 65: the script run first (function 66)
     int boot_function = 0;
-    std::string title_script;                     // Aozora System.dat +0x428 (0x411867): return-to-title script (+0x4a8)
+    // Return-to-title entry: Aozora System.dat +0x428 / +0x4a8 (0x411867); Majikoi-family
+    // System.dat columns 67/68 (Baldr Sky Dive1 EXE 0x5ea51d / 0x5ea516: col 67 @0x9d2cdc,
+    // col 68 @0x9d2cf8, started through 0x5f6ed0; Majikoi S EXE 0x55d48a).
+    std::string title_script;
     int title_function = 0;
     std::string exit_script;                      // MajikoiS System.dat col 59/60 (EXE 0x51662e/0x55cd63/0x569cbf): exit skit
     int exit_function = 1;
@@ -122,6 +125,7 @@ struct GameProfile {
         int stand_y_offset = 0;                // Majikoi/Aozora: 0; Parfait 0x425db0: +8
         int event_char_col = 7;                // Majikoi/Aozora Event.dat: col 7; Parfait EventInfo.dat: col 8
         uint32_t call_local_builtin = 0x16cu;  // Majikoi: 0x16c (CallLocal); Aozora: 0x0b8; Parfait: 0xffffffff (none)
+        int title_function = 30;               // Majikoi fallback: System.bin #30; Majikoi S #11 / Baldr Sky #1 come from System.dat cols 67/68
 
         // Audio & settings
         float default_volume = 0.5f;           // Majikoi: 0.5 (32/64); Aozora/Parfait: 1.0 (64/64)
@@ -169,8 +173,9 @@ struct GameProfile {
         return column >= 0 && column < static_cast<int>(texts.size()) && !texts[column].empty() ? texts[column] : fallback;
     }
 
-    // Shared Majikoi 1 / Majikoi S UI helpers: map Majikoi 1 System.dat columns and Button.dat rows
-    // (0..67) to their verified Majikoi S equivalents (Task B4/B8); pass through unchanged otherwise.
+    bool is_baldr_sky() const { return id.rfind("BALDRSKY", 0) == 0; }
+    // Steam's combined release uses different builtin numbers from the standalone Dive1 binary.
+    bool uses_baldr_steam_builtins() const { return generation == Generation::Majikoi && id == "BALDRSKYDIVE2"; }
     bool is_majikoi_family() const {
         return generation == Generation::Majikoi || generation == Generation::MajikoiS || generation == Generation::MajikoiA;
     }
@@ -182,6 +187,7 @@ struct GameProfile {
     // A System.dat number / text named by its Majikoi S column (A's own column for Majikoi A).
     int s_number(int s_col, int fallback) const;
     std::string s_text(int s_col, const std::string& fallback) const;
+    // Map Majikoi 1 System.dat columns and Button.dat rows to each profile's equivalents.
     int ui_number(int m1_col, int fallback) const;
     std::string ui_text(int m1_col, const std::string& fallback) const;
     int ui_button_row(int m1_row) const;
@@ -197,7 +203,8 @@ struct GameProfile {
     bool playable() const {
         return (generation == Generation::Majikoi || generation == Generation::MajikoiS ||
                 generation == Generation::MajikoiA || generation == Generation::Aozora ||
-                generation == Generation::Parfait) && !boot_script.empty();
+                generation == Generation::Parfait) && !boot_script.empty() &&
+               !(is_baldr_sky() && !uses_baldr_steam_builtins()); // Dive1 alone: its own builtins and rows are not done
     }
 
     // read: a file by name (case-insensitive) from any archive; archives: the .pac names without extension.

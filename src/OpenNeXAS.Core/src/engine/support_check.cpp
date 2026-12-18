@@ -21,7 +21,7 @@ namespace {
 namespace fs = std::filesystem;
 
 // Bump when what the check looks at changes, so saved results are made again.
-constexpr int CheckVersion = 3;
+constexpr int CheckVersion = 4;
 
 std::string lower(std::string s) {
     for (char& c : s)
@@ -110,6 +110,9 @@ std::string support_check_key(const std::string& game_dir, const std::string& pa
         for (uint32_t id : vm_cases(g)) h = (h ^ id) * 16777619u;
         key += ";" + std::to_string(h);
     }
+    uint32_t baldr_hash = 2166136261u;
+    for (uint32_t id : kBaldrCases) baldr_hash = (baldr_hash ^ id) * 16777619u;
+    key += ";" + std::to_string(baldr_hash);
     std::vector<std::string> pacs;
     std::error_code ec;
     for (const auto& e : fs::directory_iterator(u8(game_dir), ec)) {
@@ -178,7 +181,8 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
     std::map<uint32_t, Use> ops, builtins;
     std::map<char, Use> unknown_codes, approximate_codes;
     int scripts = 0, unreadable = 0, calls = 0, codes = 0;
-    const auto& cases = vm_cases(profile.generation);
+    static const auto baldr_cases = to_set(kBaldrCases);
+    const auto& cases = profile.uses_baldr_steam_builtins() ? baldr_cases : vm_cases(profile.generation);
     const std::string known = KnownTextCodes;
     if (auto it = archives.find(lower(profile.script_archive)); it != archives.end()) {
         for (const auto& entry : it->second->entries()) {
@@ -218,6 +222,15 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
                     ++codes;
                     if (known.find(c) == std::string::npos) unknown_codes[c].add(name);
                     else if (approximate_note(profile.generation, c)) approximate_codes[c].add(name);
+                    // As in MessageText::parse, both delimiters belong to @r<base>@<reading>@.
+                    // Dive1 0x5e408e: scan to '@' at 0x5e4108 and 0x5e41dd, advance at 0x5e4245.
+                    if (c == 'r' && profile.generation != Generation::Parfait) {
+                        const auto mid = s.find('@', k + 2);
+                        if (mid != std::string::npos) {
+                            const auto end = s.find('@', mid + 1);
+                            if (end != std::string::npos) k = end;
+                        }
+                    }
                 }
         }
     }

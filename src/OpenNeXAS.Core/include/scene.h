@@ -615,8 +615,10 @@ public:
     std::string info_message;        // Aozora 0x01f: CInfoMessage banner text
     int info_message_color = 0;      // 0 = green/cyan, non-zero = amber/red
     int info_message_serial = 0;     // bumped whenever a new CInfoMessage is triggered
-    // Aozora 0x015 (CMessageBox, 0x41f500): a notice box (MessageBox.png at System.dat +0x504 /
-    // +0x508) with this text; the script waits (state 0x800000) until a click closes it.
+    // Aozora 0x015 (CMessageBox, 0x41f500) and Baldr Sky / マジこい！ generation 0x015
+    // (CMessageBox, 0x467790, builtin 0x5f388e -> 0x5f0260): the notice box text; the script
+    // waits (state 0x800000 / wait 0x80000) until a click closes it.  Aozora draws MessageBox.png;
+    // Baldr Sky draws the tiled InfoWindow.spm panel with System14 yellow text in draw_overlay().
     std::string info_box;
     // Aozora 0x061 / 0x062 (CHelpChip / CEventInfo 0x481f9c, init 0x40acf0): event summary panel.
     int aozora_event_chip = -1;

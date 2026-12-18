@@ -13,6 +13,9 @@ bool Game::in_story() const {
 }
 
 bool Game::can_save() const {
+    // Baldr Sky Dive1 waits ([0x76faa4], dispatcher 0x5f7050): movie 0x8000 (PlayMovie case
+    // 0x5f35f7 -> 0x5f00c9), button 0x40000 (0x6230b4, Dive1 slot 0x0a9), load menu
+    // 0x100000 (0x5ee949) and explicit click wait 4 (0x6229c9).
     if (engine_.is_open() && profile().is_majikoi_s_family() && in_exit_skit_)
         return false; // System.bin #1 disables save ("終了時の掛け合いでは使用出来ません": S 0x00f, A 0x013)
     if (engine_.is_open() && !profile().is_majikoi_family() && playing_extra_)
@@ -23,7 +26,11 @@ bool Game::can_save() const {
            !const_cast<Engine&>(engine_).vm().is_ended();
 }
 
-void Game::start_script(const std::string& file, int function, const std::vector<int>& args) {
+bool Game::start_script(const std::string& file, int function, const std::vector<int>& args) {
+    if (!engine_.can_start(file, function)) {
+        status("Cannot start " + file + " #" + std::to_string(function));
+        return false;
+    }
     if (movie_ || movie_loading_.valid()) { // a movie playing or opening is dropped
         end_movie_quietly_ = true;
         if (movie_loading_.valid()) movie_loading_.wait(), movie_loading_ = {};
@@ -37,10 +44,11 @@ void Game::start_script(const std::string& file, int function, const std::vector
     bool ok = args.empty() ? engine_.start(file, function) : engine_.start(file, function, args);
     if (!ok) {
         status("Cannot start " + file + " #" + std::to_string(function));
-        return;
+        return false;
     }
     status(file + " #" + std::to_string(function));
     continue_vm();
+    return true;
 }
 
 void Game::return_to_title() {
@@ -86,14 +94,17 @@ void Game::return_to_title() {
         open_parfait_title(true);
         return;
     }
-    if (profile().generation == Generation::Aozora || profile().is_majikoi_s_family()) {
+    if (profile().generation == Generation::Aozora || profile().is_majikoi_s_family() ||
+        !profile().title_script.empty()) {
         // Aozora: System.dat +0x428 / +0x4a8 (Aozora.exe 0x411867: CMain_0041ff50(&DAT_00a86fa8, DAT_00a87028)).
         // Majikoi S (cols 67/68, EXE 0x55d48a) & Majikoi A (cols 92/93, EXE A-1 0x46d9a0): System.bin #11 (neither has #30).
+        // Baldr Sky: System.dat columns 67/68 (Dive1 EXE 0x5ea516/0x5ea51d, 0x9d2cf8 / 0x9d2cdc -> 0x5f6ed0):
+        // System.bin #1 (title wrapper), not #30.
         const std::string& script = profile().title_script.empty() ? std::string("System.bin") : profile().title_script;
         start_script(script, profile().title_function);
         return;
     }
-    start_script("System.bin", 30); // Majikoi resets the play-through and shows the title menu
+    start_script("System.bin", profile().rules.title_function); // Majikoi fallback: System.bin #30 title entry
 }
 
 void Game::open_sub_screen(int menu_id, std::function<void()> on_done) {
@@ -208,6 +219,7 @@ void Game::continue_vm(std::optional<int> result) {
             timer_at_ = -1;
         break;
     case WaitKind::Click:
+        if (wait.restart_auto_delay) message_start_ = now_;
         if (!typing_) on_typing_done();
         break;
     case WaitKind::Choice: {

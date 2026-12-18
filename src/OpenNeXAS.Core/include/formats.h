@@ -52,6 +52,8 @@ struct SpmPart {
 
 struct SpmFrame {
     int left, top, right, bottom;
+    bool has_hit = false;
+    int hit_left = 0, hit_top = 0, hit_right = 0, hit_bottom = 0;
     std::vector<SpmPart> parts;
 };
 

@@ -300,10 +300,22 @@ void Game::apply_settings() {
 
 void Game::save_settings() { settings_.save(settings_path_); }
 
+// The animated cursors Config offers; the type after them is the system's. Baldr Sky (Dive1 of 2009-03-12,
+// 0x625b03-0x625b1a) has four, at the Interface.spm animation of System.dat column 258 (260 here) + type.
+int Game::custom_cursors() const {
+    return engine_.is_open() && (profile().is_majikoi_s_family() || profile().is_baldr_sky()) ? 4 : 2;
+}
+
+int Game::cursor_anim(int type) const {
+    if (!profile().is_baldr_sky()) return profile().ui_number(260 + type, -1);
+    int base = profile().ui_number(260, -1);
+    return base < 0 ? -1 : base + type;
+}
+
 void Game::update_cursor() {
     // CMouseCursor: Majikoi S & Majikoi A (EXE A-1 0x49b570 / 0x49b790 / 0x49b840) have 4 custom
     // animated cursors (System.dat cols 477..480 in S, 444..447 in A; type 4 = OS cursor).
-    int max_custom = (engine_.is_open() && profile().is_majikoi_s_family()) ? 4 : 2;
+    int max_custom = custom_cursors();
     int type = std::clamp(settings_.option(Settings::CursorRow), 0, max_custom);
     if (panic_mode_) {
         // Aozora 0x411e00:1080 / Parfait 0x411810: Panic Mode shows the standard OS cursor (ShowCursor(1)).
@@ -325,7 +337,7 @@ void Game::update_cursor() {
     bool use_ani = false;
     if (!hidden_scene && type < max_custom && engine_.is_open()) {
         if (profile().is_majikoi_family()) {
-            int anim_id = profile().ui_number(260 + type, -1);
+            int anim_id = cursor_anim(type);
             anim_avail = anim_id >= 0 && engine_.spm_animation(InterfaceSpm, anim_id) != nullptr;
         } else {
             const SpmFile* ani = engine_.load_spm("Mouse.ani");
@@ -357,7 +369,8 @@ void Game::step_cursor() {
     // Parfait 0x4128f0: auto-hide on 300-frame idle ONLY during Auto Mode (0x10000); key press hides immediately.
     // Majikoi 0x41f3ac / 0x41f41f: unconditional idle auto-hide in story mode (no Config toggle; row 74 is Quick-Save Bar).
     // Majikoi S 0x511c52 / 0x511d25 ([0x82a120], row 126) & A-1 0x49b4c0 / 0x49b5c7 ([0x67c560], row 135): checkbox 1126.
-    bool mjk_auto_hide = !profile().is_majikoi_s_family() || settings_.option(1126) != 0;
+    // Baldr Sky Dive1 (2009-03-12) 0x625bbb / 0x625c39 ([0x871828], Button.dat row 612): kept in 1126 too.
+    bool mjk_auto_hide = !(profile().is_majikoi_s_family() || profile().is_baldr_sky()) || settings_.option(1126) != 0;
     bool auto_hide = ao
         ? (cursor_key_hidden_ || (now_ - last_pointer_move_ > idle_ms))
         : pf
@@ -367,7 +380,7 @@ void Game::step_cursor() {
     bool show = !hidden && in_bounds && !auto_hide;
     cursor_alpha_ = std::clamp(cursor_alpha_ + (show ? 32 : -32), 0, 256);
     if (!cursor_canvas_ && !hidden && (ao || pf || mjk_auto_hide)) {
-        int max_custom = profile().is_majikoi_s_family() ? 4 : 2;
+        int max_custom = custom_cursors();
         int cur = std::clamp(settings_.option(Settings::CursorRow), 0, max_custom);
         int want = show ? (cur >= max_custom ? 2 : cur) : 3;
         if (want != cursor_type_) {
@@ -382,7 +395,7 @@ void Game::step_cursor() {
 
 void Game::draw_cursor(DrawList& list) {
     if (!cursor_canvas_ || cursor_alpha_ <= 0 || !pointer_seen_ || panic_mode_) return;
-    int max_custom = profile().is_majikoi_s_family() ? 4 : 2;
+    int max_custom = custom_cursors();
     int type = std::clamp(settings_.option(Settings::CursorRow), 0, max_custom - 1);
     if (cursor_ani_) {
         int fi = -1;
@@ -398,7 +411,7 @@ void Game::draw_cursor(DrawList& list) {
         draw_spm(list, "Mouse.ani", fi, pointer_x_, pointer_y_, cursor_alpha_ / 256.0);
         return;
     }
-    int anim_id = profile().ui_number(260 + type, -1);
+    int anim_id = cursor_anim(type);
     if (anim_id < 0) return;
     draw_interface_anim(list, anim_id, cursor_ticks_, pointer_x_, pointer_y_, cursor_alpha_ / 256.0);
 }

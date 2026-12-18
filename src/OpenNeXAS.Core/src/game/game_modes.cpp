@@ -101,12 +101,16 @@ void Game::run_input_function(int row, bool released) {
     }
     switch (function) {
     case Settings::InputFunction::CloseWindow:
-        if (row == Settings::RightClickRow && !legacy) { // Aozora 0x415350 / Parfait 0x411c90: action 1 hides window
+        if (row == Settings::RightClickRow && !legacy && !profile().is_baldr_sky()) { // Aozora 0x415350 / Parfait 0x411c90: action 1 hides window
             system_bar_ = !system_bar_;
             if (system_bar_) control_bar_ = false;
         } else {
             hide_message_window();
         }
+        break;
+    case Settings::InputFunction::SystemMenu: // Baldr Sky Dive1 (2009-03-12) 0x6171ce: value 16; 1 hides the window (0x6170d3)
+        system_bar_ = !system_bar_;
+        if (system_bar_) control_bar_ = false;
         break;
     case Settings::InputFunction::Auto:
         toggle_auto();

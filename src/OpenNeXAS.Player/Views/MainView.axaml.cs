@@ -784,6 +784,7 @@ public partial class MainView : UserControl
             _cursors.Clear();
             _audio.Attach(_game);
             Canvas.Game = _game;
+            Canvas.LoadGameFont(path);
 
             GameLibrary.RecordLaunch(keyOrPath);
 

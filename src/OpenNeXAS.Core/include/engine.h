@@ -54,6 +54,8 @@ public:
     AssetRef find(const std::string& name, std::initializer_list<const char*> archives) const;
 
     // --- Script ---
+    // True when the file loads and defines the function; start() checks this before resetting state.
+    bool can_start(const std::string& file, int function);
     bool start(const std::string& file, int function);
     bool start(const std::string& file, int function, const std::vector<int>& args);
     VmWait run();
@@ -210,8 +212,17 @@ public:
 
 private:
     struct Archive {
+        struct Entry {
+            PacArchive* pac = nullptr;
+            const PacEntry* entry = nullptr;
+        };
         std::unique_ptr<PacArchive> pac;
-        std::map<std::string, const PacEntry*> by_name; // lower-case UTF-8 name → PAC entry
+        // Dive1 overlay archives merged into this archive (Dive1/Visual.pac, Dive1/Voice.pac).
+        // The Dive2 exe looks for Dive1 through HKCU\Software\GIGA\BALDRSKY\DIRECTORY, which
+        // BaldrUtil.dll!InitDive1 writes as <cwd>\Dive1\. Entries already in pac keep precedence
+        // (the only two overlapping files in this release are byte-identical).
+        std::vector<std::unique_ptr<PacArchive>> extra_pacs;
+        std::map<std::string, Entry> by_name; // lower-case UTF-8 name → PAC entry
         std::map<std::string, std::string> loose_files; // CPack::MountDirectory (0x437ef0): lower-case name → disk path
     };
 

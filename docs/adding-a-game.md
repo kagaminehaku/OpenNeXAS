@@ -218,6 +218,54 @@ Timed but not drawn: 0x0f2 / 0x0b2 (background effects), 0x0f6, 0x0fc, 0x102 (sc
 0x05c (layer), 0x134 / 0x139 (stand). The transitions are drawn as a crossfade (or the rule
 wipe they name); 3D turns flat (|cos| of the angle).
 
+## The player smoke test's UI rules
+
+`nexas_api_test` runs the player as the frontend does. For BALDR SKY to pass, the
+title start must be found by hit testing (not a fixed coordinate), `State` must say `CanSave`,
+`History` must be non-empty, `SaveSlot` and `SaveInfo` must give a real save, and the draw must
+change for the save bar and its hover panel. The fixed legacy click is not enough: a title click
+that misses leaves the old bar/backlog counts unchanged.
+
+BALDR SKY is the reference for checking these rules in the exe instead of guessing:
+
+- Steam `System.bin` #1 @3613 calls `0x06c/5` with layer 50, @4085 calls `0x0ab/5`, and @4094
+  compares the returned layer with 50. The engine's title frame hit test finds layer 50 at
+  (400, 235); its SPM frame's bit-0 hitbox is loaded at Dive1 `0x6b65f1..0x6b667e`.
+- Dive1 (`Dive1/BaldrSky.exe`) builtin dispatcher: `0x5f34fd` (`jmp [eax*4+0x5f607c]`,
+  bound `0x192`). Script wait state is `[0x76faa4]`, dispatched at `0x5f7050`: click wait
+  `0x6229c9` writes 4; PlayMovie (`0x0e`) `0x5f35f7 -> 0x5f0040 -> 0x5f00c9` writes 0x8000;
+  OpenLoadMenu (`0x03`) `0x5f3541 -> 0x5ee920 -> 0x5ee949` writes 0x100000.
+- The Dive1 table's ids are not the Steam-script ids. Dive1 slot `0x0ab` (`0x5f46fd` ->
+  `0x622f30` -> `0x5bfe00`) clears the two `CEventInfo` singletons (ctor `0x603e00`, vtable
+  `0x7054a4`), not WaitButton. Dive1's `CSelectButtonManager` case is `0x0a9` (`0x5f46c3` ->
+  `0x623040`): it creates the 0x100-byte manager (ctor `0x5fe7d0`, vtable `0x704a5c`) and sets
+  wait type 0x40000 at `0x6230b4`. Check the handler body, not the id.
+- The support report lists the first script of each unsupported id/code, which can contain
+  story names; `nexas_api_test` prints only its aggregate counts and never prints dialogue,
+  script names or save summaries.
+
+BALDR SKY config screen (`Dive1/BaldrSky.exe`, 2009-05-29; `majikoi_config_screen.cpp`):
+- `CConfigMenu` vtable `0x705034`, ctor `0x601ea0` (five page frames from the base animation
+  `[0x9d338c]` = 65 → 65..69 System/Battle/Message/Sound/Input, heights 1140/580/1180/660/700).
+  It makes controls for `Button.dat` entries with head kind 12 (`CButton`) / 13 (`CSlider`)
+  when `On (+0x20) >= 0 || Extra (+0x28) >= 0` (`0x6024a2`, skipping rows with both -1).
+- System init `0x58fa40..0x5a2b03` fills 776 local heads (copied to rows 0..775 at
+  `0x5a22f7`), then dynamic rows: 17×4 font-colour rows from `0x5a239b` (R/G/B sliders max
+  16, default button), 17 per-character voice switches `0x5a2619` (toggle, default 1),
+  7 `SystemVoice.dat` rows `0x5a26d6`, and 24 mascot rows `0x5a27a1` (not present in the
+  Steam `Button.dat`). Page offsets in `0x5a2873..0x5a2a8f` place controls on the five pages.
+- Config defaults/copy `0x58d7e0` (System.dat cols 19-23 → menu RGB/opacity/interlacing,
+  24-26 → skip mode, etc.); `CButton`/`CSlider` vtable ctor `0x5d1ca0`/`0x5d0d10`;
+  click switch `0x614ad0`, jump table `0x618598`, per-row group bytes `0x61876c`
+  (generic radio group 108, toggle 109, default button 110, difficulty 111, sample 112,
+  key bindings 113/114/115, dynamic rows >0x307 at `0x617de5`).
+- Steam `Config.pac/Button.dat` has the 5-page config controls at raw rows 587-891 (587-659
+  System, 660-698 Battle, 699-737 and 800-867 Message, 738-753 and 868-884 Sound, 754-799
+  Input; 7 SystemVoice rows 885-891 have no pictures and are skipped). Steam inserts
+  rows within the static controls and drops the 24 Dive1 mascot rows. Match each group
+  separately. The six pictureless tab rows 107-112 give positions but no hit masks;
+  the player approximates their clickable area using the tab spacing and footer.
+
 ## When it plays through
 
 Record the game in GAMES.md (its line `[x]`), in [compatibility.md](compatibility.md) (its

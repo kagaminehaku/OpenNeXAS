@@ -1,6 +1,6 @@
 // Headless runner for the C++ script VM:
 //
-//   nexas_run <game folder> [file] [function] [max waits] [--sweep]
+//   nexas_run <game folder> [file] [function] [max waits] [--sweep] [--media]
 //
 // Prints the same lines as the C# harness (messages, waits, choices, scene changes), always
 // picking the first choice and the first button, so the two can be diffed. Builtin calls the VM
@@ -11,6 +11,7 @@
 // result: "ended" (the function returned), "left <file>" (the script jumped to another file, e.g.
 // back to System.bin), "out of waits", or "cannot start". Exit code 0 unless it cannot start.
 #include "opcodes.h"
+#include "engine.h"
 #include "formats.h"
 #include "pac_archive.h"
 #include "profile.h"
@@ -70,6 +71,9 @@ int main(int argc, char** argv) {
 #else
     std::vector<std::string> args(argv, argv + argc);
 #endif
+    // Optional media references on stderr, leaving the sweep TSV unchanged.
+    bool media = std::find(args.begin(), args.end(), "--media") != args.end();
+    args.erase(std::remove(args.begin(), args.end(), "--media"), args.end());
     bool sweep = false;
     std::string part_arg;
     for (size_t i = 1; i < args.size();) {
@@ -85,7 +89,7 @@ int main(int argc, char** argv) {
         }
     }
     if (args.size() < 2) {
-        fprintf(stderr, "usage: nexas_run <game folder> [file] [function] [max waits] [--sweep] [--part <part>]\n");
+        fprintf(stderr, "usage: nexas_run <game folder> [file] [function] [max waits] [--sweep] [--part <part>] [--media]\n");
         return 2;
     }
     std::string game = args[1];
@@ -170,6 +174,16 @@ int main(int argc, char** argv) {
         MessageText::set_dialect(MessageText::Dialect::MajikoiS);
     ScriptVm vm(load, scene);
     vm.generation = profile.generation;
+    vm.baldr_sky = profile.uses_baldr_steam_builtins();
+    // Open the player's archive resolver only for entries that query a live layer.
+    std::unique_ptr<Engine> assets;
+    if (vm.baldr_sky) vm.layer_size = [&](const ImageLayer& layer) {
+        if (!assets) {
+            assets = std::make_unique<Engine>();
+            assets->open(game, "");
+        }
+        return assets->layer_size(layer);
+    };
     vm.result_sys_var = profile.result_sys_var;
     std::copy(std::begin(profile.call_arg_sys_vars), std::end(profile.call_arg_sys_vars), vm.call_arg_sys_vars);
     std::unique_ptr<DatTable> ev_table, ev_group;
@@ -293,6 +307,24 @@ int main(int argc, char** argv) {
             if (im != last_images) { printf(" IMAGES %s\n", im.c_str()); last_images = im; }
             for (const auto& a : scene.pending_audio)
                 printf(" AUDIO %d %d %s\n", static_cast<int>(a.kind), a.channel, a.has_name ? a.name.c_str() : "(stop)");
+        }
+        if (media) {
+            if (scene.background_row >= 0) fprintf(stderr, "Visual\t%d\n", scene.background_row);
+            for (const auto& [id, layer] : scene.images)
+                if (!layer.file.empty()) fprintf(stderr, "PiecesAnim\t%d\t%s\n", layer.frame, layer.file.c_str());
+            for (const auto& a : scene.pending_audio) {
+                if (!a.has_name) continue;
+                if (a.kind == AudioKind::Voice && !a.name.empty())
+                    fprintf(stderr, "Voice\t%s\n", a.name.c_str());
+                if (a.kind == AudioKind::Se && !a.name.empty())
+                    fprintf(stderr, "Se\t%s\n", a.name.c_str());
+                if (a.kind == AudioKind::Bgm || a.kind == AudioKind::Bgm2)
+                    fprintf(stderr, "Bgm\t%d\n", a.channel);
+            }
+            // Baldr Sky Dive1 0x6095e9..0x609600: Rule%02d.fil, as in Game::begin_transition.
+            if (scene.transition_ms > 0 && (scene.transition_kind == SceneState::TransitionRule ||
+                                             scene.transition_kind == SceneState::TransitionRuleCross))
+                fprintf(stderr, "Rule\t%d\n", (scene.transition_rule & 0xffff) + 1);
         }
         scene.pending_audio.clear();
 

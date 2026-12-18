@@ -526,6 +526,17 @@ int Engine::hit_button(double x, double y) {
     for (auto it = scene_.buttons.rbegin(); it != scene_.buttons.rend(); ++it) {
         auto layer = scene_.images.find(*it);
         if (layer == scene_.images.end()) continue;
+        if (layer->second.is_spm()) {
+            if (const SpmFile* spm = load_spm(layer->second.file); spm && !spm->frames.empty()) {
+                int fi = std::clamp(layer->second.frame, 0, static_cast<int>(spm->frames.size()) - 1);
+                const SpmFrame& f = spm->frames[fi];
+                if (f.has_hit) {
+                    double left = layer->second.x + f.hit_left, top = layer->second.y + f.hit_top;
+                    double right = layer->second.x + f.hit_right, bottom = layer->second.y + f.hit_bottom;
+                    if (x >= left && x < right && y >= top && y < bottom) return *it;
+                }
+            }
+        }
         Json pieces = layer_pieces(layer->second);
         for (const auto& p : pieces.items()) {
             const Json& d = p["Dest"];

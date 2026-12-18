@@ -25,6 +25,7 @@ changes (see [Updating](#updating) at the end).
 | Kono Aozora ni Yakusoku o | この青空に約束を― | 2006-03-31 | [v182](https://vndb.org/v182) | Aozora | ✅ Plays through | 2026-12-16 |
 | Maji de Watashi ni Koi Shinasai! (Ver1.01.0) | 真剣で私に恋しなさい！ | 2009-08-28 | [v1143](https://vndb.org/v1143) | Majikoi | ✅ Plays through | 2026-12-16 |
 | Maji de Watashi ni Koishinasai! S (English patch) | 真剣で私に恋しなさい！Ｓ | 2012-01-27 | [v6245](https://vndb.org/v6245) | MajikoiS | 🟢 Plays | 2026-12-17 |
+| BALDR SKY (Steam, Dive1+Dive2) | BALDR SKY | 2019-12-20 | [v1913](https://vndb.org/v1913) | Majikoi | 🟡 Starts | 2026-12-17 |
 | Maji de Watashi ni Koishinasai! A-1 (Package Edition) | 真剣で私に恋しなさい！Ａ－１ | 2016-12-22 | [v20598](https://vndb.org/v20598) | MajikoiA | 🟢 Plays | 2026-12-18 |
 | Maji de Watashi ni Koishinasai! A-2 (Package Edition) | 真剣で私に恋しなさい！Ａ－２ | 2016-12-22 | [v20599](https://vndb.org/v20599) | MajikoiA | 🟢 Plays | 2026-12-18 |
 | Maji de Watashi ni Koishinasai! A-3 (Package Edition) | 真剣で私に恋しなさい！Ａ－３ | 2016-12-22 | [v20600](https://vndb.org/v20600) | MajikoiA | 🟢 Plays | 2026-12-18 |
@@ -120,6 +121,90 @@ human player is the only step left before promoting to ✅ Plays through.
     (4 pages, 12 colour groups, 76 voice switches), and Extras 0–3.
 
   More in [engine-notes.md](engine-notes.md), section "Majikoi S".
+
+### BALDR SKY (Steam, Dive1+Dive2)
+
+Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010-02-26;
+`Dive1/BaldrSky.exe` built 2009-05-29 used for exe verification) on macOS arm64.
+
+- Files: `arccheck` 14/14 archives ok, `datcheck` 508 tables and 1,445/1,445 sprites ok (including
+  `SPM VER-2.00` hitbox bitmasks verified from `Dive1/BaldrSky.exe` `0x6b65f1..0x6b667e`), `opcheck`
+  215/215 scripts loaded with all opcodes `0–59` known, `oggcheck` 44,800/44,803 ok (3 files have a
+  stream granule/sample count mismatch).
+- Profile & UI: 496-column `System.dat` (omitting Majikoi 1's cols `69–70`, shifting `ReplayMode.bin..end`
+  by `-2`) and Baldr Sky `Button.dat` row mapping (`ControlBar` at row 60, `SaveTabBar` at 99,
+  `SoundBar..ConfirmWindow` at `568..586`).
+- Return to title uses `System.dat` columns 67/68 (`System.bin #1`, Dive1
+  `0x5ea516..0x5ea524`). The player loads the bundled TrueType face from the active folder
+  using column 13 (`0x58d803..0x58d81e`, `0x61a9ed..0x61aa23`), with system fallback for
+  missing glyphs. An offscreen macOS reopen test resolved the custom face and mixed-script text.
+- `tests/baldr_sweep.py` baseline (10,000 waits per entry): 192/192 reached a script return
+  (99) or a file change (93), 78,684 click waits, 20 choices and 129,269 total waits. No
+  start failures, crashes, timeouts or exhausted wait budgets. Each entry starts independently
+  and takes the first option; this does not establish complete route progression.
+- `--saves`: 192/192 first-message saves restored the same program, text and background row
+  after advancing. This exercises the engine API separately from the interactive save screen.
+- Media baseline: 706/706 background rows and 15/15 transition masks resolved (Dive1
+  `0x6095e9..0x609600` formats the mask filename). At animation tick zero, 17/551 distinct
+  image/animation pairs in one entry refer to four sprite files absent from the
+  supplied archives. 6,500/39,530 distinct voice keys failed lookup across 56 entries.
+- With the Dive1 archive fallback, 39,529/39,530 voice keys resolve. 42 sampled fallback
+  reads matched the PAC bytes. The root archive wins ties; both duplicates are byte-identical
+  in this release. Dive1 mounts PACs at `0x5b73c9`; the Steam wrapper calls `InitDive1`
+  (`0xbc1268`, `BaldrUtil.dll` `0x100039f0..0x10003abf`) to register the subdirectory.
+  Music: 70/70 rows resolved. Sound effects improved from 811 to 850/850 by replacing
+  extensions (`0x5fc7bd`, `0x5fc887`) and searching mounted archives (`0x6b7cd7`).
+- API baseline: Load 630, Config 237, Extras 143/136/160/143 and Backlog 88 draw items.
+  The save bar count stayed at 90 before and after hover. The original `EXIT=0` only
+  checked audio, drawing and debug activity: the VM stopped at movie wait 0, with zero
+  messages and a failed slot reload. Draw counts alone do not verify button mappings.
+- `nexas_api_test` now resumes movies (`0x5f00c9`), hits a visible title button and checks
+  the saved message after reload. With 500 waits: exit 0, two movies, 227 click waits, save
+  metadata and restored text verified. With one wait it correctly returns 2.
+- The real-time player test also uses the title hit coordinates, waits for a visible message
+  and nonempty history, then verifies slot metadata. Draw counts changed from 14 in play
+  to 62 with the save bar and 60 on hover. Backlog drew 108 items. These are smoke checks;
+  the counts alone do not establish visual accuracy. Extras now uses press coordinates
+  and retains item animation state on scroll (Dive1 `0x5d1af0`, `0x60a970`).
+- Config uses the Steam five-page layout and raw control rows 587–891 (Dive1
+  `0x601ea0`, `0x6024a2`). The smoke test drew 378 items. Pictureless tab hit areas
+  are approximate. Battle settings have no combat implementation, and the test does
+  not validate every setting or binding.
+- Boots through `Opening.mpg`, warning screen, and title screen (`TitleMenu3.spm` bit-0 hitboxes
+  clickable, `Transition0ba` clears `screen_covered` per `0x5c13b0`) into dialogue.
+- `support` baseline: 279 issues across 215 scripts (302,492 builtin calls and 223,386 text
+  codes). Of 278 unhandled IDs, 90 are below `0x195` (30,286 static calls) and 188 in the
+  combat range. `opcheck` counts unnamed IDs separately from missing VM cases.
+- The two reported `@M` occurrences were ruby readings. The scanner now consumes both
+  `@r` delimiters (Dive1 `0x5e4108`, `0x5e41dd`, `0x5e4245`); zero unknown text codes remain.
+- Steam-specific cases: modal notices (`0x015`, Dive1 `0x5f388e` → `0x467790`, drawn
+  without fade), trail zoom (`0x104` → `0x5ebf50`), stand occupancy (`0x156` → `0x61dac0`)
+  and SE channel volume (`0x178` → `0x61c9a0`). Layer width and height (`0x08c/08d` →
+  `0x626a60/0x626ab0`) use the engine's piece bounds. Free-layer search (`0x08f` →
+  `0x6242e0`) includes both endpoints in either direction. Steam `0x15b` clears content
+  without closing the window (`0x622990`); `0x15c` waits after continuing text and resets
+  the auto delay (`0x6229c0`, `0x5f739e`). The player uses nonempty text as a proxy for
+  the original text object. This leaves 269 unhandled IDs, including 81 below `0x195`
+  (13,974 static calls).
+- `tests/baldr_choices.py` verified 20 choice saves in 18 entries. All 41 options matched
+  the next wait after reload. `tests/baldr_lifecycle.py` forces a short write and verifies
+  that the previous slot survives. Save writes now replace the destination only after close.
+- **Version constraint:** the Steam scripts and Dive1 dispatch table are not interchangeable.
+  For example, `0x03b` has zero arguments and an expression result in the scripts, but
+  Dive1 `0x5f3910..0x5f3926` passes three strings to `0x5ef0f0`. Both `0x03a` and `0x03b`
+  ran 15,862 times in the baseline sweep. Verify the mapping before implementing either.
+  The zero-argument `0x1dd` calls also differ: Dive1 subtracts `0x193` at `0x41bce4`,
+  then `0x41c228..0x41c241` takes two arguments and returns zero. The Steam presence
+  check remains unverified and separate from archive lookup.
+- Other blocked mappings: Steam `0x043/1`, `0x048/14`, `0x066/8`, `0x15c/0` conflict with
+  Dive1 `0x5f39c8` (9 arguments), `0x5f3acf` (13), `0x5f4036` (5), `0x5f5aad` (2).
+  The `0x047` bitmap overlay also needs a verified dispatcher: Dive1 passes the third
+  argument as a byte at `0x5f3ab4`, whereas Steam passes a string. Steam divides both
+  `0x08c` and `0x08d` results by two in coordinate calculations; Dive1 `0x08d` is a boolean
+  (`0x6242c0`). Do not infer a uniform ID offset or count default returns as support.
+- **Dive1 alone** (id `BALDRSKY`) is listed but does not start: its builtin ids and `Button.dat` rows differ from
+  Dive2's.
+- **Not implemented:** the real-time 2D mecha combat engine. Unhandled combat builtins return `0`.
 
 ### Maji de Watashi ni Koishinasai! A (A-1 to A-5, Package Edition)
 

@@ -1,4 +1,6 @@
 #include "engine/engine_internal.h"
+#include <charconv>
+#include <limits>
 
 namespace nexas {
 
@@ -478,6 +480,39 @@ Json Engine::capture(bool at_choice) {
 
 bool Engine::restore(const Json& save) {
     const Json& v = save["Vm"];
+    const Json& sc = save["Scene"];
+    // Validate the common capture fields before changing the VM, audio or scene.
+    // Older saves can omit generation-specific fields and effects.
+    auto valid_position = [](const Json& frame) {
+        double pc = frame["Pc"].as_double(-1);
+        return pc >= 0 && pc <= std::numeric_limits<int>::max() && pc == std::floor(pc);
+    };
+    if (!valid_position(v) || v["Program"].as_string().empty() || !v["Calls"].is_array() ||
+        !v["Registers"].is_array() || v["Registers"].size() != 4 || !v["Vars"].is_object() ||
+        !v["SysVars"].is_object() || !v["ExprStack"].is_array() ||
+        sc["BackgroundRow"].type() != Json::Type::Number || !sc["Choices"].is_array() ||
+        !sc["History"].is_array() || !sc["Stands"].is_array() || !sc["Images"].is_object())
+        return false;
+    for (const auto& f : v["Calls"].items())
+        if (!valid_position(f) || f["Program"].as_string().empty()) return false;
+    for (const auto& f : v["UserCalls"].items())
+        if (!valid_position(f) || f["Owner"].as_string().empty() || !f.has("Uid")) return false;
+    auto valid_keys = [](const Json& map) {
+        if (!map.is_object()) return false;
+        for (const auto& [key, value] : map.members()) {
+            int index;
+            auto result = std::from_chars(key.data(), key.data() + key.size(), index);
+            if (result.ec != std::errc{} || result.ptr != key.data() + key.size()) return false;
+        }
+        return true;
+    };
+    for (auto key : {"Images", "StandOffsets", "LoopingSe"})
+        if (sc.has(key) && !valid_keys(sc[key])) return false;
+    for (auto key : {"SysVars", "GlobalIntVars", "GlobalStrVars"})
+        if (v.has(key) && !valid_keys(v[key])) return false;
+    for (auto key : {"Vars", "StrVars"})
+        for (const auto& [name, vars] : v[key].members())
+            if (!valid_keys(vars)) return false;
     VmSnapshot s;
     s.program = v["Program"].as_string();
     s.pc = v["Pc"].as_int();
@@ -513,7 +548,6 @@ bool Engine::restore(const Json& save) {
     se_channels_.clear();
     se_request_volumes_.clear();
     voice_request_volume_ = 1;
-    const Json& sc = save["Scene"];
     scene_.reset();
     scene_.background_row = sc["BackgroundRow"].as_int(-1);
     if (sc.has("BackgroundEffect")) scene_.background_effect = effect_from_json(sc["BackgroundEffect"]);
@@ -599,7 +633,7 @@ bool Engine::restore(const Json& save) {
     }
     scene_.looping_se.clear();
     for (const auto& [ch, l] : sc["LoopingSe"].members())
-        scene_.looping_se[std::stoi(ch)] = {l["Name"].as_string(), l["Volume"].as_int(100)};
+        scene_.looping_se[key_int(ch)] = {l["Name"].as_string(), l["Volume"].as_int(100)};
     scene_.message = MessageText::parse(sc["MessageSource"].as_string());
     ++scene_.message_serial;
     scene_.face_row = sc["FaceRow"].as_int(-1);

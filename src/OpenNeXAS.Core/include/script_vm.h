@@ -25,6 +25,7 @@ struct VmWait {
     WaitKind kind = WaitKind::Ended;
     int ms = 0;
     int skip_mode = 0; // Wait(time, mode): 0 = click+skip, 1 = skip only, 2 = unskippable
+    bool restart_auto_delay = false; // explicit click wait after a continuing message
 };
 
 // Shared by all saves: global flags (0x160/0x161), lines already read, CG unlocks.
@@ -159,6 +160,8 @@ public:
     bool leap_year = false;
     // Generation-specific VM dispatch & parameter conventions.
     Generation generation = Generation::Majikoi;
+    // BALDR SKY (Steam): the Steam Script.pac uses newer builtin ids than the Dive1 exe table.
+    bool baldr_sky = false;
     int result_sys_var = 34;
     int call_arg_sys_vars[8] = {35, 36, 37, 38, 39, 40, 41, 42};
     // Event.dat row → (file, function), for 0x16b (Majikoi) / 0x0b5 (Aozora).
@@ -230,6 +233,7 @@ private:
     void jump_local(const ScriptProgram& prog, int pc, uint32_t label);
     void jump_search(const ScriptProgram& prog, int from, uint32_t label_op, uint32_t label);
     bool call_builtin(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
+    bool call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args, VmWait& wait);
     bool call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args, VmWait& wait);
     bool call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);

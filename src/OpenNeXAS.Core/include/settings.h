@@ -61,8 +61,8 @@ public:
     static constexpr int KeyPanic = 169, KeyFast = 170, KeyScreenshot = 171, KeyScreenMode = 172,
                          KeySave = 173, KeyLoad = 174, KeyConfig = 175;
 
-    // Functions for right-click / wheel / B / C / CTRL / SHIFT (rows 176-199).
-    enum class InputFunction { CloseWindow, Auto, ReadSkip, AllSkip };
+    // Functions for right-click / wheel / B / C / CTRL / SHIFT (rows 176-199). SystemMenu: Baldr Sky only.
+    enum class InputFunction { CloseWindow, Auto, ReadSkip, AllSkip, SystemMenu };
 
     // Defaults the exe reads from System.dat (columns 14-26, 0x40802c-0x408228), kept separate
     // from saved overrides so reset_to_defaults() restores them.

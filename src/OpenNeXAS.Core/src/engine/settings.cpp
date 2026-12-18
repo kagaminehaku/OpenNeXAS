@@ -96,6 +96,14 @@ void Settings::set_profile_defaults(const GameProfile& p) {
     profile_sliders_[88] = std::clamp(p.number(21, 0), 0, 16) / 16.0;
     profile_sliders_[90] = std::clamp(p.number(22, 16), 0, 32) / 32.0;
     profile_sliders_[91] = std::clamp(p.number(23, 16), 0, 32) / 32.0;
+    if (p.is_baldr_sky()) {
+        // Dive1 of 2009-03-12, 0x58c330: what it sets otherwise than Majikoi.
+        profile_options_[137] = 3;           // 0x58c806 ([0x8716b4]): bright gradient
+        profile_options_[RightClickRow] = 4; // 0x58c713 / 0x58c718 ([0x8716c4] / [0x8716cc] = 16): system menu
+        profile_options_[BButtonRow] = 4;
+        profile_options_[1126] = 1;          // 0x58c76e ([0x871828]): the cursor hides when idle
+        default_volumes_.fill(1.0f);         // 0x58c445-0x58c45e ([0x871684-0x871698] = 32)
+    }
 }
 
 int Settings::option(int row) const {
@@ -154,7 +162,7 @@ std::string Settings::key(int row) const {
 }
 
 Settings::InputFunction Settings::function(int row) const {
-    return static_cast<InputFunction>(std::clamp(option(row), 0, 3));
+    return static_cast<InputFunction>(std::clamp(option(row), 0, 4));
 }
 
 int Settings::effect_speed(int row) const { return std::clamp(static_cast<int>(std::lround(slider(row) * 32)), 0, 32); }

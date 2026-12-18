@@ -236,10 +236,10 @@ public:
     void request(Json event);
     void close_screen();
     void run_next_choice_jump();
-    void start_script(const std::string& file, int function, const std::vector<int>& args = {});
+    bool start_script(const std::string& file, int function, const std::vector<int>& args = {});
     void return_to_title();
-    void save_slot(int slot);
-    void load_slot(int slot);
+    bool save_slot(int slot);
+    bool load_slot(int slot);
     void swap_slots(int a, int b);
     void delete_slot(int slot);
     bool can_save() const;
@@ -494,6 +494,8 @@ private:
     ModeBar mode_bar();
     void frame_size(int frame, double& width, double& height);
     void update_cursor();
+    int custom_cursors() const;
+    int cursor_anim(int type) const;
 
     void draw_world(DrawList& list);
     void follow_wave(LayerView& view, const SpriteWave& wave);

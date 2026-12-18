@@ -34,7 +34,8 @@ class ConfigScreen : public GameScreen {
 public:
     explicit ConfigScreen(Game& game)
         : GameScreen(game), opened_frame_(game.now() * 60 / 1000), scroll_(game.settings().config_scroll),
-          bar_(game, &scroll_, static_cast<int>(page_top(4)), static_cast<int>(H) - game.profile().ui_number(42, 30) - 70, 40) {
+          bar_(game, &scroll_, static_cast<int>(page_top(game.profile().is_baldr_sky() ? 5 : 4)),
+               static_cast<int>(H) - game.profile().ui_number(42, 30) - 70, 40) {
         config_strings_ = game_.engine().int_table("ConfigString.dat");
         font_colors_ = game_.engine().font_colors();
         sample_color_group_ = game_.engine().char_color_group(game_.profile().ui_number(497, 476));
@@ -58,6 +59,12 @@ private:
         double top;     // the page's top in the column
         int max_steps = 0;
         ExeButton button;
+        // BALDR SKY rows: options keep their own group/default; sliders and colour rows use
+        // the canonical Majikoi 1 keys above so Settings::option/slider() still drive the game.
+        bool baldr = false;
+        int baldr_default_index = -1;
+        int baldr_default_check = -1; // -1 = use Settings::option(row)
+        bool baldr_invert_check = false;
         double x() const { return def["X"].as_double(); }
         double y() const { return top + def["Y"].as_double(); }
         double width() const { return def["Width"].as_double(); }
@@ -71,6 +78,19 @@ private:
     static constexpr double ScrollX = 770;
 
     void build();
+    void build_baldr();
+    bool baldr() const { return game_.profile().is_baldr_sky(); }
+    int page_count() const { return baldr() ? 5 : 4; }
+    int tab_count() const { return baldr() ? 6 : 5; }
+    int tab_row(int k) const { return baldr() ? 107 + k : 44 + k; }
+    int page_frame_id(int page) const {
+        return baldr() ? 65 + page : game_.profile().ui_number(233 + page, 68 + page);
+    }
+    int message_page() const { return baldr() ? 2 : 1; }
+    int key_page() const { return baldr() ? 4 : 3; }
+    int option_index(const Control& c) const;
+    bool check_on(const Control& c) const;
+    void set_check(const Control& c, bool on);
     void scroll_to(double v) { bar_.set(static_cast<int>(v)); }
     Control* control_at(double px, double py); // page coordinates
     int slider_steps(const Control& c) const;  // the slider's value as the exe keeps it, 0..maximum
@@ -116,7 +136,7 @@ private:
     int system_hover_ = -1;
     int64_t frame_ = -1;            // the 1/60 s frames the controls have been stepped to
     ExeButton* hovered_ = nullptr;
-    std::array<ExeButton, 5> tabs_;  // the tab bar's CButtons, Button.dat rows 44-48
+    std::array<ExeButton, 6> tabs_;  // the tab bar's CButtons, Button.dat rows 44-48 (Baldr 107-112)
 
     // サンプルメッセージ (CConfigString type 0, update 0x45b7e0): while row 129's switch is on, the
     // strings of System.dat columns 27-31 (the empty ones skipped, in turn) are typed one at a time
@@ -520,9 +540,162 @@ config_rows_s::RowSpec classify(int row, int colours, int voices) {
 }
 } // namespace config_rows_a
 
+int ConfigScreen::option_index(const Control& c) const {
+    const Settings& s = game_.settings();
+    if (c.baldr) {
+        if (auto it = s.options.find(c.group); it != s.options.end()) return it->second;
+        if (c.baldr_default_index >= 0) return c.baldr_default_index;
+    }
+    return s.option(c.group);
+}
+
+bool ConfigScreen::check_on(const Control& c) const {
+    const Settings& s = game_.settings();
+    if (!c.baldr) return s.option(c.row) != 0;
+    if (auto it = s.options.find(c.row); it != s.options.end())
+        return (it->second != 0) != c.baldr_invert_check;
+    if (c.baldr_default_check >= 0) return c.baldr_default_check != 0;
+    return (s.option(c.row) != 0) != c.baldr_invert_check;
+}
+
+void ConfigScreen::set_check(const Control& c, bool on) {
+    bool raw = c.baldr && c.baldr_invert_check ? !on : on;
+    game_.settings().options[c.row] = raw ? 1 : 0;
+}
+
+// BALDR SKY Dive1/Dive2 config rows: Button.dat 587-891 (five pages) and the Dive1
+// CConfigMenu/system-init heads documented in docs/adding-a-game.md. Controls keep the
+// exe's head kind, maximum and radio/check/toggle behaviour; the five-page layout, tab
+// rows 107-112, ConfigString rows 1-34 and the dynamic colour/voice rows are in the raw file.
+void ConfigScreen::build_baldr() {
+    auto add = [&](int raw, int page, Kind kind, int row, int group, int index, int max,
+                   int def_index, int def_check, bool invert) {
+        if (page < 0 || page >= page_count()) return;
+        Json d = game_.raw_button_def(raw);
+        if (d.is_null() || (d["On"].as_int(-1) < 0 && d["Extra"].as_int(-1) < 0)) return;
+        controls_.push_back({row, d, kind, group, index, page_top(page), max});
+        Control& c = controls_.back();
+        c.baldr = true;
+        c.baldr_default_index = def_index;
+        c.baldr_default_check = def_check;
+        c.baldr_invert_check = invert;
+        c.button = ExeButton::of(d);
+    };
+    auto slider = [&](int raw, int page, int key, int max) {
+        add(raw, page, Kind::Slider, key, key, 0, max, -1, -1, false);
+    };
+    auto radio = [&](int raw, int page, int group, int index, int def_index) {
+        add(raw, page, Kind::Radio, group, group, index, 0, def_index, -1, false);
+    };
+    auto pair = [&](int raw, int page, int group, int def_index) {
+        radio(raw, page, group, 0, def_index);
+        radio(raw + 1, page, group, 1, def_index);
+    };
+    auto check = [&](int raw, int page, int key, int def_check, bool invert = false) {
+        add(raw, page, Kind::Check, key, key, 0, 0, -1, def_check, invert);
+    };
+    auto button = [&](int raw, int page, int key) {
+        add(raw, page, Kind::Button, key, key, 0, 0, -1, -1, false);
+    };
+    auto key_row = [&](int raw, int page, int key) {
+        add(raw, page, Kind::Key, key, key, 0, 0, -1, -1, false);
+    };
+
+    // Page 0: System (raw 587-659).
+    for (int i = 0; i < 3; ++i) radio(587 + i, 0, Settings::ScreenModeRow, i, 2);
+    for (int i = 0; i < 5; ++i) radio(590 + i, 0, Settings::CursorRow, i, 0);
+    for (int i = 0; i < 3; ++i) radio(595 + i, 0, 595, i, 1); // wheel speed (values 1/2/4)
+    pair(598, 0, 598, 1);                                      // auto load (default off = title)
+    pair(600, 0, Settings::QuickSaveBarRow, 0);                // quick save panel
+    pair(602, 0, 602, 0);                                      // quick config panel
+    pair(606, 0, Settings::HelpRow, 0);
+    pair(608, 0, 80, 0);                                       // info messages
+    pair(610, 0, Settings::BgmTitleRow, 1);
+    check(612, 0, 1126, -1);                                   // hide cursor when idle
+    check(613, 0, 613, 1);                                     // ask to save at chapter end
+    check(614, 0, 614, 0);                                     // keep running while inactive
+    check(615, 0, 615, 0);                                     // keep sounds while inactive
+    slider(616, 0, 86, 16); slider(617, 0, 87, 16); slider(618, 0, 88, 16);
+    button(619, 0, 89);                                        // reset menu colour
+    slider(620, 0, 90, 32); slider(621, 0, 91, 32);            // menu opacity / interlacing
+    slider(622, 0, 92, 32); slider(623, 0, 93, 32);
+    slider(624, 0, 94, 32); slider(625, 0, 95, 32);            // effect speeds
+    const int confirm_groups[11] = {96, 98, 100, 102, 104, 106, 108, 110, 112, 114, 116};
+    for (int i = 0; i < 11; ++i) pair(626 + 2 * i, 0, confirm_groups[i], 0);
+    const int autosave_default[6] = {0, 0, 0, 1, 1, 1};
+    for (int i = 0; i < 6; ++i) pair(648 + 2 * i, 0, 648 + 2 * i, autosave_default[i]);
+
+    // Page 1: Battle (raw 660-698).
+    for (int i = 0; i < 5; ++i) radio(660 + i, 1, 660, i, 2); // difficulty
+    check(665, 1, 665, 1);                                     // reduce SFX in battle dialog
+    check(666, 1, 666, 0);                                     // only voices in battle dialog
+    check(667, 1, 667, 0);                                     // don't draw menu when paused
+    pair(668, 1, 668, 0);                                      // speed lines
+    pair(670, 1, 670, 0);                                      // motion blur
+    pair(672, 1, 672, 0);                                      // screen effects
+    for (int i = 0; i < 4; ++i) radio(674 + i, 1, 674, i, 1); // simultaneous SFX (default 64)
+    check(678, 1, 678, 1);                                     // transparent map objects
+    for (int i = 0; i < 4; ++i) check(679 + i, 1, 679 + i, i < 3 ? 1 : 0); // equipment menu
+    for (int i = 0; i < 8; ++i) check(683 + i, 1, 683 + i, 1); // shortcut bar conditions
+    for (int i = 0; i < 4; ++i) check(695 + i, 1, 695 + i, 1);
+
+    // Page 2: Message (raw 699-737 and colour rows 800-867).
+    slider(699, 2, 120, 32);                                   // text speed
+    pair(700, 2, Settings::SkipModeRow, 1);                     // all text / read only
+    pair(702, 2, Settings::PunctuationWaitRow, 0);
+    pair(704, 2, Settings::UnderlineRow, 0);
+    check(706, 2, 706, 1); check(707, 2, 707, 0);
+    check(708, 2, 708, 0); check(709, 2, 709, 0);
+    button(710, 2, 129);                                       // sample text on/off
+    slider(711, 2, 130, 32);                                   // auto speed
+    check(712, 2, 712, 0); check(713, 2, 713, 0);               // auto-mode choices / voice wait
+    slider(714, 2, 133, 8);                                   // skip speed
+    check(715, 2, 715, 0);                                     // skip-mode choices
+    // 716/717 (font prev/next) have no picture in the Steam table, so CConfigMenu skips them.
+    for (int i = 0; i < 4; ++i) radio(718 + i, 2, 137, i, 3);  // text gradient
+    for (int i = 0; i < 3; ++i) radio(722 + i, 2, 722, i, 0);  // text width normal/big/max
+    for (int i = 0; i < 3; ++i) radio(725 + i, 2, 144, i, 1);  // outline none/min/max
+    for (int i = 0; i < 3; ++i) radio(728 + i, 2, 147, i, 1);  // shadow none/min/max
+    slider(731, 2, 150, 32);                                   // window opacity
+    radio(733, 2, 733, 0, 0); radio(734, 2, 733, 1, 0);        // read-status icon display/hide
+    radio(735, 2, 735, 0, 0); radio(736, 2, 735, 1, 0);        // input-cursor icon display/hide
+    check(737, 2, 737, 1);                                     // all messages in the "Others" colour
+    const int colors = static_cast<int>(font_colors_.size());
+    for (int g = 0; g < colors; ++g) {
+        for (int k = 0; k < 3; ++k) slider(800 + 4 * g + k, 2, 200 + 4 * g + k, 16);
+        button(800 + 4 * g + 3, 2, 203 + 4 * g);
+    }
+
+    // Page 3: Sound (raw 738-753 and the 17 character voice switches at 868-884).
+    slider(738, 3, 152, 32); slider(739, 3, 153, 32);           // master / BGM
+    slider(740, 3, 154, 32); slider(741, 3, 155, 32);           // SFX / voice
+    slider(742, 3, 742, 32); slider(743, 3, 743, 32);
+    slider(744, 3, 744, 32); slider(745, 3, 156, 32);           // system SFX
+    slider(746, 3, 746, 32); slider(747, 3, 747, 32);
+    slider(748, 3, 748, 32);                                   // mascot voice (Steam row)
+    check(749, 3, 158, -1); check(750, 3, 159, -1);             // duck BGM / SFX during voice
+    slider(751, 3, 751, 32);                                   // voice playback speed (Steam row)
+    check(753, 3, 160, -1);                                    // stop the voice when going on ([0x871638])
+    for (int i = 0; i < 17; ++i) check(868 + i, 3, 244 + i, -1);
+    // 885-891 (SystemVoice rows) have no picture and are skipped by the exe's control loop.
+
+    // Page 4: Input (raw 754-799).
+    for (int i = 0; i < 4; ++i) key_row(754 + i, 4, 161 + i);   // A-D
+    for (int i = 0; i < 4; ++i) key_row(758 + i, 4, 165 + i);   // gamepad A-D
+    key_row(762, 4, 1762);                                     // gamepad Start
+    for (int i = 0; i < 7; ++i) key_row(763 + i, 4, 169 + i);   // panic..config
+    const int fn_groups[6] = {Settings::RightClickRow, Settings::WheelRow, Settings::BButtonRow,
+                              Settings::CButtonRow, Settings::CtrlRow, Settings::ShiftRow};
+    const int fn_defaults[6] = {4, 2, 4, 2, 2, 1};
+    for (int g = 0; g < 6; ++g)
+        for (int i = 0; i < 5; ++i) radio(770 + 5 * g + i, 4, fn_groups[g], i, fn_defaults[g]);
+}
+
 void ConfigScreen::build() {
     controls_.clear();
-    if (game_.profile().is_majikoi_s_family()) {
+    if (baldr()) {
+        build_baldr();
+    } else if (game_.profile().is_majikoi_s_family()) {
         const bool is_a = game_.profile().generation == Generation::MajikoiA;
         const int colours = static_cast<int>(font_colors_.size());
         const int voices = game_.profile().voice_switch_count;
@@ -587,15 +760,16 @@ void ConfigScreen::build() {
             if (controls_.size() > before) controls_.back().button = ExeButton::of(d);
         }
     }
-    for (int k = 0; k < 5; ++k) tabs_[k] = ExeButton::of(game_.button_def(44 + k));
+    for (int k = 0; k < tab_count(); ++k) tabs_[k] = ExeButton::of(game_.button_def(tab_row(k)));
     hovered_ = nullptr;
 }
 
-// The pages' heights from their frames (System.dat columns 233-236); the column is all four.
+// The pages' heights from their frames (Baldr: anims 65-69; Majikoi columns 233-236); the
+// column is all pages one below the other.
 double ConfigScreen::page_top(int page) {
     double top = 0;
     for (int k = 0; k < page; ++k) {
-        const auto& p = game_.frame_pieces(game_.interface_frame(game_.profile().ui_number(233 + k, 68 + k)));
+        const auto& p = game_.frame_pieces(game_.interface_frame(page_frame_id(k)));
         if (!p.empty()) top += p[0].dh;
     }
     return top;
@@ -717,9 +891,18 @@ void ConfigScreen::hover(ExeButton* b) {
 // The tab bar (CTabBar 0x484510, column 202) at (30 × c - 30, 535); its buttons at their X on it.
 int ConfigScreen::tab_at(double x, double y) {
     double tab_x = 30 * slide() - 30;
-    for (int k = 0; k < 5; ++k) {
-        Json d = game_.button_def(44 + k);
-        if (!d.is_null() && tabs_[k].hit(game_, tab_x + d["X"].as_double(), TabY, x, y)) return k;
+    for (int k = 0; k < tab_count(); ++k) {
+        Json d = game_.button_def(tab_row(k));
+        if (d.is_null()) continue;
+        double bx = tab_x + d["X"].as_double();
+        if (baldr()) {
+            // Pictureless Steam tabs: approximate the active area with the row spacing.
+            double by = d["Y"].as_double();
+            double pitch = game_.raw_button_def(108)["X"].as_double() - game_.raw_button_def(107)["X"].as_double();
+            if (x >= bx && x < bx + pitch && y >= by && y < H - game_.profile().ui_number(42, 30)) return k;
+        } else if (tabs_[k].hit(game_, bx, TabY, x, y)) {
+            return k;
+        }
     }
     return -1;
 }
@@ -766,11 +949,13 @@ void ConfigScreen::draw_config_strings(DrawList& list, double left, double top, 
     const Settings& s = game_.settings();
     const GameProfile& prof = game_.profile();
     int cw = prof.ui_number(468, 14), ch = prof.ui_number(469, 17), sp = prof.ui_number(470, 0), gap = prof.ui_number(471, 0);
-    double msg_top = page_top(1), key_top = page_top(3);
+    bool is_baldr = baldr();
+    double msg_top = page_top(message_page()), key_top = page_top(key_page());
+    const size_t key_last = is_baldr ? 17 : 16; // ConfigString rows 2..17 keys in Baldr (16 bindings)
     for (size_t row = 1; row < config_strings_.size(); ++row) {
         if (config_strings_[row].size() < 2 || config_strings_[row][0] < 0) continue;
         double cx = left + config_strings_[row][0];
-        double cy = top + config_strings_[row][1] + (row >= 2 && row <= 16 ? key_top : msg_top);
+        double cy = top + config_strings_[row][1] + (row >= 2 && row <= key_last ? key_top : msg_top);
         std::string text;
         uint32_t rgb = 0xFFFFFFu;
         if (row == 1) {
@@ -782,11 +967,13 @@ void ConfigScreen::draw_config_strings(DrawList& list, double left, double top, 
             // 0x45bc78: [0x632884 + i] + 1. The init sets [0x632884 + i] = i (0x4082c0); only a
             // pad button pressed on the row changes it (0x428c53), and the player has no pad.
             text = "BUTTON" + std::to_string(row - 5);
-        } else if (row >= 10 && row <= 16) {
-            int btn = 159 + static_cast<int>(row); // Button.dat 169-175 (shortcuts)
+        } else if (is_baldr && row == 10) {
+            text = "START"; // gamepad action (raw row 762); no gamepad binding available
+        } else if ((is_baldr && row >= 11 && row <= 17) || (!is_baldr && row >= 10 && row <= 16)) {
+            int btn = is_baldr ? 169 + static_cast<int>(row) - 11 : 159 + static_cast<int>(row);
             text = capturing_ == btn ? "キーを押してください" : key_label(s.key(btn));
         } else {
-            int idx = static_cast<int>(row) - 17;
+            int idx = static_cast<int>(row) - (is_baldr ? 18 : 17);
             if (idx < 0 || idx >= static_cast<int>(font_colors_.size())) continue;
             text = font_colors_[idx].name;
             rgb = font_color_rgb(idx);
@@ -817,12 +1004,12 @@ void ConfigScreen::draw(DrawList& list) {
     step_controls();
     int a = static_cast<int>(256 * c_open); // the menu's alpha (CConfigMenu +0x90)
 
-    // The column (0x45aae0): the four pages one below the other, clipped to y 35-535, at x -48 + 48
-    // × the counter and its alpha.
+    // The column (0x45aae0): the pages one below the other, clipped to y 35-535, at x -48 + 48
+    // × the counter and its alpha (four pages, or five in BALDR SKY).
     size_t first = list.items.size();
     double top = PageTop - scroll_, left = -48 + 48 * c_open;
-    for (int page = 0; page < 4; ++page)
-        game_.draw_frame(list, game_.interface_frame(prof.ui_number(233 + page, 68 + page)), left, top + page_top(page), c_open);
+    for (int page = 0; page < page_count(); ++page)
+        game_.draw_frame(list, game_.interface_frame(page_frame_id(page)), left, top + page_top(page), c_open);
     for (size_t ci = 0; ci < controls_.size(); ++ci) {
         const auto& c = controls_[ci];
         double x = left + c.x(), y = top + c.y();
@@ -848,11 +1035,11 @@ void ConfigScreen::draw(DrawList& list) {
             }
             break;
         }
-        case Kind::Radio: c.button.draw(game_, list, x, y, s.option(c.group) == c.index, a); break;
+        case Kind::Radio: c.button.draw(game_, list, x, y, option_index(c) == c.index, a); break;
         case Kind::GlobalFlagRadio:
             c.button.draw(game_, list, x, y, game_.engine().global_flag(c.group) == c.index, a);
             break;
-        case Kind::Check: c.button.draw(game_, list, x, y, s.option(c.row) != 0, a); break;
+        case Kind::Check: c.button.draw(game_, list, x, y, check_on(c), a); break;
         case Kind::Button: c.button.draw(game_, list, x, y, true, a); break;
         case Kind::Key:
             c.button.draw(game_, list, x, y, true, a);
@@ -863,9 +1050,9 @@ void ConfigScreen::draw(DrawList& list) {
     int64_t now_frame = game_.now() * 60 / 1000;
     step_sample(now_frame);
     if (!config_strings_.empty() && config_strings_[0].size() >= 2 && config_strings_[0][0] >= 0)
-        draw_sample(list, left + config_strings_[0][0], top + page_top(1) + config_strings_[0][1], now_frame);
+        draw_sample(list, left + config_strings_[0][0], top + page_top(message_page()) + config_strings_[0][1], now_frame);
     else
-        draw_sample(list, left + 40, top + page_top(1) + 219, now_frame);
+        draw_sample(list, left + 40, top + page_top(message_page()) + 219, now_frame);
     for (size_t i = first; i < list.items.size(); ++i) {
         if (list.items[i].kind == static_cast<int32_t>(DrawKind::Text)) list.items[i].opacity *= static_cast<float>(c_open);
         list.items[i].clip_x = 0;
@@ -882,9 +1069,9 @@ void ConfigScreen::draw(DrawList& list) {
     // (0, 35 × c - 35).
     double tab_x = 30 * c_open - 30;
     game_.draw_frame(list, game_.interface_frame(prof.ui_number(202, 38)), tab_x, TabY, c_open);
-    for (int row = 44; row <= 48; ++row) {
-        Json d = game_.button_def(row);
-        if (!d.is_null()) tabs_[row - 44].draw(game_, list, tab_x + d["X"].as_double(), TabY, true, a);
+    for (int k = 0; k < tab_count(); ++k) {
+        Json d = game_.button_def(tab_row(k));
+        if (!d.is_null()) tabs_[k].draw(game_, list, tab_x + d["X"].as_double(), TabY, true, a);
     }
     game_.draw_bar(list, game_.system_bar_x(), game_.interface_frame(prof.ui_number(189, 34)), Game::system_buttons(), system_hover_);
     game_.draw_frame(list, game_.interface_frame(prof.ui_number(239, 74)), 0, 35 * c_open - 35, c_open);
@@ -923,7 +1110,7 @@ void ConfigScreen::pointer(int type, double x, double y, int button) {
         if (over) {
             help = over->help();
         } else if (tab >= 0) {
-            help = game_.button_def(44 + tab)["Help"].as_string();
+            help = game_.button_def(tab_row(tab))["Help"].as_string();
         } else if (system_hover_ >= 0) {
             help = game_.button_def(Game::system_buttons()[system_hover_].help_row)["Help"].as_string();
         } else {
@@ -946,7 +1133,7 @@ void ConfigScreen::pointer(int type, double x, double y, int button) {
         Settings& s = game_.settings();
         // Gamepad buttons (rows 165-168, 0x42bbae): with no gamepad connected, refuse (SE 3) and
         // show 「ジョイパッドが無効になっています」 in the warning colour.
-        if (c->kind == Kind::Key && c->row >= 165 && c->row <= 168) {
+        if (c->kind == Kind::Key && ((c->row >= 165 && c->row <= 168) || c->row == 1762)) {
             game_.info("ジョイパッドが無効になっています", false, true);
             game_.play_system_se(3);
             return;
@@ -966,7 +1153,10 @@ void ConfigScreen::pointer(int type, double x, double y, int button) {
         case Kind::GlobalFlagRadio:
             game_.engine().set_global_flag(c->group, c->index);
             break;
-        case Kind::Check: s.options[c->row] = s.option(c->row) != 0 ? 0 : 1; break;
+        case Kind::Check:
+            set_check(*c, !check_on(*c));
+            if (c->baldr) game_.apply_settings();
+            break;
         case Kind::Button: press_button(c->row); break;
         case Kind::Key: capturing_ = c->row; break;
         }
@@ -976,7 +1166,7 @@ void ConfigScreen::pointer(int type, double x, double y, int button) {
     // The tabs and デフォルトに戻す.
     if (int tab = tab_at(x, y); tab >= 0) {
         game_.play_system_se(1); // 0x42bd3c
-        if (tab == 4) { // after confirmation 4 (0x42ac6b)
+        if (tab == tab_count() - 1) { // after confirmation 4 (0x42ac6b)
             Game& game = game_;
             game_.confirm(4, [&game] {
                 game.settings().reset_to_defaults();
@@ -1045,7 +1235,7 @@ bool ConfigScreen::key(const std::string& name) {
             game_.play_system_se(1);
             return true;
         }
-        if (c.kind == Kind::Key && c.row >= 165 && c.row <= 168) {
+        if (c.kind == Kind::Key && ((c.row >= 165 && c.row <= 168) || c.row == 1762)) {
             game_.info("ジョイパッドが無効になっています", false, true);
             game_.play_system_se(3);
             return true;
@@ -1055,7 +1245,10 @@ bool ConfigScreen::key(const std::string& name) {
         switch (c.kind) {
         case Kind::Radio: s.options[c.group] = c.index; game_.apply_settings(); break;
         case Kind::GlobalFlagRadio: game_.engine().set_global_flag(c.group, c.index); break;
-        case Kind::Check: s.options[c.row] = s.option(c.row) != 0 ? 0 : 1; break;
+        case Kind::Check:
+            set_check(c, !check_on(c));
+            if (c.baldr) game_.apply_settings();
+            break;
         case Kind::Button: press_button(c.row); break;
         case Kind::Key: capturing_ = c.row; break;
         case Kind::Slider: break;
