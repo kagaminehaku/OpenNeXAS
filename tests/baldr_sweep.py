@@ -116,6 +116,8 @@ def main():
                 raise SystemExit("Engine open failed")
             for label, lookup in [
                 ("Voice", lambda name: call("Voice", Name=name)),
+                ("Se", lambda name: call("SeFile", Name=name)),
+                ("Bgm", lambda row: call("BgmFile", Row=int(row))),
                 ("Visual", lambda row: call("Visual", Row=int(row))),
                 ("Pieces", pieces),
                 ("Rule", rule),

@@ -279,9 +279,15 @@ int main(int argc, char** argv) {
             if (scene.background_row >= 0) fprintf(stderr, "Visual\t%d\n", scene.background_row);
             for (const auto& [id, layer] : scene.images)
                 if (!layer.file.empty()) fprintf(stderr, "Pieces\t%d\t%s\n", layer.frame, layer.file.c_str());
-            for (const auto& a : scene.pending_audio)
-                if (a.kind == AudioKind::Voice && a.has_name && !a.name.empty())
+            for (const auto& a : scene.pending_audio) {
+                if (!a.has_name) continue;
+                if (a.kind == AudioKind::Voice && !a.name.empty())
                     fprintf(stderr, "Voice\t%s\n", a.name.c_str());
+                if (a.kind == AudioKind::Se && !a.name.empty())
+                    fprintf(stderr, "Se\t%s\n", a.name.c_str());
+                if (a.kind == AudioKind::Bgm || a.kind == AudioKind::Bgm2)
+                    fprintf(stderr, "Bgm\t%d\n", a.channel);
+            }
             // Baldr Sky Dive1 0x6095e9..0x609600: Rule%02d.fil, as in Game::begin_transition.
             if (scene.transition_ms > 0 && (scene.transition_kind == SceneState::TransitionRule ||
                                              scene.transition_kind == SceneState::TransitionRuleCross))

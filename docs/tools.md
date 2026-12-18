@@ -39,7 +39,7 @@ With `--sweep` it prints one line:
 `[sweep] file function result messages choices waits ms unhandled` (tab-separated); result is
 `ended`, `left <file>`, `out of waits` or `cannot start`.
 
-Add `--media` to emit tab-separated `Voice`, `Visual`, `Pieces` (frame and filename) and
+Add `--media` to emit tab-separated `Voice`, `Se`, `Bgm`, `Visual`, `Pieces` (frame and filename) and
 `Rule` references on stderr at VM waits. Repeated references are expected. On macOS,
 `python3 tests/baldr_sweep.py <game>` runs all scene entries in parallel, checks the sweep
 status and queries distinct references against `build/core/libnexas_core.dylib`. The summary

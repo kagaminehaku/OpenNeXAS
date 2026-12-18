@@ -1,4 +1,4 @@
-#include "engine.h"
+#include "engine/engine_internal.h"
 
 namespace nexas {
 
@@ -23,7 +23,7 @@ static ImageLayer piece_layer(const Json& j) {
 //   Frame {Skipping, BgmPlaying} → render state + one-shot events + audio commands
 //   Pieces {File, Frame, Effect} → [{Archive, File, Src, Dest, Effect}]
 //   Hit {X, Y} → {Id} (-1 = none)                             History → [{Speaker, Text, Voice}]
-//   Button {Row}   Visual {Row}   Thumbnail {Row}   Voice {Name}
+//   Button {Row}   Visual {Row}   Thumbnail {Row}   Voice {Name}   SeFile {Name}   BgmFile {Row}
 //   Cg   Music   EventList {Replay}   EventSeen {File, Function} → {Ok}
 //   PlayBgm {Row, BgmPlaying} → audio commands               Volumes {Bgm, Se, Voice} → {Bgm}
 //   Capture {AtChoice} → save | null      Restore {Save} → {Ok}
@@ -71,6 +71,15 @@ Json Engine::call(const Json& r) {
     if (op == "Visual") return visual_images(r["Row"].as_int());
     if (op == "Thumbnail") return visual_thumbnail(r["Row"].as_int());
     if (op == "Voice") return voice_file(r["Name"].as_string());
+    // Resolve media for diagnostics without changing the playing track or draining pending audio.
+    if (op == "SeFile" || op == "BgmFile") {
+        AudioRequest audio;
+        audio.kind = op == "SeFile" ? AudioKind::Se : AudioKind::Bgm;
+        audio.has_name = true;
+        audio.name = r["Name"].as_string();
+        audio.channel = r["Row"].as_int();
+        return asset_json(audio_file(audio));
+    }
     if (op == "Cg") return cg_entries();
     if (op == "Music") return music_entries();
     if (op == "EventList") return event_entries(r["Replay"].as_bool());
