@@ -106,6 +106,7 @@ int main(int argc, char** argv) {
     // so scripts normalize opcodes & dispatch cleanly.
     std::vector<std::string> cfg_names;
     std::unique_ptr<PacArchive> cfg_pac, tbl_pac, part_pac;
+    std::vector<std::unique_ptr<PacArchive>> script_pacs;
     if (!sys_arc.empty()) {
         part_pac = PacArchive::open(game + "/" + sys_arc + ".pac");
         if (part_pac) cfg_names.push_back(sys_arc);
@@ -114,6 +115,12 @@ int main(int argc, char** argv) {
         if (cfg_pac) cfg_names.push_back("Config");
         tbl_pac = PacArchive::open(game + "/Table.pac");
         if (tbl_pac) cfg_names.push_back("Table");
+        // Majikoi A's single editions: Script1.pac .. Script5.pac. The profile also looks at the boot script's numbers.
+        for (const char* name : {"Script5", "Script4", "Script3", "Script2", "Script1"})
+            if (auto p = PacArchive::open(game + "/" + name + ".pac")) {
+                cfg_names.push_back(name);
+                script_pacs.push_back(std::move(p));
+            }
     }
     auto read_cfg = [&](const std::string& name) -> std::optional<std::vector<uint8_t>> {
         std::string key = lower_ascii(name);
@@ -122,6 +129,7 @@ int main(int argc, char** argv) {
         if (part_pac) order.push_back(part_pac.get());
         if (cfg_pac) order.push_back(cfg_pac.get());
         if (tbl_pac) order.push_back(tbl_pac.get());
+        for (auto& p : script_pacs) order.push_back(p.get());
         for (PacArchive* a : order) {
             for (const auto& e : a->entries()) {
                 std::string en = lower_ascii(sjis_to_utf8(e.name));
@@ -164,7 +172,7 @@ int main(int argc, char** argv) {
         auto it = by_name.find(key);
         if (it != by_name.end()) {
             auto data = it->second.first->read_entry(*it->second.second);
-            program = ScriptProgram::load(name, data.data(), data.size(), profile.generation);
+            program = ScriptProgram::load(name, data.data(), data.size(), profile.generation, profile.older_script_numbers);
         }
         return (cache[key] = std::move(program)).get();
     };
@@ -184,6 +192,8 @@ int main(int argc, char** argv) {
         }
         return assets->layer_size(layer);
     };
+    vm.file_crc = [&](const std::string& name, int kind) { return kind == 1 ? Engine::folder_file_crc(game, name) : 0u; };
+    vm.program_file = [&](int index) { return Engine::program_file(game, profile, index); };
     vm.result_sys_var = profile.result_sys_var;
     std::copy(std::begin(profile.call_arg_sys_vars), std::end(profile.call_arg_sys_vars), vm.call_arg_sys_vars);
     std::unique_ptr<DatTable> ev_table, ev_group;

@@ -230,8 +230,11 @@ Checked with the 2016 5-in-1 Japanese Package Edition (`真剣で私に恋しな
     - **A-4**: Load 527, Config 399, Extras 78–101 (`99, 79, 101, 78`), Save bar 11, Backlog 9 (in-story probe: Save/Load 530, Config 399, Backlog 117, Extras `97, 103, 99, 336`).
     - **A-5**: Load 527, Config 401, Extras 67–109 (`88, 76, 109, 67`), Save bar 11, Backlog 9 (in-story probe: Save/Load 527, Config 398, Backlog 114, Extras `84, 97, 104, 322`).
 
-- **The editions sold one part at a time (2013) do not play yet** (checked with A-3): their scripts use other opcode and builtin
-  numbers, and their archives are numbered (`System3.pac`). They are listed as not playing.
+- **The editions sold one part at a time (2013) play too** (checked with A-3): all 258 scenes finish with no unhandled builtins
+  in the 94 scripts the game uses (4 scenes are in leftover scripts nothing starts). Against the bundle's A-3, 251 scenes are
+  in both: 187 run line for line the same, the others differ by the words and pictures the 2016 edition corrected.
+  The scripts check `StartUpTool.exe`, `main.bin` and `Config.pac` when a scene starts, so those files must be in the folder,
+  unchanged.
 
   More in [engine-notes.md](engine-notes.md), section "Majikoi A".
 

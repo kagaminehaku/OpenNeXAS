@@ -193,6 +193,10 @@ public:
     std::function<int(const std::string&)> se_length;
     // Archive existence query (Majikoi S 0x023, EXE 0x56aae0 -> 0x4e4150).
     std::function<bool(const std::string&)> file_exists;
+    // Majikoi A 0x029: the CRC-32 of a file, 0 when it cannot be read (kind 0: in the archives, 1: in the game folder).
+    std::function<uint32_t(const std::string&, int)> file_crc;
+    // Majikoi A 0x02a: 0 = the running engine's own file name, 1..4 = the game's other programs.
+    std::function<std::string(int)> program_file;
     // Event Mode play list queries (Majikoi A 0x050 / 0x051, EXE A-1 0x508190 / 0x4b1fc0).
     std::function<int()> event_playlist_index;
     std::function<int()> event_playlist_count;

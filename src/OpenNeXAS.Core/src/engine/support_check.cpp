@@ -21,7 +21,7 @@ namespace {
 namespace fs = std::filesystem;
 
 // Bump when what the check looks at changes, so saved results are made again.
-constexpr int CheckVersion = 4;
+constexpr int CheckVersion = 5;
 
 std::string lower(std::string s) {
     for (char& c : s)
@@ -98,6 +98,43 @@ std::string hex(uint32_t v) {
     char b[16];
     snprintf(b, sizeof b, "0x%03x", v);
     return b;
+}
+
+// DATA: Script3.pac of Majikoi A-3's single edition also holds 50 scripts from its making, in yet another numbering, that
+// nothing starts. The ones the game uses: System.dat's and Event.dat's, and from those on every script a string names,
+// whole or without ".bin" (the scenes put "G1_0820_1" and ".bin" together).
+std::set<std::string> scripts_in_use(const PacArchive& scripts, const GameProfile& profile,
+                                     const std::optional<std::vector<uint8_t>>& events) {
+    std::map<std::string, std::set<std::string>> names; // script -> the strings that may name another
+    auto add = [](const ScriptProgram& p, std::set<std::string>& to) {
+        for (const auto& s : p.strings)
+            if (!s.empty() && s.size() < 64) to.insert(lower(s));
+    };
+    for (const auto& entry : scripts.entries()) {
+        const std::string name = lower(sjis_to_utf8(entry.name));
+        auto data = scripts.read_entry(entry);
+        auto& to = names[name];
+        if (auto program = ScriptProgram::load(name, data.data(), data.size(), profile.generation, profile.older_script_numbers)) {
+            add(*program, to);
+            for (const auto& [_, sub] : program->user_functions) add(*sub, to);
+        }
+    }
+    std::vector<std::string> open = {lower(profile.boot_script), "__global.bin"};
+    for (const auto& s : profile.texts) open.push_back(lower(s));
+    if (events)
+        if (auto table = DatTable::parse(events->data(), events->size()))
+            for (int c = 0; c < table->columns(); ++c)
+                for (int r = 0; table->is_string(c) && r < table->count(); ++r) open.push_back(lower(table->get_str(r, c)));
+    std::set<std::string> used;
+    while (!open.empty()) {
+        std::string name = std::move(open.back());
+        open.pop_back();
+        auto it = names.find(name);
+        if (it == names.end()) it = names.find(name + ".bin");
+        if (it == names.end() || !used.insert(it->first).second) continue;
+        open.insert(open.end(), it->second.begin(), it->second.end());
+    }
+    return used;
 }
 
 } // namespace
@@ -185,12 +222,15 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
     const auto& cases = profile.uses_baldr_steam_builtins() ? baldr_cases : vm_cases(profile.generation);
     const std::string known = KnownTextCodes;
     if (auto it = archives.find(lower(profile.script_archive)); it != archives.end()) {
+        const std::set<std::string> used =
+            profile.older_script_numbers ? scripts_in_use(*it->second, profile, find_in("Event.dat", {})) : std::set<std::string>{};
         for (const auto& entry : it->second->entries()) {
             if (cancelled()) return Json();
             std::string name = sjis_to_utf8(entry.name);
             if (name.size() < 4 || lower(name.substr(name.size() - 4)) != ".bin") continue;
+            if (!used.empty() && !used.count(lower(name))) continue;
             auto data = it->second->read_entry(entry);
-            auto program = ScriptProgram::load(name, data.data(), data.size(), profile.generation);
+            auto program = ScriptProgram::load(name, data.data(), data.size(), profile.generation, profile.older_script_numbers);
             if (!program) {
                 ++unreadable;
                 continue;

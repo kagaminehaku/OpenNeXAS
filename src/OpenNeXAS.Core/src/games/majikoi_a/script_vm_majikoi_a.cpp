@@ -234,6 +234,12 @@ bool ScriptVm::call_builtin_majikoi_a(const ScriptProgram& prog, uint32_t id, in
     case 0x008: // EXE A-1 0x4c9f50: 演出速度変更無効 = 1 (start of the opening, System.bin #40)
         effect_speed_locked = true;
         break;
+    case 0x029: // EXE A-1 0x4b7f80 (2013 main.bin 0x582aa0): FileCrc(file, kind) -> CRC-32, 0 when missing
+        r_[0] = file_crc ? static_cast<int>(file_crc(S(0), I(1))) : 0;
+        break;
+    case 0x02a: // EXE A-1 0x4b8230 (2013 main.bin 0x582980): ProgramFile(n) -> str
+        r_[0] = alloc_str(program_file ? program_file(I(0)) : std::string());
+        break;
     case 0x050: // EXE A-1 0x508190: 1-based place of the playing entry in the Event Mode play list (or list size when unlisted)
         r_[0] = event_playlist_index ? event_playlist_index() : (event_mode ? 1 : 0);
         break;

@@ -1847,6 +1847,22 @@ One folder holds all five games (`MAJIKOI_A1` … `MAJIKOI_A5`, 23 `.pac` archiv
   - `CPack::Mount` (`0x59bc80`, `0x59b9b0`, `0x59bba0`) aliases `"Config.pac"` (`0x59be47`) to `"<exe_stem>.pac"` (`"まじこいＡ－<n>.pac"`), ignores missing `.pac` files (`0x59be85` returns `0`), and inserts lowercased entry names **first-wins** (`0x59c5b6` / `0x41afd0`).
   - Bootstrap `0x48b450` mounts `"Config.pac"` first to read `System.dat` (`0x48db90`) and `PackList.dat` (`0x493720`), resets, mounts `PackList.dat` rows up to the first `type != 0` row, and reloads `.dat` tables; runtime `0x4719c0` mounts all 14 rows in row order (`type 0` optional, `type 1` disc-prompted via `col 8`/`6`/`9`, `type 2..3` skipped on `[0x676537]`, `type 3` loose-folder fallback `0x59c650`).
 
+### Editions sold one part at a time (2013, `GameProfile::older_script_numbers`)
+
+Read from A-3's `main.bin` (engine, built 2014-01-23) and its data:
+- **Archives are numbered**: `System3.pac`, `Script3.pac`, `Visual3.pac` ...; only `Config.pac` is not. `PackList.dat` has 60 rows,
+  `System5, System4 .. System2, System` and so on for each kind; the first archive that has a file wins. `System.dat` has the same 707 columns.
+- **Opcodes are Majikoi S's** (no unsigned shifts). `DATA`: these scripts use opcode 64 and never 67 / 68; the 2016 ones the other way round.
+- **Builtin ids**: dispatcher `0x586d1f`, 445 cases, table `0x592600` (2016: 451). Ids below `0x00b` are the same, `0x00b..0x170` are the
+  2016 ids less 4, from `0x171` less 6. `ScriptProgram::load` turns both into the 2016 numbers.
+- **`0x029 FileCrc(file, kind)`** (2016 id; `main.bin 0x582aa0`, `EXE A-1 0x4b7f80`): CRC-32 of a file, 0 when it is missing. Kind 0: in the
+  archives, 1: in the game folder, 2 / 3: in `Save\` / `ScreenShot\`.
+- **`0x02a ProgramFile(n)`** (`main.bin 0x582980`, `EXE A-1 0x4b8230`): 0 = the running engine's own file name, 1..4 = `System.dat`'s column n
+  (`StartUpTool.exe`, `Filechk.exe`, `AutoUpdate.exe`, `Uninstall.exe`).
+- System.bin #0 and 75 scene functions use them to check `StartUpTool.exe`, `main.bin` and `Config.pac` against numbers in the script, and
+  quit with ファイルが破損しています when one differs.
+- `Script3.pac` holds 144 scripts; 50 are leftovers from the making, in another numbering, and nothing starts them.
+
 ### 707-column `System.dat` map (`EXE A-1 0x6769b0..0x677d2c`)
 
 Detected by `columns() == 707 && is_string(5) && col[5].rfind("MAJIKOI_A", 0) == 0` (`sysdat_a1_refs.txt`). Relative to Majikoi S's 740-column `System.dat`, Majikoi A externalizes the 64-column inline archive table (`S[73..136]`) into `PackList.dat` and shifts remaining blocks piecewise:
