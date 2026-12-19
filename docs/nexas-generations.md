@@ -40,7 +40,7 @@ Cả 3 bản **kế thừa trực tiếp từ cùng 1 codebase** (đội dev nâ
 | Con trỏ chuột (`CMouseCursor`) | `Mouse.ani` → `Mouse.bmp` (color-key `#000000`, `0x420650`) | `Mouse.ani` → `Mouse.png` (`0x4250f0`) | `Interface.spm` (col 260/261, `0x41f2f0`) | `Interface.spm` (col 477–480, 4 kiểu A/B/C/D + OS) | `Interface.spm` (col 442–445, anim `268..271`) |
 | Boss Key / Panic Mode (`F1`) | `Fake.bmp` (`0x411810`) | `Fake.bmp` | `PanicMode.bmp` (col 7) + tiêu đề col 8 (`無題 - メモ帳`) | `PanicMode.bmp` (col 17) + `無題 - メモ帳` (col 18) | `PanicMode.bmp` (col 21) + `無題 - メモ帳` (col 22) |
 | Rule filter chuyển cảnh | `FadeFilterNN.fil` (raw 800×600) | `FadeFilterNN.fil` (raw 800×600, không header) | `RuleNN.fil` (header 8B `w, h` + 800×600) | `RuleNN.fil` (`Rule01..17.fil`, header 8B `w, h` + 800×600) | `RuleNN.fil` (header 8B `w, h` + 800×600, 480,000 B mask) |
-| Số khe đứng `CStand` | 14 khe (`0x460d78`), ghép thân + mặt tại `0x425db0` | 33 khe (11 cột × 3 lớp) | Theo `StandPos.dat` | Theo `StandPos.dat` (không có `CDayWindow`) | Theo `StandPos.dat` (`voice_switch_count` col 705 = `59, 67, 69, 61, 63`; exe có thêm chớp mắt `0x4aa980` & nhép môi `CLipsynch` `0x480cd0` chưa cài đặt) |
+| Số khe đứng `CStand` | 14 khe (`0x460d78`), ghép thân + mặt tại `0x425db0` | 33 khe (11 cột × 3 lớp) | Theo `StandPos.dat` | Theo `StandPos.dat` (không có `CDayWindow`) | Theo `StandPos.dat` (`voice_switch_count` col 705 = `59, 67, 69, 61, 63`; exe có thêm chớp mắt `0x4aa980` & nhép môi `CLipsynch` `0x480cd0`, nhưng game không dùng: cột 5, 6 của `Stand.dat` đều là -1) |
 
 ---
 

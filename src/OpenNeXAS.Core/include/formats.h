@@ -72,8 +72,8 @@ struct SpmAnimation {
 
 // "SPM VER-2.00" sprite file:
 //   "SPM VER-2.00\0", u32 frame count, frames, u32 image count, NUL-terminated image names,
-//   animation table: u32 version (1), u32 count, per animation a NUL-terminated cp932 name,
-//   u32 step count, 2 x i32 (0 in マジこい！), steps of i32 duration, i32 frame. Interface.spm
+//   animation table: u32 page count (1), u32 count, per animation a NUL-terminated cp932 name,
+//   u32 step count, 2 x i32 (0 in マジこい！), steps of i32 duration, i32 frame × pages. Interface.spm
 //   stores the table twice, identical; the first is read.
 // Frame: u32 part count, u32 w, u32 h, i32 left, top, right, bottom, 3 × u32 reserved,
 //        u32 extra count, an extra block of varying size, then parts.

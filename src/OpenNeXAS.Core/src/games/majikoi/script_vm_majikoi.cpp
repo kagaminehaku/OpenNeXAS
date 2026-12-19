@@ -1472,10 +1472,12 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     // A CSE loops when its channel is >= 0 and its "once" argument is 0 (ctor 0x41fdd0); 0x174
     // has channel -1 and never loops (0x44a950). The looping ones are also kept for a load
     // (0x44aa00: 0x62f438 + channel × 0x50).
-    case builtin::PlaySe:
+    case builtin::PlaySe: { // with arg 4 the script waits until this sound ends (0x1000)
         scene_.pending_audio.push_back({AudioKind::Se, -1, true, S(0), I(1), false, 0, I(3) > 0 ? I(3) : 100});
-        play_se(-1, S(0), false);
+        int ch = play_se(-1, S(0), false);
+        if (I(4) != 0 && wait_effects(Busy::Se, ch, -1, false, wait)) return true;
         break;
+    }
     case builtin::PlaySeChannel: { // (channel, name, volume, ?, pitch %, once)
         bool loop = I(0) >= 0 && I(5) == 0;
         if (loop) scene_.looping_se[I(0)] = {S(1), I(2),

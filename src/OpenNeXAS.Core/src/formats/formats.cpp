@@ -245,10 +245,10 @@ std::unique_ptr<SpmFile> SpmFile::parse(const uint8_t* data, size_t size) {
 
     // The animation table; a sprite without one (or a damaged one) keeps none.
     if (pos + 8 <= size) {
-        I(); // version
+        const int pages = I(); // frames a step holds (a stand's mouths); the first is the one shown
         int count = I();
         std::vector<SpmAnimation> anims;
-        bool ok = count >= 0 && count <= 100000;
+        bool ok = count >= 0 && count <= 100000 && pages >= 1 && pages <= 256;
         for (int a = 0; ok && a < count; ++a) {
             const void* nul = pos < size ? memchr(data + pos, 0, size - pos) : nullptr;
             if (!nul) { ok = false; break; }
@@ -260,7 +260,11 @@ std::unique_ptr<SpmFile> SpmFile::parse(const uint8_t* data, size_t size) {
             I(); I();
             if (overrun || steps < 0 || steps > 100000) { ok = false; break; }
             anim.steps.resize(steps);
-            for (auto& s : anim.steps) { s.duration = I(); s.frame = I(); }
+            for (auto& s : anim.steps) {
+                s.duration = I();
+                s.frame = I();
+                for (int p = 1; p < pages; ++p) I();
+            }
             if (overrun) { ok = false; break; }
             anims.push_back(std::move(anim));
         }
