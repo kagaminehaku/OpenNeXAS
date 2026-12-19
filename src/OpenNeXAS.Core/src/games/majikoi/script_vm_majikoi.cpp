@@ -123,6 +123,26 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
         scene_.message.end = MessageEnd::Click;
         wait = {WaitKind::Click, 0, 0, true};
         return true;
+    case 0x176: {
+        r_[0] = 0;
+        // Dive1 table[0x174] 0x5f5d73 -> 0x61cdc0 -> ctor 0x5fc600, 8 args.
+        // The callee stores arg3 at the loop record +0x44 (0x61ce26) and arg6 at
+        // +0x4c (0x61ce2c); the ctor uses arg2 as the fade in 1/100 s (converted to
+        // frames at 0x5fc9e9), arg3 as volume and arg6 as pitch %. Args:
+        // (channel, name, fade, volume, start, pan, pitch %, once). Anchors:
+        // 0x174/0x175/0x177/0x178 in the cases around this one.
+        // Start volume (arg4) is left unset rather than guessed, and pan (arg5) is
+        // not modelled; a faded play therefore starts from silence in the mixer.
+        std::string name = (n > 1 && args[1].is_string) ? prog.str(I(1)) : std::string();
+        bool loop = I(0) >= 0 && I(7) == 0;
+        int pitch = I(6) > 0 ? std::min(I(6), SceneState::LoopingSe::kMaxPitch) : 100;
+        if (loop) scene_.looping_se[I(0)] = {name, I(3), pitch};
+        else if (I(0) >= 0) scene_.looping_se.erase(I(0));
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, name, I(3), loop,
+                                        I(2) > 0 ? time_ms(I(2)) : 0, pitch});
+        play_se(I(0), name, loop);
+        break;
+    }
     case 0x178: {
         r_[0] = 0;
         // Dive1 table[0x176] 0x5f6654 -> 0x5f5dbe -> 0x61c9a0, 3 args, void, no wait.
@@ -137,7 +157,7 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
         int vol = I(2);
         scene_.pending_audio.push_back(
             {AudioKind::SeVolume, ch, true, "", vol, false, I(1) > 0 ? time_ms(I(1)) : 0});
-        if (auto it = scene_.looping_se.find(ch); it != scene_.looping_se.end()) it->second.second = vol;
+        if (auto it = scene_.looping_se.find(ch); it != scene_.looping_se.end()) it->second.volume = vol;
         break;
     }
     case 0x10c: {
@@ -1435,7 +1455,8 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         break;
     case builtin::PlaySeChannel: { // (channel, name, volume, ?, pitch %, once)
         bool loop = I(0) >= 0 && I(5) == 0;
-        if (loop) scene_.looping_se[I(0)] = {S(1), I(2)};
+        if (loop) scene_.looping_se[I(0)] = {S(1), I(2),
+                                             baldr_sky && I(4) > 0 ? std::min(I(4), SceneState::LoopingSe::kMaxPitch) : 100};
         else if (I(0) >= 0) scene_.looping_se.erase(I(0));
         scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(2), loop, 0, I(4) > 0 ? I(4) : 100});
         play_se(I(0), S(1), loop);
@@ -1443,7 +1464,7 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     }
     case builtin::PlaySeChannelEx: { // (channel, name, volume, ?, ?, ?, ?, once): 0x44ab40
         bool loop = I(0) >= 0 && I(7) == 0;
-        if (loop) scene_.looping_se[I(0)] = {S(1), I(2)};
+        if (loop) scene_.looping_se[I(0)] = {S(1), I(2), 100};
         else if (I(0) >= 0) scene_.looping_se.erase(I(0));
         scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(2), loop, 0});
         play_se(I(0), S(1), loop);

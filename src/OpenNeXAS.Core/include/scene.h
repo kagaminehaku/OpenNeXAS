@@ -498,7 +498,17 @@ public:
     // 0x127 with time 0 and not queued since the last render, in order: (slot, x, y). The exe moves
     // the sprite at once (0x476340 with 0 frames), so a 0x123 glide in the same step starts there.
     std::vector<std::tuple<int, int, int>> stand_offset_snaps;
-    std::map<int, std::pair<std::string, int>> looping_se; // channel → (name, volume): kept for saves
+    struct LoopingSe {
+        std::string name;
+        int volume;
+        int pitch; // % (100 = native); only ever set from a PlaySe pitch argument
+        // Defensive ceiling for persisted pitch: observed script values are
+        // 10..140, and the mixer advances step_ per output sample, so an
+        // unbounded percent could make playback spin. 1000% (10x) is generous
+        // headroom that keeps saved values always restorable.
+        static constexpr int kMaxPitch = 1000;
+    };
+    std::map<int, LoopingSe> looping_se; // channel → looping sound kept for saves
     std::map<int, Turn3d> stand_turns;         // slot → 3D turn (0x12e)
     int next_sprite_serial = 0; // ImageLayer::sprite_serial
     int stand_spawn_serial = 0; // StandState::spawn_order (Parfait CObjectManager creation order)

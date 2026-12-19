@@ -639,7 +639,7 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         int vol = n > 2 ? I(2) : 100;
         scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), vol, true, 0});
         scene_.pending_audio.back().if_idle = true; // only on an empty channel, as 0x062
-        if (!scene_.looping_se.count(I(0))) scene_.looping_se[I(0)] = {S(1), vol}; // Parfait 0x41d730:238
+        if (!scene_.looping_se.count(I(0))) scene_.looping_se[I(0)] = {S(1), vol, 100}; // Parfait 0x41d730:238
         play_se(I(0), S(1), true);
         break;
     }
@@ -650,7 +650,7 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
         // ([0xe9b6c8 + 4 ch]), as Aozora's 0x0bc; arg4 is fade start volume (0x4235c3).
         scene_.pending_audio.back().if_idle = true;
         scene_.pending_audio.back().start_volume = n > 4 ? I(4) : 0;
-        if (!scene_.looping_se.count(I(0))) scene_.looping_se[I(0)] = {S(1), vol};
+        if (!scene_.looping_se.count(I(0))) scene_.looping_se[I(0)] = {S(1), vol, 100};
         play_se(I(0), S(1), true);
         break;
     }
@@ -666,7 +666,7 @@ bool ScriptVm::call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int 
     }
     case 0x064: // FadeSeVolume(ch, fade, vol)
         scene_.pending_audio.push_back({AudioKind::SeVolume, I(0), true, "", I(2), false, I(1) > 0 ? time_ms(I(1)) : 0});
-        if (auto it = scene_.looping_se.find(I(0)); it != scene_.looping_se.end()) it->second.second = I(2);
+        if (auto it = scene_.looping_se.find(I(0)); it != scene_.looping_se.end()) it->second.volume = I(2);
         break;
     case 0x065: { // StopSeNow(ch)
         scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 0, false, 0});

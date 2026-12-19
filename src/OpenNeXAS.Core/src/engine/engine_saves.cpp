@@ -1,5 +1,6 @@
 #include "engine/engine_internal.h"
 #include <algorithm>
+#include <cmath>
 #include <charconv>
 #include <limits>
 
@@ -341,8 +342,10 @@ Json Engine::capture(bool at_choice) {
         Json loops = Json::object();
         for (const auto& [ch, l] : scene_.looping_se) {
             Json j = Json::object();
-            j["Name"] = l.first;
-            j["Volume"] = l.second;
+            j["Name"] = l.name;
+            j["Volume"] = l.volume;
+            if (profile_.is_baldr_sky())
+                j["Pitch"] = std::clamp(l.pitch, 1, SceneState::LoopingSe::kMaxPitch);
             loops[std::to_string(ch)] = j;
         }
         sc["LoopingSe"] = loops;
@@ -545,6 +548,24 @@ bool Engine::restore(const Json& save) {
     };
     for (auto key : {"Images", "StandOffsets", "LoopingSe"})
         if (sc.has(key) && !valid_keys(sc[key])) return false;
+    // BALDR SKY only: optional looping-SE pitch %; older saves omit it and restore
+    // at 100 (native). Validate finite, within kMaxPitch (observed 10..140) and
+    // integral before any integer conversion and before the VM/scene change
+    // below, as for MessageEnd. Other profiles keep the previous behaviour: no
+    // Pitch field is read, validated or emitted.
+    if (profile_.is_baldr_sky() && sc.has("LoopingSe")) {
+        for (const auto& [key, loop] : sc["LoopingSe"].members()) {
+            if (!loop.is_object()) return false;
+            if (!loop.has("Pitch")) continue;
+            const Json& pitch = loop["Pitch"];
+            if (pitch.type() != Json::Type::Number) return false;
+            double value = pitch.as_double(-1);
+            if (!std::isfinite(value) || value <= 0 ||
+                value > static_cast<double>(SceneState::LoopingSe::kMaxPitch) ||
+                value != std::floor(value))
+                return false;
+        }
+    }
     for (auto key : {"SysVars", "GlobalIntVars", "GlobalStrVars"})
         if (v.has(key) && !valid_keys(v[key])) return false;
     for (auto key : {"Vars", "StrVars"})
@@ -670,7 +691,8 @@ bool Engine::restore(const Json& save) {
     }
     scene_.looping_se.clear();
     for (const auto& [ch, l] : sc["LoopingSe"].members())
-        scene_.looping_se[key_int(ch)] = {l["Name"].as_string(), l["Volume"].as_int(100)};
+        scene_.looping_se[key_int(ch)] = {l["Name"].as_string(), l["Volume"].as_int(100),
+                                          profile_.is_baldr_sky() ? l["Pitch"].as_int(100) : 100};
     if (parse_message_once) scene_.message = std::move(parsed_message);
     else scene_.message = MessageText::parse(sc["MessageSource"].as_string());
     if (has_saved_message_end) scene_.message.end = saved_message_end;
@@ -785,10 +807,12 @@ bool Engine::restore(const Json& save) {
     int bgm2 = save["Bgm2Row"].as_int(-1);
     if (bgm2 >= 0)
         scene_.pending_audio.push_back({AudioKind::Bgm2, bgm2, true, "", save["Bgm2Volume"].as_int(100), true, restore_fade});
-    // Aozora 0x423570:8712 restores looping SE with 30-frame (0x32 = 500 ms) fade-in.
-    int se_restore_fade = profile_.generation == Generation::Aozora ? restore_fade : 0;
+    // Aozora 0x423570:8712 and BALDR SKY Dive1 reload (0x5bbdb1 pushes 0x32) restore
+    // looping SE with a 30-frame (0x32 = 500 ms) fade-in, at the saved pitch %.
+    int se_restore_fade = profile_.generation == Generation::Aozora || profile_.is_baldr_sky() ? restore_fade : 0;
     for (const auto& [ch, l] : scene_.looping_se)
-        scene_.pending_audio.push_back({AudioKind::Se, ch, true, l.first, l.second, true, se_restore_fade});
+        scene_.pending_audio.push_back({AudioKind::Se, ch, true, l.name, l.volume, true, se_restore_fade,
+                                        profile_.is_baldr_sky() ? l.pitch : 100});
     return true;
 }
 

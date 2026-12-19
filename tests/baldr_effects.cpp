@@ -146,6 +146,56 @@ int main() {
     if (scene.looping_se.count(1)) return 28;
     vm.baldr_sky = true;
 
+    // BALDR SKY 0x176 PlaySeChannelEx -> Dive1 slot 0x174 (0x5f5d73 -> 0x61cdc0):
+    // (ch, name, fade, volume, start, pan, pitch %, once). Ctor 0x5fc600 uses arg2 as
+    // the fade (raw 1/100 s converted to frames at 0x5fc9e9), arg3 as volume and arg6
+    // as pitch; the loop record stores arg3 at +0x44 and arg6 at +0x4c. Pan (arg5) is
+    // not modelled. Other profiles keep the generic Majikoi Ex mapping.
+    se_reset();
+    if (run(0x175, {3, 0, 90, 0, 110, 0}) != 0) return 50;
+    if (scene.pending_audio.empty() || scene.pending_audio.back().pitch != 110) return 51;
+    if (!scene.looping_se.count(3) || scene.looping_se.at(3).volume != 90 ||
+        scene.looping_se.at(3).pitch != 110) return 57;
+    // 0x178 FadeSeVolume updates the saved volume only; the saved pitch is kept.
+    if (run(0x178, {3, 50, 40}) != 0) return 59;
+    if (scene.looping_se.at(3).volume != 40 || scene.looping_se.at(3).pitch != 110) return 60;
+    se_reset();
+    if (run(0x176, {2, 0, 200, 70, 0, 0, 80, 0}) != 0) return 52;
+    if (!scene.looping_se.count(2) || scene.pending_audio.empty()) return 53;
+    {
+        const auto& a = scene.pending_audio.back();
+        if (!a.loop || a.volume != 70 || a.fade_ms != 2000 || a.pitch != 80) return 54;
+    }
+    if (scene.looping_se.at(2).volume != 70 || scene.looping_se.at(2).pitch != 80) return 58;
+    // Observed pitch extremes in the supported scripts are 10..140; both persist
+    // verbatim. An out-of-ceiling script pitch is clamped at store time so a
+    // capture can never produce a value restore would reject.
+    se_reset();
+    if (run(0x176, {5, 0, 0, 100, 0, 0, 140, 0}) != 0) return 62;
+    if (!scene.looping_se.count(5) || scene.looping_se.at(5).pitch != 140) return 62;
+    se_reset();
+    if (run(0x176, {5, 0, 0, 100, 0, 0, 10, 0}) != 0) return 63;
+    if (scene.looping_se.at(5).pitch != 10) return 63;
+    se_reset();
+    if (run(0x175, {6, 0, 100, 0, 2147483647, 0}) != 0) return 64;
+    if (!scene.looping_se.count(6) || scene.looping_se.at(6).pitch != 1000) return 64;
+    se_reset();
+    vm.baldr_sky = false;
+    if (run(0x176, {2, 0, 200, 70, 0, 0, 80, 0}) != 0) return 55;
+    if (scene.pending_audio.empty()) return 56;
+    {
+        const auto& a = scene.pending_audio.back();
+        if (!a.loop || a.volume != 200 || a.fade_ms != 0 || a.pitch != 100) return 56;
+    }
+    // Pitch persistence is BALDR-only: other profiles store the native pitch for a
+    // saved loop (their live playback pitch above is unchanged).
+    se_reset();
+    vm.baldr_sky = false;
+    if (run(0x175, {4, 0, 90, 0, 110, 0}) != 0) return 61;
+    if (!scene.looping_se.count(4) || scene.looping_se.at(4).pitch != 100 ||
+        scene.pending_audio.empty() || scene.pending_audio.back().pitch != 110) return 61;
+    vm.baldr_sky = true;
+
     // BALDR SKY 0x00d -> Dive1 slot 0x00d (0x5f35d4 -> 0x5eefd0): (string, index) ->
     // unsigned byte at index, 0 when the unsigned index is out of range. Observed
     // Steam sites are single-byte strings; stored strings are UTF-8, so input that
