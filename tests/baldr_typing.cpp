@@ -78,6 +78,25 @@ std::vector<uint8_t> silent_wav(int seconds = 3, int rate = 8000) {
 
 void play_voice(Game& g) { g.audio_.play("voice", silent_wav(), 1.0f, false, 0); }
 
+bool left_click_wait(const Game& g) {
+    return g.waiting_.has_value() && *g.waiting_ != WaitKind::Click;
+}
+
+void arm_click_wait(Game& g, bool auto_mode, int option713, int auto_speed = 32) {
+    g.settings().auto_speed = auto_speed;
+    g.settings().options[713] = option713;
+    g.waiting_ = WaitKind::Click;
+    if (auto_mode) {
+        g.auto_ = true;
+        g.auto_since_ = g.now_;
+    }
+    if (!g.typing_) g.on_typing_done(); // instant-typing profiles schedule in continue_vm
+}
+
+void run_steps(Game& g, int frames) {
+    for (int i = 0; i < frames; ++i) g.step(16);
+}
+
 } // namespace
 
 int main() {
@@ -193,6 +212,146 @@ int main() {
         if (r.g.shown_chars_ != 10 || !r.g.hold_voice_) return 34;
         r.g.advance();
         if (r.g.typing_ || r.g.shown_chars_ != 20) return 35;
+    }
+    // 13: BALDR row 713 voice-wait decision matrix (Dive1 0x5c0177 [0x833c84]; @e state 0x20
+    // outside Auto Mode still waits at 0x5c0241..0x5c026e), default 0, and non-BALDR isolation.
+    {
+        for (int baldr = 0; baldr < 2; ++baldr) {
+            for (int end_i = 0; end_i < 3; ++end_i) {
+                MessageEnd end = end_i == 0 ? MessageEnd::Click
+                                : end_i == 1 ? MessageEnd::Auto : MessageEnd::AfterVoice;
+                for (int am = 0; am < 2; ++am) {
+                    for (int opt = 0; opt < 2; ++opt) {
+                        Rig r(baldr != 0, 16, false, false, letters(2));
+                        r.g.engine_.scene().message.end = end;
+                        r.g.auto_ = am != 0;
+                        r.g.settings().options[713] = opt;
+                        bool expect = am != 0 || end != MessageEnd::Click;
+                        if (baldr && opt != 0) expect = end == MessageEnd::AfterVoice && am == 0;
+                        if (r.g.waits_for_voice() != expect) return 36;
+                    }
+                }
+            }
+        }
+        Rig r(true, 16, false, false, letters(2));
+        r.g.engine_.scene().message.end = MessageEnd::Auto;
+        r.g.settings().options.erase(713);
+        if (!r.g.waits_for_voice()) return 37;
+    }
+    // 14: BALDR Auto Mode, click-wait, row 713 = 1: advances at the auto delay while the
+    // voice is still playing (0x5c0177 -> 0x5c0194).
+    {
+        Rig r(true, 32, false, false, letters(8));
+        play_voice(r.g);
+        arm_click_wait(r.g, true, 1, 32);
+        run_steps(r.g, 3);
+        if (!left_click_wait(r.g)) return 38;
+    }
+    // 15: BALDR Auto Mode, click-wait, row 713 = 0: still waits for voice, then advances.
+    {
+        Rig r(true, 32, false, false, letters(8));
+        play_voice(r.g);
+        arm_click_wait(r.g, true, 0, 32);
+        run_steps(r.g, 4);
+        if (left_click_wait(r.g) || !r.g.audio_.is_playing("voice")) return 39;
+        r.g.audio_.stop("voice", 0);
+        run_steps(r.g, 20);
+        if (!left_click_wait(r.g)) return 40;
+    }
+    // 16: BALDR, normal mode, @a (wait state 0x10), row 713 = 1: auto delay advances despite voice.
+    {
+        Rig r(true, 32, false, false, letters(8) + "@a");
+        play_voice(r.g);
+        arm_click_wait(r.g, false, 1, 32);
+        run_steps(r.g, 3);
+        if (!left_click_wait(r.g)) return 41;
+    }
+    // 17: BALDR, normal mode, @a, row 713 = 0: still waits for voice.
+    {
+        Rig r(true, 32, false, false, letters(8) + "@a");
+        play_voice(r.g);
+        arm_click_wait(r.g, false, 0, 32);
+        run_steps(r.g, 4);
+        if (left_click_wait(r.g)) return 42;
+        r.g.audio_.stop("voice", 0);
+        run_steps(r.g, 20);
+        if (!left_click_wait(r.g)) return 43;
+    }
+    // 18: BALDR, normal mode, @e (wait state 0x20), row 713 = 1: @e must still wait for voice.
+    {
+        Rig r(true, 32, false, false, letters(8) + "@e");
+        play_voice(r.g);
+        arm_click_wait(r.g, false, 1, 32);
+        run_steps(r.g, 4);
+        if (left_click_wait(r.g) || !r.g.audio_.is_playing("voice")) return 44;
+        r.g.audio_.stop("voice", 0);
+        run_steps(r.g, 20);
+        if (!left_click_wait(r.g)) return 45;
+    }
+    // 19: BALDR, normal mode, @e, row 713 = 0 baseline.
+    {
+        Rig r(true, 32, false, false, letters(8) + "@e");
+        play_voice(r.g);
+        arm_click_wait(r.g, false, 0, 32);
+        run_steps(r.g, 4);
+        if (left_click_wait(r.g)) return 46;
+        r.g.audio_.stop("voice", 0);
+        run_steps(r.g, 20);
+        if (!left_click_wait(r.g)) return 47;
+    }
+    // 20: BALDR Auto Mode, @e, row 713 = 1, longer auto delay: waits while voice plays, then
+    // advances when the auto threshold is reached (auto wins at its threshold).
+    {
+        Rig r(true, 32, false, false, letters(5) + "@e");
+        play_voice(r.g);
+        arm_click_wait(r.g, true, 1, 16);
+        run_steps(r.g, 10);
+        if (left_click_wait(r.g) || !r.g.audio_.is_playing("voice")) return 48;
+        run_steps(r.g, 100);
+        if (!left_click_wait(r.g)) return 49;
+    }
+    // 21: BALDR Auto Mode, @e, row 713 = 1: voice ending before the auto delay advances at once.
+    {
+        Rig r(true, 32, false, false, letters(5) + "@e");
+        play_voice(r.g);
+        arm_click_wait(r.g, true, 1, 16);
+        run_steps(r.g, 10);
+        if (left_click_wait(r.g)) return 50;
+        r.g.audio_.stop("voice", 0);
+        run_steps(r.g, 2);
+        if (!left_click_wait(r.g)) return 51;
+    }
+    // 22: BALDR Auto Mode, @e, row 713 = 0: waits for voice past the auto delay, then advances.
+    {
+        Rig r(true, 32, false, false, letters(5) + "@e");
+        play_voice(r.g);
+        arm_click_wait(r.g, true, 0, 16);
+        run_steps(r.g, 110);
+        if (left_click_wait(r.g)) return 52;
+        r.g.audio_.stop("voice", 0);
+        run_steps(r.g, 20);
+        if (!left_click_wait(r.g)) return 53;
+    }
+    // 23: Non-Baldr Majikoi ignores row 713: Auto Mode click wait and @a still wait for voice.
+    {
+        Rig r(false, 32, false, false, letters(8));
+        play_voice(r.g);
+        arm_click_wait(r.g, true, 1, 32);
+        run_steps(r.g, 4);
+        if (left_click_wait(r.g) || !r.g.audio_.is_playing("voice")) return 54;
+        r.g.audio_.stop("voice", 0);
+        run_steps(r.g, 20);
+        if (!left_click_wait(r.g)) return 55;
+    }
+    {
+        Rig r(false, 32, false, false, letters(8) + "@a");
+        play_voice(r.g);
+        arm_click_wait(r.g, false, 1, 32);
+        run_steps(r.g, 4);
+        if (left_click_wait(r.g)) return 56;
+        r.g.audio_.stop("voice", 0);
+        run_steps(r.g, 20);
+        if (!left_click_wait(r.g)) return 57;
     }
     return 0;
 }

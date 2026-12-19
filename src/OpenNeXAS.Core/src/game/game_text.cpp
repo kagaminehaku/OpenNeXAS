@@ -108,8 +108,18 @@ int Game::auto_wait_ms() const {
 // 0x43a373: skipping moves on when a frame counter reaches 9 - (skip speed + 1) (0x427255).
 int Game::skip_interval_ms() const { return std::max(1, 8 - std::clamp(settings_.skip_speed, 0, 8)) * 1000 / 60; }
 
+// Dive1 0x5c0177: [0x833c84] (Steam Button.dat row 713, BALDR SKY only, default 0) gates the
+// auto timer's voice wait. Nonzero: Auto Mode / @a advance at the auto threshold even while the
+// message voice plays (0x5c0194 resets the counter and sets bl=1); zero: wait while the message
+// has a voice flag [ecx+0x1ac] and voice channel [0x9c8ccc] is active (0x5c017f..0x5c0192).
+// @e (wait state 0x20) outside Auto Mode still waits for its voice (0x5c0241..0x5c026e); inside
+// Auto Mode the auto timer cuts that wait short once its threshold is reached.
 bool Game::waits_for_voice() const {
     MessageEnd end = const_cast<Engine&>(engine_).scene().message.end;
+    if (profile().is_baldr_sky() && settings_.option(713) != 0) {
+        if (auto_ || end == MessageEnd::Auto) return false;
+        return end == MessageEnd::AfterVoice;
+    }
     return auto_ || end == MessageEnd::Auto || end == MessageEnd::AfterVoice;
 }
 
@@ -506,19 +516,35 @@ typing_done_check:
         timer_at_ = -1;
         // Aozora 0x41a070:1767: Auto waits on voice only when the current line actually has a voice (+0xe4); poll every frame (16 ms).
         bool has_cur_voice = (profile().is_majikoi_family()) || !engine_.scene().message.voice.empty();
-        if (waiting_ == WaitKind::Click && waits_for_voice() && !fast() && has_cur_voice && audio_.is_playing("voice"))
+        bool voice_playing = waiting_ == WaitKind::Click && !fast() && has_cur_voice && audio_.is_playing("voice");
+        bool reschedule = false;
+        if (voice_playing && waits_for_voice()) {
             schedule(profile().rules.auto_wait_poll_ms);
-        else if (waiting_ == WaitKind::Time || waiting_ == WaitKind::Click || waiting_ == WaitKind::BgmPos) {
-            if (waiting_ == WaitKind::Click) audio_.stop("voice", 0);
-            continue_vm();
+            reschedule = true;
+        } else if (voice_playing && profile().is_baldr_sky() && auto_ && settings_.option(713) != 0 &&
+                   const_cast<Engine&>(engine_).scene().message.end == MessageEnd::AfterVoice) {
+            // BALDR @e in Auto Mode with row 713 set: the auto counter also advances the message
+            // (Dive1 0x5c0241..0x5c0278), so advance at voice end or at the auto threshold,
+            // whichever comes first.
+            int elapsed = static_cast<int>(now_ - std::max(message_start_, auto_since_));
+            if (auto_wait_ms() > elapsed) {
+                schedule(1);
+                reschedule = true;
+            }
         }
-        else if (waiting_ == WaitKind::Movie && !movie_ && !movie_loading_.valid()) continue_vm(); // no movie to show
-        else if (waiting_ == WaitKind::Choice && !choices_ready()) {
-            schedule(1); // the timer runs from the menu's making but is tested only once every item shows (0x463fb0)
-        } else if (waiting_ == WaitKind::Choice) { // a timed choice ran out: -2 (0x4640a4), the items fade out
-            close_choices();
-            engine_.vm().resume(-2);
-            continue_vm();
+        if (!reschedule) {
+            if (waiting_ == WaitKind::Time || waiting_ == WaitKind::Click || waiting_ == WaitKind::BgmPos) {
+                if (waiting_ == WaitKind::Click) audio_.stop("voice", 0);
+                continue_vm();
+            }
+            else if (waiting_ == WaitKind::Movie && !movie_ && !movie_loading_.valid()) continue_vm(); // no movie to show
+            else if (waiting_ == WaitKind::Choice && !choices_ready()) {
+                schedule(1); // the timer runs from the menu's making but is tested only once every item shows (0x463fb0)
+            } else if (waiting_ == WaitKind::Choice) { // a timed choice ran out: -2 (0x4640a4), the items fade out
+                close_choices();
+                engine_.vm().resume(-2);
+                continue_vm();
+            }
         }
     }
     ghosts_.erase(std::remove_if(ghosts_.begin(), ghosts_.end(), [&](const Ghost& g) { return g.opacity.done(now_); }),
