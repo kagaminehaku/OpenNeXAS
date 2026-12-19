@@ -35,11 +35,31 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
 //   0x5f5aad -> 0x61d6c0; 0x174 PlaySe (5) -> table[0x172] -> 0x5f5d26 -> 0x61cbe0;
 //   0x177 StopSe (3) -> table[0x175] -> 0x5f5da3 -> 0x61caf0; 0x17b StopSeNow (1) ->
 //   table[0x179] -> 0x5f5e03 -> 0x61ca60; 0x107 SpeedLine (11) -> table[0x105] -> 0x5ebfe0;
-//   0x108 RadialLine (13) -> table[0x106] -> 0x5ec080.
+//   0x108 RadialLine (13) -> table[0x106] -> 0x5ec080. Low ids are identity-mapped
+//   (0x003/0x00c/0x00e anchors): 0x00d (string, index) -> table[0x00d] -> 0x5f35d4 ->
+//   0x5eefd0, value epilogue 0x5f603d.
 bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args, VmWait& wait) {
     const int n = static_cast<int>(args.size());
     auto I = [&](int i) { return i < n ? args[i].value : 0; };
     switch (id) {
+    case 0x00d: {
+        // (string, index) -> unsigned byte at index; 0 when the unsigned index is
+        // out of range (0x5eefd0: jb against length at +0x14, then movzx byte).
+        // Dive1 indexes raw script bytes; stored strings are UTF-8, so only
+        // single-byte input (where the encodings coincide, as at every observed
+        // Steam site) is handled here rather than guessing an encoding.
+        r_[0] = 0;
+        if (n > 0 && args[0].is_string) {
+            const std::string& s = prog.str(I(0));
+            int idx = I(1);
+            bool single_byte = true;
+            for (unsigned char c : s)
+                if (c >= 0x80) { single_byte = false; break; }
+            if (single_byte && idx >= 0 && idx < static_cast<int>(s.size()))
+                r_[0] = static_cast<unsigned char>(s[static_cast<size_t>(idx)]);
+        }
+        break;
+    }
     case 0x015: // Dive1 0x5f388e -> 0x5f0260: nonzero selects debug logging, no modal wait.
         r_[0] = 0;
         if (I(1) != 0) return false;
@@ -51,6 +71,7 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
     case 0x08f:
         r_[0] = baldr_layer_query(scene_, id, I(0), I(1), layer_size);
         break;
+    case 0x103:
     case 0x104: {
         r_[0] = 0;
         // Dive1 table[0x102] 0x5f6484 -> 0x5f5163 -> 0x5ebf50 -> 0x5c2de0, 4 args.
@@ -65,12 +86,36 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
         ScreenView& v = scene_.screen;
         int a = I(1);
         v.trail_alpha = a <= 0 ? 256 : 256 / (a + 1LL);
-        v.trail_zoom = I(2);
-        v.trail_speed = 0;
-        v.trail_angle = 0;
+        // Steam 0x103 (5 args), between 0x102 (3) and 0x104 (4): Dive1 table[0x101]
+        // 0x5f5140 -> 0x5ebf00 -> 0x5c2de0(time, level, degrees, speed, 0).
+        // +0x3c4 uses turns (0x5c2e26..0x5c2e6a). The live +0x3a8 tween takes
+        // raw speed (0x5c30cc), unlike the scaled copy at [0x824240].
+        const bool scroll = id == 0x103;
+        v.trail_zoom = scroll ? 0 : I(2);
+        v.trail_speed = scroll ? I(3) : 0;
+        v.trail_angle = scroll ? static_cast<int>(I(2) * 65536LL / 360) : 0;
         v.trail_ms = time_ms(I(0));
         v.trail_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0;
-        if (start_effect(Busy::Screen, 0, 0xf, v.trail_ms, I(3) != 0, wait)) return true;
+        if (start_effect(Busy::Screen, 0, 0xf, v.trail_ms, I(scroll ? 4 : 3) != 0, wait)) return true;
+        break;
+    }
+    case 0x106: {
+        r_[0] = 0;
+        // Dive1 table[0x104] 0x5f51a1 -> 0x5ebfa0 -> 0x5c3310, 3 args (time, level, wait).
+        // Anchors: script 0x102 (3) -> table[0x100] 0x5ebeb0, 0x103 (5) -> table[0x101]
+        // 0x5ebf00, 0x104 (4) -> table[0x102] 0x5ebf50 (all type 0xf above); script 0x105
+        // (5) -> table[0x103] 0x5ec680 (type 0x10); script 0x107 (11) -> table[0x105]
+        // 0x5ebfe0. 0x5ebfa0 passes (time, level) to 0x5c3310: level stored at [0x824264]
+        // (0x5c331c); time in plain frames ((v & 0xffff) * 3 / 5, 1 stays 1) with easing
+        // bits 0x10000 / 0x20000 selecting starters 0x4550e0 / 0x432520 / 0x429f00
+        // (0x5c336e / 0x5c33b9 / 0x5c33fd), no speed scaling, like 0x103/0x104's time_ms
+        // above. Type 0x11; waits (0x80) when arg2 != 0 (0x5ebfbd..0x5ebfce).
+        ScreenView& v = scene_.screen;
+        v.mosaic_level = I(1);
+        ++v.mosaic_serial;
+        v.mosaic_ms = time_ms(I(0));
+        v.mosaic_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0;
+        if (start_effect(Busy::Screen, 0, 0x11, v.mosaic_ms, I(2) != 0, wait)) return true;
         break;
     }
     case 0x156: {
@@ -112,9 +157,64 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
         int vol = I(2);
         scene_.pending_audio.push_back(
             {AudioKind::SeVolume, ch, true, "", vol, false, I(1) > 0 ? time_ms(I(1)) : 0});
-        if (auto it = scene_.looping_se.find(ch); it != scene_.looping_se.end()) it->second.second = vol;
+        if (auto it = scene_.looping_se.find(ch); it != scene_.looping_se.end()) it->second.volume = vol;
         break;
     }
+    case 0x10c: {
+        r_[0] = 0;
+        // Dive1 table[0x10a] 0x5f5290 -> 0x5ec1d0: zero-arg screen wait type 2
+        // (wait state 0x80 at 0x76faa4, type at +0x150). The matching 0x0f5 starter
+        // 0x5ec5f0 sets the same type at 0x5ec671; completion checks the amplitude
+        // tween at 0x5f70c7 -> 0x4311d0. Wait for whatever remains of that effect.
+        if (wait_effects(Busy::Screen, 0, 2, false, wait)) return true;
+        break;
+    }
+    case 0xe6: {
+        r_[0] = 0;
+        // Steam 0xe6 (time, rule, noWait) -> Dive1 table[0xe4] 0x5f4dcc -> 0x621ff0 ->
+        // starter 0x5c5750 -> ctor 0x6094b0 (vtable 0x705f7c, mask-cross class). Anchors:
+        // Steam 0xe0/0xe1 (2 args) -> Dive1 0xde/0xdf (0x621ee0/0x6213b0, ctor 0x6081a0);
+        // Steam 0xe2..0xe5 (3) -> Dive1 0xe0..0xe3 (ctor 0x6090d0, modes 0/2/1/3);
+        // Steam 0xf0 (0 args) -> Dive1 0xee 0x621600. Handler 0x621ff0 clears the closes
+        // byte [0x823068] (0x622005) and, when arg2==0, sets wait state 0x80 (0x62202f).
+        if (scene_.background_row >= 0) scene_.curtain_closed = false;
+        scene_.screen_covered = false;
+        int ms = I(0) > 0 ? screen_ms(I(0)) : 0;
+        scene_.transition_ms = std::max(ms, 1);
+        scene_.transition_rule = I(1);
+        scene_.transition_closes = false;
+        scene_.transition_easing = (I(0) >> 16) & 3;
+        scene_.transition_dir = 0;
+        scene_.transition_arg2 = 0;
+        scene_.transition_zoom_x = scene_.transition_zoom_y = 256;
+        scene_.transition_cx = scene_.transition_cy = 0;
+        scene_.transition_mode = 0;
+        scene_.transition_kind = SceneState::TransitionRuleCross;
+        if (start_effect(Busy::Screen, 0, 0, ms, I(2) == 0, wait)) return true;
+        break;
+    }
+    case 0xfa:
+    case 0xfb: {
+        r_[0] = 0;
+        // Steam 0xfa/0xfb (time, arg1, arg2, wait) -> Dive1 table[0xf8] 0x5f5025 /
+        // table[0xf9] 0x5f5044 -> wrappers 0x5ebbc0/0x5ebc10 (arg3 setne wait; types 7/8
+        // stored at [this+0x150], 0x5ebbf3/0x5ebc43) -> starters 0x5c1cf0/0x5c1ee0
+        // (arg1/arg2 to [0x8241e4]/[0x8241e8] and [0x8241ec]/[0x8241f0]; arg0 time with
+        // 0x10000/0x20000 easing bits). Anchors: Steam 0xf9 (5 args) -> Dive1 0xf7;
+        // Steam 0xfc (6) -> Dive1 0xfa; Steam 0x102 (3) -> Dive1 0x100. Timing only:
+        // the starters' pixel effect is not drawn.
+        if (start_effect(Busy::Screen, 0, id == 0xfa ? 7 : 8, time_ms(I(0)), I(3) != 0, wait)) return true;
+        break;
+    }
+    case 0x111:
+    case 0x112:
+        r_[0] = 0;
+        // Steam 0x111/0x112 (0 args) wait for type 7/8 -> Dive1 0x10f 0x5f52cc /
+        // 0x110 0x5f52d8 -> 0x5ec270/0x5ec290 (wait state 0x80, types 7/8 at
+        // 0x5ec283/0x5ec2a3). Anchors: Steam 0x116 -> Dive1 0x114 (type 0xc),
+        // Steam 0x11a -> Dive1 0x118 (type 0x10).
+        if (wait_effects(Busy::Screen, 0, id == 0x111 ? 7 : 8, false, wait)) return true;
+        break;
     default: return call_builtin_majikoi(prog, id, args, wait);
     }
     return false;
@@ -1168,12 +1268,26 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         break;
     }
     // The exe's four global lists (index, value, save) / (index) → value; global like the flags.
+    // Dive1 table slots 0x160/0x162/0x164/0x166 -> 0x61d7a0/0x61d850/0x61d900/0x61d9b0 store
+    // only on a change and call 0x58e880 when the save byte is nonzero; missing arguments keep
+    // zero defaults. Steam 0x168 has 0 shipped setter sites (paired getter 0x169 is present);
+    // other profiles keep the direct assignment.
     case builtin::SetGlobalList162:
     case builtin::SetGlobalList164:
     case builtin::SetGlobalList166:
-    case builtin::SetEventSeen:
-        global_.lists[static_cast<int>(id)][I(0)] = I(1);
+    case builtin::SetEventSeen: {
+        if (!baldr_sky) {
+            global_.lists[static_cast<int>(id)][I(0)] = I(1);
+            break;
+        }
+        int& slot = global_.lists[static_cast<int>(id)][I(0)];
+        const int value = I(1);
+        if (slot != value) {
+            slot = value;
+            if (I(2) != 0 && on_global_save) on_global_save();
+        }
         break;
+    }
     case builtin::GetGlobalList162:
     case builtin::GetGlobalList164:
     case builtin::GetGlobalList166:
@@ -1277,7 +1391,16 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     case builtin::IsReplay:
         r_[0] = replay ? 1 : 0;
         break;
-    case builtin::SetFlag: global_.flags[I(0)] = I(1); break; // (index, value, save): dispatcher case 0x160 stores arg 1
+    // (index, value, save): dispatcher case 0x160 (Dive1 0x5f5adf -> 0x61d6f0) stores arg 1 and writes the
+    // system data (0x4454c0, Dive1 0x58e880) when the value changes and arg 2 is not 0.
+    case builtin::SetFlag: {
+        int& slot = global_.flags[I(0)];
+        if (slot != I(1)) {
+            slot = I(1);
+            if (I(2) != 0 && on_global_save) on_global_save();
+        }
+        break;
+    }
     case builtin::GetFlag: {
         r_[0] = read_global_flag(I(0));
         break;
@@ -1355,7 +1478,8 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         break;
     case builtin::PlaySeChannel: { // (channel, name, volume, ?, pitch %, once)
         bool loop = I(0) >= 0 && I(5) == 0;
-        if (loop) scene_.looping_se[I(0)] = {S(1), I(2)};
+        if (loop) scene_.looping_se[I(0)] = {S(1), I(2),
+                                             I(4) > 0 ? std::min(I(4), SceneState::LoopingSe::kMaxPitch) : 100};
         else if (I(0) >= 0) scene_.looping_se.erase(I(0));
         scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(2), loop, 0, I(4) > 0 ? I(4) : 100});
         play_se(I(0), S(1), loop);
@@ -1366,22 +1490,30 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     // the CSE fades from arg 4 to it over arg 2 (1/100 s). Pan is not modelled in the mixer.
     case builtin::PlaySeChannelEx: {
         bool loop = I(0) >= 0 && I(7) == 0;
-        if (loop) scene_.looping_se[I(0)] = {S(1), I(3)};
+        const int pitch = I(6) > 0 ? std::min(I(6), SceneState::LoopingSe::kMaxPitch) : 100;
+        if (loop) scene_.looping_se[I(0)] = {S(1), I(3), pitch};
         else if (I(0) >= 0) scene_.looping_se.erase(I(0));
-        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(3), loop, I(2) > 0 ? time_ms(I(2)) : 0,
-                                        I(6) > 0 ? I(6) : 100});
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(3), loop, I(2) > 0 ? time_ms(I(2)) : 0, pitch});
         scene_.pending_audio.back().start_volume = I(4);
         play_se(I(0), S(1), loop);
         break;
     }
-    case builtin::StopSe: { // (channel, fade, 0): fade in 1/100 s (exe 0x4204d0)
+    case builtin::StopSe: { // (channel, fade, wait): fade in 1/100 s (exe 0x4204d0)
         int fade = I(1) > 0 ? time_ms(I(1)) : 0;
+        // BALDR SKY 0x177 -> Dive1 table slot 0x175 (0x5f5da3 -> 0x61caf0): arg2 sets
+        // wait state 0x1000 (0x61cbce). The wait loop (0x5f74ff -> 0x5fc580) ends when no
+        // CSe has its wait byte +0xe8 set; an active CSe clears it when the stop fade
+        // counter +0xec finishes. Proven subset: single tracked looping SE channel >= 0
+        // with a non-zero fade. Inactive/non-looping channels, zero fade, channel < 0 and
+        // other profiles keep the immediate path.
+        bool wait_se = baldr_sky && I(2) != 0 && I(0) >= 0 && fade > 0 &&
+                       scene_.looping_se.count(I(0)) != 0;
         if (I(0) < 0) scene_.looping_se.clear();
         else scene_.looping_se.erase(I(0));
         scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 100, false, fade});
         VmWait ignore;
         wait_effects(Busy::Se, I(0), -1, true, ignore);
-        start_effect(Busy::Se, I(0) < 0 ? 0 : I(0), 0, fade, false, ignore);
+        if (start_effect(Busy::Se, I(0) < 0 ? 0 : I(0), 0, fade, wait_se, wait)) return true;
         break;
     }
     case builtin::PlayBgm: // (Bgm.dat row, fade, volume, ...): fade in 1/100 s as 0x182 / 0x184

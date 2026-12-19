@@ -905,7 +905,7 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), vol, loop, 0});
         // CMain_0041e6a0: as 0x0bc, the channel's sound is made only when it has none.
         scene_.pending_audio.back().if_idle = true;
-        if (loop && !scene_.looping_se.count(I(0))) scene_.looping_se[I(0)] = {S(1), vol};
+        if (loop && !scene_.looping_se.count(I(0))) scene_.looping_se[I(0)] = {S(1), vol, 100};
         play_se(I(0), S(1), loop);
         break;
     }
@@ -916,7 +916,7 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
         // Aozora.exe 0x41e790 / CSE::Init 0x42c0a2: channel created only if idle; arg 4 is fade start volume.
         scene_.pending_audio.back().if_idle = true;
         scene_.pending_audio.back().start_volume = n > 4 ? I(4) : 0;
-        if (loop && !scene_.looping_se.count(I(0))) scene_.looping_se[I(0)] = {S(1), vol};
+        if (loop && !scene_.looping_se.count(I(0))) scene_.looping_se[I(0)] = {S(1), vol, 100};
         play_se(I(0), S(1), loop);
         break;
     }
@@ -931,7 +931,7 @@ bool ScriptVm::call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int a
     }
     case 0x0be: // FadeSeVolume(ch, fade, vol)
         scene_.pending_audio.push_back({AudioKind::SeVolume, I(0), true, "", I(2), false, I(1) > 0 ? time_ms(I(1)) : 0});
-        if (auto it = scene_.looping_se.find(I(0)); it != scene_.looping_se.end()) it->second.second = I(2);
+        if (auto it = scene_.looping_se.find(I(0)); it != scene_.looping_se.end()) it->second.volume = I(2);
         break;
     case 0x0bf: { // StopSeNow(ch) — Aozora.exe CMain_0041e9d0: -1 closes only channel-less SEs (+0x1c < 0)
         int ch = I(0);

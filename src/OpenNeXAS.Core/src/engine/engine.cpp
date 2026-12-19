@@ -445,11 +445,15 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
                 if (cg->get_int(r, c) >= 0) cg_visuals_.insert(cg->get_int(r, c));
     load_global();
     set_unlock_all(unlock_all_);
+    // Immediate persistence for changed 0x160/0x162/0x164/0x166/0x168 values with a nonzero
+    // third argument (exe 0x58e880); cleared in close() so no callback outlives the open engine.
+    vm_->on_global_save = [this] { save_global(); };
     return true;
 }
 
 void Engine::close() {
     if (!archives_.empty()) save_global();
+    vm_->on_global_save = nullptr;
     scene_.reset();
     scene_.history.clear();
     vm_->reset_state();

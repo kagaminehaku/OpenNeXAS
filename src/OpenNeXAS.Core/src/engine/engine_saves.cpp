@@ -1,4 +1,6 @@
 #include "engine/engine_internal.h"
+#include <algorithm>
+#include <cmath>
 #include <charconv>
 #include <limits>
 
@@ -335,18 +337,27 @@ Json Engine::capture(bool at_choice) {
         scr["trail_zoom"] = s.trail_zoom;
         scr["trail_speed"] = s.trail_speed;
         scr["trail_angle"] = s.trail_angle;
+        if (profile_.is_baldr_sky()) scr["mosaic_level"] = s.mosaic_level;
         sc["Screen"] = scr;
         // Looping sounds (0x44aa00: 0x62f438 + channel × 0x50), started again on load.
         Json loops = Json::object();
         for (const auto& [ch, l] : scene_.looping_se) {
             Json j = Json::object();
-            j["Name"] = l.first;
-            j["Volume"] = l.second;
+            j["Name"] = l.name;
+            j["Volume"] = l.volume;
+            if (profile_.is_majikoi_family())
+                j["Pitch"] = std::clamp(l.pitch, 1, SceneState::LoopingSe::kMaxPitch);
             loops[std::to_string(ch)] = j;
         }
         sc["LoopingSe"] = loops;
     }
     sc["MessageSource"] = scene_.message.source;
+    // BALDR SKY: 0x15c turns a @k message into an explicit click wait at runtime; 0x15a appends
+    // to the shown text, so keep how much of the parsed message was already visible.
+    if (profile_.is_baldr_sky()) {
+        sc["MessageEnd"] = static_cast<int>(scene_.message.end);
+        sc["MessageShownBefore"] = static_cast<int>(scene_.message.shown_before);
+    }
     sc["FaceRow"] = scene_.face_row;
     sc["FaceFile"] = scene_.face_file.empty() ? Json() : Json(scene_.face_file);
     Json choices = Json::array();
@@ -481,6 +492,36 @@ Json Engine::capture(bool at_choice) {
 bool Engine::restore(const Json& save) {
     const Json& v = save["Vm"];
     const Json& sc = save["Scene"];
+    MessageText parsed_message;
+    const bool parse_message_once = profile_.is_baldr_sky();
+    if (parse_message_once) parsed_message = MessageText::parse(sc["MessageSource"].as_string());
+    bool has_saved_message_end = false;
+    MessageEnd saved_message_end = MessageEnd::Click;
+    if (profile_.is_baldr_sky() && sc.has("MessageEnd")) {
+        const Json& me = sc["MessageEnd"];
+        if (me.type() != Json::Type::Number) return false;
+        double value = me.as_double(-1);
+        if (value < static_cast<int>(MessageEnd::Click) ||
+            value > static_cast<int>(MessageEnd::AfterVoice) ||
+            value != static_cast<double>(me.as_int(-1)))
+            return false;
+        has_saved_message_end = true;
+        saved_message_end = static_cast<MessageEnd>(me.as_int());
+    }
+    bool has_saved_message_shown_before = false;
+    int saved_message_shown_before = 0;
+    if (profile_.is_baldr_sky() && sc.has("MessageShownBefore")) {
+        const Json& sb = sc["MessageShownBefore"];
+        if (sb.type() != Json::Type::Number) return false;
+        double value = sb.as_double(-1);
+        if (value < 0 || value > static_cast<double>(std::numeric_limits<int>::max()) ||
+            value != static_cast<double>(sb.as_int(-1)))
+            return false;
+        int shown = sb.as_int();
+        if (static_cast<size_t>(shown) > parsed_message.text.size()) return false;
+        has_saved_message_shown_before = true;
+        saved_message_shown_before = shown;
+    }
     // Validate the common capture fields before changing the VM, audio or scene.
     // Older saves can omit generation-specific fields and effects.
     auto valid_position = [](const Json& frame) {
@@ -508,6 +549,21 @@ bool Engine::restore(const Json& save) {
     };
     for (auto key : {"Images", "StandOffsets", "LoopingSe"})
         if (sc.has(key) && !valid_keys(sc[key])) return false;
+    // Optional looping-SE pitch % of the Majikoi family; older saves omit it and restore at 100
+    // (native). It must be a whole number within kMaxPitch (scripts use 10..140).
+    if (profile_.is_majikoi_family() && sc.has("LoopingSe")) {
+        for (const auto& [key, loop] : sc["LoopingSe"].members()) {
+            if (!loop.is_object()) return false;
+            if (!loop.has("Pitch")) continue;
+            const Json& pitch = loop["Pitch"];
+            if (pitch.type() != Json::Type::Number) return false;
+            double value = pitch.as_double(-1);
+            if (!std::isfinite(value) || value <= 0 ||
+                value > static_cast<double>(SceneState::LoopingSe::kMaxPitch) ||
+                value != std::floor(value))
+                return false;
+        }
+    }
     for (auto key : {"SysVars", "GlobalIntVars", "GlobalStrVars"})
         if (v.has(key) && !valid_keys(v[key])) return false;
     for (auto key : {"Vars", "StrVars"})
@@ -629,12 +685,41 @@ bool Engine::restore(const Json& save) {
         s.trail_zoom = scr["trail_zoom"].as_int(s.trail_zoom);
         s.trail_speed = scr["trail_speed"].as_int(s.trail_speed);
         s.trail_angle = scr["trail_angle"].as_int(s.trail_angle);
+        if (profile_.is_baldr_sky() && scr.has("mosaic_level")) {
+            // Validate before any narrowing cast (as_int on an out-of-range double is UB):
+            // only a finite integral value in int range is taken, else the legacy 0.
+            const Json& ml = scr["mosaic_level"];
+            double v = ml.as_double(0);
+            if (ml.type() == Json::Type::Number && std::isfinite(v) &&
+                v >= static_cast<double>(std::numeric_limits<int>::min()) &&
+                v <= static_cast<double>(std::numeric_limits<int>::max()) &&
+                v == std::floor(v))
+                s.mosaic_level = static_cast<int>(v);
+        }
+        s.mosaic_ms = s.mosaic_easing = 0;
+        s.mosaic_serial = 0;
         scene_.screen = s; // every *_ms 0: put in place at once
     }
     scene_.looping_se.clear();
     for (const auto& [ch, l] : sc["LoopingSe"].members())
-        scene_.looping_se[key_int(ch)] = {l["Name"].as_string(), l["Volume"].as_int(100)};
-    scene_.message = MessageText::parse(sc["MessageSource"].as_string());
+        scene_.looping_se[key_int(ch)] = {l["Name"].as_string(), l["Volume"].as_int(100),
+                                          profile_.is_majikoi_family() ? l["Pitch"].as_int(100) : 100};
+    if (parse_message_once) scene_.message = std::move(parsed_message);
+    else scene_.message = MessageText::parse(sc["MessageSource"].as_string());
+    if (has_saved_message_end) scene_.message.end = saved_message_end;
+    if (has_saved_message_shown_before) {
+        int shown = saved_message_shown_before;
+        scene_.message.shown_before = shown;
+        // Exactly as MessageText::append(): events before the already-shown prefix belong to it.
+        auto& holds = scene_.message.holds;
+        holds.erase(std::remove_if(holds.begin(), holds.end(),
+                                   [shown](const MessageText::Hold& h) { return h.at < shown; }),
+                    holds.end());
+        auto& face_changes = scene_.message.face_changes;
+        face_changes.erase(std::remove_if(face_changes.begin(), face_changes.end(),
+                                          [shown](const MessageText::FaceChange& fc) { return fc.at < shown; }),
+                           face_changes.end());
+    }
     ++scene_.message_serial;
     scene_.face_row = sc["FaceRow"].as_int(-1);
     scene_.face_file = sc["FaceFile"].as_string();
@@ -733,10 +818,13 @@ bool Engine::restore(const Json& save) {
     int bgm2 = save["Bgm2Row"].as_int(-1);
     if (bgm2 >= 0)
         scene_.pending_audio.push_back({AudioKind::Bgm2, bgm2, true, "", save["Bgm2Volume"].as_int(100), true, restore_fade});
-    // Aozora 0x423570:8712 restores looping SE with 30-frame (0x32 = 500 ms) fade-in.
-    int se_restore_fade = profile_.generation == Generation::Aozora ? restore_fade : 0;
+    // Aozora 0x423570:8712 and the Majikoi family (0x451f40's loop over 0x62f438 → 0x41fdd0, S
+    // 0x5570fc, A-1 0x47c3c1, BALDR SKY Dive1 0x5bbdb1: each passes 0x32) restore
+    // looping SE with a 30-frame (0x32 = 500 ms) fade-in, at the saved pitch %.
+    int se_restore_fade = profile_.generation == Generation::Aozora || profile_.is_majikoi_family() ? restore_fade : 0;
     for (const auto& [ch, l] : scene_.looping_se)
-        scene_.pending_audio.push_back({AudioKind::Se, ch, true, l.first, l.second, true, se_restore_fade});
+        scene_.pending_audio.push_back({AudioKind::Se, ch, true, l.name, l.volume, true, se_restore_fade,
+                                        profile_.is_majikoi_family() ? l.pitch : 100});
     return true;
 }
 

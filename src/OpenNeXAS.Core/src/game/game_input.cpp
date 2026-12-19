@@ -37,8 +37,11 @@ void Game::pointer(int type, double x, double y, int button) {
     }
     if (edit_done_) return; // the text box has the input
     if (waiting_ == WaitKind::Movie) {
-        if (type == 1 && (profile().is_majikoi_family() || button == 0 || button == 1))
-            end_movie(); // Aozora 0x41ffb0 / Parfait: Left or Right click skips movie (not Middle-click)
+        if (type == 1 && (button == 0 || button == 1 ||
+                          (profile().is_majikoi_family() && !profile().is_baldr_sky())))
+            end_movie(); // Aozora 0x41ffb0 / Parfait: Left or Right click skips movie (not Middle-click).
+                         // BALDR SKY Dive1 0x5f75d1 tests only [0x76fac4]/[0x76fabb] (VK 1/2 via
+                         // 0x687dd0); the middle byte [0x76faba] (VK 4) does not end it.
         return;
     }
     if (screen_) {

@@ -45,6 +45,11 @@ struct ConfirmWindowDeleter {
 // (2 × frames). The counter's pos wraps to 0 at frames (0x41def3).
 int counter_cos(int pos, int frames, int from, int to);
 
+// BALDR SKY Steam 0x106 mosaic (Dive1 0x5ebfa0 -> 0x5c3310, renderer 0x5c98f1): in place
+// on a BGRA buffer, downscale to w / (level + 1) by h / (level + 1) and stretch back
+// (stretch sampling: pixel i from source i * src / dst). level <= 0 leaves it unchanged.
+void mosaic_blend_level(uint8_t* dst, int w, int h, int level);
+
 // The interface colours (0x4022c7): 21 colours at 0x57ee70, colour i from System.dat columns
 // 361 + 3i, 362 + 3i, 363 + 3i (red, green, blue) as 0xRRGGBB.
 uint32_t ui_colour(const GameProfile& p, int i);
@@ -756,6 +761,8 @@ private:
         Tween mul_r, mul_g, mul_b, add_r, add_g, add_b, roll; // 0x0f3 / 0x0f4 / 0x109
         Tween blur_strength, blur_distance, blur_copies; // 0x0fc
         Tween trail_alpha, trail_zoom, trail_speed;      // 0x102
+        Tween mosaic_level;                              // 0x106 (BALDR SKY Steam)
+        int64_t mosaic_serial = 0;                       // last applied ScreenView serial
         int blur_pattern = 0;
         int trail_angle = 0;
         int bg_blit = 0;

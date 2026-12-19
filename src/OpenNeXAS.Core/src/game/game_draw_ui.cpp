@@ -69,6 +69,12 @@ void Game::draw_message_items(DrawList& list) {
         s.parfait_wrap = is_parfait;
         s.aozora_wrap = is_aozora;
         if (is_aozora) { s.ruby_w = l.ruby_width; s.ruby_h = l.ruby_height; s.ruby_gap = l.ruby_gap; }
+        else if (MessageText::exe_codes()) {
+            s.ruby_w = profile().ui_number(448, 10);
+            s.ruby_h = profile().ui_number(449, 10);
+            s.ruby_gap = profile().ui_number(450, 0);
+            s.baldr_ruby = profile().is_baldr_sky();
+        }
         double bottom = 0;
         for (const auto& run : layout_text(m.text, m.sizes, s, m.rubies.empty() ? nullptr : &m.rubies))
             bottom = std::max(bottom, run.y + run.h);
@@ -133,6 +139,11 @@ void Game::draw_message_items(DrawList& list) {
         style.ruby_w = l.ruby_width;
         style.ruby_h = l.ruby_height;
         style.ruby_gap = l.ruby_gap;
+    } else if (MessageText::exe_codes()) { // ruby size group, System.dat 448-450
+        style.ruby_w = profile().ui_number(448, 10);
+        style.ruby_h = profile().ui_number(449, 10);
+        style.ruby_gap = profile().ui_number(450, 0);
+        style.baldr_ruby = profile().is_baldr_sky(); // Dive1 0x5e408e atomic @r span
     }
     int msg_char = (is_classic && m.color_override >= 0) ? m.color_override : scene.speaker_char;
     apply_text_gradient(style, char_font_colour(msg_char));
@@ -233,11 +244,6 @@ void Game::draw_message_items(DrawList& list) {
         // Parfait 0x4267e0:157-159 / Aozora 0x4313e0:2947: windowless message sets centring on.
         style.centered = m.centered || (is_classic && !window);
         style.center_from = m.center_from;
-        if (MessageText::exe_codes()) { // ruby size group, System.dat 448-450
-            style.ruby_w = profile().ui_number(448, 10);
-            style.ruby_h = profile().ui_number(449, 10);
-            style.ruby_gap = profile().ui_number(450, 0);
-        }
         if (m.outline_override >= 0) style.outline = m.outline_override;
         // マジこい！ @fNN (0x467380) and Aozora/Parfait default 6 frames / per-glyph @fNN (0x4313e0 / 0x4267e0):
         // each glyph fades in over its own fade_frames from when it shows; do not snap final glyphs when typing ends naturally.

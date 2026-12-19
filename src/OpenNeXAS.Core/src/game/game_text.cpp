@@ -28,9 +28,16 @@ void Game::start_typing() {
     message_start_ = now_;
     face_change_next_ = 0;
     set_click_wait(false);
-    bool read_at_once = settings_.option(Settings::ReadTextAtOnceRow) == 1 && engine_.scene().message_was_read;
+    // BALDR SKY Steam stores read-at-once under row 707 (Dive1 head binding [0x833c70], the
+    // gate at 0x5e50ac), not Majikoi's canonical row 127.
+    const int read_once_key = profile().is_baldr_sky() ? 707 : Settings::ReadTextAtOnceRow;
+    bool read_at_once = settings_.option(read_once_key) == 1 && engine_.scene().message_was_read;
     typing_read_at_once_ = read_at_once;
-    if (profile().is_majikoi_family()) {
+    // BALDR SKY Dive1 (parser 0x5e35d0, speed init 0x5e50ac..0x5e50db): text speed 32 only
+    // sets the default speed — @m can still lower it and @w still pauses; read-at-once on a
+    // read message forces speed 32 and suppresses @m/@w (+0x1ad) but @p/@t still hold. So
+    // Baldr takes the legacy path below; other Majikoi profiles keep the instant path.
+    if (profile().is_majikoi_family() && !profile().is_baldr_sky()) {
         if (fast() || m.text.empty() || settings_.text_speed >= 32 || read_at_once) {
             shown_chars_ = static_cast<int>(m.text.size());
             typing_forced_done_ = true;
@@ -39,7 +46,7 @@ void Game::start_typing() {
         }
         char_times_ = m.schedule(settings_.text_speed, settings_.option(Settings::PunctuationWaitRow) == 0);
     } else {
-        // Parfait 0x4267e0:161 & Aozora: text_speed == 32 still runs @m/@w/@p/@t/@f/@h; read_at_once skips @m/@w/@f but still stops at @p/@t.
+        // Parfait 0x4267e0:161, Aozora & BALDR SKY Dive1 (above): text_speed == 32 still runs @m/@w/@p/@t/@f/@h; read_at_once skips @m/@w/@f but still stops at @p/@t.
         if (fast() || m.text.empty()) {
             shown_chars_ = static_cast<int>(m.text.size());
             typing_forced_done_ = true;
@@ -101,8 +108,18 @@ int Game::auto_wait_ms() const {
 // 0x43a373: skipping moves on when a frame counter reaches 9 - (skip speed + 1) (0x427255).
 int Game::skip_interval_ms() const { return std::max(1, 8 - std::clamp(settings_.skip_speed, 0, 8)) * 1000 / 60; }
 
+// Dive1 0x5c0177: [0x833c84] (Steam Button.dat row 713, BALDR SKY only, default 0) gates the
+// auto timer's voice wait. Nonzero: Auto Mode / @a advance at the auto threshold even while the
+// message voice plays (0x5c0194 resets the counter and sets bl=1); zero: wait while the message
+// has a voice flag [ecx+0x1ac] and voice channel [0x9c8ccc] is active (0x5c017f..0x5c0192).
+// @e (wait state 0x20) outside Auto Mode still waits for its voice (0x5c0241..0x5c026e); inside
+// Auto Mode the auto timer cuts that wait short once its threshold is reached.
 bool Game::waits_for_voice() const {
     MessageEnd end = const_cast<Engine&>(engine_).scene().message.end;
+    if (profile().is_baldr_sky() && settings_.option(713) != 0) {
+        if (auto_ || end == MessageEnd::Auto) return false;
+        return end == MessageEnd::AfterVoice;
+    }
     return auto_ || end == MessageEnd::Auto || end == MessageEnd::AfterVoice;
 }
 
@@ -154,8 +171,12 @@ void Game::advance() {
     if (typing_ && hold_since_ >= 0 && hold_next_ < engine_.scene().message.holds.size()) {
         // Parfait 0x426fc0 (0x427002..0x42703b): clicking during voiced @tNNNN seeks voice to NNNN*10 ms
         // and releases only this hold instead of dumping the rest of the message.
+        // BALDR SKY Dive1 step 0x5e51f0 does the same on a manual advance (unsuppressed click at
+        // caller 0x5c01f6 -> step 0x5c0278): seek via call 0x5e523c when pos < target*10
+        // (0x5e5226), restore saved wait (0x5e5241), resume parsing (0x5e5276). Other
+        // Majikoi-family profiles keep falling through until their exes are verified.
         if (hold_voice_) {
-            if (!profile().is_majikoi_family()) {
+            if (!profile().is_majikoi_family() || profile().is_baldr_sky()) {
                 int target_ms = engine_.scene().message.holds[hold_next_].voice_ms;
                 if (target_ms >= 0 && audio_.is_playing("voice") && audio_.position_ms("voice") < target_ms)
                     audio_.seek_ms("voice", target_ms);
@@ -495,19 +516,35 @@ typing_done_check:
         timer_at_ = -1;
         // Aozora 0x41a070:1767: Auto waits on voice only when the current line actually has a voice (+0xe4); poll every frame (16 ms).
         bool has_cur_voice = (profile().is_majikoi_family()) || !engine_.scene().message.voice.empty();
-        if (waiting_ == WaitKind::Click && waits_for_voice() && !fast() && has_cur_voice && audio_.is_playing("voice"))
+        bool voice_playing = waiting_ == WaitKind::Click && !fast() && has_cur_voice && audio_.is_playing("voice");
+        bool reschedule = false;
+        if (voice_playing && waits_for_voice()) {
             schedule(profile().rules.auto_wait_poll_ms);
-        else if (waiting_ == WaitKind::Time || waiting_ == WaitKind::Click || waiting_ == WaitKind::BgmPos) {
-            if (waiting_ == WaitKind::Click) audio_.stop("voice", 0);
-            continue_vm();
+            reschedule = true;
+        } else if (voice_playing && profile().is_baldr_sky() && auto_ && settings_.option(713) != 0 &&
+                   const_cast<Engine&>(engine_).scene().message.end == MessageEnd::AfterVoice) {
+            // BALDR @e in Auto Mode with row 713 set: the auto counter also advances the message
+            // (Dive1 0x5c0241..0x5c0278), so advance at voice end or at the auto threshold,
+            // whichever comes first.
+            int elapsed = static_cast<int>(now_ - std::max(message_start_, auto_since_));
+            if (auto_wait_ms() > elapsed) {
+                schedule(1);
+                reschedule = true;
+            }
         }
-        else if (waiting_ == WaitKind::Movie && !movie_ && !movie_loading_.valid()) continue_vm(); // no movie to show
-        else if (waiting_ == WaitKind::Choice && !choices_ready()) {
-            schedule(1); // the timer runs from the menu's making but is tested only once every item shows (0x463fb0)
-        } else if (waiting_ == WaitKind::Choice) { // a timed choice ran out: -2 (0x4640a4), the items fade out
-            close_choices();
-            engine_.vm().resume(-2);
-            continue_vm();
+        if (!reschedule) {
+            if (waiting_ == WaitKind::Time || waiting_ == WaitKind::Click || waiting_ == WaitKind::BgmPos) {
+                if (waiting_ == WaitKind::Click) audio_.stop("voice", 0);
+                continue_vm();
+            }
+            else if (waiting_ == WaitKind::Movie && !movie_ && !movie_loading_.valid()) continue_vm(); // no movie to show
+            else if (waiting_ == WaitKind::Choice && !choices_ready()) {
+                schedule(1); // the timer runs from the menu's making but is tested only once every item shows (0x463fb0)
+            } else if (waiting_ == WaitKind::Choice) { // a timed choice ran out: -2 (0x4640a4), the items fade out
+                close_choices();
+                engine_.vm().resume(-2);
+                continue_vm();
+            }
         }
     }
     ghosts_.erase(std::remove_if(ghosts_.begin(), ghosts_.end(), [&](const Ghost& g) { return g.opacity.done(now_); }),

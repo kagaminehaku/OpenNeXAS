@@ -168,7 +168,8 @@ void Game::close_choices() {
 
 // The keys (0x4644f0 / Aozora 0x42d4d0: up = 2, down = 4, left = 6 first, right = 8 last):
 // 0 takes the current slot (+0x1cc, RunChoice arg 1 at first, the hovered one after a pointer hover);
-// 2 / 4 the previous / next shown slot, no wrap; 6 / 8 first / last shown slot.
+// 2 / 4 the previous / next shown slot; 6 / 8 first / last shown slot. BALDR SKY wraps a
+// failed 2 / 4 at an end to the opposite end (Dive1 dispatcher 0x5cfe40, fail path 0x5cfee2).
 void Game::select_choice(int dir) {
     if (!choices_ready()) return;
     auto index_of = [&](int slot) {
@@ -186,6 +187,8 @@ void Game::select_choice(int dir) {
     } else {
         int d = dir == 2 ? -1 : 1;
         for (int s = choice_cursor_ + d; s >= 0 && s < 16 && target < 0; s += d) target = index_of(s);
+        if (target < 0 && (dir == 2 || dir == 4) && profile().is_baldr_sky())
+            target = dir == 2 ? static_cast<int>(choices_.size()) - 1 : 0;
     }
     if (target < 0) return;
     choice_cursor_ = choices_[target].slot;

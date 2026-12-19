@@ -143,6 +143,17 @@ void Game::open_sub_screen(int menu_id, std::function<void()> on_done) {
 
 void Game::continue_vm(std::optional<int> result) {
     timer_at_ = -1;
+    if (profile().is_baldr_sky() && waiting_ && *waiting_ == WaitKind::Choice) {
+        // Dive1 0x5f764a..0x5f775d (choice wait state 0x20000 ends when [0x9d2774] == 0):
+        // setting [0x833c7c] (Steam Button.dat row 712) stops Auto Mode after the choice and
+        // setting [0x833c80] (row 715) stops Skip Mode; zero keeps both running. Shared by
+        // selection, cancellation and timeout because all three resume through here.
+        if (settings_.option(712) != 0) auto_ = false;
+        if (settings_.option(715) != 0) {
+            skip_ = false;
+            skip_all_ = false;
+        }
+    }
     if (result) engine_.resume(*result);
     else engine_.resume();
     waiting_.reset();
@@ -634,6 +645,14 @@ void Game::present() {
     follow_eased(view_.trail_zoom, sv.trail_zoom, sv.trail_ms, sv.trail_easing);
     follow_eased(view_.trail_speed, sv.trail_speed, sv.trail_ms, sv.trail_easing);
     view_.trail_angle = sv.trail_angle;
+    // 0x106 (BALDR SKY Steam, type 0x11): stamp on every call (serial), so a same-level
+    // re-call restarts from the current animated value (manager +0x5d0 counter, Dive1
+    // 0x5c874b) like the exe starters; the target check covers a just-loaded level.
+    if (sv.mosaic_serial != view_.mosaic_serial || view_.mosaic_level.to != sv.mosaic_level) {
+        view_.mosaic_serial = sv.mosaic_serial;
+        if (fast() || sv.mosaic_ms <= 0) view_.mosaic_level.set(sv.mosaic_level);
+        else view_.mosaic_level.go(sv.mosaic_level, now_, sv.mosaic_ms, sv.mosaic_easing);
+    }
     if (view_.white.to != sv.white) {
         if (fast() || sv.white_ms <= 0) view_.white.set(sv.white);
         else view_.white.go(sv.white, now_, sv.white_ms, sv.white_easing);

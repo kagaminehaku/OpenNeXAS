@@ -38,6 +38,9 @@ struct TextStyle {
     // @n ignored after auto-wrap, atomic @r spans at y - ruby_h - 1, and 8-way / (+2,+2) 75% shadow.
     bool parfait_wrap = false;
     bool aozora_wrap = false;
+    // BALDR SKY Dive1 0x5e408e @r: an atomic span max(base_w, reading_w), stretched wrap before
+    // the span when it overflows, base centred in the span; reading centred over it by draw_text.
+    bool baldr_ruby = false;
     bool parfait_shadow = false;
     bool aozora_shadow = false;
     int parfait_deco = 1; // [0xe9aef0] / [0xa8692c]: 0 shadow (+2,+2), 1 4-diag (Parfait) / 8-way (Aozora), 2 none
