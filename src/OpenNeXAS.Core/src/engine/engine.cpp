@@ -1,6 +1,22 @@
 #include "engine/engine_internal.h"
 
+#include <array>
+
 namespace nexas {
+
+static uint32_t crc32(const uint8_t* data, size_t size) {
+    static const std::array<uint32_t, 256> table = [] {
+        std::array<uint32_t, 256> t{};
+        for (uint32_t i = 0; i < 256; ++i) {
+            t[i] = i;
+            for (int k = 0; k < 8; ++k) t[i] = (t[i] >> 1) ^ (0xedb88320u & (0u - (t[i] & 1u)));
+        }
+        return t;
+    }();
+    uint32_t c = 0xffffffffu;
+    for (size_t i = 0; i < size; ++i) c = (c >> 8) ^ table[(c ^ data[i]) & 0xffu];
+    return ~c;
+}
 
 Engine::Engine() {
     vm_ = std::make_unique<ScriptVm>([this](const std::string& name) { return load_program(name); }, scene_);
@@ -195,6 +211,35 @@ Engine::Engine() {
     };
     vm_->file_exists = [this](const std::string& name) { return find(name, {}).valid(); };
     vm_->layer_size = [this](const ImageLayer& layer) { return layer_size(layer); };
+    vm_->file_crc = [this](const std::string& name, int kind) -> uint32_t {
+        if (kind == 1) return folder_file_crc(game_dir_, name);
+        AssetRef ref = kind == 0 ? find(name, {}) : AssetRef{}; // 2 / 3 (Save, ScreenShot folders): no script asks
+        auto data = ref.valid() ? read_file(ref.archive, ref.file) : std::nullopt;
+        return data ? crc32(data->data(), data->size()) : 0;
+    };
+    vm_->program_file = [this](int index) { return program_file(game_dir_, profile_, index); };
+}
+
+// The file in the game folder itself, whatever the case of its name.
+static fs::path folder_file(const std::string& game_dir, const std::string& name) {
+    std::error_code ec;
+    const std::string want = lower_ascii(name);
+    for (const auto& e : fs::directory_iterator(u8(game_dir), ec))
+        if (e.is_regular_file(ec) && lower_ascii(path_utf8(e.path().filename())) == want) return e.path();
+    return {};
+}
+
+uint32_t Engine::folder_file_crc(const std::string& game_dir, const std::string& name) {
+    const fs::path path = folder_file(game_dir, name);
+    auto data = path.empty() ? std::nullopt : read_binary_file(path_utf8(path));
+    return data ? crc32(data->data(), data->size()) : 0;
+}
+
+// 0x582980: 0 is GetModuleFileName without its folder; n is System.dat's string column n (StartUpTool.exe,
+// Filechk.exe ...). The single editions run their engine from main.bin, the bundle from the part's .exe.
+std::string Engine::program_file(const std::string& game_dir, const GameProfile& profile, int index) {
+    if (index == 0) return folder_file(game_dir, "main.bin").empty() ? profile.exe : "main.bin";
+    return index >= 1 && index <= 4 ? profile.text(index, "") : std::string();
 }
 
 // Ogg: the last page's granule position is the stream's length in samples; the Vorbis
@@ -540,7 +585,18 @@ AssetRef Engine::find(const std::string& name, std::initializer_list<const char*
         }
     }
     for (const char* a : archives) {
-        auto arc = archives_.find(lower_ascii(a));
+        const std::string want = lower_ascii(a);
+        if (profile_.generation == Generation::MajikoiA) {
+            // The single editions of Majikoi A keep their files in numbered archives (System3.pac ...): PackList.dat
+            // lists System5 .. System2, System, and the first one that has the file wins (EXE A-1 0x4719c0 / 0x59bc80).
+            for (const std::string& ord : profile_.archive_order) {
+                const std::string low = lower_ascii(ord);
+                if (low.size() != want.size() + 1 || low.compare(0, want.size(), want) != 0 || low.back() < '1' || low.back() > '9') continue;
+                auto arc = archives_.find(low);
+                if (arc != archives_.end() && has_key(arc->second)) return {ord, name};
+            }
+        }
+        auto arc = archives_.find(want);
         if (arc != archives_.end() && has_key(arc->second)) return {a, name};
     }
     return {};
@@ -676,7 +732,7 @@ const ScriptProgram* Engine::load_program(const std::string& name) {
     AssetRef ref = find(name, {profile_.script_archive.c_str(), "Script"});
     if (ref.valid())
         if (auto data = read_file(ref.archive, ref.file))
-            program = ScriptProgram::load(name, data->data(), data->size(), profile_.generation);
+            program = ScriptProgram::load(name, data->data(), data->size(), profile_.generation, profile_.older_script_numbers);
     return (programs_[key] = std::move(program)).get();
 }
 

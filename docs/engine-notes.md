@@ -1260,6 +1260,10 @@ Verified from the exe and matched in the player (closed from the list above):
   wired for `queued != 0` on `0x064` / `0x065` / `0x130` / `0x13a` / `0x13b`. The same action
   without `queued` first applies every queued one at once at its end (`0x475c50`: each one's
   counters finished, `0x41de40`), in order, then starts (`Game::step_queue(view, true)`).
+  The layer / stand record takes the new opacity, mode, pulse or swing at once, queued or not (fade layer, 2013 Majikoi A
+  `main.bin 0x5a3120`: mode written at `0x5a31c3`, alpha at `0x5a31ed`, `queued` tested only at `0x5a322f`); the sprite keeps
+  its old look until the action comes up (`Game::hold_waiting`), then stays at the new one. `System.bin #20` of Majikoi A (character
+  select) needs it: each picture is faded to 0, then queued to 100 %, then queued to mode 1 at 70 % (dimmed).
 - `0x102` screen trail (`0x4442d0` → `0x4351b0`, draw `0x47d728-0x47d945`): persistent feedback buffer
   (`Game::trail_frame_`) active when `trail_alpha < 256` (`a <= 0 ? 256 : 256 / (a + 1)`), blending
   new frame over shifted/zoomed prior frame with blit `0x80` (no-op for Majikoi's `(50, 0, 0)` call).
@@ -1842,6 +1846,22 @@ One folder holds all five games (`MAJIKOI_A1` … `MAJIKOI_A5`, 23 `.pac` archiv
   `Update<n> (0), Update (0), Config (0), System (0), Script<n> (0), Voice<n> (0), Stand (0), Face (0), Thumbnail (0), Bgm (0), Visual (0), Se (0), Effect (0), Movie (0)`.
   - `CPack::Mount` (`0x59bc80`, `0x59b9b0`, `0x59bba0`) aliases `"Config.pac"` (`0x59be47`) to `"<exe_stem>.pac"` (`"まじこいＡ－<n>.pac"`), ignores missing `.pac` files (`0x59be85` returns `0`), and inserts lowercased entry names **first-wins** (`0x59c5b6` / `0x41afd0`).
   - Bootstrap `0x48b450` mounts `"Config.pac"` first to read `System.dat` (`0x48db90`) and `PackList.dat` (`0x493720`), resets, mounts `PackList.dat` rows up to the first `type != 0` row, and reloads `.dat` tables; runtime `0x4719c0` mounts all 14 rows in row order (`type 0` optional, `type 1` disc-prompted via `col 8`/`6`/`9`, `type 2..3` skipped on `[0x676537]`, `type 3` loose-folder fallback `0x59c650`).
+
+### Editions sold one part at a time (2013, `GameProfile::older_script_numbers`)
+
+Read from A-3's `main.bin` (engine, built 2014-01-23) and its data:
+- **Archives are numbered**: `System3.pac`, `Script3.pac`, `Visual3.pac` ...; only `Config.pac` is not. `PackList.dat` has 60 rows,
+  `System5, System4 .. System2, System` and so on for each kind; the first archive that has a file wins. `System.dat` has the same 707 columns.
+- **Opcodes are Majikoi S's** (no unsigned shifts). `DATA`: these scripts use opcode 64 and never 67 / 68; the 2016 ones the other way round.
+- **Builtin ids**: dispatcher `0x586d1f`, 445 cases, table `0x592600` (2016: 451). Ids below `0x00b` are the same, `0x00b..0x170` are the
+  2016 ids less 4, from `0x171` less 6. `ScriptProgram::load` turns both into the 2016 numbers.
+- **`0x029 FileCrc(file, kind)`** (2016 id; `main.bin 0x582aa0`, `EXE A-1 0x4b7f80`): CRC-32 of a file, 0 when it is missing. Kind 0: in the
+  archives, 1: in the game folder, 2 / 3: in `Save\` / `ScreenShot\`.
+- **`0x02a ProgramFile(n)`** (`main.bin 0x582980`, `EXE A-1 0x4b8230`): 0 = the running engine's own file name, 1..4 = `System.dat`'s column n
+  (`StartUpTool.exe`, `Filechk.exe`, `AutoUpdate.exe`, `Uninstall.exe`).
+- System.bin #0 and 75 scene functions use them to check `StartUpTool.exe`, `main.bin` and `Config.pac` against numbers in the script, and
+  quit with ファイルが破損しています when one differs.
+- `Script3.pac` holds 144 scripts; 50 are leftovers from the making, in another numbering, and nothing starts them.
 
 ### 707-column `System.dat` map (`EXE A-1 0x6769b0..0x677d2c`)
 

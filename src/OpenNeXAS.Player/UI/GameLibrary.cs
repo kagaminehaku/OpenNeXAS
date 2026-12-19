@@ -269,6 +269,8 @@ public static class GameLibrary
                 .Select(p => Path.GetFileName(p).ToLowerInvariant()).ToHashSet();
             if (pacs.Contains("table.pac")) return "NeXAS · Parfait (2005)";
             if (pacs.Contains("config.pac") && pacs.Contains("effect.pac")) return "NeXAS · Majikoi S (2012)";
+            if (pacs.Contains("config.pac") && pacs.Any(p => p.Length == 11 && p.StartsWith("script") && p[6] is >= '1' and <= '5'))
+                return "NeXAS · Majikoi A (2013)"; // one part sold alone: Script3.pac, System3.pac ...
             if (pacs.Contains("config.pac")) return "NeXAS · Majikoi (2009)";
             if (pacs.Contains("system.pac") && pacs.Contains("effect.pac")) return "NeXAS · Majikoi A (2016)";
             if (pacs.Contains("system.pac")) return "CLasys · Aozora (2006)";

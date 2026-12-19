@@ -478,6 +478,13 @@ struct QueuedSpriteAction {
     // from where the sprite is; kept in order with the queued ones of the same step.
     bool now = false;
     int shake_frames = 0, shake_flags = 0, shake_amp = 0, shake_period = 1; // Shake (0x131 / 0x05b)
+    // Queued Fade / Pulse / Swing: the record takes the new value at once (2013 main.bin 0x5a31c3, 0x5a31ed), the
+    // sprite keeps these until the action's turn comes.
+    double old_opacity = 1;
+    int old_blit = 0x80;
+    Pulse old_pulse;
+    Turn3d old_turn;
+    bool had_turn = false;
 };
 
 // What the script has put on screen, independent of any UI toolkit.

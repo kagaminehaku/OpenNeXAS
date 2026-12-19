@@ -29,8 +29,23 @@ static uint32_t normalize_opcode(uint32_t opcode, Generation generation) {
     return opcode;
 }
 
+// The single editions of Majikoi A (2013; A-3's engine is main.bin) came before the 2016 engine added builtins: its
+// dispatcher (0x586d1f, 445 cases, table 0x592600) has not yet 0x00b..0x00e and 0x175 / 0x176 of the 2016 one
+// (0x49cd06, 451 cases). Its five empty ids (0x00b, 0x02a, 0x02b, 0x0e0, 0x14f) are the 2016 0x00f, 0x02e, 0x02f,
+// 0x0e4 and 0x153, and the two editions' scripts agree on the rest. Bit 15 marks a script's own function.
+static uint32_t renumber_call(uint32_t operand) {
+    const uint32_t id = operand & 0xffffu;
+    if (id < 0x00bu || (id & 0x8000u)) return operand;
+    return operand + (id < 0x171u ? 4 : 6);
+}
+
 std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, const uint8_t* data, size_t size,
-                                                   Generation generation) {
+                                                   Generation generation, bool older_numbers) {
+    // Their opcodes are Majikoi S's: no unsigned shifts yet.
+    const Generation opcodes = older_numbers ? Generation::MajikoiS : generation;
+    auto operand_of = [older_numbers](uint32_t opcode, uint32_t operand) {
+        return older_numbers && opcode == op::Call ? renumber_call(operand) : operand;
+    };
     const bool has_str_container = (generation == Generation::MajikoiS || generation == Generation::MajikoiA);
     auto script = has_str_container ? Script::parse_majikoi_s(data, size)
                                     : Script::parse(data, size);
@@ -43,16 +58,16 @@ std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, cons
         program->init_ops.reserve(init_codes.size());
         program->init_operands.reserve(init_codes.size());
         for (const auto& c : init_codes) {
-            program->init_ops.push_back(normalize_opcode(c.opcode, generation));
-            program->init_operands.push_back(c.operand);
+            program->init_ops.push_back(normalize_opcode(c.opcode, opcodes));
+            program->init_operands.push_back(operand_of(c.opcode, c.operand));
         }
     }
     const auto& codes = script->codes();
     program->ops.reserve(codes.size());
     program->operands.reserve(codes.size());
     for (const auto& c : codes) {
-        program->ops.push_back(normalize_opcode(c.opcode, generation));
-        program->operands.push_back(c.operand);
+        program->ops.push_back(normalize_opcode(c.opcode, opcodes));
+        program->operands.push_back(operand_of(c.opcode, c.operand));
     }
     program->strings.reserve(script->strings().size());
     for (const auto& s : script->strings()) program->strings.push_back(sjis_to_utf8(s));
@@ -67,8 +82,8 @@ std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, cons
             sub->ops.reserve(uf.codes.size());
             sub->operands.reserve(uf.codes.size());
             for (const auto& c : uf.codes) {
-                sub->ops.push_back(normalize_opcode(c.opcode, generation));
-                sub->operands.push_back(c.operand);
+                sub->ops.push_back(normalize_opcode(c.opcode, opcodes));
+                sub->operands.push_back(operand_of(c.opcode, c.operand));
             }
             sub->strings.reserve(uf.strings.size());
             for (const auto& s : uf.strings) sub->strings.push_back(sjis_to_utf8(s));

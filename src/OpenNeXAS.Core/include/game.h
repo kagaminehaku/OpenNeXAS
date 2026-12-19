@@ -528,6 +528,12 @@ private:
     // The step's actions on layers and stands, in script order (non-queued ones start at once).
     void run_sprite_actions(SceneState& scene, bool before_views);
     std::vector<char> action_done_; // per scene.queued_actions entry: already run this step
+    // The action of this kind a sprite still waits for: the first on its queue, else the first queued one of this step
+    // (nullptr: none, or the step starts one at once). `pending`: it is on the queue from an earlier step.
+    const QueuedSpriteAction* waiting_action(const SceneState& scene, const LayerView* view, bool is_stand, int target,
+                                             QueuedSpriteAction::Kind kind, bool& pending) const;
+    // The record as the sprite shows it now: opacity, blit and pulse as before the actions it waits for.
+    void hold_waiting(const SceneState& scene, const LayerView* view, bool is_stand, int target, ImageLayer& layer) const;
     bool second_pass(int flags) const;
     bool save_bar_allowed() const;
     void draw_save_bar(DrawList& list);
