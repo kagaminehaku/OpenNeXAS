@@ -140,6 +140,15 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
         if (auto it = scene_.looping_se.find(ch); it != scene_.looping_se.end()) it->second.second = vol;
         break;
     }
+    case 0x10c: {
+        r_[0] = 0;
+        // Dive1 table[0x10a] 0x5f5290 -> 0x5ec1d0: zero-arg screen wait type 2
+        // (wait state 0x80 at 0x76faa4, type at +0x150). The matching 0x0f5 starter
+        // 0x5ec5f0 sets the same type at 0x5ec671; completion checks the amplitude
+        // tween at 0x5f70c7 -> 0x4311d0. Wait for whatever remains of that effect.
+        if (wait_effects(Busy::Screen, 0, 2, false, wait)) return true;
+        break;
+    }
     case 0xe6: {
         r_[0] = 0;
         // Steam 0xe6 (time, rule, noWait) -> Dive1 table[0xe4] 0x5f4dcc -> 0x621ff0 ->

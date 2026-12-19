@@ -303,5 +303,138 @@ int main() {
     if (run(0xfa, {50, 300, 100, 1}) != 0) return 66;
     if (run(0x111, {}) != 0) return 67;
     vm.baldr_sky = true;
+
+    // BALDR SKY 0x10c -> Dive1 table[0x10a] 0x5f5290 -> 0x5ec1d0: zero-arg screen
+    // wait type 2 (wait state 0x80 at 0x76faa4, type at +0x150). Steam 0x0f5
+    // (0x5ec5f0) sets the same type at 0x5ec671, and the wait finishes when the
+    // amplitude tween +0x1a4 is done (0x5f70c7 -> 0x4311d0). The builtin waits for
+    // whatever remains of an active shake, and does nothing when none is active.
+    {
+        int64_t now = 0;
+        vm.clock = [&] { return now; };
+        auto count_10c = [&] {
+            return vm.unhandled().count(0x10c) ? vm.unhandled().at(0x10c) : 0;
+        };
+        auto begin_seq = [&] {
+            program.ops = {op::FuncStart};
+            program.operands = {0};
+        };
+        auto call = [&](uint32_t id, std::initializer_list<uint32_t> args) {
+            for (auto value : args) {
+                program.ops.insert(program.ops.end(), {op::LoadImm, op::PushArg});
+                program.operands.insert(program.operands.end(), {value, 0});
+            }
+            program.ops.push_back(op::Call);
+            program.operands.push_back(id | (uint32_t(args.size()) << 16));
+        };
+        auto call0 = [&](uint32_t id) {
+            program.ops.push_back(op::Call);
+            program.operands.push_back(id);
+        };
+        auto finish = [&]() -> VmWait {
+            program.ops.push_back(op::Return);
+            program.operands.push_back(0);
+            if (!vm.start("test", 0)) {
+                VmWait bad;
+                bad.kind = WaitKind::Ended;
+                bad.ms = -1;
+                return bad;
+            }
+            return vm.run();
+        };
+        const int u0 = count_10c();
+
+        // Remaining wait: 50 -> 30 frames / 500 ms; 100 -> 60 frames / 1000 ms.
+        begin_seq(); call(0x0f5, {50, 1, 8, 1, 0}); call0(0x10c);
+        auto w = finish();
+        if (w.kind != WaitKind::Time || w.ms != 500) return 100;
+        begin_seq(); call(0x0f5, {100, 1, 32, 1, 0}); call0(0x10c);
+        w = finish();
+        if (w.kind != WaitKind::Time || w.ms != 1000) return 101;
+        if (count_10c() != u0) return 102;
+
+        // Non-waiting shake alone, then 0x10c after 200 ms: 300 ms remains.
+        begin_seq(); call(0x0f5, {50, 1, 8, 1, 0});
+        w = finish();
+        if (w.kind != WaitKind::Ended || w.ms != 0) return 103;
+        now = 200;
+        begin_seq(); call0(0x10c);
+        w = finish();
+        if (w.kind != WaitKind::Time || w.ms != 300) return 104;
+
+        // After the shake's 500 ms deadline, 0x10c is an empty wait.
+        now = 0;
+        begin_seq(); call(0x0f5, {50, 1, 8, 1, 0});
+        w = finish();
+        now = 600;
+        begin_seq(); call0(0x10c);
+        w = finish();
+        if (w.kind != WaitKind::Ended || w.ms != 0) return 105;
+
+        // Direct 0x0f5 wait=1: 500 ms, then resuming at +250 ms leaves 250 ms
+        // through 0x10c, and the final resume ends.
+        now = 0;
+        begin_seq(); call(0x0f5, {50, 1, 8, 1, 1}); call0(0x10c);
+        program.ops.push_back(op::Return); program.operands.push_back(0);
+        if (!vm.start("test", 0) || (w = vm.run()).kind != WaitKind::Time || w.ms != 500) return 106;
+        now = 250;
+        w = vm.run();
+        if (w.kind != WaitKind::Time || w.ms != 250) return 107;
+        now = 500;
+        w = vm.run();
+        if (w.kind != WaitKind::Ended || w.ms != 0) return 108;
+
+        // Direct 100-frame wait remains 1000 ms; a following 0x10c consumes it.
+        now = 0;
+        if (run(0x0f5, {100, 1, 32, 1, 1}) != 1000) return 109;
+        begin_seq(); call0(0x10c);
+        w = finish();
+
+        // Empty: 0x10c with no shake does not wait or become unhandled.
+        now = 0;
+        const int u1 = count_10c();
+        begin_seq(); call0(0x10c);
+        w = finish();
+        if (w.kind != WaitKind::Ended || w.ms != 0) return 110;
+        if (count_10c() != u1) return 111;
+
+        // Endless shake (time 0) has a completed tween, so 0x10c does not wait.
+        begin_seq(); call(0x0f5, {0, 1, 8, 1, 0}); call0(0x10c);
+        w = finish();
+        if (w.kind != WaitKind::Ended || w.ms != 0) return 112;
+
+        // Type isolation: 0x10c waits only for type 2 (500 ms), leaving the
+        // 300 ms wave wait (type 3) for 0x10d.
+        now = 0;
+        const int u2 = count_10c();
+        begin_seq(); call(0x0f6, {30, 8, 4, 2, 0}); call(0x0f5, {50, 1, 8, 1, 0});
+        call0(0x10c); call0(0x10d);
+        program.ops.push_back(op::Return); program.operands.push_back(0);
+        if (!vm.start("test", 0) || (w = vm.run()).kind != WaitKind::Time || w.ms != 500) return 113;
+        w = vm.run();
+        if (w.kind != WaitKind::Time || w.ms != 300) return 114;
+        w = vm.run();
+        if (count_10c() != u2) return 115;
+
+        // Type isolation when only another screen wait is active: 0x10c is empty
+        // and does not consume the 300 ms wave wait left for 0x10d.
+        now = 0;
+        begin_seq(); call(0x0f6, {30, 8, 4, 2, 0}); call0(0x10c);
+        w = finish();
+        if (w.kind != WaitKind::Ended || w.ms != 0) return 116;
+        if (run(0x10d, {}) != 300) return 117;
+
+        // Profile isolation: outside BALDR SKY, 0x10c stays unhandled and does not
+        // wait even after an active screen shake.
+        now = 0;
+        vm.baldr_sky = false;
+        const int u3 = count_10c();
+        begin_seq(); call(0x0f5, {50, 1, 8, 1, 0}); call0(0x10c);
+        w = finish();
+        if (w.kind != WaitKind::Ended || w.ms != 0) return 118;
+        if (count_10c() != u3 + 1) return 119;
+        vm.baldr_sky = true;
+        vm.clock = nullptr;
+    }
     return 0;
 }
