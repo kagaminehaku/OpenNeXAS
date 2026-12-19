@@ -450,6 +450,14 @@ struct ScreenView {
     // (alpha = a <= 0 ? 256 : 256 / (a + 1); zoom >= -24, speed <= 0x1800, angle in 1/65536 turns).
     int trail_alpha = 256, trail_zoom = 0, trail_speed = 0, trail_angle = 0;
     int trail_ms = 0, trail_easing = 0;
+    // BALDR SKY Steam 0x106 (Dive1 0x5ebfa0 -> 0x5c3310, screen effect type 0x11): persistent
+    // mosaic level over its time and easing (arg0's 0x10000 / 0x20000 bits). The current
+    // animated level is the game's ScreenTweens mosaic tween (game.h); mosaic_serial
+    // increments on every call so a same-level re-call still restarts the tween from the
+    // current value, as the exe starters do. The renderer gates on the animated level
+    // > 0 and divides both dimensions by level + 1 (Dive1 0x5c98f1..0x5c992a).
+    int mosaic_level = 0, mosaic_ms = 0, mosaic_easing = 0;
+    int64_t mosaic_serial = 0;
 };
 
 // A queued sprite action (exe sprite FIFO queue +0x110, 0x4792a0 / 0x479320 → 0x47a180), used when

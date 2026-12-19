@@ -645,6 +645,14 @@ void Game::present() {
     follow_eased(view_.trail_zoom, sv.trail_zoom, sv.trail_ms, sv.trail_easing);
     follow_eased(view_.trail_speed, sv.trail_speed, sv.trail_ms, sv.trail_easing);
     view_.trail_angle = sv.trail_angle;
+    // 0x106 (BALDR SKY Steam, type 0x11): stamp on every call (serial), so a same-level
+    // re-call restarts from the current animated value (manager +0x5d0 counter, Dive1
+    // 0x5c874b) like the exe starters; the target check covers a just-loaded level.
+    if (sv.mosaic_serial != view_.mosaic_serial || view_.mosaic_level.to != sv.mosaic_level) {
+        view_.mosaic_serial = sv.mosaic_serial;
+        if (fast() || sv.mosaic_ms <= 0) view_.mosaic_level.set(sv.mosaic_level);
+        else view_.mosaic_level.go(sv.mosaic_level, now_, sv.mosaic_ms, sv.mosaic_easing);
+    }
     if (view_.white.to != sv.white) {
         if (fast() || sv.white_ms <= 0) view_.white.set(sv.white);
         else view_.white.go(sv.white, now_, sv.white_ms, sv.white_easing);

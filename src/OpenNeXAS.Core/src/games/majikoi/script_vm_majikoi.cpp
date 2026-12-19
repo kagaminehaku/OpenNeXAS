@@ -98,6 +98,25 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
         if (start_effect(Busy::Screen, 0, 0xf, v.trail_ms, I(scroll ? 4 : 3) != 0, wait)) return true;
         break;
     }
+    case 0x106: {
+        r_[0] = 0;
+        // Dive1 table[0x104] 0x5f51a1 -> 0x5ebfa0 -> 0x5c3310, 3 args (time, level, wait).
+        // Anchors: script 0x102 (3) -> table[0x100] 0x5ebeb0, 0x103 (5) -> table[0x101]
+        // 0x5ebf00, 0x104 (4) -> table[0x102] 0x5ebf50 (all type 0xf above); script 0x105
+        // (5) -> table[0x103] 0x5ec680 (type 0x10); script 0x107 (11) -> table[0x105]
+        // 0x5ebfe0. 0x5ebfa0 passes (time, level) to 0x5c3310: level stored at [0x824264]
+        // (0x5c331c); time in plain frames ((v & 0xffff) * 3 / 5, 1 stays 1) with easing
+        // bits 0x10000 / 0x20000 selecting starters 0x4550e0 / 0x432520 / 0x429f00
+        // (0x5c336e / 0x5c33b9 / 0x5c33fd), no speed scaling, like 0x103/0x104's time_ms
+        // above. Type 0x11; waits (0x80) when arg2 != 0 (0x5ebfbd..0x5ebfce).
+        ScreenView& v = scene_.screen;
+        v.mosaic_level = I(1);
+        ++v.mosaic_serial;
+        v.mosaic_ms = time_ms(I(0));
+        v.mosaic_easing = (I(0) & 0x10000) ? 1 : (I(0) & 0x20000) ? 2 : 0;
+        if (start_effect(Busy::Screen, 0, 0x11, v.mosaic_ms, I(2) != 0, wait)) return true;
+        break;
+    }
     case 0x156: {
         // Dive1 table[0x154] 0x5f65cc -> 0x5f5a9e -> 0x61dac0, 1 arg, returns the value
         // (0x5f5aa8 jmp 0x5f602f). 0x61dac0: ([slot*0xe4 + 0x819258] >= 0), signed.

@@ -337,6 +337,7 @@ Json Engine::capture(bool at_choice) {
         scr["trail_zoom"] = s.trail_zoom;
         scr["trail_speed"] = s.trail_speed;
         scr["trail_angle"] = s.trail_angle;
+        if (profile_.is_baldr_sky()) scr["mosaic_level"] = s.mosaic_level;
         sc["Screen"] = scr;
         // Looping sounds (0x44aa00: 0x62f438 + channel × 0x50), started again on load.
         Json loops = Json::object();
@@ -687,6 +688,19 @@ bool Engine::restore(const Json& save) {
         s.trail_zoom = scr["trail_zoom"].as_int(s.trail_zoom);
         s.trail_speed = scr["trail_speed"].as_int(s.trail_speed);
         s.trail_angle = scr["trail_angle"].as_int(s.trail_angle);
+        if (profile_.is_baldr_sky() && scr.has("mosaic_level")) {
+            // Validate before any narrowing cast (as_int on an out-of-range double is UB):
+            // only a finite integral value in int range is taken, else the legacy 0.
+            const Json& ml = scr["mosaic_level"];
+            double v = ml.as_double(0);
+            if (ml.type() == Json::Type::Number && std::isfinite(v) &&
+                v >= static_cast<double>(std::numeric_limits<int>::min()) &&
+                v <= static_cast<double>(std::numeric_limits<int>::max()) &&
+                v == std::floor(v))
+                s.mosaic_level = static_cast<int>(v);
+        }
+        s.mosaic_ms = s.mosaic_easing = 0;
+        s.mosaic_serial = 0;
         scene_.screen = s; // every *_ms 0: put in place at once
     }
     scene_.looping_se.clear();

@@ -35,6 +35,30 @@ int main() {
     if (run(0x103, {50, 0, 0, 0, 0}) != 0 || s.trail_alpha != 256 ||
         s.trail_angle != 0 || s.trail_speed != 0) return 4;
 
+    // BALDR SKY Steam 0x106 -> Dive1 table[0x104] 0x5f51a1 -> 0x5ebfa0 -> 0x5c3310:
+    // (time, level, wait), type 0x11; waits when arg2 != 0 (0x5ebfbd..0x5ebfce). Time is
+    // plain frames ((v & 0xffff) * 3 / 5, 1 stays 1) with easing bits 0x10000 / 0x20000
+    // (starters 0x4550e0 / 0x432520 / 0x429f00 in 0x5c3310), like 0x103/0x104 above.
+    if (run(0x106, {50, 16, 1}) != 500 || s.mosaic_level != 16 || s.mosaic_ms != 500 ||
+        s.mosaic_easing != 0) return 50;
+    if (run(0x106, {0, 32, 0}) != 0 || s.mosaic_level != 32 || s.mosaic_ms != 0) return 51;
+    if (run(0x106, {0x10000u | 20, 8, 1}) != 200 || s.mosaic_level != 8 ||
+        s.mosaic_easing != 1) return 52;
+    if (run(0x106, {0x20000u | 20, 4, 0}) != 0 || s.mosaic_level != 4 ||
+        s.mosaic_easing != 2) return 53;
+    if (run(0x106, {1, 2, 1}) != 16 || s.mosaic_level != 2) return 54;
+    if (run(0x106, {0, 0, 0}) != 0 || s.mosaic_level != 0) return 55;
+    // Every call bumps the serial, so the game restarts the tween even for a same-level
+    // re-call (the exe starters always run from the current counter value).
+    auto serial_before = s.mosaic_serial;
+    if (run(0x106, {0, 16, 0}) != 0 || s.mosaic_serial != serial_before + 1) return 58;
+    if (run(0x106, {0, 16, 0}) != 0 || s.mosaic_serial != serial_before + 2) return 59;
+    if (run(0x106, {0, 0, 0}) != 0 || s.mosaic_level != 0) return 60;
+    if (vm.unhandled().count(0x106)) return 56;
+    vm.baldr_sky = false; // other profiles have no 0x106 case and keep returning 0
+    if (run(0x106, {50, 16, 1}) != 0 || s.mosaic_level != 0) return 57;
+    vm.baldr_sky = true;
+
     // BALDR SKY SetFlag 0x160 -> Dive1 table slot 0x15e (0x5f5adf -> 0x61d6f0):
     // arg1 is the stored value; arg2 only selects the save/update path. GetFlag 0x161
     // (Dive1 slot 0x15f, 0x5f5afa -> 0x61d760) reads the stored value back.

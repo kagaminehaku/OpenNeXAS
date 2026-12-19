@@ -1040,13 +1040,15 @@ void Game::draw_world(DrawList& list) {
     if (double w = std::clamp(view_.white.at(now_), 0.0, 1.0); w > 0)
         fill(list, 0, 0, ScreenWidth, ScreenHeight, (static_cast<uint32_t>(w * 255 + 0.5) << 24) | 0xFFFFFFu, DrawWorld);
 
-    // 0x0fc / 0x0f6 / 0x0f8 / 0x102: the picture so far drawn again with shifted copies (0x47cf3f), swaying
-    // rows (0x47d3ff → surface +0xa0, 0x510260) and trail feedback (0x47d728), via screen_blend.
+    // 0x0fc / 0x0f6 / 0x0f8 / 0x102 / 0x106: the picture so far drawn again with shifted copies (0x47cf3f), swaying
+    // rows (0x47d3ff → surface +0xa0, 0x510260), trail feedback (0x47d728) and the mosaic
+    // downscale (Dive1 0x5c98f1), via screen_blend.
     bool blurred = view_.blur_pattern <= 4 && static_cast<int>(view_.blur_strength.at(now_)) != 0 &&
                    static_cast<int>(view_.blur_distance.at(now_)) != 0 && static_cast<int>(view_.blur_copies.at(now_)) > 0;
     bool trailed = !trail_off_for_skip() && static_cast<int>(view_.trail_alpha.at(now_)) < 256;
+    bool mosaiced = static_cast<int>(view_.mosaic_level.at(now_)) > 0;
     if (!trailed) trail_frame_.clear();
-    if ((static_cast<int>(view_.wave_amp.at(now_)) > 0 || static_cast<int>(view_.vwave_amp.at(now_)) > 0 || blurred || trailed) &&
+    if ((static_cast<int>(view_.wave_amp.at(now_)) > 0 || static_cast<int>(view_.vwave_amp.at(now_)) > 0 || blurred || trailed || mosaiced) &&
         list.items.size() > first) {
         DrawItem begin{};
         begin.kind = static_cast<int32_t>(DrawKind::GroupBegin);

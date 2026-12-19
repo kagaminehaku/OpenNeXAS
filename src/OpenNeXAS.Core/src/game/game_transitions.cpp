@@ -475,6 +475,37 @@ int counter_cos(int pos, int frames, int from, int to) {
     return to - (to - from) * (((c * frames + 0x200) >> 10) + frames) / (2 * frames);
 }
 
+// BALDR SKY Steam 0x106 (Dive1 renderer 0x5c98f1): small surface of w / (level + 1) by
+// h / (level + 1) (idiv at 0x5c9911 / 0x5c992a over the plain screen size), stretched
+// back with the surface stretch sampling (pixel i from source i * src / dst). The exe's
+// 32 / 24 border locals (0x5c8977 / 0x5c897f) pad the surface to 864x648 only while the
+// trail alpha is active (manager +0x370 fetched into [esp + 0x38] at 0x5c84c3, cmp
+// 0x100 at 0x5c896f; borders 0 at 0x5c8834 when it is 256 or skipping); that padded
+// domain is not reproduced here -- no border pixels are invented, the mosaic always
+// runs on the plain picture. The divisor is widened before + 1 so a saved or computed
+// INT_MAX level cannot overflow; it collapses to a 1x1 surface.
+void mosaic_blend_level(uint8_t* dst, int w, int h, int level) {
+    if (!dst || w <= 0 || h <= 0 || level <= 0) return;
+    int64_t divisor = static_cast<int64_t>(level) + 1;
+    int small_w = static_cast<int>(std::max<int64_t>(1, std::min<int64_t>(w, w / divisor)));
+    int small_h = static_cast<int>(std::max<int64_t>(1, std::min<int64_t>(h, h / divisor)));
+    std::vector<uint8_t> small(static_cast<size_t>(small_w) * small_h * 4);
+    for (int y = 0; y < small_h; ++y) {
+        const uint8_t* row = dst + static_cast<size_t>(y * h / small_h) * w * 4;
+        for (int x = 0; x < small_w; ++x)
+            std::copy(row + static_cast<size_t>(x * w / small_w) * 4,
+                      row + static_cast<size_t>(x * w / small_w) * 4 + 4,
+                      small.data() + (static_cast<size_t>(y) * small_w + x) * 4);
+    }
+    for (int y = 0; y < h; ++y) {
+        const uint8_t* row = small.data() + static_cast<size_t>(y * small_h / h) * small_w * 4;
+        uint8_t* out = dst + static_cast<size_t>(y) * w * 4;
+        for (int x = 0; x < w; ++x)
+            std::copy(row + static_cast<size_t>(x * small_w / w) * 4,
+                      row + static_cast<size_t>(x * small_w / w) * 4 + 4, out + x * 4);
+    }
+}
+
 // CWaveFade (ctor 0x498830, draw 0x498ad0): counter p 0 → 256 (modes 0, 3) or 256 → 0 (1, 2).
 // Every pixel (x, y) of the screen, from the centre (X, Y) = (x - w/2, y - h/2), takes the
 // picture's pixel moved back along its radius by sin(((r - p·1024) << frequency) & ~7) × 8 / 360)
@@ -543,6 +574,11 @@ void Game::screen_blend(int phase, const uint8_t* pic, uint8_t* dst, int n) {
             o[0] = s[0]; o[1] = s[1]; o[2] = s[2]; o[3] = 255;
         }
     }
+    // BALDR SKY Steam 0x106 (Dive1 handler 0x5ebfa0 -> 0x5c3310, renderer 0x5c98f1):
+    // mosaic_blend_level above, gated on the current animated level > 0 (cmp
+    // [esp + 0x58], 0 at 0x5c9840) and applied BEFORE the trail feedback block
+    // (0x5c9995 cmp), as in the exe.
+    mosaic_blend_level(dst, w, h, static_cast<int>(view_.mosaic_level.at(now_)));
     // 0x102 (0x47d728-0x47d945): persistent feedback buffer when trail_alpha (+0x2d8) < 256.
     // Skipping at full speed ([0x57eee0] = skip speed + 1 = 9) reads the alpha as 256 (0x47c550).
     int ta = trail_off_for_skip() ? 256 : std::clamp(static_cast<int>(view_.trail_alpha.at(now_)), 0, 256);
