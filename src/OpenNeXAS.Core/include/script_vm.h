@@ -103,6 +103,10 @@ public:
     std::function<void(const std::string&)> trace;
     // Called before every builtin with its id and argument values (tools: nexas_run's step log).
     std::function<void(uint32_t, const std::vector<int>&)> on_builtin;
+    // BALDR SKY 0x160/0x162/0x164/0x166/0x168 changed a global flag/list with a nonzero save
+    // argument: Dive1 handlers 0x61d6f0/0x61d7a0/0x61d850/0x61d900/0x61d9b0 call 0x58e880 and
+    // persist before returning. Engine binds this only while open; standalone VM tests leave it empty.
+    std::function<void()> on_global_save;
 
     // Set while an event plays from the 回想 / event lists (Majikoi 0x034; Aozora 0x02b replay vs 0x02c event).
     bool replay = false;

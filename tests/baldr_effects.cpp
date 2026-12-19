@@ -510,5 +510,93 @@ int main() {
         vm.baldr_sky = true;
         vm.clock = nullptr;
     }
+
+    // BALDR SKY immediate persistence gate (Dive1 0x61d6f0/0x61d7a0/0x61d850/0x61d900/0x61d9b0
+    // -> 0x58e880; 0x168 has 0 shipped setter sites, its paired getter 0x169 is live): a changed
+    // value with a nonzero third argument invokes the save callback synchronously; unchanged
+    // values and a zero/missing save argument do not. Other profiles keep their direct
+    // assignment and never call it.
+    int save_calls = 0;
+    auto arm_save = [&] { save_calls = 0; vm.on_global_save = [&] { ++save_calls; }; };
+    arm_save();
+    if (run(0x160, {100, 1, 1}) != 0 || save_calls != 1 || vm.read_global_flag(100) != 1) return 120;
+    save_calls = 0;
+    if (run(0x160, {100, 1, 1}) != 0 || save_calls != 0 || vm.read_global_flag(100) != 1) return 121;
+    save_calls = 0;
+    if (run(0x160, {100, 0, 1}) != 0 || save_calls != 1 || vm.read_global_flag(100) != 0) return 122;
+    save_calls = 0;
+    if (run(0x160, {101, 1, 0}) != 0 || save_calls != 0 || vm.read_global_flag(101) != 1) return 123;
+    save_calls = 0;
+    if (run(0x160, {101, 0}) != 0 || save_calls != 0 || vm.read_global_flag(101) != 0) return 124;
+    save_calls = 0;
+    if (run(0x160, {102, 1, 0}) != 0 || run(0x160, {102}) != 0 || save_calls != 0 ||
+        vm.read_global_flag(102) != 0) return 125;
+    vm.on_global_save = nullptr;
+    if (run(0x160, {103, 1, 1}) != 0 || vm.read_global_flag(103) != 1) return 126;
+    arm_save();
+    vm.baldr_sky = false;
+    const int non_baldr_flag_wait = run(0x160, {104, 1, 5});
+    const int non_baldr_flag_value = vm.read_global_flag(104);
+    vm.baldr_sky = true;
+    if (non_baldr_flag_wait != 0 || save_calls != 0 || non_baldr_flag_value != 5) return 127;
+
+    for (int id : {0x162, 0x164, 0x166, 0x168}) {
+        save_calls = 0;
+        if (run(id, {500, 1, 1}) != 0 || save_calls != 1 || vm.read_global_list(id, 500) != 1) return 128;
+    }
+    for (int id : {0x162, 0x164, 0x166, 0x168}) {
+        save_calls = 0;
+        if (run(id, {500, 1, 1}) != 0 || save_calls != 0 || vm.read_global_list(id, 500) != 1) return 129;
+    }
+    for (int id : {0x162, 0x164, 0x166, 0x168}) {
+        save_calls = 0;
+        if (run(id, {500, 0, 1}) != 0 || save_calls != 1 || vm.read_global_list(id, 500) != 0) return 130;
+    }
+    for (int id : {0x162, 0x164, 0x166, 0x168}) {
+        save_calls = 0;
+        if (run(id, {501, 1, 0}) != 0 || save_calls != 0 || vm.read_global_list(id, 501) != 1) return 131;
+    }
+    for (int id : {0x162, 0x164, 0x166, 0x168}) {
+        save_calls = 0;
+        if (run(id, {501, 0}) != 0 || save_calls != 0 || vm.read_global_list(id, 501) != 0) return 132;
+    }
+    for (int id : {0x162, 0x164, 0x166, 0x168}) {
+        save_calls = 0;
+        if (run(id, {502}) != 0 || save_calls != 0 || vm.read_global_list(id, 502) != 0) return 133;
+    }
+    for (int id : {0x162, 0x164, 0x166, 0x168}) {
+        save_calls = 0;
+        if (run(id, {502, 1}) != 0 || save_calls != 0 || vm.read_global_list(id, 502) != 1) return 134;
+    }
+    vm.on_global_save = nullptr;
+    for (int id : {0x162, 0x164, 0x166, 0x168}) {
+        if (run(id, {503, 1, 1}) != 0 || vm.read_global_list(id, 503) != 1) return 135;
+    }
+    arm_save();
+    vm.baldr_sky = false;
+    for (int id : {0x162, 0x164, 0x166, 0x168}) {
+        save_calls = 0;
+        if (run(id, {504, 1, 1}) != 0 || run(id, {504, 1, 1}) != 0 || save_calls != 0 ||
+            vm.read_global_list(id, 504) != 1) {
+            vm.baldr_sky = true;
+            return 136;
+        }
+    }
+    vm.baldr_sky = true;
+    int stale_calls = 0, fresh_calls = 0;
+    vm.on_global_save = [&] { ++stale_calls; };
+    vm.on_global_save = [&] { ++fresh_calls; };
+    if (run(0x160, {106, 1, 1}) != 0 || stale_calls != 0 || fresh_calls != 1) return 137;
+    vm.on_global_save = nullptr;
+    fresh_calls = 0;
+    vm.on_global_save = [&] { ++fresh_calls; };
+    if (run(0x166, {505, 1, 1}) != 0 || fresh_calls != 1 || vm.read_global_list(0x166, 505) != 1) return 138;
+    fresh_calls = 0;
+    if (run(0x168, {506, 1, 1}) != 0 || fresh_calls != 1 || vm.read_global_list(0x168, 506) != 1) return 139;
+    fresh_calls = 0;
+    if (run(0x168, {506, 1, 1}) != 0 || fresh_calls != 0 || vm.read_global_list(0x168, 506) != 1) return 139;
+    fresh_calls = 0;
+    if (run(0x168, {506, 0, 0}) != 0 || fresh_calls != 0 || vm.read_global_list(0x168, 506) != 0) return 139;
+    vm.on_global_save = nullptr;
     return 0;
 }

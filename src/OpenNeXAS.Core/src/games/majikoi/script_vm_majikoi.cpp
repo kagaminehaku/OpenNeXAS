@@ -1279,12 +1279,26 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         break;
     }
     // The exe's four global lists (index, value, save) / (index) → value; global like the flags.
+    // Dive1 table slots 0x160/0x162/0x164/0x166 -> 0x61d7a0/0x61d850/0x61d900/0x61d9b0 store
+    // only on a change and call 0x58e880 when the save byte is nonzero; missing arguments keep
+    // zero defaults. Steam 0x168 has 0 shipped setter sites (paired getter 0x169 is present);
+    // other profiles keep the direct assignment.
     case builtin::SetGlobalList162:
     case builtin::SetGlobalList164:
     case builtin::SetGlobalList166:
-    case builtin::SetEventSeen:
-        global_.lists[static_cast<int>(id)][I(0)] = I(1);
+    case builtin::SetEventSeen: {
+        if (!baldr_sky) {
+            global_.lists[static_cast<int>(id)][I(0)] = I(1);
+            break;
+        }
+        int& slot = global_.lists[static_cast<int>(id)][I(0)];
+        const int value = I(1);
+        if (slot != value) {
+            slot = value;
+            if (I(2) != 0 && on_global_save) on_global_save();
+        }
         break;
+    }
     case builtin::GetGlobalList162:
     case builtin::GetGlobalList164:
     case builtin::GetGlobalList166:
@@ -1391,12 +1405,21 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     // BALDR SKY (Steam 0x160): Dive1 table slot 0x15e -> 0x5f5adf -> 0x61d6f0.
     // 0x5f5adf passes [esi]=index, [esi+4]=value, [esi+8]!=0 as a save/update flag;
     // 0x61d6f0 stores arg1 into the flag vector [0x9d37b4 + index*4] (0x61d745) and
-    // calls 0x58e880 only when the third argument is nonzero. The Majikoi 0x160 case
-    // keeps its existing argument order. The third argument's save/update callback is
-    // not mirrored here; global data is persisted at script end / save points.
-    case builtin::SetFlag:
-        global_.flags[I(0)] = baldr_sky ? I(1) : I(2);
+    // calls 0x58e880 only when the stored value changes and the third argument is nonzero
+    // (0x61d724/0x61d740). The Majikoi 0x160 case keeps its existing argument order.
+    case builtin::SetFlag: {
+        if (!baldr_sky) {
+            global_.flags[I(0)] = I(2);
+            break;
+        }
+        int& slot = global_.flags[I(0)];
+        const int value = I(1);
+        if (slot != value) {
+            slot = value;
+            if (I(2) != 0 && on_global_save) on_global_save();
+        }
         break;
+    }
     case builtin::GetFlag: {
         r_[0] = read_global_flag(I(0));
         break;
