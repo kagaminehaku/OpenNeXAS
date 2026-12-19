@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <utility>
 
 namespace nexas {
 
@@ -194,6 +195,7 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
                 q.target = I(0);
                 q.kind = QueuedSpriteAction::Kind::Pulse;
                 q.pulse = next;
+                q.old_pulse = std::exchange(*p, next);
                 scene_.queued_actions.push_back(q);
             } else {
                 *p = next;
@@ -288,6 +290,8 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
                 q.ms = ms;
                 q.easing = easing;
                 q.blit = blit;
+                q.old_opacity = std::exchange(it->second.opacity, op);
+                q.old_blit = std::exchange(it->second.blit, blit);
                 scene_.queued_actions.push_back(q);
             } else {
                 it->second.opacity = op;
@@ -956,6 +960,9 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
             q.target = I(0);
             q.kind = QueuedSpriteAction::Kind::Swing;
             q.turn = t;
+            q.had_turn = old != scene_.stand_turns.end();
+            if (q.had_turn) q.old_turn = old->second;
+            scene_.stand_turns[I(0)] = t;
             scene_.queued_actions.push_back(q);
         } else {
             scene_.stand_turns[I(0)] = t;
@@ -1020,6 +1027,8 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
                 q.ms = ms;
                 q.easing = easing;
                 q.blit = blit;
+                q.old_opacity = std::exchange(it->second.opacity, op);
+                q.old_blit = std::exchange(it->second.blit, blit);
                 scene_.queued_actions.push_back(q);
             } else {
                 it->second.opacity = op;

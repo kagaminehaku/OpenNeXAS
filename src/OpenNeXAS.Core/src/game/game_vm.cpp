@@ -667,6 +667,35 @@ void Game::present() {
     choices_.clear();
 }
 
+const QueuedSpriteAction* Game::waiting_action(const SceneState& scene, const LayerView* view, bool is_stand, int target,
+                                               QueuedSpriteAction::Kind kind, bool& pending) const {
+    pending = false;
+    if (view)
+        for (const auto& q : view->queue)
+            if (q.kind == kind) {
+                pending = true;
+                return &q;
+            }
+    const QueuedSpriteAction* first = nullptr;
+    for (size_t k = 0; k < scene.queued_actions.size(); ++k) {
+        const QueuedSpriteAction& q = scene.queued_actions[k];
+        if (q.is_stand != is_stand || q.target != target || (k < action_done_.size() && action_done_[k])) continue;
+        if (q.kind == QueuedSpriteAction::Kind::Clear) first = nullptr; // the ones before are over (0x475c50)
+        else if (q.kind == kind && !first) first = &q;
+    }
+    return first && !first->now ? first : nullptr;
+}
+
+void Game::hold_waiting(const SceneState& scene, const LayerView* view, bool is_stand, int target, ImageLayer& layer) const {
+    bool pending = false;
+    if (auto* q = waiting_action(scene, view, is_stand, target, QueuedSpriteAction::Kind::Fade, pending)) {
+        layer.opacity = pending ? view->opacity.to : q->old_opacity;
+        layer.blit = pending ? view->layer.blit : q->old_blit;
+    }
+    if (auto* q = waiting_action(scene, view, is_stand, target, QueuedSpriteAction::Kind::Pulse, pending))
+        layer.pulse = pending ? view->layer.pulse : q->old_pulse;
+}
+
 // Stand sprites keep a view per slot so offsets (0x127) can animate; a changed sprite crossfades
 // with a ghost of the old one, and a removed one fades out.
 void Game::update_stands(bool instant) {
@@ -721,6 +750,7 @@ void Game::update_stands(bool instant) {
         int fade = (fast() || instant) ? 0 : layer.fade_ms;
         bool created = !stand_views_.count(slot);
         LayerView& view = stand_views_[slot];
+        hold_waiting(scene, created ? nullptr : &view, true, slot, layer);
         if (created) {
             view.layer = layer;
             view.opacity.set(fade > 0 ? 0 : layer.opacity);
@@ -836,10 +866,16 @@ void Game::update_stands(bool instant) {
         if (fast() || rot.second <= 0) it->second.angle.set(rot.first);
         else it->second.angle.go(rot.first, now_, rot.second);
     }
-    for (const auto& [slot, turn] : scene.stand_turns) {
+    for (const auto& [slot, record] : scene.stand_turns) {
         auto it = stand_views_.find(slot);
         if (it == stand_views_.end()) continue;
         LayerView& v = it->second;
+        Turn3d turn = record;
+        bool pending = false;
+        if (auto* q = waiting_action(scene, &v, true, slot, QueuedSpriteAction::Kind::Swing, pending)) {
+            if (pending || !q->had_turn) continue;
+            turn = q->old_turn;
+        }
         if (turn.swing) {
             if (v.swing && v.swing_serial == turn.serial) continue;
             // 0x130 starts at the phase whose angles are nearest the turn shown now (0x477a96).
@@ -904,12 +940,14 @@ void Game::update_images() {
     for (auto it = layer_views_.begin(); it != layer_views_.end();)
         it = scene.images.count(it->first) ? std::next(it) : layer_views_.erase(it);
 
-    for (const auto& [id, layer] : scene.images) {
+    for (const auto& [id, record] : scene.images) {
+        ImageLayer layer = record;
         // removed and shown again since the last frame: a new sprite
         if (auto it = layer_views_.find(id); it != layer_views_.end() && it->second.layer.sprite_serial != layer.sprite_serial)
             layer_views_.erase(it);
         bool created = !layer_views_.count(id);
         LayerView& view = layer_views_[id];
+        hold_waiting(scene, created ? nullptr : &view, false, id, layer);
         int fade = fast() ? 0 : layer.fade_ms, move = fast() ? 0 : layer.move_ms;
         // A sprite 0x044 / 0x045 made starts where it was put, at 100 %, unturned (0x47f6a0 /
         // 0x47f760); a move, scale, rotation or turn from the same step then runs from there, as

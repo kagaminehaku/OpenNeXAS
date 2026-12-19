@@ -1260,6 +1260,10 @@ Verified from the exe and matched in the player (closed from the list above):
   wired for `queued != 0` on `0x064` / `0x065` / `0x130` / `0x13a` / `0x13b`. The same action
   without `queued` first applies every queued one at once at its end (`0x475c50`: each one's
   counters finished, `0x41de40`), in order, then starts (`Game::step_queue(view, true)`).
+  The layer / stand record takes the new opacity, mode, pulse or swing at once, queued or not (fade layer, 2013 Majikoi A
+  `main.bin 0x5a3120`: mode written at `0x5a31c3`, alpha at `0x5a31ed`, `queued` tested only at `0x5a322f`); the sprite keeps
+  its old look until the action comes up (`Game::hold_waiting`), then stays at the new one. `System.bin #20` of Majikoi A (character
+  select) needs it: each picture is faded to 0, then queued to 100 %, then queued to mode 1 at 70 % (dimmed).
 - `0x102` screen trail (`0x4442d0` → `0x4351b0`, draw `0x47d728-0x47d945`): persistent feedback buffer
   (`Game::trail_frame_`) active when `trail_alpha < 256` (`a <= 0 ? 256 : 256 / (a + 1)`), blending
   new frame over shifted/zoomed prior frame with blit `0x80` (no-op for Majikoi's `(50, 0, 0)` call).
