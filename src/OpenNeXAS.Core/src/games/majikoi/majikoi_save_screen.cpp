@@ -83,9 +83,26 @@ public:
         bool has_btn_dat = !game_.button_def(36).is_null();
         if (has_btn_dat) {
             game_.draw_frame(list, game_.interface_frame(p.ui_number(201, 37)), tab_x, tab_y, c);
-            for (int k = 0; k < 8; ++k) {
-                Json d = game_.button_def(36 + k);
-                if (!d.is_null()) tabs_[k].draw(game_, list, tab_x + d["X"].as_double(), tab_y + d["Y"].as_double(), k < 5 || mode_ == k - 4, a);
+            if (p.is_baldr_sky()) {
+                // BALDR SKY: the tab rows have no Interface.spm pictures. The exe draws tabbar.spm
+                // frame 0 (79x25) and label animations 21..28 at each row's absolute (X, Y). Keep
+                // only the four proven jump tabs live; AUTO (0x4351c2) and edit modes stay gated.
+                for (int k = 0; k < BaldrJumpTabs; ++k) {
+                    double bx, by, bw, bh;
+                    if (!baldr_tab_rect(k, tab_x, bx, by, bw, bh)) continue;
+                    game_.draw_spm(list, "tabbar.spm", 0, bx, by, c);
+                    int lf = game_.spm_frame("tabbar.spm", 21 + k, 0);
+                    double lx0, ly0, lx1, ly1;
+                    if (lf < 0 || !game_.spm_rect("tabbar.spm", lf, lx0, ly0, lx1, ly1)) continue;
+                    double lx = bx + (bw - (lx1 - lx0)) / 2.0 - lx0;
+                    double ly = by + (bh - (ly1 - ly0)) / 2.0 - ly0;
+                    game_.draw_spm(list, "tabbar.spm", lf, lx, ly, c);
+                }
+            } else {
+                for (int k = 0; k < 8; ++k) {
+                    Json d = game_.button_def(36 + k);
+                    if (!d.is_null()) tabs_[k].draw(game_, list, tab_x + d["X"].as_double(), tab_y + d["Y"].as_double(), k < 5 || mode_ == k - 4, a);
+                }
             }
         } else if (game_.engine().load_spm("TabBarButton.ani")) {
             // Aozora: TabBarButton.ani frames 4..8 are 80x30 glossy pills ("1~", "25~", "50~", "75~", "AUTO").
@@ -229,10 +246,36 @@ private:
         return W + (-W * t) / SlideFrames();
     }
 
+    // BALDR SKY's save/load tab rows are pictureless in Button.dat (-1 frames) and use absolute
+    // row coordinates: tabbar.spm frame 0 is the 79x25 surface, at (X, Y) for Dive1 rows 92..99.
+    // Only jump tabs 0..3 are enabled: AUTO (row 96, gate 0x4351c2) and the three edit controls
+    // (rows 97..99) stay gated until their policies are verified.
+    static constexpr int BaldrJumpTabs = 4;
+    bool baldr_tab_rect(int k, double tab_x, double& bx, double& by, double& bw, double& bh) {
+        if (!game_.profile().is_baldr_sky() || k < 0 || k >= BaldrJumpTabs) return false;
+        Json d = game_.button_def(36 + k);
+        if (d.is_null()) return false;
+        double x0, y0, x1, y1;
+        if (!game_.spm_rect("tabbar.spm", 0, x0, y0, x1, y1)) return false;
+        bx = tab_x + d["X"].as_double() + x0;
+        by = d["Y"].as_double() + y0;
+        bw = x1 - x0;
+        bh = y1 - y0;
+        return bw > 0 && bh > 0;
+    }
+
     int tab_at(double x, double y) {
         const GameProfile& p = game_.profile();
         double c = bar_counter(game_.now() * 60 / 1000);
         double tab_x = p.ui_number(42, 30) * c - p.ui_number(42, 30), tab_y = H - p.ui_number(42, 30) - 35;
+        if (p.is_baldr_sky()) {
+            for (int k = 0; k < BaldrJumpTabs; ++k) {
+                double bx, by, bw, bh;
+                if (!baldr_tab_rect(k, tab_x, bx, by, bw, bh)) continue;
+                if (x >= bx && x < bx + bw && y >= by && y < by + bh) return k;
+            }
+            return -1;
+        }
         if (!game_.button_def(36).is_null()) {
             for (int k = 0; k < 8; ++k) {
                 Json d = game_.button_def(36 + k);
@@ -252,6 +295,7 @@ private:
     // comment-edit mode ([0x57ee68] = 1 / 2 / 3; again: off) with its prompt line.
     void press_tab(int k) {
         static const int jumps[] = {0, 24, 49, 74, 99};
+        if (game_.profile().is_baldr_sky() && k >= BaldrJumpTabs) return;
         if (k < 5) {
             bar_.set(jumps[k]);
             return;
