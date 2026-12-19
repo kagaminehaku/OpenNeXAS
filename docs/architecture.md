@@ -75,7 +75,7 @@ go through `nexas_game_call` with JSON `{"Op": …}`. Engine queries are in `src
 |---|---|
 | File formats, VM, builtins, text codes | `src/formats/`, `src/vm/`, `src/engine/` (`Engine`, `SceneState`, `ScriptVm`) |
 | What the screen shows and when (layout, timing, animation, screens, input rules) | `src/game/`, `src/ui/`, `src/ui/classic/`, `src/games/<game>/` |
-| Settings (config screen) | `Settings` (`src/engine/settings.cpp`), `settings.json` shared by all games |
+| Settings (config screen) | `Settings` (`src/engine/settings.cpp`), `settings.json` in each game's save folder (the one earlier versions shared is copied once, `PlayerData.GameSettings`) |
 | Decoding and mixing sound | `AudioMixer` (`src/media/audio_mixer.cpp`) |
 | Decoding pictures, drawing, sending sound to the device, window, file dialogs | the frontend |
 
@@ -198,7 +198,7 @@ its own `PackList.dat` naming `Script<n>` and `Voice<n>`, and its own executable
 - **Frontend library and save isolation (`GameLibrary`, `LibraryView`, `MainView`)**: UI only.
   When adding a folder, `GameLibrary` queries `nexas_game_parts`:
   - A single-part folder produces one `LibraryGame` (`Part = ""`) using the existing save directory
-    `%APPDATA%/OpenNeXAS/<folder>` and `settings.json`.
+    `%APPDATA%/OpenNeXAS/<folder>`, with the game's `settings.json`.
   - A multi-part folder produces one `LibraryGame` per part, titled from `System.dat` and using that
     part's `.exe` icon, with saves, `global.json`, and `settings.json` isolated under
     `%APPDATA%/OpenNeXAS/<PartId>/` (keyed by `Id`, e.g. `MAJIKOI_A1` … `MAJIKOI_A5`).

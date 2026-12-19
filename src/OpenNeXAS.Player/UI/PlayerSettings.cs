@@ -37,7 +37,7 @@ public sealed class PlayerUiSettings
     /// <summary>Settings &gt; Debug: debug.log, script.log and perf.log in the game's save folder (DebugLog).</summary>
     public bool DebugLogs { get; set; }
 
-    public static string AppDataDir =>
+    public static string AppDataDir => PlayerData.Root ??
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OpenNeXAS");
 
     private static string FilePath => Path.Combine(AppDataDir, "ui_settings.json");

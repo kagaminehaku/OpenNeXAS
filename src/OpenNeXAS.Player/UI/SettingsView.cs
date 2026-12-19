@@ -296,9 +296,7 @@ public sealed class SettingsView : UserControl
         {
             try
             {
-                Directory.CreateDirectory(PlayerUiSettings.AppDataDir);
-                if (TopLevel.GetTopLevel(this)?.Launcher is { } launcher)
-                    await launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(PlayerUiSettings.AppDataDir));
+                await PlayerData.OpenFolderAsync(this, PlayerUiSettings.AppDataDir);
             }
             catch { }
         };

@@ -75,6 +75,7 @@ public class MainActivity : AvaloniaMainActivity<App>
         Current = this;
         base.OnResume();
         HideSystemBars();
+        App.OnResumed();
         MainView.SetAppActive(true);
     }
 
@@ -122,7 +123,8 @@ public class MainActivity : AvaloniaMainActivity<App>
 
     /// <summary>
     /// The .pac archives are opened by native code with plain file paths, which needs
-    /// "all files access" on Android 11+ (or the legacy read permission before that).
+    /// "all files access" on Android 11+ (or the legacy storage permissions before that). The saves
+    /// are kept in the shared storage too (AndroidStorage).
     /// </summary>
     private void RequestStorageAccess()
     {
@@ -135,9 +137,10 @@ public class MainActivity : AvaloniaMainActivity<App>
                 StartActivity(intent);
             }
         }
-        else if (CheckSelfPermission(global::Android.Manifest.Permission.ReadExternalStorage) != Permission.Granted)
+        else if (!AndroidStorage.HasSharedAccess(this))
         {
-            RequestPermissions([global::Android.Manifest.Permission.ReadExternalStorage], 1);
+            RequestPermissions([global::Android.Manifest.Permission.ReadExternalStorage,
+                                global::Android.Manifest.Permission.WriteExternalStorage], 1);
         }
     }
 

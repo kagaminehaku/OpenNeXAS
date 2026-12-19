@@ -1013,9 +1013,7 @@ public sealed class LibraryView : UserControl
     {
         try
         {
-            Directory.CreateDirectory(path);
-            if (TopLevel.GetTopLevel(this)?.Launcher is { } launcher)
-                await launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(path));
+            await PlayerData.OpenFolderAsync(this, path);
         }
         catch (Exception ex)
         {

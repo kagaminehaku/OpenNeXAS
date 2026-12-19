@@ -42,6 +42,9 @@ public partial class MainView : UserControl
     /// <summary>Phones: the activity paused (home screen, another app) or resumed.</summary>
     public static void SetAppActive(bool active) => AppActiveChanged?.Invoke(active);
 
+    /// <summary>A game is open.</summary>
+    public bool HasGame => _game != null;
+
     private readonly GameAudio _audio = new();
     private IDisposable? _audioOutput;
     private NativeGame? _game;
@@ -757,9 +760,7 @@ public partial class MainView : UserControl
             var game = new NativeGame();
             string title = libEntry?.Name is { Length: > 0 } n ? n : Path.GetFileName(folder.TrimEnd('/', '\\'));
             string saveDir = GameLibrary.SaveFolderForKey(keyOrPath);
-            string settingsPath = string.IsNullOrEmpty(part)
-                ? Path.Combine(PlayerUiSettings.AppDataDir, "settings.json")
-                : Path.Combine(saveDir, "settings.json");
+            string settingsPath = PlayerData.GameSettings(PlayerUiSettings.AppDataDir, saveDir);
 
             if (GameLibrary.IsUnlockAll(keyOrPath))
                 game.SetUnlockAll(true);

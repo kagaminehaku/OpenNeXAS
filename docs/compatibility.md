@@ -245,7 +245,7 @@ Checked with the 2016 5-in-1 Japanese Package Edition (`真剣で私に恋しな
 | Windows x64 | `build.ps1` (auto-detects VS / vcpkg) | yes (Debug and Release) | sound through NAudio WaveOut |
 | Linux x64 | `build.ps1 -Linux` (CMake in WSL) / GitHub Actions | engine checked headless in WSL only | sound through libpulse-simple; no local WSL distro on current dev box |
 | macOS arm64 / x64 | GitHub Actions (`.app`, ad-hoc signed, `tools/package-macos.sh`) | not yet runtime-tested | sound through SDL3 (`SdlAudioOutput.cs`); updates open the release page instead of replacing the app |
-| Android arm64 / x86_64 | `build.ps1 -Android` / GitHub Actions (verified signed APK, 52.8 MB) | yes (testers' phones) | sound through AudioTrack; game folder in `/sdcard/OpenNeXAS/<game>` |
+| Android arm64 / x86_64 | `build.ps1 -Android` / GitHub Actions (verified signed APK, 52.8 MB) | yes (testers' phones) | sound through AudioTrack; game folder in `/sdcard/OpenNeXAS/<game>`; library, settings and saves in `/sdcard/OpenNeXAS/Saves` (`AndroidStorage.cs`; the app's private folder until storage access is given, copied over once) |
 
 ### Updates (from OpenShiina)
 

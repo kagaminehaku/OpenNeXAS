@@ -8,7 +8,7 @@ namespace nexas {
 
 struct GameProfile;
 
-// Player settings from the config screen (settings.json, shared by all games). Options and
+// Player settings from the config screen (settings.json in the game's save folder). Options and
 // Sliders hold every Button.dat control by its row, so controls the player does not act on yet
 // still keep their state.
 class Settings {
@@ -77,8 +77,8 @@ public:
     // An effect-speed slider (rows 92-95) as the exe keeps it, 0..32 (default 16).
     int effect_speed(int row) const;
     void reset_to_defaults();
-    // Whether the player changed a volume in some game. While not, each game starts with its own
-    // default volumes (settings.json is shared by all games).
+    // Whether the player changed a volume. While not, the game's own default volumes are used, also
+    // over those of a file copied from the one earlier versions shared between the games.
     bool volumes_chosen() const { return volumes_chosen_; }
     void use_default_volumes();
 
