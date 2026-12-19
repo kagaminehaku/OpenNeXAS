@@ -349,7 +349,7 @@ struct AudioRequest {
     int pitch = 100; // SE frequency %: the buffer's rate × pitch / 100 (CSE 0x420770)
     int voice_char = -1; // Voice: the message's Char.dat row (0x46c3b0, message +0x1c8)
     bool if_idle = false; // SE: only when the channel plays nothing (Aozora 0x0bc, 0x41e790)
-    bool auto_only = false; // SE stop -1: only the sounds without a channel (Parfait 0x065)
+    bool auto_only = false; // SE stop -1: only the sounds without a channel (0x17b, Parfait 0x065)
     // Bgm / Bgm2: play the current track again from the start (Parfait 0x070 / 0x071: CWave +0x14
     // 0x430000 stops it and plays from position 0); nothing when no track is set.
     bool restart = false;

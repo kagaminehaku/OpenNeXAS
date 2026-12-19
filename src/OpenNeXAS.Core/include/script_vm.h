@@ -292,6 +292,8 @@ private:
     int64_t bgm_started_ = 0;
     int bgm_wait_position_ = 0;
     int current_bgm_row_ = -1, current_bgm2_row_ = -1; // active looping BGM rows for same-track no-op check
+    // Where busy_ keeps the sounds without a channel (the engine's se-auto0..7).
+    static constexpr int FirstAutoSe = 1000, AutoSeChannels = 8;
     int play_se(int channel, const std::string& name, bool loop); // keeps when the channel ends
     std::map<std::pair<const ScriptProgram*, int>, int> jump_cache_;
 

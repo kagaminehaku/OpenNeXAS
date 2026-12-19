@@ -147,6 +147,11 @@ bool ScriptVm::call_builtin_majikoi_s(const ScriptProgram& prog, uint32_t id, in
     std::vector<Arg> args(args_.end() - argc, args_.end());
     args_.resize(args_.size() - argc);
 
+    // 0x18b PlaySeChannelEx (EXE 0x56f040 -> 0x42cd70, A-1 0x4c3e80 -> 0x4c45e0): a looping play is
+    // ignored while its channel already has a looping sound.
+    if (id == 0x18b && argc > 7 && args[0].value >= 0 && args[7].value == 0 && scene_.looping_se.count(args[0].value))
+        return false;
+
     for (const auto& entry : kMajikoiSIdMap) {
         if (entry.s_id == id)
             return call_builtin_majikoi(prog, entry.m1_id, args, wait);
@@ -330,7 +335,7 @@ bool ScriptVm::call_builtin_majikoi_s(const ScriptProgram& prog, uint32_t id, in
         break;
 
     // --- Variables ---
-    case 0x04c: // EXE 0x57cbb0: SetGlobalFlag(idx, val, save) — value is arg 1 (Majikoi 1 0x160 uses arg 2)
+    case 0x04c: // EXE 0x57cbb0: SetGlobalFlag(idx, val, save) — value is arg 1, as Majikoi 1 0x160
         global_.flags[I(0)] = I(1);
         break;
 

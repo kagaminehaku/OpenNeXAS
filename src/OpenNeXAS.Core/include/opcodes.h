@@ -238,7 +238,7 @@ constexpr uint32_t NoOp = 0x102;           // A's 59..62 reach the switch defaul
     X(AppendMessage, 0x15a)          /* (text) — more text in the same window (exe 0x445900) */                                                                    \
     X(SetSysVar, 0x15e)              /* (index, value) — play-through state shared by all files */                                                                 \
     X(GetSysVar, 0x15f)              /* (index) → value */                                                                                                         \
-    X(SetFlag, 0x160)                /* (index, ?, value) — global flags (unlocks), kept across saves */                                                           \
+    X(SetFlag, 0x160)                /* (index, value, save) — global flags (unlocks), kept across saves */                                                        \
     X(GetFlag, 0x161)                /* (index) → value */                                                                                                         \
     /* Four global lists (exe arrays 0x64b474, 0x64b4a4, 0x64b48c, 0x64b51c): set (index, value, save) */                                                          \
     /* writes the system data when save is set; get (index) → value. 0x168 is indexed by Event.dat row. */                                                         \
@@ -256,11 +256,11 @@ constexpr uint32_t NoOp = 0x102;           // A's 59..62 reach the switch defaul
     X(CallFile, 0x16d)               /* (file, function, params...) — Effect.bin */                                                                                \
     X(CallLocal2, 0x16e)             /* like 0x16c */                                                                                                              \
     X(ReturnFile, 0x16f)             /* () — exe 0x44a770: back to the file and place that called this one with 0x16d (record stack 0x62dfb8, top 0x632270) */     \
-    X(PlaySe, 0x174)                 /* (name, volume, ?, pitch %, wait) — exe 0x44a950: channel -1, never loops */                                                \
-    X(PlaySeChannel, 0x175)          /* (channel, name, volume, ?, pitch %, once) — exe 0x44aa00: loops when channel >= 0 and once == 0 (ctor 0x41fdd0) */          \
-    X(PlaySeChannelEx, 0x176)        /* (channel, name, volume, ?, ?, ?, ?, once) — exe 0x44ab40: loops as 0x175 */                                               \
+    X(PlaySe, 0x174)                 /* (name, volume, pan, pitch %, wait) — exe 0x44a950: channel -1, never loops */                                              \
+    X(PlaySeChannel, 0x175)          /* (channel, name, volume, pan, pitch %, once) — exe 0x44aa00: loops when channel >= 0 and once == 0 (ctor 0x41fdd0) */        \
+    X(PlaySeChannelEx, 0x176)        /* (channel, name, fade, volume, start volume, pan, pitch %, once) — exe 0x44ab40: loops as 0x175 */                         \
     X(StopSe, 0x177)                 /* (channel | -1, fade, 0) — exe 0x44ac80 */                                                                                  \
-    X(StopSeNow, 0x17b)              /* (channel | -1) — exe 0x44ad80: clears the channel record, releases the sound (method +0x2c, as 0x18e for BGM) */           \
+    X(StopSeNow, 0x17b)              /* (channel | -1 = the sounds without a channel) — exe 0x44ad80: clears the channel record, releases the sound (method +0x2c, as 0x18e for BGM) */ \
     X(WaitSe, 0x17c)                 /* (channel | -1) — exe 0x44adc0: the script waits until the channel stops (0x1000) */                                        \
     X(PlayBgmNow, 0x17e)             /* (Bgm.dat row, volume, 0, 100, 0) — no fade */                                                                              \
     X(PlayBgm, 0x180)                /* (Bgm.dat row, fade, volume, ...) */                                                                                        \

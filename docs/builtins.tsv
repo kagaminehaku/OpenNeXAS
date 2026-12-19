@@ -129,7 +129,7 @@ id	name	calls	first file	vm	note
 0x15a	AppendMessage	140	ACT_A_OP.bin	case	(text) — more text in the same window (exe 0x445900)
 0x15e	SetSysVar	231	ACT_A_OP.bin	case	(index, value) — play-through state shared by all files
 0x15f	GetSysVar	142	ACT_A_OP.bin	case	(index) → value
-0x160	SetFlag	18	ACT_A_OP.bin	case	(index, ?, value) — global flags (unlocks), kept across saves
+0x160	SetFlag	18	ACT_A_OP.bin	case	(index, value, save) — global flags (unlocks), kept across saves
 0x161	GetFlag	89	ACT_A_OP.bin	case	(index) → value
 0x162	SetGlobalList162	1	ACT_M_ラストルート.bin	case	
 0x163	GetGlobalList162	1	ACT_M_ラストルート.bin	case	
@@ -145,11 +145,11 @@ id	name	calls	first file	vm	note
 0x16d	CallFile	1424	ACT_A_OP.bin	case	(file, function, params...) — Effect.bin
 0x16e	CallLocal2	62	CharSelect.bin	case	like 0x16c
 0x16f	ReturnFile	56	CharSelect.bin	case	() — exe 0x44a770: back to the file and place that called this one with 0x16d (record stack 0x62dfb8, top 0x632270)
-0x174	PlaySe	6293	ACT_A_OP.bin	case	(name, volume, ?, pitch %, wait) — exe 0x44a950: channel -1, never loops
-0x175	PlaySeChannel	672	ACT_A_OP.bin	case	(channel, name, volume, ?, pitch %, once) — exe 0x44aa00: loops when channel >= 0 and once == 0 (ctor 0x41fdd0)
-0x176	PlaySeChannelEx	1	ACT_A_OP.bin	case	(channel, name, volume, ?, ?, ?, ?, once) — exe 0x44ab40: loops as 0x175
+0x174	PlaySe	6293	ACT_A_OP.bin	case	(name, volume, pan, pitch %, wait) — exe 0x44a950: channel -1, never loops
+0x175	PlaySeChannel	672	ACT_A_OP.bin	case	(channel, name, volume, pan, pitch %, once) — exe 0x44aa00: loops when channel >= 0 and once == 0 (ctor 0x41fdd0)
+0x176	PlaySeChannelEx	1	ACT_A_OP.bin	case	(channel, name, fade, volume, start volume, pan, pitch %, once) — exe 0x44ab40: loops as 0x175
 0x177	StopSe	441	ACT_A_OP.bin	case	(channel | -1, fade, 0) — exe 0x44ac80
-0x17b	StopSeNow	617	ACT_A_OP.bin	case	(channel | -1) — exe 0x44ad80: clears the channel record, releases the sound (method +0x2c, as 0x18e for BGM)
+0x17b	StopSeNow	617	ACT_A_OP.bin	case	(channel | -1 = the sounds without a channel) — exe 0x44ad80: clears the channel record, releases the sound (method +0x2c, as 0x18e for BGM)
 0x17c	WaitSe	65	ACT_A_OP.bin	case	(channel | -1) — exe 0x44adc0: the script waits until the channel stops (0x1000)
 0x17e	PlayBgmNow	15	ACT_A_OP.bin	case	(Bgm.dat row, volume, 0, 100, 0) — no fade
 0x180	PlayBgm	2547	ACT_A_OP.bin	case	(Bgm.dat row, fade, volume, ...)

@@ -1277,7 +1277,7 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     case builtin::IsReplay:
         r_[0] = replay ? 1 : 0;
         break;
-    case builtin::SetFlag: global_.flags[I(0)] = I(2); break;
+    case builtin::SetFlag: global_.flags[I(0)] = I(1); break; // (index, value, save): dispatcher case 0x160 stores arg 1
     case builtin::GetFlag: {
         r_[0] = read_global_flag(I(0));
         break;
@@ -1361,11 +1361,16 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         play_se(I(0), S(1), loop);
         break;
     }
-    case builtin::PlaySeChannelEx: { // (channel, name, volume, ?, ?, ?, ?, once): 0x44ab40
+    // (channel, name, fade, volume, start volume, pan, pitch %, once): 0x44ab40 (S 0x56f040, A-1
+    // 0x4c3e80) keeps the volume (arg 3, 0x62f47c) and the pitch (arg 6, 0x62f484) for a load, and
+    // the CSE fades from arg 4 to it over arg 2 (1/100 s). Pan is not modelled in the mixer.
+    case builtin::PlaySeChannelEx: {
         bool loop = I(0) >= 0 && I(7) == 0;
-        if (loop) scene_.looping_se[I(0)] = {S(1), I(2)};
+        if (loop) scene_.looping_se[I(0)] = {S(1), I(3)};
         else if (I(0) >= 0) scene_.looping_se.erase(I(0));
-        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(2), loop, 0});
+        scene_.pending_audio.push_back({AudioKind::Se, I(0), true, S(1), I(3), loop, I(2) > 0 ? time_ms(I(2)) : 0,
+                                        I(6) > 0 ? I(6) : 100});
+        scene_.pending_audio.back().start_volume = I(4);
         play_se(I(0), S(1), loop);
         break;
     }
@@ -1386,10 +1391,18 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         bgm_started_ = now();
         bgm_wait_position_ = 0;
         break;
-    case builtin::StopSeNow: { // (channel | -1)
+    // (channel | -1), 0x44ad80: -1 closes only the sounds that have no channel (0x4208a0: CSE +0x9c
+    // < 0; S 0x54dd90, A-1 0x4a9750), the numbered ones go on.
+    case builtin::StopSeNow: {
         scene_.pending_audio.push_back({AudioKind::Se, I(0), false, "", 100, false, 0});
+        scene_.pending_audio.back().auto_only = true;
         VmWait ignore;
-        wait_effects(Busy::Se, I(0), -1, true, ignore);
+        if (I(0) >= 0) {
+            scene_.looping_se.erase(I(0));
+            wait_effects(Busy::Se, I(0), -1, true, ignore);
+        } else {
+            for (int k = 0; k < AutoSeChannels; ++k) wait_effects(Busy::Se, FirstAutoSe + k, -1, true, ignore);
+        }
         break;
     }
     // The script waits until the channel (-1: every channel) has stopped (exe 0x44adc0, 0x1000).

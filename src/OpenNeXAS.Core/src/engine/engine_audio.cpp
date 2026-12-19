@@ -253,13 +253,13 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
                     std::string ch = "se" + std::to_string(request.channel);
                     stop(ch, request.fade_ms);
                     se_request_volumes_.erase(ch);
-                } else if (request.auto_only) { // Parfait 0x065: the channel-less sounds only
+                } else if (request.auto_only) { // the sounds without a channel (exe 0x44ad80, Parfait 0x065)
                     for (int k = 0; k < 8; ++k) {
                         std::string ch = "se-auto" + std::to_string(k);
                         stop(ch, request.fade_ms);
                         se_request_volumes_.erase(ch);
                     }
-                } else { // -1: every channel (exe 0x44ac80 / 0x44ad80)
+                } else { // -1: every channel (exe 0x44ac80)
                     for (const auto& name : se_channels_) stop(name, request.fade_ms);
                     se_channels_.clear();
                     se_request_volumes_.clear();

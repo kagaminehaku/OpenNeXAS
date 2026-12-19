@@ -921,7 +921,7 @@ bool ScriptVm::wait_effects(Busy kind, int target, int type, bool finish_now, Vm
 // or until stopped when it loops. WaitSe (0x17c) waits on these.
 int ScriptVm::play_se(int channel, const std::string& name, bool loop) {
     static int auto_channel = 0;
-    int target = channel >= 0 ? channel : 1000 + (auto_channel++ % 8);
+    int target = channel >= 0 ? channel : FirstAutoSe + (auto_channel++ % AutoSeChannels);
     int ms = loop ? 1 << 30 : (se_length ? se_length(name) : -1);
     VmWait ignore;
     wait_effects(Busy::Se, target, -1, true, ignore);

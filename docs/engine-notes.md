@@ -839,6 +839,14 @@ the scene. Found with `NEXAS_STEPLOG` (nexas_run writes each step's builtins) ov
 - **BGM volume** (0x41ce60): × Bgm.dat column 3 / 100 (30 for every マジこい！ track).
 - **0x175 / 0x176** loop only when the channel is >= 0 and the last ("once") argument is 0 (CSE
   ctor 0x41fdd0); 0x174 never loops. Looping ones are kept for a load (0x62f438).
+  0x176 is (channel, name, fade, volume, start volume, pan, pitch %, once): 0x44ab40 keeps argument
+  3 as the volume (0x62f47c, what 0x178 sets) and 6 as the pitch (0x62f484). S 0x18b (0x56f040) and
+  A 0x1a0 (A-1 0x4c3e80) take the same; there a looping play is ignored while the channel already
+  has a looping sound (S 0x42cd70, A-1 0x4c45e0).
+- **0x17b** with -1 closes only the sounds that have no channel (0x4208a0: CSE +0x9c < 0; S 0x190 →
+  0x54dd90, A 0x1a5 → A-1 0x4a9750, Dive2 0x5dda05); the numbered ones go on.
+- **0x160** is (index, value, save): dispatcher case 0x160 stores argument 1 and argument 2 asks for
+  the system data to be written. System.bin #0 clears flags 14-18 with it at every start.
 - **Message wrapping** (types 1, 2, 0x10): System.dat 33 on: an opening 「 / 『 / （ first on a row
   adds 999 / 1 / 100 to +0x1d8, its closing one anywhere takes it off (0x46aa3d); a new row starts
   one cell in while it is >= 1 (0x46b8d0). System.dat 32 on: with fewer than 4 cells left after a
