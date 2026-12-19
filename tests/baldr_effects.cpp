@@ -240,5 +240,68 @@ int main() {
     if (run(0xe6, {50, 7, 0}) != 0) return 48;
     if (scene.transition_kind != 0 || scene.transition_ms != 0 || scene.transition_rule != 0) return 49;
     vm.baldr_sky = true;
+
+    // BALDR SKY Steam 0xfa/0xfb (time, arg1, arg2, wait) -> Dive1 table[0xf8] 0x5f5025 /
+    // table[0xf9] 0x5f5044 -> wrappers 0x5ebbc0 (type 7 at 0x5ebbf3) / 0x5ebc10 (type 8 at
+    // 0x5ebc43) -> starters 0x5c1cf0/0x5c1ee0. Separate waits: Steam 0x111 -> Dive1 0x10f ->
+    // 0x5ec270 (type 7), 0x112 -> Dive1 0x110 -> 0x5ec290 (type 8). Timing only.
+    if (run(0xfa, {50, 300, 100, 1}) != 500) return 50;
+    if (run(0xfb, {30, 10, 20, 1}) != 300) return 51;
+    if (run(0xfa, {50, 300, 100, 0}) != 0) return 52;
+    {
+        program.ops = {op::FuncStart};
+        program.operands = {0};
+        auto emit3 = [&](uint32_t opcode, uint32_t operand) {
+            program.ops.push_back(opcode);
+            program.operands.push_back(operand);
+        };
+        auto emit_call = [&](uint32_t id, std::initializer_list<uint32_t> args) {
+            for (auto v : args) { emit3(op::LoadImm, v); emit3(op::PushArg, 0); }
+            emit3(op::Call, id | (uint32_t(args.size()) << 16));
+        };
+        // Asynchronous request then separate wait, same step: full duration remains.
+        emit_call(0xfa, {100, 300, 100, 0});
+        emit_call(0x111, {});
+        emit3(op::Return, 0);
+        if (!vm.start("t", 0)) return 53;
+        auto w = vm.run();
+        if (w.kind != WaitKind::Time || w.ms != 1000) return 54;
+        // Replacement: a second request supersedes the pending tween.
+        program.ops = {op::FuncStart};
+        program.operands = {0};
+        emit_call(0xfa, {50, 300, 100, 0});
+        emit_call(0xfa, {100, 200, 50, 0});
+        emit_call(0x111, {});
+        emit3(op::Return, 0);
+        if (!vm.start("t", 0)) return 55;
+        w = vm.run();
+        if (w.kind != WaitKind::Time || w.ms != 1000) return 56;
+        // Remaining wait after 200 ms of elapsed time.
+        program.ops = {op::FuncStart};
+        program.operands = {0};
+        emit_call(0xfa, {100, 300, 100, 0});
+        emit_call(0x00f, {20});
+        emit_call(0x111, {});
+        emit3(op::Return, 0);
+        if (!vm.start("t", 0)) return 57;
+        w = vm.run();
+        if (w.kind != WaitKind::Time || w.ms != 200) return 58;
+        vm.resume();
+        w = vm.run();
+        if (w.kind != WaitKind::Time || w.ms != 800) return 59;
+    }
+    if (run(0x112, {}) != 0) return 60;
+    if (run(0xfa, {0, 300, 100, 1}) != 0) return 61;
+    if (run(0x111, {}) != 0) return 62;
+    if (vm.unhandled().count(0xfa) || vm.unhandled().count(0xfb) || vm.unhandled().count(0x111) ||
+        vm.unhandled().count(0x112))
+        return 63;
+    // Neighbouring trail ids keep their own wait/request shapes.
+    if (run(0x102, {50, 4, 1}) != 500) return 64;
+    if (run(0x104, {30, 3, 2, 0}) != 0) return 65;
+    vm.baldr_sky = false;
+    if (run(0xfa, {50, 300, 100, 1}) != 0) return 66;
+    if (run(0x111, {}) != 0) return 67;
+    vm.baldr_sky = true;
     return 0;
 }

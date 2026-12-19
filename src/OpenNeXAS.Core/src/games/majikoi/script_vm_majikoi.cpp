@@ -164,6 +164,28 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
         if (start_effect(Busy::Screen, 0, 0, ms, I(2) == 0, wait)) return true;
         break;
     }
+    case 0xfa:
+    case 0xfb: {
+        r_[0] = 0;
+        // Steam 0xfa/0xfb (time, arg1, arg2, wait) -> Dive1 table[0xf8] 0x5f5025 /
+        // table[0xf9] 0x5f5044 -> wrappers 0x5ebbc0/0x5ebc10 (arg3 setne wait; types 7/8
+        // stored at [this+0x150], 0x5ebbf3/0x5ebc43) -> starters 0x5c1cf0/0x5c1ee0
+        // (arg1/arg2 to [0x8241e4]/[0x8241e8] and [0x8241ec]/[0x8241f0]; arg0 time with
+        // 0x10000/0x20000 easing bits). Anchors: Steam 0xf9 (5 args) -> Dive1 0xf7;
+        // Steam 0xfc (6) -> Dive1 0xfa; Steam 0x102 (3) -> Dive1 0x100. Timing only:
+        // the starters' pixel effect is not drawn.
+        if (start_effect(Busy::Screen, 0, id == 0xfa ? 7 : 8, time_ms(I(0)), I(3) != 0, wait)) return true;
+        break;
+    }
+    case 0x111:
+    case 0x112:
+        r_[0] = 0;
+        // Steam 0x111/0x112 (0 args) wait for type 7/8 -> Dive1 0x10f 0x5f52cc /
+        // 0x110 0x5f52d8 -> 0x5ec270/0x5ec290 (wait state 0x80, types 7/8 at
+        // 0x5ec283/0x5ec2a3). Anchors: Steam 0x116 -> Dive1 0x114 (type 0xc),
+        // Steam 0x11a -> Dive1 0x118 (type 0x10).
+        if (wait_effects(Busy::Screen, 0, id == 0x111 ? 7 : 8, false, wait)) return true;
+        break;
     default: return call_builtin_majikoi(prog, id, args, wait);
     }
     return false;
