@@ -72,9 +72,7 @@ def main():
         if run.returncode != 0:
             print("step_exit", run.returncode)
             return run.returncode
-    tmp_root = "/private/var/folders/r8/gj58tz5x10zc1wzj4px41jk00000gn/T/opencode"
-    base = tmp_root if os.path.isdir(tmp_root) else None
-    with tempfile.TemporaryDirectory(prefix="baldr-mosaic-", dir=base) as save_dir:
+    with tempfile.TemporaryDirectory(prefix="baldr-mosaic-") as save_dir:
         exe = os.path.join(build_dir, "baldr_mosaic")
         result = subprocess.run([exe, game_dir, save_dir],
                                 capture_output=True, text=True)
