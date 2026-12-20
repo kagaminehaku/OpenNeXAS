@@ -981,12 +981,17 @@ void Game::update_images() {
         it = scene.images.count(it->first) ? std::next(it) : layer_views_.erase(it);
 
     for (const auto& [id, record] : scene.images) {
-        ImageLayer layer = record;
         // removed and shown again since the last frame: a new sprite
-        if (auto it = layer_views_.find(id); it != layer_views_.end() && it->second.layer.sprite_serial != layer.sprite_serial)
+        if (auto it = layer_views_.find(id); it != layer_views_.end() && it->second.layer.sprite_serial != record.sprite_serial)
             layer_views_.erase(it);
         bool created = !layer_views_.count(id);
         LayerView& view = layer_views_[id];
+        // BALDR SKY occupied ShowImage/ShowSpm: the rewritten record is what saves keep, while
+        // the existing sprite draws from its live snapshot (record.live); ordinary shows and
+        // other profiles have no snapshot and use the record as before.
+        ImageLayer layer = record.live ? *record.live : record;
+        layer.sprite_serial = record.sprite_serial;
+        layer.live.reset();
         hold_waiting(scene, created ? nullptr : &view, false, id, layer);
         int fade = fast() ? 0 : layer.fade_ms, move = fast() ? 0 : layer.move_ms;
         // A sprite 0x044 / 0x045 made starts where it was put, at 100 %, unturned (0x47f6a0 /

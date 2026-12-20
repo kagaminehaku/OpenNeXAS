@@ -162,6 +162,13 @@ if(NOT ANDROID)
         target_compile_options(baldr_effects_test PRIVATE /utf-8 ${NEXAS_DEBUG_CHECKS})
     endif()
 
+    # Synthetic BALDR SKY occupied-slot sprite reuse test, no game files required.
+    add_executable(baldr_sprite_reuse_test EXCLUDE_FROM_ALL ../../tests/baldr_sprite_reuse.cpp)
+    target_link_libraries(baldr_sprite_reuse_test PRIVATE nexas_core_obj nexas_codecs_obj)
+    if(MSVC)
+        target_compile_options(baldr_sprite_reuse_test PRIVATE /utf-8 ${NEXAS_DEBUG_CHECKS})
+    endif()
+
     # Synthetic BALDR SKY @r text-layout regression test, no game files required.
     add_executable(text_layout_ruby_test EXCLUDE_FROM_ALL ../../tests/text_layout_ruby.cpp)
     target_link_libraries(text_layout_ruby_test PRIVATE nexas_core_obj nexas_codecs_obj)

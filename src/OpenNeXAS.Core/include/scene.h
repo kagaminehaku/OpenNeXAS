@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -224,6 +225,14 @@ struct ImageLayer {
     static constexpr int kNoShow = -0x7fffffff;
     int show_x = kNoShow, show_y = kNoShow;
     int sprite_serial = 0; // changes when 0x044 / 0x045 make a new sprite (the slot was empty)
+    // BALDR SKY ordinary occupied ShowImage/ShowSpm (Steam 0x44/0x45 -> Dive1 table slots
+    // 0x43/0x44 -> 0x626fa0/0x627150): the handler rewrites this record, but makes a sprite only
+    // when the slot 0x9c9500 + layer*12 is empty; an occupied show leaves the old sprite's look
+    // and state alone. This optional snapshot is that live drawable, created only on an occupied
+    // re-show; later explicit layer actions write both the record and the snapshot. Not saved:
+    // restore rebuilds sprites from the record (EXE 0x5b8b20 via 0x5bc260). Null for ordinary
+    // shows and other profiles.
+    std::shared_ptr<ImageLayer> live;
     double opacity = 1;
     int fade_ms = 0, move_ms = 0, easing = 0;
     // 0x064's easing: its time with 0x10000 accelerates, 0x20000 decelerates (sprite 0x478544
