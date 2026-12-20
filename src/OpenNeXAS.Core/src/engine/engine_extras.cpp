@@ -277,8 +277,14 @@ void Engine::set_unlock_all(bool on) {
         break;
     case Generation::MajikoiS:
         // Majikoi S clear/route/extra flags (non-destructive Unlock All overlay); leave ButtonEx.dat config flags (2, 4) untouched.
-        for (int f = 0; f <= 30; ++f)
+        for (int f = 0; f <= 8; ++f)
             if (f != 2 && f != 4) vm_->unlock_flags[f] = 1;
+        // 9..46: the routes of the Future Selection (System.bin #21 and user function 0x8001): 3 = played to
+        // the end, 0 = hidden or ？？？ (35 and 40: 燕 and 紋白, opened in a1_0612_1 / n1_0615_0).
+        for (int f = 9; f <= 46; ++f) vm_->unlock_flags[f] = 3;
+        // 50..82: the list of #33 / #34; 768..897: the exit skits of #31 / #32.
+        for (int f = 50; f <= 82; ++f) vm_->unlock_flags[f] = 1;
+        for (int f = 768; f <= 897; ++f) vm_->unlock_flags[f] = 1;
         break;
     case Generation::MajikoiA:
         // DATA System.bin / Script1..5.pac: 0 (OP/common), 7 (boot counter), 8/10/12/14/16 (A-1..A-5 route/clear bitmasks),
