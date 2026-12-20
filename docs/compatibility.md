@@ -25,7 +25,7 @@ changes (see [Updating](#updating) at the end).
 | Kono Aozora ni Yakusoku o | この青空に約束を― | 2006-03-31 | [v182](https://vndb.org/v182) | Aozora | ✅ Plays through | 2026-12-16 |
 | Maji de Watashi ni Koi Shinasai! (Ver1.01.0) | 真剣で私に恋しなさい！ | 2009-08-28 | [v1143](https://vndb.org/v1143) | Majikoi | ✅ Plays through | 2026-12-16 |
 | Maji de Watashi ni Koishinasai! S (English patch) | 真剣で私に恋しなさい！Ｓ | 2012-01-27 | [v6245](https://vndb.org/v6245) | MajikoiS | 🟢 Plays | 2026-12-17 |
-| BALDR SKY (Steam, Dive1+Dive2) | BALDR SKY | 2019-12-20 | [v1913](https://vndb.org/v1913) | Majikoi | 🟡 Starts | 2026-12-17 |
+| BALDR SKY (Steam, Dive1+Dive2) | BALDR SKY | 2019-12-20 | [v1913](https://vndb.org/v1913) | Majikoi | 🟡 Starts | 2026-12-20 |
 | Maji de Watashi ni Koishinasai! A-1 (Package Edition) | 真剣で私に恋しなさい！Ａ－１ | 2016-12-22 | [v20598](https://vndb.org/v20598) | MajikoiA | 🟢 Plays | 2026-12-18 |
 | Maji de Watashi ni Koishinasai! A-2 (Package Edition) | 真剣で私に恋しなさい！Ａ－２ | 2016-12-22 | [v20599](https://vndb.org/v20599) | MajikoiA | 🟢 Plays | 2026-12-18 |
 | Maji de Watashi ni Koishinasai! A-3 (Package Edition) | 真剣で私に恋しなさい！Ａ－３ | 2016-12-22 | [v20600](https://vndb.org/v20600) | MajikoiA | 🟢 Plays | 2026-12-18 |
@@ -177,12 +177,14 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   and retains item animation state on scroll (Dive1 `0x5d1af0`, `0x60a970`).
 - Config uses the Steam five-page layout and raw control rows 587–891 (Dive1
   `0x601ea0`, `0x6024a2`). The smoke test drew 378 items. Pictureless tab hit areas
-  are approximate. Battle settings have no combat implementation, and the test does
-  not validate every setting or binding.
+  are approximate. The difficulty pair below is wired to option 660, but there is
+  still no combat engine, so the other battle settings have no combat effect and
+  the test does not validate every setting or binding.
 - Boots through `Opening.mpg`, warning screen, and title screen (`TitleMenu3.spm` bit-0 hitboxes
   clickable, `Transition0ba` clears `screen_covered` per `0x5c13b0`) into dialogue.
-- Latest `support`: 215 scripts, 302,492 calls, 260 unhandled IDs (72 below `0x195`, 11,801
-  calls) and zero unknown text codes. `opcheck` counts unnamed IDs separately from missing
+- Current verified `support` (exit 2 expected): 215 scripts, 302,492 calls, 257 unhandled IDs
+  (71 below `0x195`, 11,798 calls) and zero unknown text codes; this supersedes the historical
+  post-`a2a1636` count of 260/72/11,801. `opcheck` counts unnamed IDs separately from missing
   VM cases.
 - The two reported `@M` occurrences were ruby readings. The scanner now consumes both
   `@r` delimiters (Dive1 `0x5e4108`, `0x5e41dd`, `0x5e4245`); zero unknown text codes remain.
@@ -217,7 +219,7 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   `0x5c2de0`, converts degrees to 65536 units per turn (`0x5c2e26`), tweens raw speed
   (`0x5c30cc`), clears zoom and optionally waits on type `0xf` (`0x5ebf29`).
   `baldr_effects_test` checks VM state, timing and switching trail modes; pixel parity
-  is unverified. This leaves 260 unhandled IDs, including 72 below `0x195` (11,801 calls).
+  is unverified.
 - `tests/baldr_choices.py` verified 20 choice saves in 18 entries. All 41 options matched
   the next wait after reload. `tests/baldr_lifecycle.py` passed 25 lifecycle checks including
   a forced short write preserving the previous slot; save writes replace the destination only
@@ -318,7 +320,51 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   `tests/baldr_movie_input.py` checks left/right end and middle survives.
 - `3e71cda` makes `tests/baldr_mosaic.py` use portable temporary save directories with no
   machine-specific temp root.
-- Next leads: empty scroll arrows are not proven hittable in the exe; AUTO and edit tabs
+- `7039fb4` stops secondary BGM immediately on Steam `0x18f` (3 sites; Dive1 table[`0x18d`]
+  `0x5f5fb0` → `0x5f04e0`, 0 args, no wait; clears pair `[0x824184]`/`[0x824188]` at `0x5f04e0`
+  and releases `[0x9c8cc0]` via tail `0x58d0d0`). The `[0x76fa94]` gate is not modelled, as in
+  the neighbouring `0x18e` stop; `baldr_effects_test` covers it.
+- `ddf9887` binds the combat difficulty pair: Steam `0x1e8` (setter, 1 arg) / `0x1e9` (getter,
+  0 args, returns the value) → Dive1 `0x1db`/`0x1dc` (handlers `0x41c201`/`0x41c219` in secondary
+  table `0x41d6b8` → `0x587260`/`0x587270`, global `[0x76d43c]`; no clamp and no disk write
+  in the setter).
+  Live-bound to settings option 660, the Config radio group `660..664` with default 2;
+  persistence rides the normal settings save. Static sites: 1 setter, 995 getters; the setter
+  is covered by the native `baldr_effects_test` check only. `tests/baldr_difficulty.py` (fresh
+  temporary dirs, real Game layer) checks absent/0/2/4 round-trips and the
+  difficulty-dependent next call. This is config state, not a combat outcome.
+- `c4d23c2` draws the row 753 voice-stop check inverted, visual state only (Steam row 753/canonical
+  160; Dive1 head 729 value 0 at `0x5a0f8a`, var `[0x833c88]`=1 at `0x58d958`, draw compare
+  `0x5d1797`); the engine gate itself is unchanged (nonzero var stops voice, compare `0x5c02a4`).
+  `tests/baldr_voice_check.py` compares the 15x15 sprite offsets for rows 749/750/753 across
+  fresh, clicked, saved and reset states.
+- `c4d213a` (`tests/baldr_combat.py`) counts executed IDs in the numeric range `0x195..0x285`.
+  That range does not show that every ID in it is combat, and the `0x274` tail split is likewise
+  only a counting boundary. Under the sweep policy: 139/192 entries, 148 IDs, 38,837 calls —
+  38,842 before the difficulty pair, explained by `0x1e9` +1 (331 executions in total) and
+  `0x212` −6 — with stable argc per ID. Statically the range has 188 used IDs / 54,056 calls.
+  Other IDs in the range have no VM case and return the default 0; that default return is not
+  a correct combat outcome, and combat itself is not implemented. ID mapping is
+  segment-by-segment: Dive1 secondary dispatch is `0x41bce4` (table `0x41d6b8`, bound `0xde`),
+  and the Steam↔Dive1 gap is +2 at the secondary start but +13 by difficulty
+  (`0x1e8`→`0x1db`), so no blanket offset applies.
+- Header-only combat input and clock code (`86e80ef`) and the arena/unit format readers
+  (`b0424c0`) are not called by the player or the VM yet. The input code covers keyboard masks
+  and edge/repeat handling (61 checks; keyboard `0x688120`, hub `0x6a6f20`, repeat `0x6a6f70`);
+  the clock code covers the update-schedule segment (24 checks; `0x5eb77d..0x5eb8dc` in
+  `0x5eb440`, gate predicate `0x41df20` used at `0x5eb8b0`). A caller would still have to supply
+  binding tables and state, and to resolve the clock's half-phase (unwritten in ctor
+  `0x5eaa10`/init `0x5fa370`), its kind-only speed gate, and the reported-only skip
+  `0x5c7f30(0xce)` at `0x5eb842`. The arena reader (parser `0x42c560`, loader dispatch
+  `0x566690`; index `0x565a50`/`0x564ac0`/`0x517ce0`) passes 203/203 checks over a 353-row
+  index with 203 present rows, with section contents kept opaque (section C cut at the first
+  `(0,0)` record, `0x42c990..0x42c9e5`). The unit reader covers section 0 only (loader
+  `0x5674f0`, ctor `0x56ad00`, readers `0x6b7b10`/`0x6b7970`, bounded reads
+  `0x56765f..0x5677f7`), passing 88/88 corpus files; header words 2..5 and later sections are
+  not interpreted. ASan/UBSan checks passed.
+- Next leads: segment-by-segment secondary-dispatch mapping and any wiring decision for the
+  header-only input/clock and the unwired arena/unit readers (their section meanings are still
+  uninterpreted); empty scroll arrows are not proven hittable in the exe; AUTO and edit tabs
   remain gated pending verified policies; `0x44/0x45` sprite reuse; overwrite backup
   `0x5b9e7e` gated `0x833e90` (group 658 default OFF, enabled case missing; requires safe
   rotation and thumbnail rollback); zoom. Append all-read checks and replay-clock checks
@@ -338,7 +384,9 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   (`0x6242c0`). Do not infer a uniform ID offset or count default returns as support.
 - **Dive1 alone** (id `BALDRSKY`) is listed but does not start: its builtin ids and `Button.dat` rows differ from
   Dive2's.
-- **Not implemented:** the real-time 2D mecha combat engine. Unhandled combat builtins return `0`.
+- **Not implemented:** the real-time 2D mecha combat engine. Except for the difficulty pair
+  `0x1e8`/`0x1e9`, IDs in the numeric `0x195..0x285` range have no VM case and return the
+  default `0`; that is not a correct combat outcome, and combat is not playable yet.
 
 ### Maji de Watashi ni Koishinasai! A (A-1 to A-5, Package Edition)
 
