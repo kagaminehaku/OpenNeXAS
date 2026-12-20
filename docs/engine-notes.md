@@ -670,7 +670,7 @@ row 127) a line read before gets speed 32 and no @w (0x469027, +0x1d5). `Message
 
 ## Movies
 
-0x00e PlayMovie(file, volume, ?) plays `Movie\<file>`: MPEG-1 system streams (Opening.mpg 1280 ×
+0x00e PlayMovie(file, volume, start position) plays `Movie\<file>`: MPEG-1 system streams (Opening.mpg 1280 ×
 720, 29.97 fps, MPEG-1 Layer II sound). The script waits (0x8000) until it ends or is skipped.
 
 ## Screen shake and the second row wave
@@ -762,14 +762,27 @@ times (ACT_A_OP, ACT_J_翔一シナリオ).
   fade-out. `QueuedSpriteAction::Kind::Remove`, `Game::dying_layers_`.
 - **0x054** multiplies the plain scale (+0x25c / +0x278, which it never writes) by its pulse while
   that runs (draw 0x473790).
-- **0x056 SpinLayer**: the angle is in 1/100 degree ((a << 16) / 36000 of a turn, 0x4477f0), a spin
-  counter added to the rotation; 0x055 resets it (0x4772b0). `ImageLayer::spin`.
+- **0x056 SpinLayer** = (layer, time, speed, queued, wait): the speed is in 1/100 degree a frame ((a << 16)
+  / 36000 of a turn, 0x4477f0), reached over the time; the sprite's update adds it to the angle every
+  frame (0x47289e), for ever. 0x055 ends it (0x4772b0). `ImageLayer::spin_rate`.
+- **0x057 RotateLayerCycle** = (layer, time, from, to, queued) (0x4478f0 → 0x4774a0): from one angle to
+  the other and back every `time`, for ever (counter +0x304, mode 4), starting at the phase nearest the
+  angle shown; time 0 turns it to the middle. 0x055 and 0x056 end it. `ImageLayer::rotate_cycle`.
+- **0x12b / 0x12e** (stands) queue like the layers' 0x055 / 0x058. S and A use it to swing a stand there and
+  back (S: 48 of 84 rotations). The easing in the time's high half (0x10000 / 0x20000) counts for every
+  move, scale, rotation and turn (S gives one often).
+- **0x06c RegisterButton** = (layer, is button, clickable, pixel hit, save point) (0x448e10: +0x656, +0xe0,
+  +0x657, +0x658); S 0x146 / A 0x152 the same without the save point (0x5885d0). A button that is not
+  clickable still hovers; a click plays SystemSE_Fail (0x46230c, S 0x586487). With pixel hit the picture's
+  transparent pixels do not count (0x479990, S 0x4f5440).
+- **BALDR SKY Dive1** (the 2012 exe, dispatcher 0x5f12a2, table 0x5f3e14: these ids are 3 lower there) does
+  0x055 / 0x056 / 0x057 / 0x06c the same way: 0x621c80, 0x621d90, 0x621e90 → 0x5d4780 (mode 4), 0x623480.
 - **0x086 / 0x087** read the record's x / y, which MoveLayer also writes (0x44701a).
 - **SPM layers** (0x045 / 0x084): the argument is an animation index; the sprite's timer steps once a
   frame (0x472470 → CAnime_StepFrame 0x529c80), each step lasting duration + 1 frames, looping
   unless layer flag 0x400 holds the last; 0x084 restarts the timer only when the new animation's
   length differs (0x47b530). `Game::animated`.
-- **Saves** keep a layer's turn (0x058), spin, rotation start (0x057), breathing zoom (0x054) and its
+- **Saves** keep a layer's turn (0x058), spin (0x056), rotation cycle (0x057), breathing zoom (0x054) and its
   endless shake (0x05b with time 0, restarted on load), from the record 0x57f148 + 0x1c4 n that
   0x4551e0 rebuilds the sprite from.
 

@@ -96,7 +96,7 @@ constexpr uint32_t NoOp = 0x102;           // A's 59..62 reach the switch defaul
     X(OpenEventMode, 0x008)          /* event list (EventMode.dat / Event.dat) */                                                                                  \
     X(Quit, 0x00a)                   /* (0 = immediately, 1 = from the title) — exe 0x43d7e8 */                                                                    \
     X(Random, 0x00c)                 /* (n) — exe 0x43d810: MSVC rand() % n (seed 0x57a7e0) into R0 */                                                             \
-    X(PlayMovie, 0x00e)              /* (file.mpg, volume, ?) — exe 0x44f440, the script waits (0x8000); Movie folder */                                           \
+    X(PlayMovie, 0x00e)              /* (file.mpg, volume, start position) — exe 0x44f440 → CMovie 0x41f590, the script waits (0x8000); Movie folder; always from 0 */ \
     X(Wait, 0x00f)                   /* (time, 0) — exe 0x44f570 */                                                                                                \
     X(ShowCursor, 0x011)             /* () — exe: cursor object 0x640920, method +0xc sets its visible flag (+0x100) */                                            \
     X(HideCursor, 0x012)             /* () — method +0x10 clears it (endings) */                                                                                   \
@@ -120,22 +120,22 @@ constexpr uint32_t NoOp = 0x102;           // A's 59..62 reach the switch defaul
     X(SaveChoicePointLater, 0x02d)   /* () — 0x6324ac = 1: one at the next wait (0x43a45c) */                                                                      \
     X(IsReplay, 0x034)               /* () → 1 while an event plays from the 回想/event lists (0x57ee4a) — skips the CharSelect jump */                              \
     X(GetDate, 0x02e)                /* (6 sys var indices) ← year, month, day, hour, minute, second */                                                            \
-    X(ShowImage, 0x044)              /* (layer, file, x, y, ?, effect, v1, v2, v3) */                                                                              \
-    X(ShowSpm, 0x045)                /* (layer, spm file, frame, x, y, ?) */                                                                                       \
+    X(ShowImage, 0x044)              /* (layer, file, x, y, sprite flags, effect, v1, v2, v3) — exe 0x445a50: the flags at +0x150 (0x06d changes them) */          \
+    X(ShowSpm, 0x045)                /* (layer, spm file, animation, x, y, sprite flags) — exe 0x445c20 */                                                         \
     X(RemoveImage, 0x04e)            /* (layer | -1, 0) */                                                                                                         \
     /* Layer animations (layer, time, …, wait): the last argument set = the script waits (0x200000 + type). */                                                     \
-    X(MoveLayer, 0x04f)              /* (layer, time, x, y, ?, wait) — type 1 */                                                                                   \
-    X(ScaleLayer, 0x053)             /* (layer, time, sx%, sy%, ?, wait) — type 5 */                                                                               \
-    X(ScaleLayer2, 0x054)            /* (layer, time, sx0%, sy0%, sx%, sy%, ?) — exe 0x447580, sprite 0x4770b0 (tweens +0x294/+0x2b0); always from 100% */         \
-    X(RotateLayer, 0x055)            /* (layer, time, angle°, ?, wait) — exe 0x4476e0, type 6 */                                                                   \
-    X(SpinLayer, 0x056)              /* (layer, time, +angle°, ?, wait) — exe 0x4477f0, type 6, relative */                                                        \
-    X(RotateLayerFrom, 0x057)        /* (layer, time, from°, to°, ?) — exe 0x4478f0, sprite 0x4774a0 */                                                            \
-    X(TurnLayer, 0x058)              /* (layer, time, yaw°, pitch°, ?, wait) — exe 0x447a20, type 8: 3D turn (sprite 0x4775b0, as 0x12e) */                        \
-    X(ShakeLayer, 0x05b)             /* (layer, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x447de0, type 0xa (sprite 0x477b90, as 0x131) */           \
+    X(MoveLayer, 0x04f)              /* (layer, easing<<16 | time, x, y, queued, wait) — exe 0x447000, type 1 */                                                   \
+    X(ScaleLayer, 0x053)             /* (layer, easing<<16 | time, sx%, sy%, queued, wait) — exe 0x447460, type 5 */                                               \
+    X(ScaleLayer2, 0x054)            /* (layer, time, sx0%, sy0%, sx%, sy%, queued) — exe 0x447580, sprite 0x4770b0 (tweens +0x294/+0x2b0): from one to the other and back, for ever; always from 100% */ \
+    X(RotateLayer, 0x055)            /* (layer, easing<<16 | time, angle°, queued, wait) — exe 0x4476e0, type 6 */                                                 \
+    X(SpinLayer, 0x056)              /* (layer, time, speed in 1/100° a frame, queued, wait) — exe 0x4477f0, type 6 */                                             \
+    X(RotateLayerCycle, 0x057)       /* (layer, time, from°, to°, queued) — exe 0x4478f0, sprite 0x4774a0: from one to the other and back every `time`, for ever; no wait */ \
+    X(TurnLayer, 0x058)              /* (layer, easing<<16 | time, yaw°, pitch°, queued, wait) — exe 0x447a20, type 8: 3D turn (sprite 0x4775b0, as 0x12e) */      \
+    X(ShakeLayer, 0x05b)             /* (layer, time (0 = endless), direction flags, amplitude, period, queued, wait) — exe 0x447de0, type 0xa (sprite 0x477b90, as 0x131) */ \
     X(LayerWave, 0x05c)              /* (layer, easing<<16 | time, amplitude px, frequency, speed, queued, wait) — exe 0x447f70 → sprite 0x477c50: the layer's rows sway sideways (SpriteWave A); type 0xb */                                            \
     X(FadeLayer, 0x064)              /* (layer, easing<<16 | time, mode 0-6, value %, queued, wait) — exe 0x448940, type 0x10: mode = blit flag 0, 0x10, 0x20, 0x80, 0x100, 0x200, 0x100000 (drawn as 3, 0x80) */                          \
     X(PulseLayer, 0x065)             /* (layer, time, from %, to %, queued) — exe 0x448a90 → sprite 0x478600, as 0x13b on a layer */                                                   \
-    X(RegisterButton, 0x06c)         /* (layer, ?, enabled?, 0, 1) layer becomes clickable for 0x0ab */                                                            \
+    X(RegisterButton, 0x06c)         /* (layer, is button, clickable, pixel hit, save point) — exe 0x448e10: the layer takes the pointer in 0x0ab; not clickable: hovers, a click plays SystemSE 3; pixel hit: transparent pixels do not count */ \
     /* Waits for a layer animation (layer, finishNow): 0 = wait, else end it at once. */                                                                           \
     X(SetLayerFlags, 0x06d)          /* (layer, flags) — exe 0x43e52d: the flags 0x044 / 0x045 take (record +0x60, sprite +0x150) */                               \
     X(WaitLayer, 0x06e)              /* (layer, finishNow) — any animation of the layer */                                                                         \
@@ -212,17 +212,17 @@ constexpr uint32_t NoOp = 0x102;           // A's 59..62 reach the switch defaul
     X(WaitScreenScroll, 0x11a)       /* () — type 0x10 (0x105) */                                                                                                  \
     /* Stands: show/hide (…, noWait) wait when noWait is 0; motions (…, wait) when the last */                                                                     \
     /* argument is set (0x200 + type). 0x13c/0x140/0x142/0x144 (slot | -1, finishNow) wait for them. */                                                            \
-    X(ShowStand, 0x120)              /* (slot, row, ?, time, noWait, effect, v1, v2, v3) — exe 0x44b1e0 */                                                         \
-    X(ShowStandEx, 0x121)            /* (slot, row, x, y, depth %, ?, time, noWait, effect, v1, v2, v3) — exe 0x44b1e0 with depth in ecx (0x120: 100); x, y and depth only for an empty slot */                                            \
-    X(HideStand, 0x122)              /* (slot | -1, ?, time, noWait) — exe 0x44b610 */                                                                             \
+    X(ShowStand, 0x120)              /* (slot, row, slide direction 0-8, time, noWait, effect, v1, v2, v3) — exe 0x44b1e0 */                                       \
+    X(ShowStandEx, 0x121)            /* (slot, row, x, y, depth %, slide direction 0-8, time, noWait, effect, v1, v2, v3) — exe 0x44b1e0 with depth in ecx (0x120: 100); x, y and depth only for an empty slot */                          \
+    X(HideStand, 0x122)              /* (slot | -1, slide direction 0-8, time, noWait) — exe 0x44b610 */                                                           \
     X(MoveStand, 0x123)              /* (fromSlot, toSlot, ...) */                                                                                                 \
     X(EraseStand, 0x126)             /* (slot | -1, finishFirst) — exe 0x44be50: the stand record row = -1, its sprite freed at once (no fade) */                  \
-    /* (slot, easing<<16 | time, dx, dy, wait, ?) — exe 0x44bfe0: offset from StandPos, type 1, */                                                                 \
+    /* (slot, easing<<16 | time, dx, dy, queued, wait) — exe 0x44bfe0: offset from StandPos, type 1, */                                                                 \
     /* easing 0x10000 accelerate / 0x20000 decelerate, time 0 = instant. */                                                                                        \
     X(OffsetStand, 0x127)                                                                                                                                          \
-    X(RotateStand, 0x12b)            /* (slot, time, angle°, ?, wait) — exe 0x44c480, type 4 */                                                                    \
-    X(TurnStand, 0x12e)              /* (slot, time, yaw°, pitch°, ?, wait) — exe 0x44c810, type 6: 3D turn (sprite 0x4775b0) */                                   \
-    X(ShakeStand, 0x131)             /* (slot, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x44cc30, type 8 */                                          \
+    X(RotateStand, 0x12b)            /* (slot, easing<<16 | time, angle°, queued, wait) — exe 0x44c480, type 4 */                                                  \
+    X(TurnStand, 0x12e)              /* (slot, easing<<16 | time, yaw°, pitch°, queued, wait) — exe 0x44c810, type 6: 3D turn (sprite 0x4775b0) */                 \
+    X(ShakeStand, 0x131)             /* (slot, time (0 = endless), direction flags, amplitude, period, queued, wait) — exe 0x44cc30, type 8 */                     \
     X(StandWave, 0x134)              /* (slot, easing<<16 | time, amplitude px, frequency, speed, queued, wait) — exe 0x44d060 → sprite 0x477dd0: the stand's rows drawn from rows above / below (SpriteWave B); type 0xa */                             \
     X(StandEffect139, 0x139)         /* (slot, time, …, mode, a %, b %, c %, queued, wait) — exe 0x44d6f0 → sprite 0x4782f0: copies left behind every +0x4e0 frames (0x47311f, flags | 0x20) with the mode's blit flag, fading and scaling over their life; type 0xd */       \
     X(SwingStand, 0x130)             /* (slot, time, yawA°, pitchA°, yawB°, pitchB°, queued) — exe 0x44cac0 → sprite 0x477980: the 3D turn swings A → B → A every `time` (mode 4 counters +0x358 / +0x3ac); time 0 = the middle at once */ \

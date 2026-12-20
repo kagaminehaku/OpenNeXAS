@@ -378,7 +378,13 @@ int main(int argc, char** argv) {
             break;
         }
         case WaitKind::Button: {
-            int layer = scene.buttons.empty() ? -1 : *scene.buttons.begin();
+            int layer = -1; // the first one a click takes
+            for (int b : scene.buttons) {
+                auto meta = scene.button_meta.find(b);
+                if (meta != scene.button_meta.end() && !meta->second.clickable) continue;
+                layer = b;
+                break;
+            }
             if (!sweep) printf("[%d] BUTTON %d\n", n, layer);
             vm.resume(layer);
             break;

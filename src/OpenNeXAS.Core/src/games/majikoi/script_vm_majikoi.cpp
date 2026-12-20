@@ -417,35 +417,36 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
             it->second.put_x = I(2); // the record's x / y (0x44701a), read by 0x086 / 0x087
             it->second.put_y = I(3);
             it->second.move_ms = time_ms(I(1));
-            queue_layer_action(scene_, I(0), I(4) != 0, QueuedSpriteAction::Kind::Move, time_ms(I(1)), I(2), I(3), 0, 0);
+            queue_sprite_action(scene_, false, I(0), I(4) != 0, QueuedSpriteAction::Kind::Move, time_ms(I(1)), fade_easing(I(1)), I(2), I(3), 0, 0);
         }
         if (start_effect(Busy::Layer, I(0), 1, time_ms(I(1)), I(5) != 0, wait)) return true;
         break;
     }
-    case builtin::RotateLayer:
-    case builtin::SpinLayer: {
-        auto it = scene_.images.find(I(0));
-        if (it != scene_.images.end()) {
-            // 0x055 sets the rotation in degrees and resets the spin (0x4772b0); 0x056's angle is
-            // in 1/100 degree, (a << 16) / 36000 of a turn, the spin counter's new value added to
-            // the rotation (0x4477f0 -> 0x4773a0).
-            if (id == builtin::SpinLayer) {
-                double spin = I(2) / 100.0;
-                it->second.angle += spin - it->second.spin;
-                it->second.spin = spin;
-            } else {
-                it->second.angle = I(2);
-                it->second.spin = 0;
-                it->second.spin_rate = it->second.spin_ms = it->second.spin_easing = 0; // S 0x58a310 / A 0x4be6c0: 回転速度 = 0
-            }
+    case builtin::RotateLayer: // (layer, time, angle, queued, wait): 0x4476e0; ends a 0x056 and a 0x057 (0x4772b0)
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            it->second.angle = I(2);
             it->second.rotate_ms = time_ms(I(1));
-            if (id == builtin::RotateLayer) // (layer, time, angle, queued, wait): 0x4476e0
-                queue_layer_action(scene_, I(0), I(3) != 0, QueuedSpriteAction::Kind::Rotate, time_ms(I(1)), 0, 0,
-                                   it->second.angle, 0);
+            it->second.spin_rate = it->second.spin_ms = it->second.spin_easing = 0; // S 0x58a310 / A 0x4be6c0: 回転速度 = 0
+            it->second.rotate_cycle = Pulse{};
+            queue_sprite_action(scene_, false, I(0), I(3) != 0, QueuedSpriteAction::Kind::Rotate, time_ms(I(1)),
+                                fade_easing(I(1)), 0, 0, I(2), 0);
         }
         if (start_effect(Busy::Layer, I(0), 6, time_ms(I(1)), I(4) != 0, wait)) return true;
         break;
-    }
+    // (layer, time, speed, queued, wait): 0x4477f0 -> 0x4773a0. The speed, in 1/100 degree a frame, is reached
+    // over the time; every frame the sprite's update adds it to the angle (0x47289e), for ever.
+    case builtin::SpinLayer:
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            int rate = (I(2) << 16) / 36000;
+            it->second.spin_rate = rate;
+            it->second.spin_ms = time_ms(I(1));
+            it->second.spin_easing = fade_easing(I(1));
+            it->second.rotate_cycle = Pulse{};
+            queue_sprite_action(scene_, false, I(0), I(3) != 0, QueuedSpriteAction::Kind::Spin, time_ms(I(1)),
+                                fade_easing(I(1)), 0, 0, rate, 0);
+        }
+        if (start_effect(Busy::Layer, I(0), 6, time_ms(I(1)), I(4) != 0, wait)) return true;
+        break;
     case builtin::TurnLayer: {
         auto it = scene_.images.find(I(0));
         if (it != scene_.images.end()) {
@@ -453,7 +454,7 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
             it->second.pitch = I(3);
             it->second.turn_ms = time_ms(I(1));
             // (layer, time, yaw, pitch, queued, wait): 0x447a20
-            queue_layer_action(scene_, I(0), I(4) != 0, QueuedSpriteAction::Kind::Turn, time_ms(I(1)), 0, 0, I(2), I(3));
+            queue_sprite_action(scene_, false, I(0), I(4) != 0, QueuedSpriteAction::Kind::Turn, time_ms(I(1)), fade_easing(I(1)), 0, 0, I(2), I(3));
         }
         if (start_effect(Busy::Layer, I(0), 8, time_ms(I(1)), I(5) != 0, wait)) return true;
         break;
@@ -847,13 +848,27 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         }
         break;
     }
-    case builtin::RotateLayerFrom: { // (layer, time, from°, to°, ?)
+    case builtin::RotateLayerCycle: { // (layer, time, from°, to°, queued)
+        // 0x4478f0 -> 0x4774a0: from one angle to the other and back every `time`, for ever; time 0
+        // turns it to the middle of the two. The script does not wait.
         auto it = scene_.images.find(I(0));
         if (it != scene_.images.end()) {
-            it->second.angle = I(3);
-            it->second.rotate_from = I(2);
-            it->second.rotate_ms = time_ms(I(1));
-            ++it->second.rotate_serial;
+            ImageLayer& l = it->second;
+            int ms = time_ms(I(1));
+            if (ms > 0) {
+                l.rotate_cycle = Pulse{static_cast<double>(I(2)), static_cast<double>(I(3)), ms, l.rotate_cycle.serial + 1};
+            } else {
+                l.angle = (I(2) + I(3)) / 2.0;
+                l.rotate_ms = 0;
+                l.rotate_cycle = Pulse{};
+            }
+            QueuedSpriteAction q;
+            q.target = I(0);
+            q.kind = ms > 0 ? QueuedSpriteAction::Kind::RotateCycle : QueuedSpriteAction::Kind::Rotate;
+            q.now = I(4) == 0;
+            q.pulse = l.rotate_cycle;
+            q.a = l.angle;
+            scene_.queued_actions.push_back(q);
         }
         break;
     }
@@ -870,8 +885,8 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
             it->second.scale_y = I(3) / 100.0;
             it->second.scale_ms = time_ms(I(1));
             // (layer, time, sx, sy, queued, wait): 0x447460
-            queue_layer_action(scene_, I(0), I(4) != 0, QueuedSpriteAction::Kind::Scale, time_ms(I(1)), 0, 0, I(2) / 100.0,
-                               I(3) / 100.0);
+            queue_sprite_action(scene_, false, I(0), I(4) != 0, QueuedSpriteAction::Kind::Scale, time_ms(I(1)), fade_easing(I(1)), 0, 0, I(2) / 100.0,
+                                I(3) / 100.0);
         }
         if (start_effect(Busy::Layer, I(0), 5, time_ms(I(1)), I(5) != 0, wait)) return true;
         break;
@@ -1033,8 +1048,9 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         if (start_effect(Busy::Stand, I(0), 1, ms, I(5) != 0, wait)) return true;
         break;
     }
-    case builtin::RotateStand:
+    case builtin::RotateStand: // (slot, time, angle, queued, wait): 0x44c480 -> 0x4772b0 / 0x478c80
         scene_.stand_rotations[I(0)] = {static_cast<double>(I(2)), stand_ms(I(1))};
+        queue_sprite_action(scene_, true, I(0), I(3) != 0, QueuedSpriteAction::Kind::Rotate, stand_ms(I(1)), fade_easing(I(1)), 0, 0, I(2), 0);
         if (start_effect(Busy::Stand, I(0), 4, stand_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
     // A swinging 3D turn: two mode-4 counters from A to B and back every `time`; the script does
@@ -1076,8 +1092,9 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
             it->second.value081_b = I(2);
         }
         break;
-    case builtin::TurnStand: // 3D turn, the stand version of 0x058
+    case builtin::TurnStand: // 3D turn, the stand version of 0x058: 0x44c810 -> 0x4775b0 / 0x478dd0
         scene_.stand_turns[I(0)] = Turn3d{static_cast<double>(I(2)), static_cast<double>(I(3)), stand_ms(I(1))};
+        queue_sprite_action(scene_, true, I(0), I(4) != 0, QueuedSpriteAction::Kind::Turn, stand_ms(I(1)), fade_easing(I(1)), 0, 0, I(2), I(3));
         if (start_effect(Busy::Stand, I(0), 6, stand_ms(I(1)), n > 0 && I(n - 1) != 0, wait)) return true;
         break;
     case builtin::ShakeStand:
@@ -1383,7 +1400,8 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         break;
     case builtin::SaveChoicePointLater:
         break;
-    case builtin::PlayMovie: // (file, volume, ?): the script waits until it ends (exe 0x8000)
+    // (file, volume, start position): the script waits until it ends (exe 0x8000). Every call starts at 0.
+    case builtin::PlayMovie:
         scene_.movie_file = S(0);
         scene_.movie_volume = I(1);
         if (!scene_.movie_file.empty()) { wait = {WaitKind::Movie, 0}; return true; }
@@ -1418,8 +1436,10 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         break;
     }
 
-    case builtin::RegisterButton:
-        scene_.buttons.insert(I(0));
+    case builtin::RegisterButton: // (layer, is button, clickable, pixel hit, save point): 0x448e10
+        if (I(1) != 0) scene_.buttons.insert(I(0));
+        else scene_.buttons.erase(I(0));
+        scene_.button_meta[I(0)] = {I(2) != 0, I(4) != 0, I(3) != 0};
         break;
     case builtin::LayerExists:
         r_[0] = scene_.images.count(I(0)) ? 1 : 0;

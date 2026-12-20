@@ -37,17 +37,17 @@ inline std::string hex(uint32_t v) {
 // A sprite builtin's time in frames (0x44cc30 / 0x447de0): 1 stays 1, else (v & 0xffff) x 3 / 5.
 inline int sprite_frames(int v) { return v == 1 ? 1 : (v & 0xffff) * 3 / 5; }
 
-// A layer action with the `queued` argument goes on the sprite's queue (0x478940: at once when the
+// A layer or stand action with the `queued` argument goes on the sprite's queue (0x478940: at once when the
 // queue is empty and its counters are done); without it the queue is applied at once first
 // (0x475c50). The layer record keeps the new value either way.
-inline void queue_layer_action(SceneState& scene, int layer, bool queued, QueuedSpriteAction::Kind kind, int ms,
-                               int mx, int my, double a, double b) {
+inline void queue_sprite_action(SceneState& scene, bool is_stand, int target, bool queued, QueuedSpriteAction::Kind kind,
+                                int ms, int easing, int mx, int my, double a, double b) {
     QueuedSpriteAction q;
-    q.is_stand = false;
-    q.target = layer;
+    q.is_stand = is_stand;
+    q.target = target;
     q.kind = kind;
     q.now = !queued;
-    q.ms = ms, q.move_x = mx, q.move_y = my, q.a = a, q.b = b;
+    q.ms = ms, q.easing = easing, q.move_x = mx, q.move_y = my, q.a = a, q.b = b;
     scene.queued_actions.push_back(q);
 }
 

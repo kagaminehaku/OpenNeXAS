@@ -101,7 +101,7 @@ static const MajikoiSIdMap kMajikoiSIdMap[] = {
     {0x129, builtin::MoveLayer,         0x58ab50, 0x447000},
     {0x12d, builtin::ScaleLayer,        0x58a620, 0x447460},
     {0x12f, builtin::RotateLayer,       0x58a310, 0x4476e0},
-    {0x131, builtin::RotateLayerFrom,   0x58a090, 0x4478f0},
+    {0x131, builtin::RotateLayerCycle,  0x58a090, 0x4478f0},
     {0x132, builtin::TurnLayer,         0x589f10, 0x447a20},
     {0x135, builtin::ShakeLayer,        0x589a20, 0x447de0},
     {0x136, builtin::LayerWave,         0x5898c0, 0x447f70},
@@ -545,6 +545,7 @@ bool ScriptVm::call_builtin_majikoi_s(const ScriptProgram& prog, uint32_t id, in
     case 0x146: // EXE 0x5885d0: SetLayerButton(layer, text, is_button, enabled, pixel_hit)
         if (I(2) != 0) scene_.buttons.insert(I(0));
         else scene_.buttons.erase(I(0));
+        scene_.button_meta[I(0)] = {I(3) != 0, false, I(4) != 0}; // a click on a disabled one: 0x586487
         break;
     case 0x167: { // EXE 0x58c4f0: GetLayerWidth(layer) -> obj->width (+0x138)
         auto it = scene_.images.find(I(0));

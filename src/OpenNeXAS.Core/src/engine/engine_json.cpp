@@ -110,9 +110,7 @@ Json Engine::layer_to_json(const ImageLayer& l) {
     j["Yaw"] = l.yaw;
     j["Pitch"] = l.pitch;
     j["TurnMs"] = l.turn_ms;
-    j["RotateFrom"] = l.rotate_from;
-    j["Spin"] = l.spin;
-    j["RotateSerial"] = l.rotate_serial;
+    j["RotateCycle"] = pulse_to_json(l.rotate_cycle);
     j["Depth"] = l.depth;
     j["ScalePulseX"] = pulse_to_json(l.scale_pulse_x);
     j["ScalePulseY"] = pulse_to_json(l.scale_pulse_y);
@@ -162,9 +160,7 @@ ImageLayer Engine::layer_from_json(const Json& j) {
     l.yaw = j["Yaw"].as_double();
     l.pitch = j["Pitch"].as_double();
     l.turn_ms = j["TurnMs"].as_int();
-    l.rotate_from = j["RotateFrom"].as_double();
-    l.spin = j["Spin"].as_double();
-    l.rotate_serial = j["RotateSerial"].as_int();
+    if (j.has("RotateCycle")) l.rotate_cycle = pulse_from_json(j["RotateCycle"]);
     l.depth = j["Depth"].as_int(100);
     if (j.has("ScalePulseX")) l.scale_pulse_x = pulse_from_json(j["ScalePulseX"]);
     if (j.has("ScalePulseY")) l.scale_pulse_y = pulse_from_json(j["ScalePulseY"]);

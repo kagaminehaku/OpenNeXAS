@@ -348,6 +348,9 @@ private:
         int pulse_serial = 0;
         int64_t scale_pulse_start = 0; // 0x054
         int scale_pulse_serial = 0;
+        bool angle_cycle = false; // 0x057: angle_pulse drives the angle
+        Pulse angle_pulse;
+        int64_t angle_cycle_start = 0;
         // 0x130: the 3D turn swings instead of following yaw / pitch
         bool swing = false;
         int swing_serial = 0;
@@ -365,6 +368,7 @@ private:
         int anim = -1;
         int64_t anim_ticks = 0;
         int64_t nmv_start = -1; // Majikoi S .nmv playback start time (ms)
+        double angle_at(int64_t now) const { return angle_cycle ? angle_pulse.at(now - angle_cycle_start) : angle.at(now); }
         double yaw_at(int64_t now) const { return swing ? yaw_swing.at(now - swing_start) : yaw.at(now); }
         double pitch_at(int64_t now) const { return swing ? pitch_swing.at(now - swing_start) : pitch.at(now); }
     };
@@ -467,6 +471,7 @@ private:
     void run_input_function(int row, bool released = false);
     void button_callback(int code, int layer);
     void hover_button(int id);
+    void start_angle_cycle(LayerView& v, const Pulse& cycle);
     void hide_message_window();
     void toggle_panic_mode();
     void show_bgm_toast(const std::string& title);

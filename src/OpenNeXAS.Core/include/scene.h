@@ -236,7 +236,6 @@ struct ImageLayer {
     int scale_ms = 0, scale_easing = 0;
     double angle = 0;   // degrees, around the layer's position (0x055 / 0x056)
     int rotate_ms = 0, rotate_easing = 0;
-    double spin = 0; // 0x056's part of `angle`, degrees (0x055 resets it)
     // Sprite features マジこい！ never calls (record 0x57f1a8 + 0x1c4 × layer, sprite fields):
     // 0x068 (0x448d20): moved by (dx, dy) × (BGM position - from) / (to - from) while the BGM's
     //   position (ms, 0x43c040) is past `from` (sprite +0x644-+0x650, draw 0x473790).
@@ -250,7 +249,7 @@ struct ImageLayer {
     //   and is added every frame (0x42a090); the view keeps the sums.
     int drift_x = 0, drift_y = 0, drift_ms = 0;
     int speed = 0, direction = 0, speed_ms = 0;
-    int spin_rate = 0, spin_ms = 0, spin_easing = 0; // Majikoi A 0x13c (EXE A-1 0x4be870 -> 0x4ebce0 / 0x4ecba0)
+    int spin_rate = 0, spin_ms = 0, spin_easing = 0; // Majikoi 0x056 (0x4477f0), A 0x13c (EXE A-1 0x4be870 -> 0x4ebce0 / 0x4ecba0)
     // Aozora 0x03f (+0x19c..+0x1a8, draw 0x4286c0): a parallax against the screen scroll — with
     //   an x divisor the sprite's x is base + x mul × scroll x / x div and y ignores the scroll;
     //   else with a y divisor the same down y, x ignoring the scroll.
@@ -271,11 +270,12 @@ struct ImageLayer {
     // 0x066 (0x448bb0) / 0x067 (0x448cd0): their arguments are kept as the exe's record does;
     //   what the sprite draws with them (+0x5c4 / +0x5e0 counters, +0xec-+0xf8) is not read.
     int args066[4] = {0, 0, 0, 0}, args067[4] = {100, 100, 100, 100};
-    double rotate_from = 0; // 0x057: the angle the rotation starts at, when rotate_serial changes
+    // 0x057: the rotation goes from one angle to the other and back every `time`, for ever (counter
+    // +0x304 in mode 4, 0x4774a0; it writes the plain angle's counter every frame, 0x4728cf).
+    Pulse rotate_cycle; // degrees; period 0 = the plain angle above
     // Centre of scale and rotation, from the layer's top-left (0x082); the exe's -999999 (also
     // the default) is the middle of the picture.
     int center_x = -999999, center_y = -999999;
-    int rotate_serial = 0;
     double yaw = 0, pitch = 0; // 3D turn in degrees (0x058), drawn flat: width × |cos yaw|, height × |cos pitch|
     int turn_ms = 0;
     ImageEffect effect;
@@ -463,7 +463,7 @@ struct ScreenView {
 // A queued sprite action (exe sprite FIFO queue +0x110, 0x4792a0 / 0x479320 → 0x47a180), used when
 // the `queued` argument of 0x064 / 0x065 / 0x130 / 0x13a / 0x13b is non-zero.
 struct QueuedSpriteAction {
-    enum class Kind { Clear, Fade, Pulse, Swing, Move, Scale, Rotate, Turn, Remove, Shake, Spin, Afterimage };
+    enum class Kind { Clear, Fade, Pulse, Swing, Move, Scale, Rotate, Turn, Remove, Shake, Spin, Afterimage, RotateCycle };
     bool is_stand = false;
     int target = 0; // stand slot or image layer id
     Kind kind = Kind::Clear;
@@ -555,9 +555,12 @@ public:
     std::vector<Choice> choices;
     std::set<int> buttons;      // image layers registered as clickable (0x06c) for 0x0ab
     // Aozora 0x042 (CMain_0041bf50): +0x1cc clickable flag, +0x1d4 save-choice-point flag.
+    // Majikoi 0x06c (0x448e10): +0xe0 clickable, +0x657 pixel_hit, +0x658 save point; S 0x146
+    // (0x5885d0): +0x178 clickable, +0x27d7 pixel_hit (its transparent pixels do not count, 0x4f5440).
     struct ButtonMeta {
         bool clickable = true;
         bool save_point = false;
+        bool pixel_hit = false;
     };
     std::map<int, ButtonMeta> button_meta;
     // 0x0ab (function, first button, cancel, time, keys; 0x44afe0): the function of the current

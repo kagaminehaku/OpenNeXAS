@@ -9,7 +9,7 @@ id	name	calls	first file	vm	note
 0x008	OpenEventMode	2	System.bin	case	event list (EventMode.dat / Event.dat)
 0x00a	Quit	107	ACT_r_ゲームエンドテキスト.bin	case	(0 = immediately, 1 = from the title) — exe 0x43d7e8
 0x00c	Random	26	ACT_r_ゲームエンドテキスト.bin	case	(n) — exe 0x43d810: MSVC rand() % n (seed 0x57a7e0) into R0
-0x00e	PlayMovie	7	ACT_A_OP.bin	case	(file.mpg, volume, ?) — exe 0x44f440, the script waits (0x8000); Movie folder
+0x00e	PlayMovie	7	ACT_A_OP.bin	case	(file.mpg, volume, start position) — exe 0x44f440 → CMovie 0x41f590, the script waits (0x8000); Movie folder; always from 0
 0x00f	Wait	1802	ACT_A_OP.bin	case	(time, 0) — exe 0x44f570
 0x011	ShowCursor	17	ACT_B_百代シナリオ.bin	case	() — exe: cursor object 0x640920, method +0xc sets its visible flag (+0x100)
 0x012	HideCursor	7	ACT_A_OP.bin	case	() — method +0x10 clears it (endings)
@@ -30,21 +30,21 @@ id	name	calls	first file	vm	note
 0x02d	SaveChoicePointLater	6	ACT_B_百代シナリオ.bin	case	() — 0x6324ac = 1: one at the next wait (0x43a45c)
 0x02e	GetDate	1	System.bin	case	(6 sys var indices) ← year, month, day, hour, minute, second
 0x034	IsReplay	158	ACT_B_百代シナリオ.bin	case	() → 1 while an event plays from the 回想/event lists (0x57ee4a) — skips the CharSelect jump
-0x044	ShowImage	370	ACT_A_OP.bin	case	(layer, file, x, y, ?, effect, v1, v2, v3)
-0x045	ShowSpm	217	ACT_B_百代シナリオ.bin	case	(layer, spm file, frame, x, y, ?)
+0x044	ShowImage	370	ACT_A_OP.bin	case	(layer, file, x, y, sprite flags, effect, v1, v2, v3) — exe 0x445a50: the flags at +0x150 (0x06d changes them)
+0x045	ShowSpm	217	ACT_B_百代シナリオ.bin	case	(layer, spm file, animation, x, y, sprite flags) — exe 0x445c20
 0x04e	RemoveImage	509	ACT_A_OP.bin	case	(layer | -1, 0)
-0x04f	MoveLayer	467	ACT_A_OP.bin	case	(layer, time, x, y, ?, wait) — type 1
-0x053	ScaleLayer	96	ACT_A_OP.bin	case	(layer, time, sx%, sy%, ?, wait) — type 5
-0x054	ScaleLayer2	20	ACT_A_OP.bin	case	(layer, time, sx0%, sy0%, sx%, sy%, ?) — exe 0x447580, sprite 0x4770b0 (tweens +0x294/+0x2b0); always from 100%
-0x055	RotateLayer	58	ACT_A_OP.bin	case	(layer, time, angle°, ?, wait) — exe 0x4476e0, type 6
-0x056	SpinLayer	2	ACT_A_OP.bin	case	(layer, time, +angle°, ?, wait) — exe 0x4477f0, type 6, relative
-0x057	RotateLayerFrom	1	ACT_E_由紀江シナリオ.bin	case	(layer, time, from°, to°, ?) — exe 0x4478f0, sprite 0x4774a0
-0x058	TurnLayer	23	ACT_A_OP.bin	case	(layer, time, yaw°, pitch°, ?, wait) — exe 0x447a20, type 8: 3D turn (sprite 0x4775b0, as 0x12e)
-0x05b	ShakeLayer	28	ACT_A_OP.bin	case	(layer, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x447de0, type 0xa (sprite 0x477b90, as 0x131)
+0x04f	MoveLayer	467	ACT_A_OP.bin	case	(layer, easing<<16 | time, x, y, queued, wait) — exe 0x447000, type 1
+0x053	ScaleLayer	96	ACT_A_OP.bin	case	(layer, easing<<16 | time, sx%, sy%, queued, wait) — exe 0x447460, type 5
+0x054	ScaleLayer2	20	ACT_A_OP.bin	case	(layer, time, sx0%, sy0%, sx%, sy%, queued) — exe 0x447580, sprite 0x4770b0 (tweens +0x294/+0x2b0): from one to the other and back, for ever; always from 100%
+0x055	RotateLayer	58	ACT_A_OP.bin	case	(layer, easing<<16 | time, angle°, queued, wait) — exe 0x4476e0, type 6
+0x056	SpinLayer	2	ACT_A_OP.bin	case	(layer, time, speed in 1/100° a frame, queued, wait) — exe 0x4477f0, type 6
+0x057	RotateLayerCycle	1	ACT_E_由紀江シナリオ.bin	case	(layer, time, from°, to°, queued) — exe 0x4478f0, sprite 0x4774a0: from one to the other and back every `time`, for ever; no wait
+0x058	TurnLayer	23	ACT_A_OP.bin	case	(layer, easing<<16 | time, yaw°, pitch°, queued, wait) — exe 0x447a20, type 8: 3D turn (sprite 0x4775b0, as 0x12e)
+0x05b	ShakeLayer	28	ACT_A_OP.bin	case	(layer, time (0 = endless), direction flags, amplitude, period, queued, wait) — exe 0x447de0, type 0xa (sprite 0x477b90, as 0x131)
 0x05c	LayerWave	2	ACT_B_百代シナリオ.bin	case	(layer, easing<<16 | time, amplitude px, frequency, speed, queued, wait) — exe 0x447f70 → sprite 0x477c50: the layer's rows sway sideways (SpriteWave A); type 0xb
 0x064	FadeLayer	700	ACT_A_OP.bin	case	(layer, easing<<16 | time, mode 0-6, value %, queued, wait) — exe 0x448940, type 0x10: mode = blit flag 0, 0x10, 0x20, 0x80, 0x100, 0x200, 0x100000 (drawn as 3, 0x80)
 0x065	PulseLayer	4	CharSelect.bin	case	(layer, time, from %, to %, queued) — exe 0x448a90 → sprite 0x478600, as 0x13b on a layer
-0x06c	RegisterButton	5	CharSelect.bin	case	(layer, ?, enabled?, 0, 1) layer becomes clickable for 0x0ab
+0x06c	RegisterButton	5	CharSelect.bin	case	(layer, is button, clickable, pixel hit, save point) — exe 0x448e10: the layer takes the pointer in 0x0ab; not clickable: hovers, a click plays SystemSE 3; pixel hit: transparent pixels do not count
 0x06d	SetLayerFlags	1	System.bin	case	(layer, flags) — exe 0x43e52d: the flags 0x044 / 0x045 take (record +0x60, sprite +0x150)
 0x06e	WaitLayer	8	ACT_A_OP.bin	case	(layer, finishNow) — any animation of the layer
 0x06f	WaitLayerMove	127	ACT_A_OP.bin	case	(layer, queued) — exe 0x448f00: waits for the layer's move (type 1); queued puts a wait marker on its queue; removes nothing
@@ -105,16 +105,16 @@ id	name	calls	first file	vm	note
 0x10d	WaitScreenWave	2	ACT_D_京シナリオ.bin	case	() — type 3 (0x0f6)
 0x116	WaitScreenZoom0ff	2	ACT_A_OP.bin	case	() — type 0xc (0x0ff)
 0x11a	WaitScreenScroll	2	ACT_A_OP.bin	case	() — type 0x10 (0x105)
-0x120	ShowStand	47276	ACT_A_OP.bin	case	(slot, row, ?, time, noWait, effect, v1, v2, v3) — exe 0x44b1e0
-0x121	ShowStandEx	670	ACT_A_OP.bin	case	(slot, row, x, y, depth %, ?, time, noWait, effect, v1, v2, v3) — exe 0x44b1e0 with depth in ecx (0x120: 100); x, y and depth only for an empty slot
-0x122	HideStand	11081	ACT_A_OP.bin	case	(slot | -1, ?, time, noWait) — exe 0x44b610
+0x120	ShowStand	47276	ACT_A_OP.bin	case	(slot, row, slide direction 0-8, time, noWait, effect, v1, v2, v3) — exe 0x44b1e0
+0x121	ShowStandEx	670	ACT_A_OP.bin	case	(slot, row, x, y, depth %, slide direction 0-8, time, noWait, effect, v1, v2, v3) — exe 0x44b1e0 with depth in ecx (0x120: 100); x, y and depth only for an empty slot
+0x122	HideStand	11081	ACT_A_OP.bin	case	(slot | -1, slide direction 0-8, time, noWait) — exe 0x44b610
 0x123	MoveStand	5967	ACT_A_OP.bin	case	(fromSlot, toSlot, ...)
 0x126	EraseStand	384	ACT_G_真与シナリオ.bin	case	(slot | -1, finishFirst) — exe 0x44be50: the stand record row = -1, its sprite freed at once (no fade)
 0x127	OffsetStand	12825	ACT_A_OP.bin	case	
-0x12b	RotateStand	198	ACT_A_OP.bin	case	(slot, time, angle°, ?, wait) — exe 0x44c480, type 4
-0x12e	TurnStand	207	ACT_A_OP.bin	case	(slot, time, yaw°, pitch°, ?, wait) — exe 0x44c810, type 6: 3D turn (sprite 0x4775b0)
+0x12b	RotateStand	198	ACT_A_OP.bin	case	(slot, easing<<16 | time, angle°, queued, wait) — exe 0x44c480, type 4
+0x12e	TurnStand	207	ACT_A_OP.bin	case	(slot, easing<<16 | time, yaw°, pitch°, queued, wait) — exe 0x44c810, type 6: 3D turn (sprite 0x4775b0)
 0x130	SwingStand	1	ACT_A_OP.bin	case	(slot, time, yawA°, pitchA°, yawB°, pitchB°, queued) — exe 0x44cac0 → sprite 0x477980: the 3D turn swings A → B → A every `time` (mode 4 counters +0x358 / +0x3ac); time 0 = the middle at once
-0x131	ShakeStand	1187	ACT_A_OP.bin	case	(slot, time (0 = endless), ampX, ampY, period, ?, wait) — exe 0x44cc30, type 8
+0x131	ShakeStand	1187	ACT_A_OP.bin	case	(slot, time (0 = endless), direction flags, amplitude, period, queued, wait) — exe 0x44cc30, type 8
 0x134	StandWave	2	ACT_C_一子シナリオ.bin	case	(slot, easing<<16 | time, amplitude px, frequency, speed, queued, wait) — exe 0x44d060 → sprite 0x477dd0: the stand's rows drawn from rows above / below (SpriteWave B); type 0xa
 0x139	StandEffect139	1	ACT_B_百代シナリオ.bin	case	(slot, time, …, mode, a %, b %, c %, queued, wait) — exe 0x44d6f0 → sprite 0x4782f0: copies left behind every +0x4e0 frames (0x47311f, flags | 0x20) with the mode's blit flag, fading and scaling over their life; type 0xd
 0x13a	FadeStand	397	ACT_A_OP.bin	case	(slot, easing<<16 | time, mode, value %, queued, wait) — exe 0x44d970, type 0xe (sprite 0x478530, as 0x064)

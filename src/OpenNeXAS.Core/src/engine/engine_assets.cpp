@@ -526,6 +526,12 @@ int Engine::hit_button(double x, double y) {
     for (auto it = scene_.buttons.rbegin(); it != scene_.buttons.rend(); ++it) {
         auto layer = scene_.images.find(*it);
         if (layer == scene_.images.end()) continue;
+        if (auto meta = scene_.button_meta.find(*it); meta != scene_.button_meta.end() && meta->second.pixel_hit &&
+            !layer->second.is_spm()) { // an .spm has its own hit box
+            for (const auto& p : pieces(layer->second))
+                if (piece_opaque(p, x - layer->second.x, y - layer->second.y)) return *it;
+            continue;
+        }
         if (layer->second.is_spm()) {
             if (const SpmFile* spm = load_spm(layer->second.file); spm && !spm->frames.empty()) {
                 int fi = std::clamp(layer->second.frame, 0, static_cast<int>(spm->frames.size()) - 1);

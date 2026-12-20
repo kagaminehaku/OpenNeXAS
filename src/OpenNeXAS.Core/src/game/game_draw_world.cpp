@@ -309,7 +309,7 @@ void Game::step_afterimages(int slot, LayerView& v, bool is_stand) {
             clone.wave = {};
             double gx = v.x.at(t) + v.moved_x / 256.0;
             double gy = v.y.at(t) + v.moved_y / 256.0;
-            double ga = v.angle.at(t) + v.turned * 360.0 / 65536.0;
+            double ga = v.angle_at(t) + v.turned * 360.0 / 65536.0;
             bool breathing = v.layer.scale_pulse_x.period_ms > 0;
             double sx0 = v.scale_x.at(t) * (breathing ? v.layer.scale_pulse_x.at(t - v.scale_pulse_start) : 1.0);
             double sy0 = v.scale_y.at(t) * (breathing ? v.layer.scale_pulse_y.at(t - v.scale_pulse_start) : 1.0);
@@ -337,6 +337,20 @@ void Game::advance_wave(LayerView& v) {
         v.a_phase = (v.a_phase + (static_cast<int>(v.a_speed.at(t)) << 6)) & 0xffff;
         v.b_phase = (v.b_phase + (static_cast<int>(v.b_speed.at(t)) << 6)) & 0xffff;
     }
+}
+
+// 0x4774a0: the cycle starts at the phase whose angle is nearest the one shown now.
+void Game::start_angle_cycle(LayerView& v, const Pulse& cycle) {
+    double angle = v.angle_at(now_), best_diff = 1e18;
+    int frames = std::max(1, (cycle.period_ms * 60 + 500) / 1000), best = 0;
+    for (int c = 0; c < frames; ++c) {
+        double d = std::abs(cycle.at((static_cast<int64_t>(c) * 1000 + 59) / 60) - angle);
+        if (d < best_diff) { best_diff = d; best = c; }
+    }
+    v.angle.set(angle);
+    v.angle_pulse = cycle;
+    v.angle_cycle = true;
+    v.angle_cycle_start = now_ - (static_cast<int64_t>(best) * 1000 + 59) / 60;
 }
 
 // Exe sprite FIFO action queue (+0x110, 0x4792a0 / 0x479320 → 0x47a180): starts the next queued
@@ -394,6 +408,16 @@ void Game::step_queue(LayerView& v, bool flush, bool force_first) {
             Tween* t1 = q.kind == QueuedSpriteAction::Kind::Scale ? &v.scale_x : q.kind == QueuedSpriteAction::Kind::Rotate ? &v.angle : &v.yaw;
             Tween* t2 = q.kind == QueuedSpriteAction::Kind::Scale ? &v.scale_y : q.kind == QueuedSpriteAction::Kind::Turn ? &v.pitch : nullptr;
             if (wait_ok && (!t1->done(now_) || (t2 && !t2->done(now_)))) break;
+            if (q.kind == QueuedSpriteAction::Kind::Rotate && v.angle_cycle) { // from where the 0x057 is
+                v.angle.set(v.angle_at(now_));
+                v.angle_cycle = false;
+            }
+            if (q.kind == QueuedSpriteAction::Kind::Turn && v.swing) { // from where the 0x130 is
+                double yaw = v.yaw_at(now_), pitch = v.pitch_at(now_);
+                v.swing = false;
+                v.yaw.set(yaw);
+                v.pitch.set(pitch);
+            }
             if (q.kind == QueuedSpriteAction::Kind::Rotate && (v.turned != 0 || v.spin.to != 0 || !v.spin.done(now_))) {
                 // EXE A-1 0x4e99e0 / S 0x58a310: RotateLayer zeroes spin (+0xe80) and transitions +0xd9c from current angle.
                 v.angle.set(v.angle.at(now_) + v.turned * 360.0 / 65536.0);
@@ -408,6 +432,9 @@ void Game::step_queue(LayerView& v, bool flush, bool force_first) {
                 t1->go(q.a, now_, q.ms, q.easing);
                 if (t2) t2->go(q.b, now_, q.ms, q.easing);
             }
+            v.queue.pop_front();
+        } else if (q.kind == QueuedSpriteAction::Kind::RotateCycle) {
+            start_angle_cycle(v, q.pulse); // type 0x11 (0x475170): waits for nothing
             v.queue.pop_front();
         } else if (q.kind == QueuedSpriteAction::Kind::Spin) {
             // Type 0x10 (EXE A-1 0x4ecba0 / 0x4eda40 -> 0x4ebce0): waits for spin counter (+0xe80) alone.
@@ -661,7 +688,7 @@ void Game::draw_second_pass(DrawList& list, bool over_message) {
         double zx = v.scale_x.at(now_) * (breathing ? v.layer.scale_pulse_x.at(now_ - v.scale_pulse_start) : 1);
         double zy = v.scale_y.at(now_) * (breathing ? v.layer.scale_pulse_y.at(now_ - v.scale_pulse_start) : 1);
         draw_layer(list, animated(v), v.x.at(now_) + sx + v.moved_x / 256, v.y.at(now_) + sy + v.moved_y / 256, opacity,
-                   v.angle.at(now_) + v.turned * 360.0 / 65536.0, zx, zy, false, true, &v, v.yaw.at(now_), v.pitch.at(now_));
+                   v.angle_at(now_) + v.turned * 360.0 / 65536.0, zx, zy, false, true, &v, v.yaw.at(now_), v.pitch.at(now_));
     }
     if (!over_message) {
         draw_speed(list);  // group 0x08, order 0x1925a (0x4860b0)
@@ -896,7 +923,7 @@ void Game::draw_world(DrawList& list) {
                 else sy += v.layer.par_mul_y * scy / v.layer.par_div_y;
             }
             draw_layer(list, animated(v), v.x.at(now_) + sx + v.moved_x / 256, v.y.at(now_) + sy + v.moved_y / 256, opacity,
-                       v.angle.at(now_) + v.turned * 360.0 / 65536.0, zx, zy, false, true, &v, v.yaw.at(now_), v.pitch.at(now_));
+                       v.angle_at(now_) + v.turned * 360.0 / 65536.0, zx, zy, false, true, &v, v.yaw.at(now_), v.pitch.at(now_));
             int sf = v.layer.sort_flags();
             double ox = 0, oy = 0;
             if (aozora) {

@@ -879,9 +879,20 @@ void Game::update_stands(bool instant) {
         }
     }
 
+    // A rotation or turn with an action on the queue or in this step is left to it (run_sprite_actions).
+    auto left_to_queue = [&](int slot, const LayerView& v, QueuedSpriteAction::Kind k) {
+        for (const auto& q : v.queue)
+            if (q.kind == k) return true;
+        for (size_t j = 0; j < scene.queued_actions.size(); ++j) {
+            const QueuedSpriteAction& q = scene.queued_actions[j];
+            if (q.is_stand && q.target == slot && q.kind == k && !(j < action_done_.size() && action_done_[j])) return true;
+        }
+        return false;
+    };
     for (const auto& [slot, rot] : scene.stand_rotations) {
         auto it = stand_views_.find(slot);
         if (it == stand_views_.end() || it->second.angle.to == rot.first) continue;
+        if (left_to_queue(slot, it->second, QueuedSpriteAction::Kind::Rotate)) continue;
         if (fast() || rot.second <= 0) it->second.angle.set(rot.first);
         else it->second.angle.go(rot.first, now_, rot.second);
     }
@@ -914,6 +925,7 @@ void Game::update_stands(bool instant) {
             v.swing_start = now_ - static_cast<int64_t>(best) * 1000 / 60;
             continue;
         }
+        if (left_to_queue(slot, v, QueuedSpriteAction::Kind::Turn)) continue;
         if (v.swing) { // a plain turn takes over from where the swing is
             double yaw = v.yaw_at(now_), pitch = v.pitch_at(now_);
             v.swing = false;
@@ -1006,7 +1018,15 @@ void Game::update_images() {
             if (!keep) view.anim_ticks = 0;
             view.anim = layer.frame;
         }
-        if (!created && layer.rotate_serial != view.layer.rotate_serial) view.angle.set(layer.rotate_from); // 0x057
+        // 0x057: started by its queue action; here only a loaded one starts and 0x056 ends one.
+        if (!queued(QueuedSpriteAction::Kind::RotateCycle) && !queued(QueuedSpriteAction::Kind::Rotate)) {
+            if (created && layer.rotate_cycle.period_ms > 0) {
+                start_angle_cycle(view, layer.rotate_cycle);
+            } else if (view.angle_cycle && layer.rotate_cycle.period_ms <= 0) {
+                view.angle.set(view.angle_at(now_));
+                view.angle_cycle = false;
+            }
+        }
         if (view.angle.to != layer.angle && !queued(QueuedSpriteAction::Kind::Rotate)) {
             if (!fast() && layer.rotate_ms > 0) view.angle.go(layer.angle, now_, layer.rotate_ms, layer.rotate_easing);
             else view.angle.set(layer.angle);
