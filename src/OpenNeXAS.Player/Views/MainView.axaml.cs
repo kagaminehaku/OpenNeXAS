@@ -53,7 +53,7 @@ public partial class MainView : UserControl
     private DateTime _sessionStart;
     private TimeSpan? _lastFrame;
     private bool _gamePace = true;
-    private double _nextFrameMs;  // game pace: when the next frame is due (the animation clock)
+    private FramePacer? _pacer; // made for a game at the game's pace
     // Part of a millisecond not given to the core yet. It starts just under one, so that n frames are n / 60 s
     // rounded up and the core (which counts ms x 60 / 1000, rounded down) runs one step in each.
     private const double ClockStart = 0.999;
@@ -548,6 +548,9 @@ public partial class MainView : UserControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _attached = false;
+        _pacer?.Dispose();
+        _pacer = null;
+        _lastFrame = null;
         if (TopLevel.GetTopLevel(this) is { } top)
         {
             top.KeyDown -= OnKeyDown;
@@ -573,7 +576,7 @@ public partial class MainView : UserControl
         if (!_attached) return;
         if (!TakeFrame(time, out int dt))
         {
-            TopLevel.GetTopLevel(this)?.RequestAnimationFrame(Frame);
+            _pacer!.WakeAtNext(); // too early: called again when the frame is due
             return;
         }
         if (_game != null)
@@ -623,34 +626,28 @@ public partial class MainView : UserControl
     }
 
     /// <summary>
-    /// Whether this refresh of the screen runs a frame, and how many ms it is for the core. At the game's
-    /// pace frames are due every 1/60 s (a refresh up to 4 ms early counts, so that a 60 Hz screen runs one
-    /// each) and refreshes between them are passed over; else every refresh runs one.
+    /// Whether a frame runs now and how many ms it is for the core: in a game at the game's pace whole
+    /// 1/60 s as they fall due (FramePacer), else every refresh of the screen with the time since the last.
     /// </summary>
     private bool TakeFrame(TimeSpan time, out int dt)
     {
-        const double interval = 1000.0 / 60;
-        double now = time.TotalMilliseconds, ms;
-        if (_lastFrame is not { } last)
+        double ms;
+        if (_gamePace && _game != null)
         {
-            ms = interval;
-            _nextFrameMs = now + interval;
-        }
-        else if (_gamePace)
-        {
-            double late = now - _nextFrameMs;
-            if (late < -4)
-            {
-                dt = 0;
-                return false;
-            }
-            // Whole frames: the ones that fell due since the last, 6 at most after a stop.
-            int frames = 1 + Math.Max(0, (int)(late / interval));
-            _nextFrameMs = frames > 6 ? now + interval : _nextFrameMs + frames * interval;
-            ms = Math.Min(frames, 6) * interval;
+            _pacer ??= new FramePacer(() => Avalonia.Threading.Dispatcher.UIThread.Post(
+                () => Frame(TimeSpan.Zero), Avalonia.Threading.DispatcherPriority.Render));
+            if (_lastFrame == null) _pacer.Restart();
+            int frames = _pacer.Take();
+            dt = 0;
+            if (frames == 0) return false;
+            ms = frames * FramePacer.Interval;
         }
         else
-            ms = Math.Clamp((time - last).TotalMilliseconds, 0, 100);
+        {
+            _pacer?.Dispose();
+            _pacer = null;
+            ms = _lastFrame is { } last ? Math.Clamp((time - last).TotalMilliseconds, 0, 100) : FramePacer.Interval;
+        }
         _lastFrame = time;
         // The core counts whole ms: the rest goes to the next frame, or the game would run slow.
         _clockRest += ms;
