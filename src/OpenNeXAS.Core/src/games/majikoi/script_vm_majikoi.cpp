@@ -170,6 +170,21 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
         scene_.pending_audio.push_back({AudioKind::Bgm2, 0, false, "", 0, false, 0});
         break;
     }
+    case 0x1e8: {
+        r_[0] = 0;
+        // Dive1 table[0x1db] 0x41c201 -> 0x587260: argc1, stores the raw arg to
+        // [0x76d43c] (no clamp, no disk write). Steam neighbours 0x1e5-0x1ee match
+        // Dive1 0x1d8-0x1e1 argc 0,1,1,1,0,2,4,0,1,1 (10 ids, local alignment only).
+        battle_difficulty = I(0);
+        if (battle_difficulty_set) battle_difficulty_set(battle_difficulty);
+        break;
+    }
+    case 0x1e9: {
+        // Dive1 table[0x1dc] 0x41c219 -> 0x587270: argc0, returns [0x76d43c]
+        // (no xor before ret). Bound source is live; fallback field otherwise.
+        r_[0] = battle_difficulty_get ? battle_difficulty_get() : battle_difficulty;
+        break;
+    }
     case 0x10c: {
         r_[0] = 0;
         // Dive1 table[0x10a] 0x5f5290 -> 0x5ec1d0: zero-arg screen wait type 2

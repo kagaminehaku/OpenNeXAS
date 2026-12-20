@@ -242,6 +242,66 @@ int main() {
     if (!scene.pending_audio.empty()) return 77;
     vm.baldr_sky = true;
 
+    // BALDR SKY combat difficulty: Steam 0x1e8 setter (1 arg) -> Dive1 table[0x1db]
+    // 0x41c201 -> 0x587260 stores the raw arg to [0x76d43c]; Steam 0x1e9 getter
+    // (0 args) -> Dive1 table[0x1dc] 0x41c219 -> 0x587270 returns [0x76d43c]
+    // (no xor). Default 2 (0x58dbe8 mov ecx,2 -> 0x58dc54 store). Neighbours
+    // Dive1 0x1d8-0x1e1 argc 0,1,1,1,0,2,4,0,1,1 match Steam 0x1e5-0x1ee (10 ids), fixing
+    // this local alignment (not a global shift).
+    auto difficulty_value = [&](int setter_arg) {
+        auto emit = [&](uint32_t opcode, uint32_t operand) {
+            program.ops.push_back(opcode);
+            program.operands.push_back(operand);
+        };
+        program.ops = {op::FuncStart};
+        program.operands = {0};
+        if (setter_arg >= 0) {
+            emit(op::LoadImm, static_cast<uint32_t>(setter_arg));
+            emit(op::PushArg, 0);
+            emit(op::Call, 0x1e8u | (1u << 16));
+        }
+        emit(op::Call, 0x1e9u);
+        emit(op::Push, 0);
+        emit(op::LoadImm, 7);
+        emit(op::PushArg, 0);
+        emit(op::Pop, 0);
+        emit(op::PushArg, 0);
+        emit(op::Call, 0x15eu | (2u << 16));
+        emit(op::Return, 0);
+        if (!vm.start("test", 0)) return -1;
+        auto wait = vm.run();
+        return wait.kind == WaitKind::Ended ? vm.read_sys_var(7) : -2;
+    };
+    if (difficulty_value(-1) != 2) return 78; // exe default before any setter
+    if (difficulty_value(4) != 4) return 79;  // setter -> getter, raw store
+    if (difficulty_value(1) != 1) return 80;  // the one shipped setter argument
+    if (vm.unhandled().count(0x1e8) || vm.unhandled().count(0x1e9)) return 81;
+    // Bound source (game-layer settings linkage): live read/write with no
+    // cached field -- the fallback field holds 1 at this point, so a bound
+    // value of 3 can only come from the source, and the setter writes it.
+    {
+        std::map<int, int> opts{{660, 3}};
+        vm.battle_difficulty_get = [&] {
+            auto it = opts.find(660);
+            return it == opts.end() ? 2 : it->second;
+        };
+        vm.battle_difficulty_set = [&](int v) { opts[660] = v; };
+        if (difficulty_value(-1) != 3) return 82;
+        if (difficulty_value(0) != 0 || opts[660] != 0) return 83;
+        vm.battle_difficulty_get = nullptr;
+        vm.battle_difficulty_set = nullptr;
+    }
+    // Config lifetime: a script reset does not clear the fallback store.
+    if (difficulty_value(4) != 4) return 84;
+    vm.reset_state();
+    if (difficulty_value(-1) != 4) return 85;
+    // Other profiles have no 0x1e8/0x1e9 case: results stay 0 and the
+    // BALDR store is untouched by a Majikoi-profile setter call.
+    vm.baldr_sky = false;
+    if (difficulty_value(3) != 0) return 86;
+    vm.baldr_sky = true;
+    if (difficulty_value(-1) != 4) return 87;
+
     // BALDR SKY 0x00d -> Dive1 slot 0x00d (0x5f35d4 -> 0x5eefd0): (string, index) ->
     // unsigned byte at index, 0 when the unsigned index is out of range. Observed
     // Steam sites are single-byte strings; stored strings are UTF-8, so input that

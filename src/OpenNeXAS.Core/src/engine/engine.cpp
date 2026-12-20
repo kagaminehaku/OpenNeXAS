@@ -430,6 +430,10 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
     std::copy(std::begin(profile_.call_arg_sys_vars), std::end(profile_.call_arg_sys_vars), vm_->call_arg_sys_vars);
     vm_->weekday_base = profile_.weekday_base;
     vm_->leap_year = profile_.leap_year;
+    // BALDR SKY combat difficulty fallback (Steam 0x1e8/0x1e9, [0x76d43c]):
+    // a fresh session starts at the exe config-copy default 2 (0x58dc54);
+    // the game layer's bound source, when present, overrides this field.
+    vm_->battle_difficulty = 2;
 
     visual_ = load_table("Visual.dat");
     stand_ = load_table("Stand.dat");
@@ -454,6 +458,9 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
 void Engine::close() {
     if (!archives_.empty()) save_global();
     vm_->on_global_save = nullptr;
+    vm_->battle_difficulty_get = nullptr;
+    vm_->battle_difficulty_set = nullptr;
+    vm_->battle_difficulty = 2;
     scene_.reset();
     scene_.history.clear();
     vm_->reset_state();

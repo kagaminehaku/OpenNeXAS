@@ -17,7 +17,8 @@ COMBAT_MAX = 0x285
 TAIL_MIN = 0x274  # numeric bucket boundary only; no ID mapping is assumed
 WAITS = 10000
 TIMEOUT = 120
-EXPECTED = dict(entries=192, combat_entries=139, ids=148, calls=38842,
+# Difficulty default 2 effect: 0x1e9 +1 and 0x212 -6 calls (net -5).
+EXPECTED = dict(entries=192, combat_entries=139, ids=148, calls=38837,
                 tail_ids=11, tail_calls=7454,
                 statuses={"ended": 73, "left": 119})
 

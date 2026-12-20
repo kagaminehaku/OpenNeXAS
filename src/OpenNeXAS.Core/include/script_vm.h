@@ -107,6 +107,15 @@ public:
     // argument: Dive1 handlers 0x61d6f0/0x61d7a0/0x61d850/0x61d900/0x61d9b0 call 0x58e880 and
     // persist before returning. Engine binds this only while open; standalone VM tests leave it empty.
     std::function<void()> on_global_save;
+    // BALDR SKY combat difficulty (Steam 0x1e8/0x1e9 -> Dive1 0x1db/0x1dc ->
+    // 0x587260/0x587270, global [0x76d43c]): the game layer binds these to
+    // settings option 660 while open (live read/write, no cached copy);
+    // unbound (runner/tests) battle_difficulty below is the store. It is
+    // config state, not script state: reset_state() leaves it, and
+    // Engine::open() restores the exe default 2 (0x58dbe8 -> 0x58dc54).
+    std::function<int()> battle_difficulty_get;
+    std::function<void(int)> battle_difficulty_set;
+    int battle_difficulty = 2;
 
     // Set while an event plays from the 回想 / event lists (Majikoi 0x034; Aozora 0x02b replay vs 0x02c event).
     bool replay = false;
