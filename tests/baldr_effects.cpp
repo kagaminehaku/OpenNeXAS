@@ -219,6 +219,29 @@ int main() {
         scene.pending_audio.empty() || scene.pending_audio.back().pitch != 110) return 61;
     vm.baldr_sky = true;
 
+    // BALDR SKY 0x18f StopBgm2Now -> Dive1 table slot 0x18d (0x5f5fb0 -> 0x5f04e0):
+    // zero args, clears the BGM2 row/volume [0x824184]/[0x824188] and releases the
+    // BGM2 object [0x9c8cc0] (tail 0x58d0d0, vtbl+0x2c), no wait. Mirrors 0x18e
+    // StopBgmNow (slot 0x18c -> 0x5f04b0, [0x82416c]/[0x824170], tail 0x58d0b0).
+    se_reset();
+    if (run(0x181, {15, 100, 100, 0, 100, 0, 0}) != 0) return 70;
+    if (scene.pending_audio.empty() || scene.pending_audio.back().kind != AudioKind::Bgm2 ||
+        !scene.pending_audio.back().has_name) return 71;
+    scene.pending_audio.clear();
+    if (run(0x18f, {}) != 0) return 72;
+    if (vm.unhandled().count(0x18f)) return 73;
+    if (scene.pending_audio.size() != 1) return 74;
+    {
+        const auto& a = scene.pending_audio.back();
+        if (a.kind != AudioKind::Bgm2 || a.has_name || a.fade_ms != 0) return 75;
+    }
+    // Other profiles have no 0x18f case and keep returning 0 without audio.
+    se_reset();
+    vm.baldr_sky = false;
+    if (run(0x18f, {}) != 0) return 76;
+    if (!scene.pending_audio.empty()) return 77;
+    vm.baldr_sky = true;
+
     // BALDR SKY 0x00d -> Dive1 slot 0x00d (0x5f35d4 -> 0x5eefd0): (string, index) ->
     // unsigned byte at index, 0 when the unsigned index is out of range. Observed
     // Steam sites are single-byte strings; stored strings are UTF-8, so input that

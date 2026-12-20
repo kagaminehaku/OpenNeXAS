@@ -160,6 +160,16 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
         if (auto it = scene_.looping_se.find(ch); it != scene_.looping_se.end()) it->second.volume = vol;
         break;
     }
+    case 0x18f: {
+        r_[0] = 0;
+        // Dive1 table[0x18d] 0x5f5fb0 -> 0x5f04e0, 0 args, void, no wait. Anchor:
+        // script 0x18e StopBgmNow (0) -> table[0x18c] 0x5f5fa7 -> 0x5f04b0 clears
+        // [0x82416c]/[0x824170] and releases the BGM object [0x9c8cb4] (tail
+        // 0x58d0b0); 0x5f04e0 clears the BGM2 pair [0x824184]/[0x824188] and
+        // releases the BGM2 object [0x9c8cc0] (tail 0x58d0d0, vtbl+0x2c).
+        scene_.pending_audio.push_back({AudioKind::Bgm2, 0, false, "", 0, false, 0});
+        break;
+    }
     case 0x10c: {
         r_[0] = 0;
         // Dive1 table[0x10a] 0x5f5290 -> 0x5ec1d0: zero-arg screen wait type 2
