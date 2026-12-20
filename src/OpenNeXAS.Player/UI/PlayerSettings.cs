@@ -13,6 +13,16 @@ public enum AppTheme
     System,
 }
 
+/// <summary>How often the game runs and draws a frame.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum FramePacing
+{
+    /// <summary>The engine's own pace: 60 frames a second, whatever the screen's rate.</summary>
+    Game,
+    /// <summary>A frame for every refresh of the screen.</summary>
+    Display,
+}
+
 public enum SettingsPage
 {
     Appearance,
@@ -30,6 +40,7 @@ public sealed class PlayerUiSettings
     public bool CrispPixels { get; set; }
     public bool StartFullscreen { get; set; }
     public bool ShowFps { get; set; }
+    public FramePacing FramePacing { get; set; } = FramePacing.Game;
     /// <summary>Look for newer releases on GitHub (AppUpdater); off: the player does not go online.</summary>
     public bool CheckGitHub { get; set; } = true;
     /// <summary>The release the user chose to skip: not told of again.</summary>

@@ -52,6 +52,12 @@ public partial class MainView : UserControl
     private string _defaultTitle = "OpenNeXAS";
     private DateTime _sessionStart;
     private TimeSpan? _lastFrame;
+    private bool _gamePace = true;
+    private double _nextFrameMs;  // game pace: when the next frame is due (the animation clock)
+    // Part of a millisecond not given to the core yet. It starts just under one, so that n frames are n / 60 s
+    // rounded up and the core (which counts ms x 60 / 1000, rounded down) runs one step in each.
+    private const double ClockStart = 0.999;
+    private double _clockRest = ClockStart;
     private bool _attached;
     private bool _isFullscreen;
     private bool _showFps;
@@ -140,6 +146,8 @@ public partial class MainView : UserControl
             Canvas,
             s.CrispPixels ? BitmapInterpolationMode.None : BitmapInterpolationMode.HighQuality);
         _showFps = s.ShowFps;
+        _gamePace = s.FramePacing == FramePacing.Game;
+        _lastFrame = null;
         FpsBadge.IsVisible = _showFps && _game != null;
     }
 
@@ -563,8 +571,11 @@ public partial class MainView : UserControl
     private void Frame(TimeSpan time)
     {
         if (!_attached) return;
-        int dt = _lastFrame is { } last ? (int)Math.Clamp((time - last).TotalMilliseconds, 0, 100) : 16;
-        _lastFrame = time;
+        if (!TakeFrame(time, out int dt))
+        {
+            TopLevel.GetTopLevel(this)?.RequestAnimationFrame(Frame);
+            return;
+        }
         if (_game != null)
         {
             _stepWatch.Restart();
@@ -609,6 +620,43 @@ public partial class MainView : UserControl
             }
         }
         TopLevel.GetTopLevel(this)?.RequestAnimationFrame(Frame);
+    }
+
+    /// <summary>
+    /// Whether this refresh of the screen runs a frame, and how many ms it is for the core. At the game's
+    /// pace frames are due every 1/60 s (a refresh up to 4 ms early counts, so that a 60 Hz screen runs one
+    /// each) and refreshes between them are passed over; else every refresh runs one.
+    /// </summary>
+    private bool TakeFrame(TimeSpan time, out int dt)
+    {
+        const double interval = 1000.0 / 60;
+        double now = time.TotalMilliseconds, ms;
+        if (_lastFrame is not { } last)
+        {
+            ms = interval;
+            _nextFrameMs = now + interval;
+        }
+        else if (_gamePace)
+        {
+            double late = now - _nextFrameMs;
+            if (late < -4)
+            {
+                dt = 0;
+                return false;
+            }
+            // Whole frames: the ones that fell due since the last, 6 at most after a stop.
+            int frames = 1 + Math.Max(0, (int)(late / interval));
+            _nextFrameMs = frames > 6 ? now + interval : _nextFrameMs + frames * interval;
+            ms = Math.Min(frames, 6) * interval;
+        }
+        else
+            ms = Math.Clamp((time - last).TotalMilliseconds, 0, 100);
+        _lastFrame = time;
+        // The core counts whole ms: the rest goes to the next frame, or the game would run slow.
+        _clockRest += ms;
+        dt = (int)(_clockRest + 1e-6);
+        _clockRest -= dt;
+        return true;
     }
 
     private void HandleEvents()
@@ -780,6 +828,7 @@ public partial class MainView : UserControl
             DebugLog.StartSession(game, folder, saveDir);
             _perf = DebugLog.Enabled ? new DebugLog.Perf(saveDir) : null;
             _sessionStart = DateTime.UtcNow;
+            _clockRest = ClockStart;
             _fpsFrames = 0;
             _fpsElapsedMs = 0;
             _cursors.Clear();

@@ -252,6 +252,11 @@ public sealed class SettingsView : UserControl
         var fullscreen = Toggle(_settings.StartFullscreen,
             v => { _settings.StartFullscreen = v; _settings.Save(); SettingsChanged?.Invoke(); });
 
+        var pacing = Choice(
+            [(FramePacing.Game, UiStrings.PaceGame), (FramePacing.Display, UiStrings.PaceDisplay)],
+            _settings.FramePacing,
+            v => { _settings.FramePacing = v; _settings.Save(); SettingsChanged?.Invoke(); });
+
         var fps = Toggle(_settings.ShowFps,
             v => { _settings.ShowFps = v; _settings.Save(); SettingsChanged?.Invoke(); });
 
@@ -263,6 +268,7 @@ public sealed class SettingsView : UserControl
         // A phone's game is always full screen (and has no Alt+Enter / F11).
         if (!PlayerTheme.IsTouch)
             rows.Add(Row(UiStrings.StartFullscreen, UiStrings.StartFullscreenHelp, fullscreen));
+        rows.Add(Row(UiStrings.FrameRate, UiStrings.FrameRateHelp, pacing));
         rows.Add(Row(UiStrings.ShowFps, UiStrings.ShowFpsHelp, fps));
         return [Group(UiStrings.GroupDisplay, rows.ToArray())];
     }

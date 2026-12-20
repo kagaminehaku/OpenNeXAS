@@ -148,6 +148,12 @@ public static class UiStrings
     public static string FilteringCrisp => T("Sắc nét (Nearest)", "Crisp (Nearest)", "くっきり (ニアレスト)");
     public static string StartFullscreen => T("Vào game ở chế độ toàn màn hình", "Start games in fullscreen", "フルスクリーンで起動");
     public static string StartFullscreenHelp => T("Bạn luôn có thể nhấn Alt+Enter hoặc F11 để chuyển đổi bất cứ lúc nào.", "You can always press Alt+Enter or F11 while playing.", "プレイ中いつでも Alt+Enter / F11 で切り替え可能です。");
+    public static string FrameRate => T("Tốc độ khung hình", "Frame rate", "フレームレート");
+    public static string FrameRateHelp => T("Nhịp của game là 60 khung hình mỗi giây, đúng như engine gốc. Theo màn hình thì mượt hơn trên màn hình tần số cao nhưng tốn CPU và pin hơn.",
+        "The game's pace is 60 frames a second, as the original engine runs. The screen's rate is smoother on a fast screen but uses more processor and battery.",
+        "ゲームのペースは元のエンジンと同じ毎秒60フレームです。画面に合わせると高リフレッシュレートの画面でより滑らかになりますが、CPUとバッテリーの消費が増えます。");
+    public static string PaceGame => T("Nhịp của game (60 FPS)", "Game pace (60 FPS)", "ゲームのペース (60 FPS)");
+    public static string PaceDisplay => T("Theo màn hình", "Match the screen", "画面に合わせる");
     public static string ShowFps => T("Hiện bộ đếm FPS", "Show FPS counter", "FPSカウンターを表示");
     public static string ShowFpsHelp => T("Hiển thị số khung hình mỗi giây ở góc trên trái khi chơi.", "Displays frames per second in the top-left corner.", "プレイ中に左上にFPSを表示します。");
     public static string On => T("Bật", "On", "オン");
