@@ -14,7 +14,8 @@ Json Engine::cg_entries() {
         Json seen = Json::array();
         for (int c = 0; c < table->columns(); ++c) {
             int v = table->get_int(r, c);
-            if (v < 0) break;
+            if (v < 0) continue;
+            v &= 0xffff; // the bits above are options (S 0x4ee242: 0x40000000 = not in the thumbnail)
             rows.push_back(v);
             if (unlock_all_ || vm_->global().seen_visuals.count(v)) seen.push_back(v);
         }

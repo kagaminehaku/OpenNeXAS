@@ -66,6 +66,9 @@ void draw_centred_rows(DrawList& list, const std::string& utf8, const TextStyle&
 
 namespace extras {
 
+// CGMode.dat entries (S, A): the Visual row and its option bits.
+constexpr int CgRow = 0xffff, CgHidden = 0x40000000;
+
 constexpr int Modes = 4; // CG, music, 回想, event; the character mode (0x10000) is not done
 
 // The first row shown in each mode, kept between openings ([0x632830] + 4 × mode).
@@ -100,6 +103,7 @@ public:
         : GameScreen(game), mode_(mode), allowed_(allowed), play_(std::move(play)),
           opened_frame_(game.now() * 60 / 1000) {
         Engine& e = game_.engine();
+        cycles_ = e.profile().generation == Generation::MajikoiS || e.profile().generation == Generation::MajikoiA;
         cg_ = e.int_table("CGMode.dat");
         for (const auto& r : e.int_table("MusicMode.dat")) music_.push_back(r.empty() ? -1 : r[0]);
         if (music_.empty() && e.profile().generation == Generation::Parfait) {
@@ -143,6 +147,8 @@ private:
         bool seen = false;       // +0x13a: seen / heard
         int total = 0;           // CG / 回想: the entry's pictures, seen or not (+0x2c0)
         std::vector<int> visuals; // CG / 回想: the seen ones (+0x140)
+        std::vector<int> thumbs;  // the pictures the thumbnail shows (S +0x470): those without CgHidden
+        int thumb = 0;            // which one now (S +0x674)
         int bgm = -1, event = -1, character = -1;
         int hover = 0, pulse = 0; // hover counter (8 frames to 192) and the glow pulse (64 frames)
         bool hovered = false;
@@ -194,6 +200,7 @@ private:
     std::string help_at(double x, double y);
 
     int mode_, allowed_;
+    bool cycles_ = false; // S / A: a thumbnail shows its pictures in turn
     std::function<void(int, int)> play_;
     int64_t opened_frame_, built_frame_ = 0, stepped_ = -1, page_frame_ = 0;
     // A mode switch (0x48b0b0, state 6): the old page's items, scroll bar and title bar counting
@@ -309,12 +316,19 @@ void ExtrasScreen::build() {
         it.pan = pg.cols * pg.rows - i; // +0x2c8 starts at cols × rows - the cell (0x487af6)
         if (it.entry >= count()) continue;
         it.valid = true;
+        // S 0x4ee242 / A-1 0x506d79: an entry's low 16 bits are the Visual row; CgHidden keeps the picture
+        // out of the thumbnail (it still counts and shows in the viewer, 0x5379bb). With only such ones
+        // seen the thumbnail is the first seen (0x4ee4e8).
         auto pictures = [&](const std::vector<int>& row, int list) {
             for (int v : row) {
                 if (v < 0) continue;
                 ++it.total;
-                if (e.global_list(list, v)) it.visuals.push_back(v);
+                int visual = v & extras::CgRow;
+                if (!e.global_list(list, visual)) continue;
+                it.visuals.push_back(visual);
+                if (!(v & extras::CgHidden)) it.thumbs.push_back(visual);
             }
+            if (it.thumbs.empty() && !it.visuals.empty()) it.thumbs.push_back(it.visuals[0]);
         };
         switch (mode_) {
         case 0: // CCGThumbnail 0x487a00: the CG's pictures seen (list 0x162 by Visual row)
@@ -370,7 +384,11 @@ void ExtrasScreen::step(int64_t frame) {
             it.hover = std::clamp(it.hover + (it.hovered ? 1 : -1), 0, 8);
             it.pulse = (it.pulse + 1) % 64;
             // CCGThumbnail 0x4874b0: every 64 frames the pan moves on to the next side.
-            if (++it.pan >= 64) it.pan = 0, it.phase = (it.phase + 1) % 4;
+            // S 0x4ed9f0 / A-1 0x506570 also go on to the entry's next picture; Majikoi has only the first.
+            if (++it.pan >= 64) {
+                it.pan = 0, it.phase = (it.phase + 1) % 4;
+                if (cycles_ && !it.thumbs.empty()) it.thumb = (it.thumb + 1) % static_cast<int>(it.thumbs.size());
+            }
         }
         for (auto& b : sound_buttons_) b.step();
         for (auto& b : mode_buttons_) b.step();
@@ -412,8 +430,8 @@ void ExtrasScreen::step(int64_t frame) {
 }
 
 void ExtrasScreen::draw_picture(DrawList& list, const Item& it, double x, double y, double cw, double ch, int a) {
-    if (it.visuals.empty()) return;
-    Json t = game_.engine().visual_thumbnail(it.visuals[0]);
+    if (it.thumbs.empty()) return;
+    Json t = game_.engine().visual_thumbnail(it.thumbs[it.thumb % it.thumbs.size()]);
     if (t.is_null()) return;
     AssetRef ref{t["Archive"].as_string(), t["File"].as_string()};
     int w = 0, h = 0;
@@ -1178,7 +1196,8 @@ void ExtrasScreen::open(Item& it) {
         if (listed) {
             for (int entry : extras::g_list)
                 if (entry >= 0 && entry < static_cast<int>(cg_.size()))
-                    for (int v : cg_[entry]) if (v >= 0 && game_.engine().global_list(0x162, v)) pictures.push_back(v);
+                    for (int v : cg_[entry])
+                        if (v >= 0 && game_.engine().global_list(0x162, v & extras::CgRow)) pictures.push_back(v & extras::CgRow);
         } else {
             pictures = it.visuals;
         }

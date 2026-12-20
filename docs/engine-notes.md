@@ -630,6 +630,10 @@ modes the mode bar may switch to ([0x57ee4c] + 4k; マジこい！ passes -1). T
 - **CG thumbnails**: only the first seen picture's thumbnail is loaded (+0x1c0, +0xd8 counting the
   seen ones); +0x2c4, the texture shown, is 0 from the ctor and never moves on (the update's reset
   at a pan side, 0x4874da, compares it with +0xd8), so there is no cycling.
+- **CG entries of S and A** (S 0x4ee010 / 0x5379a4, A-1 0x506d6d): the low 16 bits of a CGMode.dat number are
+  the Visual row, 0x40000000 keeps the picture out of the thumbnail (S: 815 of 1,178 numbers); it still counts
+  in "seen/total" and shows in the viewer. The thumbnail shows its pictures in turn, 64 frames each
+  (S 0x4ed9f0), the first seen when all seen ones are kept out. `ExtrasScreen::Item::thumbs`.
 - **Play list markers** (CPlayList ctor 0x492e10, update 0x492e80, draw 0x492ef0): made when an
   entry is marked (0x48e6fd) at its cell; drawn while the cell is on the page at + System.dat
   300 + 2 × mode / 301 + 2 × mode (CG and 回想 16 / 0, music and events 8 / 0): column 308
