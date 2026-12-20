@@ -191,7 +191,8 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
 - Steam-specific cases: modal notices (`0x015`, Dive1 `0x5f388e` → `0x467790`, drawn
   without fade), trail zoom (`0x104` → `0x5ebf50`), stand occupancy (`0x156` → `0x61dac0`)
   and SE channel volume (`0x178` → `0x61c9a0`). Layer width and height (`0x08c/08d` →
-  `0x626a60/0x626ab0`) use the engine's piece bounds. Free-layer search (`0x08f` →
+  `0x626a60/0x626ab0`) measure the live sprite object when one exists (see `1213d41` below).
+  Free-layer search (`0x08f` →
   `0x6242e0`) includes both endpoints in either direction. Steam `0x15b` clears content
   without closing the window (`0x622990`); `0x15c` waits after continuing text and resets
   the auto delay (`0x6229c0`, `0x5f739e`). The player uses nonempty text as a proxy for
@@ -226,7 +227,7 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   after close. `tests/baldr_modes.py` passed 18 mode checks; keyboard navigation, 9 global
   persistence checks, save tabs and movie input checks passed. `baldr_opacity` passed 37
   checks; mosaic, effects, typing and ruby suites passed. Probe, datcheck and
-  `nexas_api_test` with 500 waits passed (no packaging claim for this cycle).
+  `nexas_api_test` with 500 waits passed.
 - `bbd0aba` added `tests/baldr_reload_state.py` (12 entries, 960 checks) and optional validated
   `Scene.MessageEnd` for click waits (Steam `0x15c`, Dive1 slot `0x15a` → `0x6229c0`;
   `0x5ba27a`, `0x5bc409`, `0x5bc498`); click-wait mismatches fell from 105 to 0.
@@ -362,10 +363,30 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   `0x5674f0`, ctor `0x56ad00`, readers `0x6b7b10`/`0x6b7970`, bounded reads
   `0x56765f..0x5677f7`), passing 88/88 corpus files; header words 2..5 and later sections are
   not interpreted. ASan/UBSan checks passed.
+- `39e7126`: Steam `0x02c` autosave yield now resumes on the next frame instead of stopping on
+  a hidden click (Dive1 slot `0x02c` `0x5f37b6` → `0x5eec50` → `0x5bc910`; synchronous write,
+  no wait state). `tests/baldr_autosave.py` (disposable save) explicitly bypasses the dormant
+  `0x1a4` gate at a real `0x02c` instruction — all 70 shipped sites are gated and 0 are reached
+  by the sweep. No new autosaves are enabled; the `0x1a4` gate, replay/skip behaviour and
+  rotation are still unverified.
+- `1213d41` preserves the live sprite on occupied reuse: Steam `0x44`/`0x45` (Dive1 slots
+  `0x43`/`0x44` → `0x626fa0`/`0x627150`) always rewrite the stored layer record, but make a new
+  sprite only for an empty slot (occupied skips at `0x6270c8`/`0x627258`), so the old sprite's
+  look and state survive. Later explicit layer actions update both the record and the live
+  snapshot; `0x08c`/`0x08d` measure the live object (`0x626a60`/`0x626ab0`); restore rebuilds
+  the sprite from the saved record (`0x5bc260` → `0x5b8b20`). `baldr_sprite_reuse_test` covers
+  11 synthetic groups. The `[0x76fa94]` skip-path is not modelled and flagged removal is not
+  verified.
+- `b19dd48` adds a BALDR-only dedicated control bar for Steam rows 60–70 (11 buttons; Dive1
+  construction `0x4323c0`/`0x4397d0` reading records at table `0x7534b8`; height 29 px; pin at
+  `0x439323` switches frame 6 with FlipY when unpinned / frame 5 when pinned). Rendering and
+  hit-testing use these records. `tests/baldr_control_bar.py` verifies 22 idle / 24 hover draw
+  items for all 11 buttons and that Save opens with no advance or history change. Other bars
+  and disabled-button visuals are not covered here.
 - Next leads: segment-by-segment secondary-dispatch mapping and any wiring decision for the
   header-only input/clock and the unwired arena/unit readers (their section meanings are still
   uninterpreted); empty scroll arrows are not proven hittable in the exe; AUTO and edit tabs
-  remain gated pending verified policies; `0x44/0x45` sprite reuse; overwrite backup
+  remain gated pending verified policies; overwrite backup
   `0x5b9e7e` gated `0x833e90` (group 658 default OFF, enabled case missing; requires safe
   rotation and thumbnail rollback); zoom. Append all-read checks and replay-clock checks
   observed no affected waits.
