@@ -203,8 +203,13 @@ void Game::continue_vm(std::optional<int> result) {
         return;
     }
 
+    // BALDR SKY Steam builtin 0x02c (Dive1 slot 0x02c 0x5f37b6 -> 0x5eec50 -> 0x5bc910) writes
+    // its autosave synchronously and returns to the VM without setting a wait state. In BALDR
+    // this is the only producer of scene_.autosave and it yields with WaitKind::Time, 0, so the
+    // marker distinguishes it from real Aozora Wait(0, mode) click waits.
+    const bool autosave_yield = engine_.scene().autosave;
     present();
-    if (engine_.scene().autosave) {
+    if (autosave_yield) {
         engine_.scene().autosave = false;
         autosave();
     }
@@ -213,8 +218,12 @@ void Game::continue_vm(std::optional<int> result) {
     switch (wait.kind) {
     case WaitKind::Time:
         if (wait.ms <= 0) {
+            if (profile().is_baldr_sky() && autosave_yield) {
+                // Resume on the next frame (no recursion if 0x02c is called repeatedly) after
+                // the autosave has been written, instead of stopping on an invisible click wait.
+                schedule(1);
+            } else if (fast() && wait.skip_mode != 2) schedule(1);
             // Aozora Wait(0, mode) (0x41b1d0 / 0x41ffb0): waits for click / auto (mode 0) or skip (mode != 2).
-            if (fast() && wait.skip_mode != 2) schedule(1);
             else if (auto_ && wait.skip_mode == 0) schedule(auto_wait_ms());
             else timer_at_ = -1;
         } else {
