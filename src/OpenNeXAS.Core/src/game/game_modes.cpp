@@ -9,6 +9,15 @@ void Game::toggle_auto() {
     skip_ = false;
     auto_since_ = now_;
     if (auto_ && waiting_ == WaitKind::Click && !typing_) schedule(auto_wait_ms()); // the counter starts at 0
+    // BALDR SKY only, ordinary click waits: cancelling Auto Mode must drop the pending
+    // mode-Auto deadline. In the exe the counter only counts while the mode word is
+    // 0x400 (0x5c00f9; advance flag set at 0x5c0194, tested at 0x5c0270) and StopAuto
+    // merely stores mode 1 (0x5eeb70/0x5eeb7c), so no advance may follow. Scripted @a
+    // (end Auto) and @e (end AfterVoice) timers, Time/Choice waits and skip timers
+    // are untouched.
+    else if (!auto_ && profile().is_baldr_sky() && waiting_ == WaitKind::Click && !typing_ && !fast() &&
+             engine_.scene().message.end == MessageEnd::Click)
+        timer_at_ = -1;
 }
 
 void Game::toggle_skip() {

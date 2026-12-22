@@ -188,7 +188,7 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   the test does not validate every setting or binding.
 - Boots through `Opening.mpg`, warning screen, and title screen (`TitleMenu3.spm` bit-0 hitboxes
   clickable, `Transition0ba` clears `screen_covered` per `0x5c13b0`) into dialogue.
-- Last verified `support` at the `0e8de20` final integration (exit 2 expected): 215 scripts, 302,492 calls, 257 unhandled IDs (71 below `0x195`, 11,798 calls) and zero unknown text codes; this supersedes the historical post-`a2a1636` count of 260/72/11,801. `opcheck` counts unnamed IDs separately from missing VM cases.
+- Last verified `support` (exit 2 expected): unmodified `1776e1f` had 215 scripts, 302,492 calls, 257 unhandled IDs (71 below `0x195`, 11,798 calls) and zero unknown text codes; the patch on top of `1776e1f` has 256 unresolved IDs, with only `0x1a4` (70 sites) removed and pre-combat counts unchanged. This supersedes the historical post-`a2a1636` count of 260/72/11,801. `opcheck` counts unnamed IDs separately from missing VM cases.
 - The two reported `@M` occurrences were ruby readings. The scanner now consumes both
   `@r` delimiters (Dive1 `0x5e4108`, `0x5e41dd`, `0x5e4245`); zero unknown text codes remain.
 - Steam-specific cases: modal notices (`0x015`, Dive1 `0x5f388e` → `0x467790`, drawn
@@ -387,8 +387,8 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   a hidden click (Dive1 slot `0x02c` `0x5f37b6` → `0x5eec50` → `0x5bc910`; synchronous write,
   no wait state). `tests/baldr_autosave.py` (disposable save) explicitly bypasses the dormant
   `0x1a4` gate at a real `0x02c` instruction — all 70 shipped sites are gated and 0 are reached
-  by the sweep. No new autosaves are enabled; the `0x1a4` gate, replay/skip behaviour and
-  rotation are still unverified.
+  by the sweep. At `39e7126` no new autosaves were enabled; the `0x1a4` gate, replay/skip
+  behaviour and rotation were still unverified (updated below).
 - `1213d41` preserves the live sprite on occupied reuse: Steam `0x44`/`0x45` (Dive1 slots
   `0x43`/`0x44` → `0x626fa0`/`0x627150`) always rewrite the stored layer record, but make a new
   sprite only for an empty slot (occupied skips at `0x6270c8`/`0x627258`), so the old sprite's
@@ -423,7 +423,7 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   build/publish succeeded with NU1903, signed app verified with matching UUID, and nine
   packaged-core tests passed (prior six plus zoom, mode bar, message tags; autosave and message
   tags use an external `nexas_tools` helper).
-- Uncommitted verified fix: BALDR Auto Mode with row 713 checked may release a voiced `@t`
+- Verified fix: BALDR Auto Mode with row 713 checked may release a voiced `@t`
   hold early on an auto-threshold crossing (wait `0x40` at `0x5e48b2`; `0x5c00f7` clears `bl`;
   `0x5c0177`→`0x5c0194` resets counter/sets `bl`; `0x5c0204..0x5c0278`→`0x5e51f0` seeks
   target via `0x5e523c` and resumes). Natural target/voice end and manual release remain
@@ -431,6 +431,23 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   wait schedules a fresh interval. `baldr_typing_test` covers two holds, late hold, speed
   32/16, row-713-off and non-BALDR controls. Verified through the core mixer only; no desktop
   audio-device test.
+- Patch on top of `1776e1f` integration: clean Release rebuild; 7 new regressions passed
+  plus separate mosaic; 29/30 prior checks passed unchanged. The support check expected 257
+  unresolved IDs on unmodified `1776e1f`; the patch on top of `1776e1f` has 256, verified
+  separately, with only `0x1a4` removed. Baseline 960/0 mismatch counts unchanged. Verified:
+  BALDR script-checkpoint autosave option (Steam `0x1a4` → Dive1 `0x1a2` → `[0x833e80]`,
+  setting 650) persists/reloads and disables through Config; unbound Down is ignored while
+  the window is hidden; keyboard decide activates a hovered title button like a pointer
+  click; clicks/keys begun during backlog close do not advance or reopen, while later
+  repeats work; Auto/Skip cancellation clears pending ordinary Click deadlines, including
+  skip timers in that scope, and Skip right-click clears toggled Skip Mode without opening
+  the system menu; save/load dialog prompts, hitboxes, selection feedback and cancellation
+  corrected. Limits: cancellation coverage is ordinary wait timers only (not scripted
+  `@a`/`@e`, explicit Time or Choice timeouts); some original savepoint guards remain
+  unmodelled (`0x5eec50`/`0x5bc910`: `[0x76fa94]`, `[0x76fa02]`, `[0x824308]`; `[0x76fa94]`
+  is NextChoice fast-forward, not ordinary Skip); save/load prompts use short English generic
+  copy for the two verified types only, not other dialog types; dialog feedback checks settled
+  visual state, not its tween.
 - Next leads: further segment-by-segment secondary-dispatch mapping and any wiring decision for
   the header-only input/clock and the unwired arena/unit readers (unit record meanings, header
   words 3..5 and later sections are still uninterpreted; arena sections remain opaque); empty

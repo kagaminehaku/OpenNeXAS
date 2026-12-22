@@ -407,6 +407,9 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
     // a fresh session starts at the exe config-copy default 2 (0x58dc54);
     // the game layer's bound source, when present, overrides this field.
     vm_->battle_difficulty = 2;
+    // BALDR SKY script save-point autosave switch fallback (Steam 0x1a4 -> Dive1 0x1a2 ->
+    // [0x833e80]): fresh default 1 (0x58d823/0x58dc30), overridden by the game layer binding.
+    vm_->baldr_save_point_autosave = 1;
 
     visual_ = load_table("Visual.dat");
     stand_ = load_table("Stand.dat");
@@ -434,6 +437,8 @@ void Engine::close() {
     vm_->battle_difficulty_get = nullptr;
     vm_->battle_difficulty_set = nullptr;
     vm_->battle_difficulty = 2;
+    vm_->baldr_save_point_autosave_get = nullptr;
+    vm_->baldr_save_point_autosave = 1;
     scene_.reset();
     scene_.history.clear();
     vm_->reset_state();
