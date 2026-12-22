@@ -43,11 +43,12 @@ struct RubySpan {
 //   @k  no click wait    @a  auto-advance    @e  advance after voice    @p  mid-message pause
 //   @r<base>@<reading>@  ruby/furigana       @c / @l  center / left align
 //   @d  hidden text      @oNNN  outline      @fNN  fade override        @mNN  speed override
-//   @iNN  variable interpolation             @gNN  inline glyph         @@  literal '@'
+//   @iNN  palette/font colour index (Aozora/Parfait/BALDR) or Majikoi variable interpolation
+//   @gNN  inline glyph         @@  literal '@'
 class MessageText {
 public:
     static MessageText parse(const std::string& utf8, const std::map<int, int>* vars = nullptr);
-    enum class Dialect { Aozora, Majikoi, Parfait, MajikoiS };
+    enum class Dialect { Aozora, Majikoi, Parfait, MajikoiS, Baldr };
     static void set_size_groups(std::vector<CharSize> groups);
     static void set_dialect(Dialect d);
     static Dialect dialect();
@@ -100,8 +101,8 @@ public:
     bool hidden = false;       // @d
     int outline_override = -1; // @oNNN (-1 = default; Majikoi)
     int voice_volume = 100;    // Aozora 0x430560 / Parfait 0x427080 @oNNN: voice volume percent
-    int color_override = -1;   // Aozora 0x430560 / Parfait 0x427080 @iNN: colour group index
-    std::vector<int> color_overrides; // per-character @iNN (-1 = speaker default; empty when unused)
+    int color_override = -1;   // Aozora 0x430560 / Parfait 0x427080 @iNN colour group; BALDR 0x5e37fa palette index
+    std::vector<int> color_overrides; // per-character @iNN (-1 = speaker/default colour; empty when unused)
     int fade_override = -1;    // @fNN (-1 = default)
     std::vector<int> fade_overrides; // per-character @fNN (-1 = default; empty when unused)
     int shown_before = 0;

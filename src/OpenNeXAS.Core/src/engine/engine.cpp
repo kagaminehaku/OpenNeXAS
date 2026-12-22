@@ -398,7 +398,10 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
         if (profile_.generation == Generation::Majikoi) {
             for (int h = 0; h < 15; ++h)
                 groups.push_back(CharSize{profile_.number(420 + 4 * h, 0), profile_.number(421 + 4 * h, 0)});
-            MessageText::set_dialect(MessageText::Dialect::Majikoi);
+            // BALDR SKY shares Majikoi's message syntax except @iNN: Dive1 0x5e35d0 dispatches
+            // 'i' to 0x5e37fa, which selects a packed RGB entry from 0x9d3810 and emits no text.
+            MessageText::set_dialect(profile_.is_baldr_sky() ? MessageText::Dialect::Baldr
+                                                             : MessageText::Dialect::Majikoi);
         } else if (profile_.generation == Generation::MajikoiS) {
             // Verified against System.dat cols 642..701 (stride 4, 1-based @s index matches Majikoi 1 cols 424..479).
             groups.push_back(CharSize{0, 0});

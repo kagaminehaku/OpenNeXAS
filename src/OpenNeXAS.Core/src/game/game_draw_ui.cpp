@@ -265,9 +265,11 @@ void Game::draw_message_items(DrawList& list) {
             }
             if (!any_fading) alphas.clear();
         }
-        // Per-glyph @iNN colour overrides (Aozora 0x430560:2373 / Parfait 0x427080:621, including @k + append_message).
+        // Per-glyph @iNN colour overrides (Aozora 0x430560:2373 / Parfait 0x427080:621; BALDR SKY
+        // Dive1 0x5e37fa reads packed RGB from 0x9d3810[char_row] into glyph +0x114, including
+        // @k + append_message). Existing char_font_colour resolves Char.dat col 1 -> FontColor RGB.
         std::vector<GlyphColor> gcolors;
-        if (is_classic && !m.color_overrides.empty()) {
+        if ((is_classic || profile().is_baldr_sky()) && !m.color_overrides.empty()) {
             gcolors.resize(m.text.size());
             for (size_t i = 0; i < m.text.size(); ++i) {
                 int cid = (i < m.color_overrides.size() && m.color_overrides[i] >= 0) ? m.color_overrides[i]
