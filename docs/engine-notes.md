@@ -1905,6 +1905,8 @@ Read from each edition's `main.bin` (the engine; base `0x400000`) and data. SPAR
 - System.bin #0 compares files with numbers in the script and quits with ファイルが破損しています when one differs: A-1 `StartUpTool.exe` and
   `まじこいＡ－１.exe`, A-2 `StartUpTool.exe` and `main.bin`, A-3 to A-5 `Config.pac` as well. The scenes of A-1 to A-3 start with the same
   check, those of A-4 and A-5 with one of the engine's code.
+  When the game's `.exe` is not there under its name, `Engine::folder_file_path` looks for it by content: the one `.exe` whose version
+  resource says `NeXAS.exe` and that was not built with `main.bin`. Its real checksum is what the script gets.
 - **`0x11a GetStandCharId(row)`** (`EXE A-1 0x4c4c40`; Majikoi S `0x10e`, `0x545820`) takes a `Stand.dat` row, not a stand slot: records
   of 100 bytes (S 0x5c), the first number, -1 outside the table. A-3's `h1_0728_0.bin`, SPARK! and
   Majikoi S call it.

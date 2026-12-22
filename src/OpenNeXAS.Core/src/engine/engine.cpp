@@ -212,7 +212,7 @@ Engine::Engine() {
     vm_->file_exists = [this](const std::string& name) { return find(name, {}).valid(); };
     vm_->layer_size = [this](const ImageLayer& layer) { return layer_size(layer); };
     vm_->file_crc = [this](const std::string& name, int kind) -> uint32_t {
-        if (kind == 1) return folder_file_crc(game_dir_, name);
+        if (kind == 1) return folder_file_crc(game_dir_, profile_, name);
         AssetRef ref = kind == 0 ? find(name, {}) : AssetRef{}; // 2 / 3 (Save, ScreenShot folders): no script asks
         auto data = ref.valid() ? read_file(ref.archive, ref.file) : std::nullopt;
         return data ? crc32(data->data(), data->size()) : 0;
@@ -220,7 +220,7 @@ Engine::Engine() {
     vm_->program_file = [this](int index) { return program_file(game_dir_, profile_, index); };
     vm_->program_code = [this]() -> const ProgramCode* {
         if (!program_code_)
-            program_code_ = std::make_unique<ProgramCode>(folder_file_path(game_dir_, program_file(game_dir_, profile_, 0)), profile_);
+            program_code_ = std::make_unique<ProgramCode>(folder_file_path(game_dir_, profile_, program_file(game_dir_, profile_, 0)), profile_);
         return program_code_.get();
     };
 }
@@ -234,14 +234,47 @@ static fs::path folder_file(const std::string& game_dir, const std::string& name
     return {};
 }
 
-std::string Engine::folder_file_path(const std::string& game_dir, const std::string& name) {
-    const fs::path path = folder_file(game_dir, name);
+// When a program was built (the PE header's time stamp), 0 when the file is not one.
+static uint32_t build_time(const std::vector<uint8_t>& d) {
+    auto u32 = [&](size_t at) { return at + 4 <= d.size() ? d[at] | d[at + 1] << 8 | d[at + 2] << 16 | uint32_t{d[at + 3]} << 24 : 0u; };
+    const size_t pe = u32(0x3c);
+    return u32(pe) == 0x4550 ? u32(pe + 8) : 0;
+}
+
+// The game's .exe under a name of someone else's choosing (Japanese names often get lost on the way). DATA (A-1 to A-4 and
+// SPARK!): its version resource says OriginalFilename "NeXAS.exe", as main.bin's does, but it was not built with main.bin;
+// an .exe that was is a copy of the engine. Nothing when different files fit.
+static fs::path renamed_game_exe(const std::string& game_dir) {
+    std::string mark;
+    for (char c : std::string("OriginalFilename\0NeXAS.exe", 26)) mark += {c, '\0'};
+    const fs::path engine = folder_file(game_dir, "main.bin");
+    auto engine_data = engine.empty() ? std::nullopt : read_binary_file(path_utf8(engine));
+    const uint32_t engine_time = engine_data ? build_time(*engine_data) : 0;
+    fs::path found;
+    std::vector<uint8_t> found_data;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(u8(game_dir), ec)) {
+        if (!e.is_regular_file(ec) || lower_ascii(path_utf8(e.path().extension())) != ".exe") continue;
+        auto data = read_binary_file(path_utf8(e.path()));
+        if (!data || build_time(*data) == 0 || build_time(*data) == engine_time) continue;
+        if (std::search(data->begin(), data->end(), mark.begin(), mark.end(),
+                        [](uint8_t a, char b) { return a == static_cast<uint8_t>(b); }) == data->end()) continue;
+        if (!found.empty() && *data != found_data) return {};
+        found = e.path();
+        found_data = std::move(*data);
+    }
+    return found;
+}
+
+std::string Engine::folder_file_path(const std::string& game_dir, const GameProfile& profile, const std::string& name) {
+    fs::path path = folder_file(game_dir, name);
+    if (path.empty() && !name.empty() && lower_ascii(name) == lower_ascii(profile.exe)) path = renamed_game_exe(game_dir);
     return path.empty() ? std::string() : path_utf8(path);
 }
 
-uint32_t Engine::folder_file_crc(const std::string& game_dir, const std::string& name) {
-    const fs::path path = folder_file(game_dir, name);
-    auto data = path.empty() ? std::nullopt : read_binary_file(path_utf8(path));
+uint32_t Engine::folder_file_crc(const std::string& game_dir, const GameProfile& profile, const std::string& name) {
+    const std::string path = folder_file_path(game_dir, profile, name);
+    auto data = path.empty() ? std::nullopt : read_binary_file(path);
     return data ? crc32(data->data(), data->size()) : 0;
 }
 

@@ -506,9 +506,10 @@ The parts as they came out one at a time (2013 to 2016), each in a folder of its
   | SPARK! | 9 | 9 | 769 | |
 
   The 12 scenes of A-4 and 11 of A-5 that do not finish are the bundle's: the tutorial's first choice, taken again and again.
-- **Keep the game's own files, under their own names.** The scripts of A-1 to A-5 check some of them and quit with
+- **Keep the game's own files.** The scripts of A-1 to A-5 check some of them and quit with
   ファイルが破損しています when one is missing, renamed or changed: A-1 `StartUpTool.exe` and `まじこいＡ－１.exe`, the others
-  `StartUpTool.exe` and `main.bin`, A-3 to A-5 also `Config.pac`.
+  `StartUpTool.exe` and `main.bin`, A-3 to A-5 also `Config.pac`. The game's `.exe` may have another name: the player finds it by
+  its content.
 
 ## Platforms
 
