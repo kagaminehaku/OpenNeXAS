@@ -398,7 +398,10 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
         if (profile_.generation == Generation::Majikoi) {
             for (int h = 0; h < 15; ++h)
                 groups.push_back(CharSize{profile_.number(420 + 4 * h, 0), profile_.number(421 + 4 * h, 0)});
-            MessageText::set_dialect(MessageText::Dialect::Majikoi);
+            // BALDR SKY shares Majikoi's message syntax except @iNN: Dive1 0x5e35d0 dispatches
+            // 'i' to 0x5e37fa, which selects a packed RGB entry from 0x9d3810 and emits no text.
+            MessageText::set_dialect(profile_.is_baldr_sky() ? MessageText::Dialect::Baldr
+                                                             : MessageText::Dialect::Majikoi);
         } else if (profile_.generation == Generation::MajikoiS) {
             // Verified against System.dat cols 642..701 (stride 4, 1-based @s index matches Majikoi 1 cols 424..479).
             groups.push_back(CharSize{0, 0});
@@ -430,6 +433,10 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
     std::copy(std::begin(profile_.call_arg_sys_vars), std::end(profile_.call_arg_sys_vars), vm_->call_arg_sys_vars);
     vm_->weekday_base = profile_.weekday_base;
     vm_->leap_year = profile_.leap_year;
+    // BALDR SKY combat difficulty fallback (Steam 0x1e8/0x1e9, [0x76d43c]):
+    // a fresh session starts at the exe config-copy default 2 (0x58dc54);
+    // the game layer's bound source, when present, overrides this field.
+    vm_->battle_difficulty = 2;
 
     visual_ = load_table("Visual.dat");
     stand_ = load_table("Stand.dat");
@@ -454,6 +461,9 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
 void Engine::close() {
     if (!archives_.empty()) save_global();
     vm_->on_global_save = nullptr;
+    vm_->battle_difficulty_get = nullptr;
+    vm_->battle_difficulty_set = nullptr;
+    vm_->battle_difficulty = 2;
     scene_.reset();
     scene_.history.clear();
     vm_->reset_state();

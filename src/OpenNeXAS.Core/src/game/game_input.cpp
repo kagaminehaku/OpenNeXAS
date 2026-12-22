@@ -1,4 +1,5 @@
 #include "game/game_internal.h"
+#include "baldr_mode_bar.h"
 #include <array>
 
 namespace nexas {
@@ -68,10 +69,18 @@ void Game::pointer(int type, double x, double y, int button) {
             ModeBar b = mode_bar();
             std::vector<BarButton> mb;
             int hover = -1;
-            for (int k = 0; k < 2; ++k) {
-                Json d = engine_.button(b.row + k);
-                mb.push_back({BarAction::Pin, 0, 0, -1, b.row + k});
-                if (!d.is_null() && bar_exe_button(b.row + k).hit(*this, b.x + d["X"].as_double(), b.y + d["Y"].as_double(), x, y)) hover = k;
+            for (int k = 0; k < 2; ++k) mb.push_back({BarAction::Pin, 0, 0, -1, b.row + k});
+            if (profile().is_baldr_sky()) {
+                // BALDR SKY mode-bar buttons use AutoModeBar.spm basis geometry (0x436ad0)
+                // and follow the bar's slide; the raw canonical rows 30/31 are empty.
+                double c = static_cast<double>(mode_slide_) / BarFrames();
+                double bar_y = b.y + b.height * (1 - c);
+                hover = baldr_mode_bar::button_at(*this, b.x, bar_y, x, y, mode_bar_skip_);
+            } else {
+                for (int k = 0; k < 2; ++k) {
+                    Json d = engine_.button(b.row + k);
+                    if (!d.is_null() && bar_exe_button(b.row + k).hit(*this, b.x + d["X"].as_double(), b.y + d["Y"].as_double(), x, y)) hover = k;
+                }
             }
             hover_bar_buttons(mb, hover);
         }

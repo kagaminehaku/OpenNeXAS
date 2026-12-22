@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -42,11 +43,12 @@ struct RubySpan {
 //   @k  no click wait    @a  auto-advance    @e  advance after voice    @p  mid-message pause
 //   @r<base>@<reading>@  ruby/furigana       @c / @l  center / left align
 //   @d  hidden text      @oNNN  outline      @fNN  fade override        @mNN  speed override
-//   @iNN  variable interpolation             @gNN  inline glyph         @@  literal '@'
+//   @iNN  palette/font colour index (Aozora/Parfait/BALDR) or Majikoi variable interpolation
+//   @gNN  inline glyph         @@  literal '@'
 class MessageText {
 public:
     static MessageText parse(const std::string& utf8, const std::map<int, int>* vars = nullptr);
-    enum class Dialect { Aozora, Majikoi, Parfait, MajikoiS };
+    enum class Dialect { Aozora, Majikoi, Parfait, MajikoiS, Baldr };
     static void set_size_groups(std::vector<CharSize> groups);
     static void set_dialect(Dialect d);
     static Dialect dialect();
@@ -99,8 +101,8 @@ public:
     bool hidden = false;       // @d
     int outline_override = -1; // @oNNN (-1 = default; Majikoi)
     int voice_volume = 100;    // Aozora 0x430560 / Parfait 0x427080 @oNNN: voice volume percent
-    int color_override = -1;   // Aozora 0x430560 / Parfait 0x427080 @iNN: colour group index
-    std::vector<int> color_overrides; // per-character @iNN (-1 = speaker default; empty when unused)
+    int color_override = -1;   // Aozora 0x430560 / Parfait 0x427080 @iNN colour group; BALDR 0x5e37fa palette index
+    std::vector<int> color_overrides; // per-character @iNN (-1 = speaker/default colour; empty when unused)
     int fade_override = -1;    // @fNN (-1 = default)
     std::vector<int> fade_overrides; // per-character @fNN (-1 = default; empty when unused)
     int shown_before = 0;
@@ -224,6 +226,14 @@ struct ImageLayer {
     static constexpr int kNoShow = -0x7fffffff;
     int show_x = kNoShow, show_y = kNoShow;
     int sprite_serial = 0; // changes when 0x044 / 0x045 make a new sprite (the slot was empty)
+    // BALDR SKY ordinary occupied ShowImage/ShowSpm (Steam 0x44/0x45 -> Dive1 table slots
+    // 0x43/0x44 -> 0x626fa0/0x627150): the handler rewrites this record, but makes a sprite only
+    // when the slot 0x9c9500 + layer*12 is empty; an occupied show leaves the old sprite's look
+    // and state alone. This optional snapshot is that live drawable, created only on an occupied
+    // re-show; later explicit layer actions write both the record and the snapshot. Not saved:
+    // restore rebuilds sprites from the record (EXE 0x5b8b20 via 0x5bc260). Null for ordinary
+    // shows and other profiles.
+    std::shared_ptr<ImageLayer> live;
     double opacity = 1;
     int fade_ms = 0, move_ms = 0, easing = 0;
     // 0x064's easing: its time with 0x10000 accelerates, 0x20000 decelerates (sprite 0x478544
@@ -402,6 +412,10 @@ struct Turn3d {
 struct ScreenView {
     double zoom_x = 1, zoom_y = 1, cx = 400, cy = 300;
     int zoom_ms = 0, zoom_easing = 0;
+    // BALDR SKY Steam 0x0ff: every call restarts the four zoom/centre counters
+    // from their current values (Dive1 0x5c26d0 -> 0x4550e0/0x432520/0x429f00),
+    // including a repeated target; the serial tells Game::present to do the same.
+    int64_t zoom_serial = 0;
     double yaw = 0, pitch = 0;
     int turn_ms = 0;
     double dx = 0, dy = 0;

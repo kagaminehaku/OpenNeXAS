@@ -675,7 +675,7 @@ void ConfigScreen::build_baldr() {
     slider(748, 3, 748, 32);                                   // mascot voice (Steam row)
     check(749, 3, 158, -1); check(750, 3, 159, -1);             // duck BGM / SFX during voice
     slider(751, 3, 751, 32);                                   // voice playback speed (Steam row)
-    check(753, 3, 160, -1);                                    // stop the voice when going on ([0x871638])
+    check(753, 3, 160, -1, true);                              // inverted: Dive1 head 729 value 0 (0x5a0f8a), var [0x833c88]=1 (0x58d958), draw cmp 0x5d1797
     for (int i = 0; i < 17; ++i) check(868 + i, 3, 244 + i, -1);
     // 885-891 (SystemVoice rows) have no picture and are skipped by the exe's control loop.
 

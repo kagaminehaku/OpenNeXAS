@@ -1,4 +1,5 @@
 #include "game/game_internal.h"
+#include "baldr_mode_bar.h"
 #include <array>
 #include <cstdio>
 
@@ -265,9 +266,11 @@ void Game::draw_message_items(DrawList& list) {
             }
             if (!any_fading) alphas.clear();
         }
-        // Per-glyph @iNN colour overrides (Aozora 0x430560:2373 / Parfait 0x427080:621, including @k + append_message).
+        // Per-glyph @iNN colour overrides (Aozora 0x430560:2373 / Parfait 0x427080:621; BALDR SKY
+        // Dive1 0x5e37fa reads packed RGB from 0x9d3810[char_row] into glyph +0x114, including
+        // @k + append_message). Existing char_font_colour resolves Char.dat col 1 -> FontColor RGB.
         std::vector<GlyphColor> gcolors;
-        if (is_classic && !m.color_overrides.empty()) {
+        if ((is_classic || profile().is_baldr_sky()) && !m.color_overrides.empty()) {
             gcolors.resize(m.text.size());
             for (size_t i = 0; i < m.text.size(); ++i) {
                 int cid = (i < m.color_overrides.size() && m.color_overrides[i] >= 0) ? m.color_overrides[i]
@@ -351,13 +354,18 @@ void Game::draw_message_items(DrawList& list) {
         double c = static_cast<double>(mode_slide_) / BarFrames();
         b.y += b.height * (1 - c);
         draw_frame(list, b.frame, b.x, b.y, c);
-        for (int row : {b.row, b.row + 1}) {
-            Json d = button_def(row);
-            if (profile().is_majikoi_family())
-                bar_exe_button(row).draw(*this, list, b.x + d["X"].as_double(), b.y + d["Y"].as_double(),
-                                         row != b.row || mode_bar_pinned_[mode_bar_skip_ ? 1 : 0], static_cast<int>(256 * c));
-            else
-                draw_frame(list, d["On"].as_int(-1), b.x + d["X"].as_double(), b.y + d["Y"].as_double(), c);
+        if (profile().is_baldr_sky()) {
+            baldr_mode_bar::draw_buttons(*this, list, b.x, b.y, c, mode_bar_skip_,
+                                         mode_bar_pinned_[mode_bar_skip_ ? 1 : 0]);
+        } else {
+            for (int row : {b.row, b.row + 1}) {
+                Json d = button_def(row);
+                if (profile().is_majikoi_family())
+                    bar_exe_button(row).draw(*this, list, b.x + d["X"].as_double(), b.y + d["Y"].as_double(),
+                                             row != b.row || mode_bar_pinned_[mode_bar_skip_ ? 1 : 0], static_cast<int>(256 * c));
+                else
+                    draw_frame(list, d["On"].as_int(-1), b.x + d["X"].as_double(), b.y + d["Y"].as_double(), c);
+            }
         }
         Json slider = button_def(b.row + 2);
         // Rows 32 / 35: the auto speed (0..32) or the skip speed (0..8).

@@ -25,7 +25,7 @@ changes (see [Updating](#updating) at the end).
 | Kono Aozora ni Yakusoku o | この青空に約束を― | 2006-03-31 | [v182](https://vndb.org/v182) | Aozora | ✅ Plays through | 2026-12-16 |
 | Maji de Watashi ni Koi Shinasai! (Ver1.01.0) | 真剣で私に恋しなさい！ | 2009-08-28 | [v1143](https://vndb.org/v1143) | Majikoi | ✅ Plays through | 2026-12-16 |
 | Maji de Watashi ni Koishinasai! S (English patch) | 真剣で私に恋しなさい！Ｓ | 2012-01-27 | [v6245](https://vndb.org/v6245) | MajikoiS | 🟢 Plays | 2026-12-17 |
-| BALDR SKY (Steam, Dive1+Dive2) | BALDR SKY | 2019-12-20 | [v1913](https://vndb.org/v1913) | Majikoi | 🟡 Starts | 2026-12-17 |
+| BALDR SKY (Steam, Dive1+Dive2) | BALDR SKY | 2019-12-20 | [v1913](https://vndb.org/v1913) | Majikoi | 🟡 Starts | 2026-12-20 |
 | Maji de Watashi ni Koishinasai! A-1 (Package Edition) | 真剣で私に恋しなさい！Ａ－１ | 2016-12-22 | [v20598](https://vndb.org/v20598) | MajikoiA | 🟢 Plays | 2026-12-18 |
 | Maji de Watashi ni Koishinasai! A-2 (Package Edition) | 真剣で私に恋しなさい！Ａ－２ | 2016-12-22 | [v20599](https://vndb.org/v20599) | MajikoiA | 🟢 Plays | 2026-12-18 |
 | Maji de Watashi ni Koishinasai! A-3 (Package Edition) | 真剣で私に恋しなさい！Ａ－３ | 2016-12-22 | [v20600](https://vndb.org/v20600) | MajikoiA | 🟢 Plays | 2026-12-18 |
@@ -177,19 +177,19 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   and retains item animation state on scroll (Dive1 `0x5d1af0`, `0x60a970`).
 - Config uses the Steam five-page layout and raw control rows 587–891 (Dive1
   `0x601ea0`, `0x6024a2`). The smoke test drew 378 items. Pictureless tab hit areas
-  are approximate. Battle settings have no combat implementation, and the test does
-  not validate every setting or binding.
+  are approximate. The difficulty pair below is wired to option 660, but there is
+  still no combat engine, so the other battle settings have no combat effect and
+  the test does not validate every setting or binding.
 - Boots through `Opening.mpg`, warning screen, and title screen (`TitleMenu3.spm` bit-0 hitboxes
   clickable, `Transition0ba` clears `screen_covered` per `0x5c13b0`) into dialogue.
-- Latest `support`: 215 scripts, 302,492 calls, 260 unhandled IDs (72 below `0x195`, 11,801
-  calls) and zero unknown text codes. `opcheck` counts unnamed IDs separately from missing
-  VM cases.
+- Last verified `support` at the `0e8de20` final integration (exit 2 expected): 215 scripts, 302,492 calls, 257 unhandled IDs (71 below `0x195`, 11,798 calls) and zero unknown text codes; this supersedes the historical post-`a2a1636` count of 260/72/11,801. `opcheck` counts unnamed IDs separately from missing VM cases.
 - The two reported `@M` occurrences were ruby readings. The scanner now consumes both
   `@r` delimiters (Dive1 `0x5e4108`, `0x5e41dd`, `0x5e4245`); zero unknown text codes remain.
 - Steam-specific cases: modal notices (`0x015`, Dive1 `0x5f388e` → `0x467790`, drawn
   without fade), trail zoom (`0x104` → `0x5ebf50`), stand occupancy (`0x156` → `0x61dac0`)
   and SE channel volume (`0x178` → `0x61c9a0`). Layer width and height (`0x08c/08d` →
-  `0x626a60/0x626ab0`) use the engine's piece bounds. Free-layer search (`0x08f` →
+  `0x626a60/0x626ab0`) measure the live sprite object when one exists (see `1213d41` below).
+  Free-layer search (`0x08f` →
   `0x6242e0`) includes both endpoints in either direction. Steam `0x15b` clears content
   without closing the window (`0x622990`); `0x15c` waits after continuing text and resets
   the auto delay (`0x6229c0`, `0x5f739e`). The player uses nonempty text as a proxy for
@@ -217,14 +217,14 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   `0x5c2de0`, converts degrees to 65536 units per turn (`0x5c2e26`), tweens raw speed
   (`0x5c30cc`), clears zoom and optionally waits on type `0xf` (`0x5ebf29`).
   `baldr_effects_test` checks VM state, timing and switching trail modes; pixel parity
-  is unverified. This leaves 260 unhandled IDs, including 72 below `0x195` (11,801 calls).
+  is unverified.
 - `tests/baldr_choices.py` verified 20 choice saves in 18 entries. All 41 options matched
   the next wait after reload. `tests/baldr_lifecycle.py` passed 25 lifecycle checks including
   a forced short write preserving the previous slot; save writes replace the destination only
   after close. `tests/baldr_modes.py` passed 18 mode checks; keyboard navigation, 9 global
   persistence checks, save tabs and movie input checks passed. `baldr_opacity` passed 37
   checks; mosaic, effects, typing and ruby suites passed. Probe, datcheck and
-  `nexas_api_test` with 500 waits passed (no packaging claim for this cycle).
+  `nexas_api_test` with 500 waits passed.
 - `bbd0aba` added `tests/baldr_reload_state.py` (12 entries, 960 checks) and optional validated
   `Scene.MessageEnd` for click waits (Steam `0x15c`, Dive1 slot `0x15a` → `0x6229c0`;
   `0x5ba27a`, `0x5bc409`, `0x5bc498`); click-wait mismatches fell from 105 to 0.
@@ -318,11 +318,121 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   `tests/baldr_movie_input.py` checks left/right end and middle survives.
 - `3e71cda` makes `tests/baldr_mosaic.py` use portable temporary save directories with no
   machine-specific temp root.
-- Next leads: empty scroll arrows are not proven hittable in the exe; AUTO and edit tabs
-  remain gated pending verified policies; `0x44/0x45` sprite reuse; overwrite backup
-  `0x5b9e7e` gated `0x833e90` (group 658 default OFF, enabled case missing; requires safe
-  rotation and thumbnail rollback); zoom. Append all-read checks and replay-clock checks
-  observed no affected waits.
+- `7039fb4` stops secondary BGM immediately on Steam `0x18f` (3 sites; Dive1 table[`0x18d`]
+  `0x5f5fb0` → `0x5f04e0`, 0 args, no wait; clears pair `[0x824184]`/`[0x824188]` at `0x5f04e0`
+  and releases `[0x9c8cc0]` via tail `0x58d0d0`). The `[0x76fa94]` gate is not modelled, as in
+  the neighbouring `0x18e` stop; `baldr_effects_test` covers it.
+- `ddf9887` binds the combat difficulty pair: Steam `0x1e8` (setter, 1 arg) / `0x1e9` (getter,
+  0 args, returns the value) → Dive1 `0x1db`/`0x1dc` (handlers `0x41c201`/`0x41c219` in secondary
+  table `0x41d6b8` → `0x587260`/`0x587270`, global `[0x76d43c]`; no clamp and no disk write
+  in the setter).
+  Live-bound to settings option 660, the Config radio group `660..664` with default 2;
+  persistence rides the normal settings save. Static sites: 1 setter, 995 getters; the setter
+  is covered by the native `baldr_effects_test` check only. `tests/baldr_difficulty.py` (fresh
+  temporary dirs, real Game layer) checks absent/0/2/4 round-trips and the
+  difficulty-dependent next call. This is config state, not a combat outcome.
+- `c4d23c2` draws the row 753 voice-stop check inverted, visual state only (Steam row 753/canonical
+  160; Dive1 head 729 value 0 at `0x5a0f8a`, var `[0x833c88]`=1 at `0x58d958`, draw compare
+  `0x5d1797`); the engine gate itself is unchanged (nonzero var stops voice, compare `0x5c02a4`).
+  `tests/baldr_voice_check.py` compares the 15x15 sprite offsets for rows 749/750/753 across
+  fresh, clicked, saved and reset states.
+- `c4d213a` (`tests/baldr_combat.py`) counts executed IDs in the numeric range `0x195..0x285`.
+  That range does not show that every ID in it is combat, and the `0x274` tail split is likewise
+  only a counting boundary. Under the sweep policy: 139/192 entries, 148 IDs, 38,837 calls —
+  38,842 before the difficulty pair, explained by `0x1e9` +1 (331 executions in total) and
+  `0x212` −6 — with stable argc per ID. Statically the range has 188 used IDs / 54,056 calls.
+  Other IDs in the range have no VM case and return the default 0; that default return is not
+  a correct combat outcome, and combat itself is not implemented. ID mapping is
+  segment-by-segment: Dive1 secondary dispatch is `0x41bce4` (table `0x41d6b8`, bound `0xde`),
+  and the Steam↔Dive1 gap is +2 at the secondary start but +13 by difficulty
+  (`0x1e8`→`0x1db`), so no blanket offset applies.
+- `f288651` adds a numeric segment regression to `tests/baldr_combat.py` for Steam
+  `0x1e6..0x1ea`: 178/357/0/331/120 calls, local argc sets and argument fingerprints. This
+  segment aligns locally with Dive1 `0x1d9..0x1dd` (Steam `0x1e5..0x1ee` ↔ Dive1 `0x1d8..0x1e1`,
+  argc 0,1,1,1,0,2,4,0,1,1; secondary dispatcher `0x41bce4` subtracts `0x193`, bound `0xde`,
+  table `0x41d6b8`), anchored by difficulty `0x1e8`/`0x1e9` → Dive1 `0x1db`/`0x1dc` (slots
+  `0x48`/`0x49` at `0x41d7d8`/`0x41d7dc`; handlers `0x41c201`/`0x41c219` → `0x587260`/`0x587270`,
+  global `[0x76d43c]`). The other checked handlers are `0x1e6`→`0x1d9` (`0x41c1d7`, stores
+  `[0x76e1cc]`; gate `0x41df20` reads it at `0x41df4b`), `0x1e7`→`0x1da` (`0x41c1e9` →
+  `0x587220`), and `0x1ea`→`0x1dd` (`0x41c228` → `0x5871c0` → `0x506650`, constructs manager
+  `[0x76b794]`; kind 0 ctor `0x51ca70`). This is execution/arity evidence only: no gameplay
+  is implemented, no flags are wired, and the offset remains segment-local (no blanket offset).
+- Header-only combat input and clock code (`86e80ef`) and the arena/unit format readers
+  (`b0424c0`, with unit section 1 added by `2274852`) are not called by the player or the VM
+  yet. The input code covers keyboard masks and edge/repeat handling (61 checks; keyboard
+  `0x688120`, hub `0x6a6f20`, repeat `0x6a6f70`); the clock code covers the update-schedule
+  segment (24 checks; `0x5eb77d..0x5eb8dc` in `0x5eb440`, gate predicate `0x41df20` used at
+  `0x5eb8b0`). A caller would still have to supply binding tables and state, and to resolve the
+  clock's half-phase (unwritten in ctor `0x5eaa10`/init `0x5fa370`), its kind-only speed gate,
+  and the reported-only skip `0x5c7f30(0xce)` at `0x5eb842`. The arena reader (parser
+  `0x42c560`, loader dispatch `0x566690`; index `0x565a50`/`0x564ac0`/`0x517ce0`) passes 203/203
+  checks over a 353-row index with 203 present rows, with section contents kept opaque (section C
+  cut at the first `(0,0)` record, `0x42c990..0x42c9e5`). The unit reader now covers sections 0
+  and 1: section 0 uses loader `0x5674f0`, ctor `0x56ad00`, readers `0x6b7b10`/`0x6b7970` and
+  bounded reads `0x56765f..0x5677f7`; section 1 uses loader `0x5696b0`, which seeks header[1]
+  via `0x56b320`, resizes to 28 elements (`0x56c040` at `0x5697a5`) and reads 28 × 8-byte records
+  (`0x53f740`/`0x6b7970` at `0x5697b0..0x5697ca`), while header offsets 0..5 are read at
+  `0x569608..0x569621` (`0x56c180`, `0x6b7c40`). Corpus checks pass 88/88 files with 2,464 records
+  and 0 padding; padding after the fixed 224-byte section-1 payload before header[2] is kept
+  opaque, and header words 3..5, later sections and record meanings remain uninterpreted. The
+  reader is stricter than the exe, which does not consult header[2] for the fixed 224-byte read:
+  the payload must fit inside header[2] and the file. ASan/UBSan checks passed.
+- `39e7126`: Steam `0x02c` autosave yield now resumes on the next frame instead of stopping on
+  a hidden click (Dive1 slot `0x02c` `0x5f37b6` → `0x5eec50` → `0x5bc910`; synchronous write,
+  no wait state). `tests/baldr_autosave.py` (disposable save) explicitly bypasses the dormant
+  `0x1a4` gate at a real `0x02c` instruction — all 70 shipped sites are gated and 0 are reached
+  by the sweep. No new autosaves are enabled; the `0x1a4` gate, replay/skip behaviour and
+  rotation are still unverified.
+- `1213d41` preserves the live sprite on occupied reuse: Steam `0x44`/`0x45` (Dive1 slots
+  `0x43`/`0x44` → `0x626fa0`/`0x627150`) always rewrite the stored layer record, but make a new
+  sprite only for an empty slot (occupied skips at `0x6270c8`/`0x627258`), so the old sprite's
+  look and state survive. Later explicit layer actions update both the record and the live
+  snapshot; `0x08c`/`0x08d` measure the live object (`0x626a60`/`0x626ab0`); restore rebuilds
+  the sprite from the saved record (`0x5bc260` → `0x5b8b20`). `baldr_sprite_reuse_test` covers
+  11 synthetic groups. The `[0x76fa94]` skip-path is not modelled and flagged removal is not
+  verified.
+- `b19dd48` adds a BALDR-only dedicated control bar for Steam rows 60–70 (11 buttons; Dive1
+  construction `0x4323c0`/`0x4397d0` reading records at table `0x7534b8`; height 29 px; pin at
+  `0x439323` switches frame 6 with FlipY when unpinned / frame 5 when pinned). Rendering and
+  hit-testing use these records. `tests/baldr_control_bar.py` verifies 22 idle / 24 hover draw
+  items for all 11 buttons and that Save opens with no advance or history change. Other bars
+  and disabled-button visuals are not covered here.
+- `1f6771e` restarts all four BALDR SKY Steam `0x0ff` screen-zoom/centre counters from their
+  current values on every call, including repeated targets (Dive1 slot `0x0fd` `0x5f50c4` →
+  `0x5ebd60` → `0x5c26d0`; starters `0x4550e0`/`0x432520`/`0x429f00`; `Game::present` uses a
+  BALDR-only zoom serial). `tests/baldr_zoom.py` (fresh temporary save directories) covers 8
+  numeric checks including repeated-target restart, time-0 snap, restore, background reset and
+  profile isolation: private builds failed 3/8 before the fix and pass 8/8 after; native
+  `baldr_effects_test` also passed. Combined high-bit easing (`0x10000|0x20000`) is not checked.
+  Real-script relevance is timing-dependent: 861 calls observed; of 44 same-target no-wait pairs,
+  42 were already finished by timers; the strongest candidate (12 click waits + 266 ms in 10 s)
+  gives no guaranteed trigger; the controlled test confirmed the restart.
+- `ff30149` makes BALDR `@iNN` render glyph colours instead of stray digits (Dive1 handler
+  `0x5e37fa`, palette `0x58d660`/`0x58d4b0`; live text length 11→9 and reload 9; draw checks
+  40/39 before and after). `tests/baldr_message_tags.py`.
+- `0e8de20` restores BALDR Auto/Skip bar pin/close hover and clicks (Dive1 `0x436ad0`/`0x43f760`;
+  raw frame 6 with no external FlipY; transitions simplified). `tests/baldr_mode_bar.py`.
+  Final integration at `0e8de20`: clean Release rebuild, 30 checks plus separate mosaic passed,
+  baseline counts unchanged including 960/0 mismatches, support expected exit 2; desktop
+  build/publish succeeded with NU1903, signed app verified with matching UUID, and nine
+  packaged-core tests passed (prior six plus zoom, mode bar, message tags; autosave and message
+  tags use an external `nexas_tools` helper).
+- Uncommitted verified fix: BALDR Auto Mode with row 713 checked may release a voiced `@t`
+  hold early on an auto-threshold crossing (wait `0x40` at `0x5e48b2`; `0x5c00f7` clears `bl`;
+  `0x5c0177`→`0x5c0194` resets counter/sets `bl`; `0x5c0204..0x5c0278`→`0x5e51f0` seeks
+  target via `0x5e523c` and resumes). Natural target/voice end and manual release remain
+  possible; repeated crossings and late holds use the reset phase, and the post-seek final
+  wait schedules a fresh interval. `baldr_typing_test` covers two holds, late hold, speed
+  32/16, row-713-off and non-BALDR controls. Verified through the core mixer only; no desktop
+  audio-device test.
+- Next leads: further segment-by-segment secondary-dispatch mapping and any wiring decision for
+  the header-only input/clock and the unwired arena/unit readers (unit record meanings, header
+  words 3..5 and later sections are still uninterpreted; arena sections remain opaque); empty
+  scroll arrows are not proven hittable in the exe; AUTO and edit tabs remain gated pending
+  verified policies; overwrite backup `0x5b9e7e` gated `0x833e90` (group 658 default OFF, enabled
+  case missing; requires safe rotation and thumbnail rollback); combined high-bit zoom easing
+  (`0x10000|0x20000`) is unchecked. Append all-read checks and replay-clock checks observed no
+  affected waits.
 - **Version constraint:** the Steam scripts and Dive1 dispatch table are not interchangeable.
   For example, `0x03b` has zero arguments and an expression result in the scripts, but
   Dive1 `0x5f3910..0x5f3926` passes three strings to `0x5ef0f0`. Both `0x03a` and `0x03b`
@@ -338,7 +448,11 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   (`0x6242c0`). Do not infer a uniform ID offset or count default returns as support.
 - **Dive1 alone** (id `BALDRSKY`) is listed but does not start: its builtin ids and `Button.dat` rows differ from
   Dive2's.
-- **Not implemented:** the real-time 2D mecha combat engine. Unhandled combat builtins return `0`.
+- **Not implemented:** the real-time 2D mecha combat engine. Except for the difficulty pair
+  `0x1e8`/`0x1e9`, IDs in the numeric `0x195..0x285` range have no VM case and return the
+  default `0`; that is not a correct combat outcome, and combat is not playable yet. `f288651`
+  adds trace/arity regression checks only (for example `0x1e6`, `0x1e7`, `0x1ea` remain
+  unimplemented), and `2274852` adds section-1 unit parsing without wiring it into the VM.
 
 ### Maji de Watashi ni Koishinasai! A (A-1 to A-5, Package Edition)
 

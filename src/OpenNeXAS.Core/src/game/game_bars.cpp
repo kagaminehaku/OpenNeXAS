@@ -1,10 +1,98 @@
 #include "game/game_internal.h"
+#include "baldr_mode_bar.h"
+#include <algorithm>
 #include <array>
 #include <cstdio>
 
 namespace nexas {
 
 // --- Bars ---
+
+namespace {
+
+// BALDR SKY Steam's control bar uses ControlBar.spm instead of the empty
+// Interface.spm animations in Button.dat columns 3-5.  CControlBarButton ctor
+// 0x4397d0 loads ControlBar.spm (0x439a04) and reads the 11 records at
+// 0x7534b8: layout kind, base frame (29/39/79 x 29), overlay frame, icon frame
+// (pin toggles 5/6 at 0x439323), bottom highlight frame 17.
+struct BaldrControlButton {
+    double x;
+    int width;
+    int base_frame;
+    int overlay_frame;
+    int icon_frame;
+};
+
+constexpr std::array<BaldrControlButton, 11> kBaldrControlButtons{{
+    {25, 29, 0, 3, 5}, {55, 39, 1, 4, 7}, {95, 39, 1, 4, 8}, {135, 39, 1, 4, 9},
+    {175, 39, 1, 4, 10}, {215, 39, 1, 4, 11}, {255, 39, 1, 4, 12}, {295, 39, 1, 4, 13},
+    {335, 79, 2, 4, 14}, {415, 79, 2, 4, 15}, {495, 79, 2, 4, 16},
+}};
+constexpr double kBaldrControlBarHeight = 29.0;
+
+bool baldr_control_bar(const Game& game, const std::vector<Game::BarButton>& buttons) {
+    return game.profile().is_baldr_sky() && &buttons == &Game::control_buttons();
+}
+
+void draw_control_frame_scaled(Game& game, DrawList& list, int frame, double x, double y, double width,
+                               double opacity) {
+    constexpr double source_width = 79.0; // ControlBar.spm frame 17 (79x5 bottom highlight)
+    for (const auto& p : game.spm_pieces("ControlBar.spm", frame)) {
+        DrawItem& item = list.add(DrawKind::Sprite);
+        item.texture = game.texture({p.ref.archive, p.ref.file, p.keyed, p.effect, p.mask.archive, p.mask.file});
+        item.sx = static_cast<float>(p.sx);
+        item.sy = static_cast<float>(p.sy);
+        item.sw = static_cast<float>(p.sw);
+        item.sh = static_cast<float>(p.sh);
+        const double sx = width / source_width;
+        item.x = static_cast<float>(x + p.dx * sx);
+        item.y = static_cast<float>(y + p.dy);
+        item.w = static_cast<float>(p.dw * sx);
+        item.h = static_cast<float>(p.dh);
+        item.opacity = static_cast<float>(opacity * std::clamp(p.alpha, 0, 256) / 256.0);
+        if (p.blit != 0 && p.blit != 0x80) item.aux = p.blit;
+    }
+}
+
+// BALDR SKY's ControlBar.spm pin icon switches frame 6 (unpinned) / 5 (pinned)
+// at 0x439323; frame 6's part carries flag 0x20000000 (FlipY).  draw_spm drops
+// part flip bits, so apply the flip through the texture effect and mirrored
+// source rect locally for this BALDR-only icon.
+void draw_baldr_control_pin_icon(Game& game, DrawList& list, int frame, double x, double y, double opacity) {
+    bool flip_x = false, flip_y = false;
+    if (const SpmFile* spm = game.engine().load_spm("ControlBar.spm");
+        spm && frame >= 0 && frame < static_cast<int>(spm->frames.size())) {
+        for (const auto& part : spm->frames[frame].parts) {
+            if (part.flag & 0x10000000) flip_x = true;
+            if (part.flag & 0x20000000) flip_y = true;
+        }
+    }
+    for (const auto& p : game.spm_pieces("ControlBar.spm", frame)) {
+        ImageEffect effect = p.effect;
+        if (flip_x) effect.flags |= ImageEffect::FlipXFlag;
+        if (flip_y) effect.flags |= ImageEffect::FlipYFlag;
+        DrawItem& item = list.add(DrawKind::Sprite);
+        item.texture = game.texture({p.ref.archive, p.ref.file, p.keyed, effect, p.mask.archive, p.mask.file});
+        int img_w = 0, img_h = 0;
+        if ((flip_x || flip_y) && game.engine().size_of(p.ref, img_w, img_h)) {
+            item.sx = static_cast<float>(flip_x ? img_w - (p.sx + p.sw) : p.sx);
+            item.sy = static_cast<float>(flip_y ? img_h - (p.sy + p.sh) : p.sy);
+        } else {
+            item.sx = static_cast<float>(p.sx);
+            item.sy = static_cast<float>(p.sy);
+        }
+        item.sw = static_cast<float>(p.sw);
+        item.sh = static_cast<float>(p.sh);
+        item.x = static_cast<float>(x + p.dx);
+        item.y = static_cast<float>(y + p.dy);
+        item.w = static_cast<float>(p.dw);
+        item.h = static_cast<float>(p.dh);
+        item.opacity = static_cast<float>(opacity);
+        if (p.blit != 0 && p.blit != 0x80) item.aux = p.blit;
+    }
+}
+
+} // namespace
 
 ExeButton& Game::bar_exe_button(int row) {
     auto it = bar_exe_buttons_.find(row);
@@ -24,6 +112,18 @@ void Game::hover_bar_buttons(const std::vector<BarButton>& buttons, int hover) {
 }
 
 int Game::bar_button_at(double px, double py, double bar_x, const std::vector<BarButton>& buttons) {
+    if (baldr_control_bar(*this, buttons)) {
+        // CControlBarButton::Hit (0x439470) tests the base frame's 29/39/79 x 29
+        // rectangle at the bar top (600 - 29 = 571), not the empty Interface frames.
+        const double top = ScreenHeight - kBaldrControlBarHeight;
+        if (py < top || py >= ScreenHeight) return -1;
+        for (size_t i = 0; i < buttons.size() && i < kBaldrControlButtons.size(); ++i) {
+            const auto& b = kBaldrControlButtons[i];
+            const double bx = bar_x + b.x;
+            if (px >= bx && px < bx + b.width) return static_cast<int>(i);
+        }
+        return -1;
+    }
     if (profile().is_majikoi_family()) {
         // Inside the button's picture at its Button.dat place (ExeButton::hit).
         for (size_t i = 0; i < buttons.size(); ++i) {
@@ -65,6 +165,27 @@ void Game::draw_bar(DrawList& list, double x, int background, const std::vector<
                     double c) {
     if (!profile().is_majikoi_family() && (background == 52 || background == 54)) {
         aozora_draw_bar(*this, list, background == 52 ? 0 : 1, c, bar_pinned_, 0);
+        return;
+    }
+    if (baldr_control_bar(*this, buttons)) {
+        const double y = ScreenHeight - kBaldrControlBarHeight * c;
+        for (size_t i = 0; i < buttons.size() && i < kBaldrControlButtons.size(); ++i) {
+            const auto& b = kBaldrControlButtons[i];
+            const double bx = x + b.x;
+            draw_spm(list, "ControlBar.spm", b.base_frame, bx, y, c);
+            const int icon = i == 0 ? (bar_pinned_ ? 5 : 6) : b.icon_frame;
+            if (i == 0)
+                draw_baldr_control_pin_icon(*this, list, icon, bx, y, c);
+            else
+                draw_spm(list, "ControlBar.spm", icon, bx, y, c);
+            if (static_cast<int>(i) == hover && c >= 1) {
+                const double hot = bar_exe_button(buttons[i].help_row).hover_value() / 256.0;
+                if (hot > 0) {
+                    draw_spm(list, "ControlBar.spm", b.overlay_frame, bx, y, c * hot);
+                    draw_control_frame_scaled(*this, list, 17, bx, y, b.width, c * hot);
+                }
+            }
+        }
         return;
     }
     double bh = bar_height();
@@ -159,7 +280,8 @@ void Game::update_control_bar(double x, double y) {
     // マジこい！ (CControlBar 0x481f40), Aozora (0x409b50) and Parfait (0x4035b5):
     // pointer in the strip x >= bar x, 600 - bar height <= y < 600. Aozora does not require window_visible.
     bool ao = profile().generation == Generation::Aozora;
-    bool over = x >= control_bar_x() && y >= ScreenHeight - bar_height() && y < ScreenHeight;
+    const double bar_h = profile().is_baldr_sky() ? kBaldrControlBarHeight : bar_height();
+    bool over = x >= control_bar_x() && y >= ScreenHeight - bar_h && y < ScreenHeight;
     bool win_ok = ao || engine_.scene().window_visible;
     bool show = win_ok && !window_hidden_ && !auto_ && !skip_ && !system_bar_ && (over || bar_pinned_ || touch_menu_) && in_story();
     if (!show) touch_menu_ = false;
@@ -541,10 +663,20 @@ bool Game::handle_mode_bar_click(double px, double py) {
     double cw, ch;
     frame_size(close["On"].as_int(-1), cw, ch);
     double cx = close["X"].as_double();
-    bool on_close = majikoi ? bar_exe_button(b.row + 1).hit(*this, b.x + cx, b.y + close["Y"].as_double(), px, py)
-                            : x >= cx && x < cx + cw;
-    // The pin (rows 30 / 33, variables 0x632800 / 0x632804) flips its picture.
-    bool on_pin = majikoi && bar_exe_button(b.row).hit(*this, b.x + pin["X"].as_double(), b.y + pin["Y"].as_double(), px, py);
+    bool on_close = false, on_pin = false;
+    if (profile().is_baldr_sky()) {
+        // BALDR SKY Auto / Skip bar: rows 87/88 and 90/91 use AutoModeBar.spm frames 0/1
+        // (Dive1 rows 0x55/0x56 and 0x58/0x59, 0x436ad0 / 0x43f760), not the empty Interface
+        // frames their Button.dat animation ids resolve to.
+        int which = baldr_mode_bar::button_at(*this, b.x, b.y, px, py, mode_bar_skip_);
+        on_pin = which == 0;
+        on_close = which == 1;
+    } else {
+        on_close = majikoi ? bar_exe_button(b.row + 1).hit(*this, b.x + cx, b.y + close["Y"].as_double(), px, py)
+                           : x >= cx && x < cx + cw;
+        // The pin (rows 30 / 33, variables 0x632800 / 0x632804) flips its picture.
+        on_pin = majikoi && bar_exe_button(b.row).hit(*this, b.x + pin["X"].as_double(), b.y + pin["Y"].as_double(), px, py);
+    }
     if (on_pin) {
         play_system_se(1);
         mode_bar_pinned_[skip_ ? 1 : 0] = !mode_bar_pinned_[skip_ ? 1 : 0];

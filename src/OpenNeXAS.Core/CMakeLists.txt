@@ -60,6 +60,8 @@ add_custom_command(
 # The engine sources are compiled once and used by the shared library (C API) and by the tools.
 add_library(nexas_core_obj OBJECT
     src/formats/pac_archive.cpp
+    src/formats/baldr_arena.cpp
+    src/formats/baldr_unit.cpp
     src/formats/grp_image.cpp
     src/formats/compression.cpp
     src/formats/script.cpp
@@ -160,11 +162,48 @@ if(NOT ANDROID)
         target_compile_options(baldr_effects_test PRIVATE /utf-8 ${NEXAS_DEBUG_CHECKS})
     endif()
 
+    # Synthetic BALDR SKY occupied-slot sprite reuse test, no game files required.
+    add_executable(baldr_sprite_reuse_test EXCLUDE_FROM_ALL ../../tests/baldr_sprite_reuse.cpp)
+    target_link_libraries(baldr_sprite_reuse_test PRIVATE nexas_core_obj nexas_codecs_obj)
+    if(MSVC)
+        target_compile_options(baldr_sprite_reuse_test PRIVATE /utf-8 ${NEXAS_DEBUG_CHECKS})
+    endif()
+
     # Synthetic BALDR SKY @r text-layout regression test, no game files required.
     add_executable(text_layout_ruby_test EXCLUDE_FROM_ALL ../../tests/text_layout_ruby.cpp)
     target_link_libraries(text_layout_ruby_test PRIVATE nexas_core_obj nexas_codecs_obj)
     if(MSVC)
         target_compile_options(text_layout_ruby_test PRIVATE /utf-8 ${NEXAS_DEBUG_CHECKS})
+    endif()
+
+    # Arena/index format test: synthetic fixtures, plus an opt-in read-only
+    # corpus check when a game folder is passed (baldr_arena_test <folder>).
+    add_executable(baldr_arena_test EXCLUDE_FROM_ALL ../../tests/baldr_arena.cpp)
+    target_link_libraries(baldr_arena_test PRIVATE nexas_core_obj nexas_codecs_obj)
+    if(MSVC)
+        target_compile_options(baldr_arena_test PRIVATE /utf-8 ${NEXAS_DEBUG_CHECKS})
+    endif()
+
+    # Combat unit metadata format test: synthetic fixtures, plus an opt-in
+    # read-only corpus check when a game folder is passed.
+    add_executable(baldr_unit_test EXCLUDE_FROM_ALL ../../tests/baldr_unit.cpp)
+    target_link_libraries(baldr_unit_test PRIVATE nexas_core_obj nexas_codecs_obj)
+    if(MSVC)
+        target_compile_options(baldr_unit_test PRIVATE /utf-8 ${NEXAS_DEBUG_CHECKS})
+    endif()
+
+    # Standalone combat primitive tests: header-only logic under src/games/baldr,
+    # so they need only the src include path and no core/codec objects.
+    add_executable(baldr_combat_clock_test EXCLUDE_FROM_ALL ../../tests/baldr_combat_clock.cpp)
+    target_include_directories(baldr_combat_clock_test PRIVATE src)
+    if(MSVC)
+        target_compile_options(baldr_combat_clock_test PRIVATE /utf-8 ${NEXAS_DEBUG_CHECKS})
+    endif()
+
+    add_executable(baldr_combat_input_test EXCLUDE_FROM_ALL ../../tests/baldr_combat_input.cpp)
+    target_include_directories(baldr_combat_input_test PRIVATE src)
+    if(MSVC)
+        target_compile_options(baldr_combat_input_test PRIVATE /utf-8 ${NEXAS_DEBUG_CHECKS})
     endif()
 
     # Synthetic BALDR SKY typing-speed/hold regression test, no game files required.

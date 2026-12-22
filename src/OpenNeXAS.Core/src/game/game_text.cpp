@@ -90,9 +90,14 @@ void Game::on_typing_done() {
     else if (auto_ || end == MessageEnd::Auto) {
         if (!profile().is_majikoi_family())
             schedule(auto_wait_ms()); // Aozora 0x41a070 / Parfait 0x41a2b0: counter starts when last glyph appears
-        else
+        else {
             // The counter runs from the message's start, or from when auto mode was turned on.
-            schedule(auto_wait_ms() - static_cast<int>(now_ - std::max(message_start_, auto_ ? auto_since_ : 0)));
+            // BALDR Auto Mode with row 713 set resets it at every threshold crossing (0x5c0194).
+            int64_t base = std::max(message_start_, auto_ ? auto_since_ : 0);
+            if (profile().is_baldr_sky() && auto_ && settings_.option(713) != 0 && baldr_auto_anchor_ == base)
+                base = baldr_auto_phase_at_;
+            schedule(auto_wait_ms() - static_cast<int>(now_ - base));
+        }
     }
 }
 
@@ -257,6 +262,23 @@ void Game::step(int dt_ms) {
         return;
     }
     now_ += std::max(0, dt_ms);
+    // BALDR Dive1 0x5c00f7 clears bl each frame; the auto timer counts while the message is
+    // active and 0x5c0194 resets the counter on every threshold crossing. Track that phase so
+    // row-713 @t holds only release on a crossing frame (not permanently once >= first elapsed).
+    bool baldr_auto_tick = false;
+    if (profile().is_baldr_sky() && auto_ && settings_.option(713) != 0 && engine_.is_open() &&
+        (typing_ || (waiting_ && *waiting_ == WaitKind::Click))) {
+        int64_t anchor = std::max(message_start_, auto_since_);
+        if (baldr_auto_anchor_ != anchor) {
+            baldr_auto_anchor_ = anchor;
+            baldr_auto_phase_at_ = anchor;
+        }
+        int wait_ms = auto_wait_ms();
+        if (wait_ms > 0 && now_ - baldr_auto_phase_at_ >= wait_ms) {
+            baldr_auto_phase_at_ = now_;
+            baldr_auto_tick = true;
+        }
+    }
     bool ao_fx_paused = engine_.is_open() && profile().generation == Generation::Aozora &&
                         (screen_ || backlog_open_ || confirm_); // Aozora 0x410af0:289 (0x1c030b0)
     poll_support_check();
@@ -479,7 +501,15 @@ void Game::step(int dt_ms) {
         if (hold_since_ >= 0 && hold_next_ < holds.size()) {
             const auto& h = holds[hold_next_];
             int pos = audio_.position_ms("voice");
-            if (h.voice_ms >= 0 && hold_voice_ && (pos < 0 || pos >= h.voice_ms)) {
+            // BALDR Dive1 0x5c0177..0x5c01a2: with row 713 ([0x833c84]) set, the auto timer
+            // threshold sets bl=1 only on a crossing frame even while voice plays. Wait 0x40
+            // (@t, 0x5e48b2) then reaches 0x5c0278 -> 0x5e51f0, which seeks the voice to
+            // target*10 if it is not past it (0x5e521b..0x5e523c), restores the previous wait
+            // and resumes parsing.
+            bool baldr_auto_t = h.voice_ms >= 0 && hold_voice_ && profile().is_baldr_sky() && auto_ &&
+                                settings_.option(713) != 0 && baldr_auto_tick;
+            if (h.voice_ms >= 0 && hold_voice_ && (pos < 0 || pos >= h.voice_ms || baldr_auto_t)) {
+                if (baldr_auto_t && pos >= 0 && pos < h.voice_ms) audio_.seek_ms("voice", h.voice_ms);
                 release_hold();
             } else if (!hold_voice_ && (auto_ || engine_.scene().message.end == MessageEnd::Auto)) {
                 const auto& txt = engine_.scene().message.text;
@@ -525,9 +555,11 @@ typing_done_check:
                    const_cast<Engine&>(engine_).scene().message.end == MessageEnd::AfterVoice) {
             // BALDR @e in Auto Mode with row 713 set: the auto counter also advances the message
             // (Dive1 0x5c0241..0x5c0278), so advance at voice end or at the auto threshold,
-            // whichever comes first.
-            int elapsed = static_cast<int>(now_ - std::max(message_start_, auto_since_));
-            if (auto_wait_ms() > elapsed) {
+            // whichever comes first. A reset crossing (0x5c0194) consumes the threshold.
+            int64_t base = std::max(message_start_, auto_since_);
+            if (baldr_auto_anchor_ == base) base = baldr_auto_phase_at_;
+            int elapsed = static_cast<int>(now_ - base);
+            if (!baldr_auto_tick && auto_wait_ms() > elapsed) {
                 schedule(1);
                 reschedule = true;
             }

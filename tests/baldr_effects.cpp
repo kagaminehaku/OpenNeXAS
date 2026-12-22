@@ -25,7 +25,28 @@ int main() {
         return wait.kind == WaitKind::Time ? wait.ms : wait.kind == WaitKind::Ended ? 0 : -1;
     };
 
-    const auto& s = scene.screen;
+    auto& s = scene.screen;
+    // BALDR SKY Steam 0x0ff screen zoom -> Dive1 slot 0x0fd (0x5f50c4 -> 0x5ebd60 -> 0x5c26d0):
+    // time 50 frames is 30 frames = 500 ms; every call bumps the serial so Game::present
+    // restarts all four axes from their current values even for a repeated target.
+    const int64_t zoom_serial0 = s.zoom_serial;
+    if (run(0x0ff, {50, 120, 120, 500, 200, 0}) != 0 || s.zoom_x != 1.2 ||
+        s.zoom_y != 1.2 || s.cx != 500 || s.cy != 200 || s.zoom_ms != 500 ||
+        s.zoom_easing != 0 || s.zoom_serial != zoom_serial0 + 1) return 140;
+    if (run(0x0ff, {0, 120, 120, 500, 200, 0}) != 0 ||
+        s.zoom_serial != zoom_serial0 + 2 || s.zoom_ms != 0) return 141;
+    if (run(0x0ff, {0x10000 | 50, 120, 120, 500, 200, 0}) != 0 ||
+        s.zoom_serial != zoom_serial0 + 3 || s.zoom_ms != 500 || s.zoom_easing != 1) return 142;
+    // Other Majikoi-family profiles keep the existing behavior (serial unchanged).
+    vm.baldr_sky = false;
+    if (run(0x0ff, {50, 150, 150, static_cast<uint32_t>(-999999), static_cast<uint32_t>(-999999), 0}) != 0 || s.zoom_x != 1.5 ||
+        s.zoom_y != 1.5 || s.cx != 400 || s.cy != 300 || s.zoom_serial != zoom_serial0 + 3) return 143;
+    vm.baldr_sky = true;
+    s.zoom_x = s.zoom_y = 1;
+    s.cx = 400;
+    s.cy = 300;
+    s.zoom_ms = 0;
+    s.zoom_easing = 0;
     if (run(0x103, {100, 4, 45, 4, 0}) != 0 || s.trail_angle != 8192 ||
         s.trail_speed != 4 || s.trail_alpha != 51 || s.trail_ms != 1000) return 1;
     if (run(0x104, {30, 3, 2, 1}) != 300 || s.trail_zoom != 2 ||
@@ -218,6 +239,89 @@ int main() {
     if (!scene.looping_se.count(4) || scene.looping_se.at(4).pitch != 110 ||
         scene.pending_audio.empty() || scene.pending_audio.back().pitch != 110) return 61;
     vm.baldr_sky = true;
+
+    // BALDR SKY 0x18f StopBgm2Now -> Dive1 table slot 0x18d (0x5f5fb0 -> 0x5f04e0):
+    // zero args, clears the BGM2 row/volume [0x824184]/[0x824188] and releases the
+    // BGM2 object [0x9c8cc0] (tail 0x58d0d0, vtbl+0x2c), no wait. Mirrors 0x18e
+    // StopBgmNow (slot 0x18c -> 0x5f04b0, [0x82416c]/[0x824170], tail 0x58d0b0).
+    se_reset();
+    if (run(0x181, {15, 100, 100, 0, 100, 0, 0}) != 0) return 70;
+    if (scene.pending_audio.empty() || scene.pending_audio.back().kind != AudioKind::Bgm2 ||
+        !scene.pending_audio.back().has_name) return 71;
+    scene.pending_audio.clear();
+    if (run(0x18f, {}) != 0) return 72;
+    if (vm.unhandled().count(0x18f)) return 73;
+    if (scene.pending_audio.size() != 1) return 74;
+    {
+        const auto& a = scene.pending_audio.back();
+        if (a.kind != AudioKind::Bgm2 || a.has_name || a.fade_ms != 0) return 75;
+    }
+    // Other profiles have no 0x18f case and keep returning 0 without audio.
+    se_reset();
+    vm.baldr_sky = false;
+    if (run(0x18f, {}) != 0) return 76;
+    if (!scene.pending_audio.empty()) return 77;
+    vm.baldr_sky = true;
+
+    // BALDR SKY combat difficulty: Steam 0x1e8 setter (1 arg) -> Dive1 table[0x1db]
+    // 0x41c201 -> 0x587260 stores the raw arg to [0x76d43c]; Steam 0x1e9 getter
+    // (0 args) -> Dive1 table[0x1dc] 0x41c219 -> 0x587270 returns [0x76d43c]
+    // (no xor). Default 2 (0x58dbe8 mov ecx,2 -> 0x58dc54 store). Neighbours
+    // Dive1 0x1d8-0x1e1 argc 0,1,1,1,0,2,4,0,1,1 match Steam 0x1e5-0x1ee (10 ids), fixing
+    // this local alignment (not a global shift).
+    auto difficulty_value = [&](int setter_arg) {
+        auto emit = [&](uint32_t opcode, uint32_t operand) {
+            program.ops.push_back(opcode);
+            program.operands.push_back(operand);
+        };
+        program.ops = {op::FuncStart};
+        program.operands = {0};
+        if (setter_arg >= 0) {
+            emit(op::LoadImm, static_cast<uint32_t>(setter_arg));
+            emit(op::PushArg, 0);
+            emit(op::Call, 0x1e8u | (1u << 16));
+        }
+        emit(op::Call, 0x1e9u);
+        emit(op::Push, 0);
+        emit(op::LoadImm, 7);
+        emit(op::PushArg, 0);
+        emit(op::Pop, 0);
+        emit(op::PushArg, 0);
+        emit(op::Call, 0x15eu | (2u << 16));
+        emit(op::Return, 0);
+        if (!vm.start("test", 0)) return -1;
+        auto wait = vm.run();
+        return wait.kind == WaitKind::Ended ? vm.read_sys_var(7) : -2;
+    };
+    if (difficulty_value(-1) != 2) return 78; // exe default before any setter
+    if (difficulty_value(4) != 4) return 79;  // setter -> getter, raw store
+    if (difficulty_value(1) != 1) return 80;  // the one shipped setter argument
+    if (vm.unhandled().count(0x1e8) || vm.unhandled().count(0x1e9)) return 81;
+    // Bound source (game-layer settings linkage): live read/write with no
+    // cached field -- the fallback field holds 1 at this point, so a bound
+    // value of 3 can only come from the source, and the setter writes it.
+    {
+        std::map<int, int> opts{{660, 3}};
+        vm.battle_difficulty_get = [&] {
+            auto it = opts.find(660);
+            return it == opts.end() ? 2 : it->second;
+        };
+        vm.battle_difficulty_set = [&](int v) { opts[660] = v; };
+        if (difficulty_value(-1) != 3) return 82;
+        if (difficulty_value(0) != 0 || opts[660] != 0) return 83;
+        vm.battle_difficulty_get = nullptr;
+        vm.battle_difficulty_set = nullptr;
+    }
+    // Config lifetime: a script reset does not clear the fallback store.
+    if (difficulty_value(4) != 4) return 84;
+    vm.reset_state();
+    if (difficulty_value(-1) != 4) return 85;
+    // Other profiles have no 0x1e8/0x1e9 case: results stay 0 and the
+    // BALDR store is untouched by a Majikoi-profile setter call.
+    vm.baldr_sky = false;
+    if (difficulty_value(3) != 0) return 86;
+    vm.baldr_sky = true;
+    if (difficulty_value(-1) != 4) return 87;
 
     // BALDR SKY 0x00d -> Dive1 slot 0x00d (0x5f35d4 -> 0x5eefd0): (string, index) ->
     // unsigned byte at index, 0 when the unsigned index is out of range. Observed

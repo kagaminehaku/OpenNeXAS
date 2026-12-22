@@ -223,6 +223,19 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     apply_settings();
     start_support_check(game_dir, save_dir, part);
     engine_.vm().clock = [this] { return now_; }; // effects the script waits for end on the frame clock
+    if (profile.is_baldr_sky()) {
+        // BALDR SKY combat difficulty (Steam 0x1e8/0x1e9, [0x76d43c]): live
+        // settings option 660, the ConfigScreen radio group (default index 2
+        // when unset, as in ConfigScreen::option_index). The setter only
+        // writes the map; persistence rides save_settings() at config
+        // close/save points, as a UI radio choice does. Engine::close()
+        // clears these callbacks.
+        engine_.vm().battle_difficulty_get = [this] {
+            auto it = settings_.options.find(660);
+            return it == settings_.options.end() ? 2 : it->second;
+        };
+        engine_.vm().battle_difficulty_set = [this](int v) { settings_.options[660] = v; };
+    }
     engine_.vm().event_playlist_index = [] { return extras_playlist_index(3); };
     engine_.vm().event_playlist_count = [] { return extras_playlist_count(3); };
 

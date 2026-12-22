@@ -9,9 +9,30 @@
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <memory>
 #include <utility>
 
 namespace nexas {
+
+namespace {
+// A clean copy of a BALDR occupied-show record for the existing sprite's live state; the copy
+// never holds a snapshot itself (no cycles).
+std::shared_ptr<ImageLayer> layer_snapshot(const ImageLayer& layer) {
+    auto p = std::make_shared<ImageLayer>(layer);
+    p->live.reset();
+    return p;
+}
+// Write a record field on the layer and on its live drawable snapshot when one exists. A shared
+// snapshot (e.g. a copied scene) is cloned first so other copies keep the old drawable.
+template <class F>
+void write_layer(ImageLayer& layer, F&& set) {
+    set(layer);
+    if (!layer.live) return;
+    if (layer.live.use_count() > 1) layer.live = layer_snapshot(*layer.live);
+    set(*layer.live);
+}
+const ImageLayer& shown_layer(const ImageLayer& layer) { return layer.live ? *layer.live : layer; }
+} // namespace
 
 // Returns true when the script has to wait (wait is filled in).
 bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait) {
@@ -160,6 +181,31 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
         if (auto it = scene_.looping_se.find(ch); it != scene_.looping_se.end()) it->second.volume = vol;
         break;
     }
+    case 0x18f: {
+        r_[0] = 0;
+        // Dive1 table[0x18d] 0x5f5fb0 -> 0x5f04e0, 0 args, void, no wait. Anchor:
+        // script 0x18e StopBgmNow (0) -> table[0x18c] 0x5f5fa7 -> 0x5f04b0 clears
+        // [0x82416c]/[0x824170] and releases the BGM object [0x9c8cb4] (tail
+        // 0x58d0b0); 0x5f04e0 clears the BGM2 pair [0x824184]/[0x824188] and
+        // releases the BGM2 object [0x9c8cc0] (tail 0x58d0d0, vtbl+0x2c).
+        scene_.pending_audio.push_back({AudioKind::Bgm2, 0, false, "", 0, false, 0});
+        break;
+    }
+    case 0x1e8: {
+        r_[0] = 0;
+        // Dive1 table[0x1db] 0x41c201 -> 0x587260: argc1, stores the raw arg to
+        // [0x76d43c] (no clamp, no disk write). Steam neighbours 0x1e5-0x1ee match
+        // Dive1 0x1d8-0x1e1 argc 0,1,1,1,0,2,4,0,1,1 (10 ids, local alignment only).
+        battle_difficulty = I(0);
+        if (battle_difficulty_set) battle_difficulty_set(battle_difficulty);
+        break;
+    }
+    case 0x1e9: {
+        // Dive1 table[0x1dc] 0x41c219 -> 0x587270: argc0, returns [0x76d43c]
+        // (no xor before ret). Bound source is live; fallback field otherwise.
+        r_[0] = battle_difficulty_get ? battle_difficulty_get() : battle_difficulty;
+        break;
+    }
     case 0x10c: {
         r_[0] = 0;
         // Dive1 table[0x10a] 0x5f5290 -> 0x5ec1d0: zero-arg screen wait type 2
@@ -236,6 +282,19 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         if (i < n) e = ImageEffect{I(i), i + 1 < n ? I(i + 1) : 100, i + 2 < n ? I(i + 2) : 100, i + 3 < n ? I(i + 3) : 100};
         return e;
     };
+    // BALDR SKY show record: the record is always rewritten; an occupied show keeps ONE live
+    // drawable snapshot of the existing sprite (0x626fa0 / 0x627150 make a sprite only for an
+    // empty slot). Ordinary empty-slot shows and other profiles leave live null.
+    auto finish_show = [&](ImageLayer& layer, int layer_id) {
+        auto old = scene_.images.find(layer_id);
+        if (old != scene_.images.end()) {
+            layer.sprite_serial = old->second.sprite_serial;
+            if (baldr_sky) layer.live = old->second.live ? old->second.live : layer_snapshot(old->second);
+        } else {
+            layer.sprite_serial = ++scene_.next_sprite_serial;
+        }
+        scene_.images[layer_id] = layer;
+    };
 
     r_[0] = 0;
     switch (id) {
@@ -252,10 +311,8 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         layer.put_x = layer.show_x = layer.x;
         layer.put_y = layer.show_y = layer.y;
         layer.effect = effect_args(5);
-        // A new sprite only for an empty slot (0x445a50 / 0x445c20 build one only then).
-        if (auto old = scene_.images.find(I(0)); old != scene_.images.end()) layer.sprite_serial = old->second.sprite_serial;
-        else layer.sprite_serial = ++scene_.next_sprite_serial;
-        scene_.images[I(0)] = layer;
+        // A new sprite only for an empty slot (0x5f39c8 -> 0x626fa0 check at 0x6270b6..0x6270c8).
+        finish_show(layer, I(0));
         break;
     }
     case builtin::ShowSpm: {
@@ -267,10 +324,8 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         layer.flags = I(5);
         layer.put_x = layer.show_x = layer.x;
         layer.put_y = layer.show_y = layer.y;
-        // A new sprite only for an empty slot (0x445a50 / 0x445c20 build one only then).
-        if (auto old = scene_.images.find(I(0)); old != scene_.images.end()) layer.sprite_serial = old->second.sprite_serial;
-        else layer.sprite_serial = ++scene_.next_sprite_serial;
-        scene_.images[I(0)] = layer;
+        // A new sprite only for an empty slot (0x5f39f8 -> 0x627150 check at 0x627246..0x627258).
+        finish_show(layer, I(0));
         break;
     }
     // A second opacity swinging between two values (sprite 0x478600); the script does not wait.
@@ -278,28 +333,45 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     case builtin::PulseLayer:
     case builtin::PulseStand: {
         bool is_stand = id == builtin::PulseStand;
-        Pulse* p = nullptr;
         if (!is_stand) {
-            if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) p = &it->second.pulse;
-        } else if (auto it = scene_.stands.find(I(0)); it != scene_.stands.end()) {
-            p = &it->second.pulse;
+            if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+                ImageLayer& l = it->second;
+                const Pulse cur = shown_layer(l).pulse;
+                int serial = cur.serial + 1;
+                Pulse next = I(1) > 0 ? Pulse{I(2) / 100.0, I(3) / 100.0, time_ms(I(1)), serial}
+                                      : Pulse{1.0, 1.0, 0, serial};
+                if (I(4) != 0) {
+                    QueuedSpriteAction q;
+                    q.is_stand = false;
+                    q.target = I(0);
+                    q.kind = QueuedSpriteAction::Kind::Pulse;
+                    q.pulse = next;
+                    q.old_pulse = cur;
+                    scene_.queued_actions.push_back(q);
+                } else {
+                    scene_.queued_actions.push_back({false, I(0), QueuedSpriteAction::Kind::Clear});
+                }
+                write_layer(l, [&](ImageLayer& x) { x.pulse = next; });
+            }
+            break;
         }
-        if (p) {
-            int serial = p->serial + 1;
+        if (auto it = scene_.stands.find(I(0)); it != scene_.stands.end()) {
+            Pulse& p = it->second.pulse;
+            int serial = p.serial + 1;
             // Exe 0x478635 + 0x473cf4: time == 0 marks the pulse counter done, so draw skips multiplying by pulse (factor 1).
             Pulse next = I(1) > 0 ? Pulse{I(2) / 100.0, I(3) / 100.0, time_ms(I(1)), serial}
                                   : Pulse{1.0, 1.0, 0, serial};
             if (I(4) != 0) {
                 QueuedSpriteAction q;
-                q.is_stand = is_stand;
+                q.is_stand = true;
                 q.target = I(0);
                 q.kind = QueuedSpriteAction::Kind::Pulse;
                 q.pulse = next;
-                q.old_pulse = std::exchange(*p, next);
+                q.old_pulse = std::exchange(p, next);
                 scene_.queued_actions.push_back(q);
             } else {
-                *p = next;
-                scene_.queued_actions.push_back({is_stand, I(0), QueuedSpriteAction::Kind::Clear});
+                p = next;
+                scene_.queued_actions.push_back({true, I(0), QueuedSpriteAction::Kind::Clear});
             }
         }
         break;
@@ -307,35 +379,45 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     // 0x066-0x06b (never called by マジこい！; see ImageLayer). Arguments as the dispatcher passes
     // them (0x43e3f0-0x43e4ee).
     case 0x066:
-        if (auto it = scene_.images.find(I(0)); it != scene_.images.end())
-            for (int k = 0; k < 4; ++k) it->second.args066[k] = I(2 + k);
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            write_layer(it->second, [&](ImageLayer& l) { for (int k = 0; k < 4; ++k) l.args066[k] = I(2 + k); });
+        }
         break;
     case 0x067:
-        if (auto it = scene_.images.find(I(0)); it != scene_.images.end())
-            for (int k = 0; k < 4; ++k) it->second.args067[k] = I(1 + k);
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            write_layer(it->second, [&](ImageLayer& l) { for (int k = 0; k < 4; ++k) l.args067[k] = I(1 + k); });
+        }
         break;
     case 0x068:
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
-            it->second.bgm_dx = I(1), it->second.bgm_dy = I(2), it->second.bgm_from = I(3), it->second.bgm_to = I(4);
+            write_layer(it->second, [&](ImageLayer& l) {
+                l.bgm_dx = I(1), l.bgm_dy = I(2), l.bgm_from = I(3), l.bgm_to = I(4);
+            });
         }
         break;
     case 0x069:
-        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) it->second.hold_counters = I(1) != 0;
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            write_layer(it->second, [&](ImageLayer& l) { l.hold_counters = I(1) != 0; });
+        }
         break;
     case 0x06a:
-        if (auto it = scene_.images.find(I(0)); it != scene_.images.end())
-            it->second.flip_bits = (I(1) != 0 ? 0x10000000 : 0) | (I(2) != 0 ? 0x20000000 : 0);
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
+            write_layer(it->second, [&](ImageLayer& l) {
+                l.flip_bits = (I(1) != 0 ? 0x10000000 : 0) | (I(2) != 0 ? 0x20000000 : 0);
+            });
+        }
         break;
     case 0x06b:
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
-            it->second.tile_x = I(1) != 0;
-            it->second.tile_y = I(2) != 0;
+            write_layer(it->second, [&](ImageLayer& l) { l.tile_x = I(1) != 0; l.tile_y = I(2) != 0; });
         }
         break;
     case builtin::SetLayerFlags:
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
-            if (it->second.order_flags < 0) it->second.order_flags = it->second.flags;
-            it->second.flags = I(1);
+            write_layer(it->second, [&](ImageLayer& l) {
+                if (l.order_flags < 0) l.order_flags = l.flags;
+                l.flags = I(1);
+            });
         }
         break;
     // The record's x / y (+0x98 / +0x9c: set by 0x044 / 0x045 and MoveLayer's target); 0 for no layer.
@@ -370,7 +452,7 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     }
     case builtin::SetSpmFrame: {
         auto it = scene_.images.find(I(0));
-        if (it != scene_.images.end()) it->second.frame = I(1);
+        if (it != scene_.images.end()) write_layer(it->second, [&](ImageLayer& l) { l.frame = I(1); });
         break;
     }
     // Layer animations (layer, time, …, wait): the exe waits (0x200000 + type) when the last
@@ -379,6 +461,7 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         auto it = scene_.images.find(I(0));
         int ms = time_ms(I(1));
         if (it != scene_.images.end()) {
+            ImageLayer& l = it->second;
             double op = I(3) * 256 / 100 / 256.0; // 0x448940 / 0x44d970: (v × 256) / 100, not clamped
             int easing = fade_easing(I(1)), blit = fade_blit(I(2));
             if (I(4) != 0) {
@@ -390,14 +473,18 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
                 q.ms = ms;
                 q.easing = easing;
                 q.blit = blit;
-                q.old_opacity = std::exchange(it->second.opacity, op);
-                q.old_blit = std::exchange(it->second.blit, blit);
+                const ImageLayer& cur = shown_layer(l);
+                q.old_opacity = cur.opacity;
+                q.old_blit = cur.blit;
                 scene_.queued_actions.push_back(q);
+                write_layer(l, [&](ImageLayer& x) { x.opacity = op; x.blit = blit; });
             } else {
-                it->second.opacity = op;
-                it->second.fade_ms = ms;
-                it->second.fade_easing = easing;
-                it->second.blit = blit;
+                write_layer(l, [&](ImageLayer& x) {
+                    x.opacity = op;
+                    x.fade_ms = ms;
+                    x.fade_easing = easing;
+                    x.blit = blit;
+                });
                 QueuedSpriteAction q;
                 q.target = I(0);
                 q.kind = QueuedSpriteAction::Kind::Fade;
@@ -412,11 +499,13 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     case builtin::MoveLayer: { // (layer, time, x, y, queued, wait): 0x447000
         auto it = scene_.images.find(I(0));
         if (it != scene_.images.end()) {
-            it->second.x = I(2);
-            it->second.y = I(3);
-            it->second.put_x = I(2); // the record's x / y (0x44701a), read by 0x086 / 0x087
-            it->second.put_y = I(3);
-            it->second.move_ms = time_ms(I(1));
+            write_layer(it->second, [&](ImageLayer& l) {
+                l.x = I(2);
+                l.y = I(3);
+                l.put_x = I(2); // the record's x / y (0x44701a), read by 0x086 / 0x087
+                l.put_y = I(3);
+                l.move_ms = time_ms(I(1));
+            });
             queue_sprite_action(scene_, false, I(0), I(4) != 0, QueuedSpriteAction::Kind::Move, time_ms(I(1)), fade_easing(I(1)), I(2), I(3), 0, 0);
         }
         if (start_effect(Busy::Layer, I(0), 1, time_ms(I(1)), I(5) != 0, wait)) return true;
@@ -424,10 +513,12 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     }
     case builtin::RotateLayer: // (layer, time, angle, queued, wait): 0x4476e0; ends a 0x056 and a 0x057 (0x4772b0)
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
-            it->second.angle = I(2);
-            it->second.rotate_ms = time_ms(I(1));
-            it->second.spin_rate = it->second.spin_ms = it->second.spin_easing = 0; // S 0x58a310 / A 0x4be6c0: 回転速度 = 0
-            it->second.rotate_cycle = Pulse{};
+            write_layer(it->second, [&](ImageLayer& l) {
+                l.angle = I(2);
+                l.rotate_ms = time_ms(I(1));
+                l.spin_rate = l.spin_ms = l.spin_easing = 0; // S 0x58a310 / A 0x4be6c0: 回転速度 = 0
+                l.rotate_cycle = Pulse{};
+            });
             queue_sprite_action(scene_, false, I(0), I(3) != 0, QueuedSpriteAction::Kind::Rotate, time_ms(I(1)),
                                 fade_easing(I(1)), 0, 0, I(2), 0);
         }
@@ -438,10 +529,12 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     case builtin::SpinLayer:
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
             int rate = (I(2) << 16) / 36000;
-            it->second.spin_rate = rate;
-            it->second.spin_ms = time_ms(I(1));
-            it->second.spin_easing = fade_easing(I(1));
-            it->second.rotate_cycle = Pulse{};
+            write_layer(it->second, [&](ImageLayer& l) {
+                l.spin_rate = rate;
+                l.spin_ms = time_ms(I(1));
+                l.spin_easing = fade_easing(I(1));
+                l.rotate_cycle = Pulse{};
+            });
             queue_sprite_action(scene_, false, I(0), I(3) != 0, QueuedSpriteAction::Kind::Spin, time_ms(I(1)),
                                 fade_easing(I(1)), 0, 0, rate, 0);
         }
@@ -450,9 +543,11 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     case builtin::TurnLayer: {
         auto it = scene_.images.find(I(0));
         if (it != scene_.images.end()) {
-            it->second.yaw = I(2);
-            it->second.pitch = I(3);
-            it->second.turn_ms = time_ms(I(1));
+            write_layer(it->second, [&](ImageLayer& l) {
+                l.yaw = I(2);
+                l.pitch = I(3);
+                l.turn_ms = time_ms(I(1));
+            });
             // (layer, time, yaw, pitch, queued, wait): 0x447a20
             queue_sprite_action(scene_, false, I(0), I(4) != 0, QueuedSpriteAction::Kind::Turn, time_ms(I(1)), fade_easing(I(1)), 0, 0, I(2), I(3));
         }
@@ -468,8 +563,10 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         sh.queued = I(5) != 0;
         scene_.layer_shakes.push_back(sh);
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
-            it->second.shake_endless = I(1) == 0 && I(3) != 0;
-            it->second.shake_flags = I(2), it->second.shake_amp = I(3), it->second.shake_period = I(4);
+            write_layer(it->second, [&](ImageLayer& l) {
+                l.shake_endless = I(1) == 0 && I(3) != 0;
+                l.shake_flags = I(2), l.shake_amp = I(3), l.shake_period = I(4);
+            });
         }
         if (start_effect(Busy::Layer, I(0), 0xa, ms, I(6) != 0, wait)) return true;
         break;
@@ -478,9 +575,12 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     case builtin::LayerWave:
         // exe 0x447f70 → sprite 0x477c50 (layer, time, amplitude, frequency, speed, queued, wait)
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
-            SpriteWave& w = it->second.wave;
-            w.a_amp = I(2); w.a_freq = I(3); w.a_speed = I(4);
-            w.a_ms = time_ms(I(1)); w.a_easing = fade_easing(I(1)); ++w.a_serial;
+            ImageLayer& l = it->second;
+            int serial = shown_layer(l).wave.a_serial + 1;
+            write_layer(l, [&](ImageLayer& x) {
+                x.wave.a_amp = I(2); x.wave.a_freq = I(3); x.wave.a_speed = I(4);
+                x.wave.a_ms = time_ms(I(1)); x.wave.a_easing = fade_easing(I(1)); x.wave.a_serial = serial;
+            });
         }
         if (start_effect(Busy::Layer, I(0), 0xb, time_ms(I(1)), I(6) != 0, wait)) return true;
         break;
@@ -665,6 +765,9 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         v.cy = I(4) == -999999 ? 300 : I(4);
         v.zoom_ms = time_ms(I(0));
         v.zoom_easing = fade_easing(I(0));
+        // Dive1 0x5c26d0 always restarts the four counters from their current
+        // values, even when the target repeats; only BALDR scripts use this shift.
+        if (baldr_sky) ++v.zoom_serial;
         if (start_effect(Busy::Screen, 0, 0xc, v.zoom_ms, I(5) != 0, wait)) return true;
         break;
     }
@@ -832,9 +935,9 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         if (it != scene_.images.end()) {
             ImageLayer& l = it->second;
             int ms = I(1) > 0 ? time_ms(I(1)) : 0;
-            int serial = l.scale_pulse_x.serial + 1;
-            l.scale_pulse_x = Pulse{I(2) / 100.0, I(4) / 100.0, ms, serial};
-            l.scale_pulse_y = Pulse{I(3) / 100.0, I(5) / 100.0, ms, serial};
+            int serial = shown_layer(l).scale_pulse_x.serial + 1;
+            Pulse px{I(2) / 100.0, I(4) / 100.0, ms, serial}, py{I(3) / 100.0, I(5) / 100.0, ms, serial};
+            write_layer(l, [&](ImageLayer& x) { x.scale_pulse_x = px; x.scale_pulse_y = py; });
             // The plain scale (+0x25c / +0x278) is not touched: the draw multiplies it by the
             // pulse while that runs (0x473790).
         }
@@ -843,8 +946,7 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     case builtin::LayerCenter: { // (layer, cx, cy), -999999 = the middle (exe 0x4499f0)
         auto it = scene_.images.find(I(0));
         if (it != scene_.images.end()) {
-            it->second.center_x = I(1);
-            it->second.center_y = I(2);
+            write_layer(it->second, [&](ImageLayer& l) { l.center_x = I(1); l.center_y = I(2); });
         }
         break;
     }
@@ -855,12 +957,16 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         if (it != scene_.images.end()) {
             ImageLayer& l = it->second;
             int ms = time_ms(I(1));
+            int serial = shown_layer(l).rotate_cycle.serial + 1;
             if (ms > 0) {
-                l.rotate_cycle = Pulse{static_cast<double>(I(2)), static_cast<double>(I(3)), ms, l.rotate_cycle.serial + 1};
+                Pulse cycle{static_cast<double>(I(2)), static_cast<double>(I(3)), ms, serial};
+                write_layer(l, [&](ImageLayer& x) { x.rotate_cycle = cycle; });
             } else {
-                l.angle = (I(2) + I(3)) / 2.0;
-                l.rotate_ms = 0;
-                l.rotate_cycle = Pulse{};
+                write_layer(l, [&](ImageLayer& x) {
+                    x.angle = (I(2) + I(3)) / 2.0;
+                    x.rotate_ms = 0;
+                    x.rotate_cycle = Pulse{};
+                });
             }
             QueuedSpriteAction q;
             q.target = I(0);
@@ -875,15 +981,20 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     case builtin::ScaleLayer: {
         auto it = scene_.images.find(I(0));
         if (it != scene_.images.end()) {
+            ImageLayer& l = it->second;
             // A plain scale ends a 0x054 breathing (its counters back in mode 0).
-            if (it->second.scale_pulse_x.period_ms > 0) {
-                int serial = it->second.scale_pulse_x.serial + 1;
-                it->second.scale_pulse_x = Pulse{1, 1, 0, serial};
-                it->second.scale_pulse_y = Pulse{1, 1, 0, serial};
-            }
-            it->second.scale_x = I(2) / 100.0;
-            it->second.scale_y = I(3) / 100.0;
-            it->second.scale_ms = time_ms(I(1));
+            const ImageLayer& cur = shown_layer(l);
+            bool had_pulse = cur.scale_pulse_x.period_ms > 0;
+            int serial = cur.scale_pulse_x.serial + 1;
+            write_layer(l, [&](ImageLayer& x) {
+                if (had_pulse) {
+                    x.scale_pulse_x = Pulse{1, 1, 0, serial};
+                    x.scale_pulse_y = Pulse{1, 1, 0, serial};
+                }
+                x.scale_x = I(2) / 100.0;
+                x.scale_y = I(3) / 100.0;
+                x.scale_ms = time_ms(I(1));
+            });
             // (layer, time, sx, sy, queued, wait): 0x447460
             queue_sprite_action(scene_, false, I(0), I(4) != 0, QueuedSpriteAction::Kind::Scale, time_ms(I(1)), fade_easing(I(1)), 0, 0, I(2) / 100.0,
                                 I(3) / 100.0);
@@ -1088,8 +1199,7 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     }
     case builtin::LayerValue081:
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
-            it->second.value081_a = I(1);
-            it->second.value081_b = I(2);
+            write_layer(it->second, [&](ImageLayer& l) { l.value081_a = I(1); l.value081_b = I(2); });
         }
         break;
     case builtin::TurnStand: // 3D turn, the stand version of 0x058: 0x44c810 -> 0x4775b0 / 0x478dd0
@@ -1115,9 +1225,11 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     // modelled, it moves at once here too). Waits: layer type 4 (0x200000), stand type 2 (0x200).
     case 0x052:
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
-            it->second.depth = I(2);
-            it->second.depth_ms = time_ms(I(1));
-            it->second.depth_easing = fade_easing(I(1));
+            write_layer(it->second, [&](ImageLayer& l) {
+                l.depth = I(2);
+                l.depth_ms = time_ms(I(1));
+                l.depth_easing = fade_easing(I(1));
+            });
         }
         if (start_effect(Busy::Layer, I(0), 4, time_ms(I(1)), I(4) != 0, wait)) return true;
         break;

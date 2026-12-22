@@ -203,8 +203,13 @@ void Game::continue_vm(std::optional<int> result) {
         return;
     }
 
+    // BALDR SKY Steam builtin 0x02c (Dive1 slot 0x02c 0x5f37b6 -> 0x5eec50 -> 0x5bc910) writes
+    // its autosave synchronously and returns to the VM without setting a wait state. In BALDR
+    // this is the only producer of scene_.autosave and it yields with WaitKind::Time, 0, so the
+    // marker distinguishes it from real Aozora Wait(0, mode) click waits.
+    const bool autosave_yield = engine_.scene().autosave;
     present();
-    if (engine_.scene().autosave) {
+    if (autosave_yield) {
         engine_.scene().autosave = false;
         autosave();
     }
@@ -213,8 +218,12 @@ void Game::continue_vm(std::optional<int> result) {
     switch (wait.kind) {
     case WaitKind::Time:
         if (wait.ms <= 0) {
+            if (profile().is_baldr_sky() && autosave_yield) {
+                // Resume on the next frame (no recursion if 0x02c is called repeatedly) after
+                // the autosave has been written, instead of stopping on an invisible click wait.
+                schedule(1);
+            } else if (fast() && wait.skip_mode != 2) schedule(1);
             // Aozora Wait(0, mode) (0x41b1d0 / 0x41ffb0): waits for click / auto (mode 0) or skip (mode != 2).
-            if (fast() && wait.skip_mode != 2) schedule(1);
             else if (auto_ && wait.skip_mode == 0) schedule(auto_wait_ms());
             else timer_at_ = -1;
         } else {
@@ -602,10 +611,17 @@ void Game::present() {
         else t.go(target, now_, ms, easing);
     };
     const ScreenView& sv = scene.screen;
-    follow_eased(view_.zoom_x, sv.zoom_x, sv.zoom_ms, sv.zoom_easing);
-    follow_eased(view_.zoom_y, sv.zoom_y, sv.zoom_ms, sv.zoom_easing);
-    follow_eased(view_.cx, sv.cx, sv.zoom_ms, sv.zoom_easing);
-    follow_eased(view_.cy, sv.cy, sv.zoom_ms, sv.zoom_easing);
+    const bool zoom_restart = sv.zoom_serial != view_.zoom_serial;
+    if (zoom_restart) view_.zoom_serial = sv.zoom_serial;
+    auto follow_zoom = [&](Tween& t, double target, int ms, int easing) {
+        if (!zoom_restart && t.to == target) return; // BALDR 0x0ff restarts even for the same target
+        if (fast() || ms <= 0) t.set(target);
+        else t.go(target, now_, ms, easing);
+    };
+    follow_zoom(view_.zoom_x, sv.zoom_x, sv.zoom_ms, sv.zoom_easing);
+    follow_zoom(view_.zoom_y, sv.zoom_y, sv.zoom_ms, sv.zoom_easing);
+    follow_zoom(view_.cx, sv.cx, sv.zoom_ms, sv.zoom_easing);
+    follow_zoom(view_.cy, sv.cy, sv.zoom_ms, sv.zoom_easing);
     follow(view_.yaw, sv.yaw, sv.turn_ms);
     follow(view_.pitch, sv.pitch, sv.turn_ms);
     follow_eased(view_.dx, sv.dx, sv.scroll_ms, sv.scroll_easing);
@@ -972,12 +988,17 @@ void Game::update_images() {
         it = scene.images.count(it->first) ? std::next(it) : layer_views_.erase(it);
 
     for (const auto& [id, record] : scene.images) {
-        ImageLayer layer = record;
         // removed and shown again since the last frame: a new sprite
-        if (auto it = layer_views_.find(id); it != layer_views_.end() && it->second.layer.sprite_serial != layer.sprite_serial)
+        if (auto it = layer_views_.find(id); it != layer_views_.end() && it->second.layer.sprite_serial != record.sprite_serial)
             layer_views_.erase(it);
         bool created = !layer_views_.count(id);
         LayerView& view = layer_views_[id];
+        // BALDR SKY occupied ShowImage/ShowSpm: the rewritten record is what saves keep, while
+        // the existing sprite draws from its live snapshot (record.live); ordinary shows and
+        // other profiles have no snapshot and use the record as before.
+        ImageLayer layer = record.live ? *record.live : record;
+        layer.sprite_serial = record.sprite_serial;
+        layer.live.reset();
         hold_waiting(scene, created ? nullptr : &view, false, id, layer);
         int fade = fast() ? 0 : layer.fade_ms, move = fast() ? 0 : layer.move_ms;
         // A sprite 0x044 / 0x045 made starts where it was put, at 100 %, unturned (0x47f6a0 /

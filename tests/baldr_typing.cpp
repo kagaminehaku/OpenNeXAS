@@ -97,6 +97,11 @@ void run_steps(Game& g, int frames) {
     for (int i = 0; i < frames; ++i) g.step(16);
 }
 
+bool reach_voiced_t_hold(Game& g, int at = 10, int max_steps = 400) {
+    for (int i = 0; i < max_steps && g.hold_since_ < 0; ++i) g.step(16);
+    return g.hold_since_ >= 0 && g.hold_voice_ && g.shown_chars_ == at;
+}
+
 } // namespace
 
 int main() {
@@ -352,6 +357,135 @@ int main() {
         r.g.audio_.stop("voice", 0);
         run_steps(r.g, 20);
         if (!left_click_wait(r.g)) return 57;
+    }
+    // 24: BALDR Auto Mode, row 713 = 1, auto speed 32, voiced @t: the auto threshold
+    // releases the voiced hold through the same seek+resume path as a manual advance
+    // (Dive1 0x5c0177->0x5c0194 sets bl=1; wait 0x40 0x5c0204..0x5c0278 calls 0x5e51f0;
+    // 0x5e5209..0x5e523c seeks voice to target*10 and resumes parsing).
+    {
+        Rig r(true, 16, false, false, letters(10) + "@t0100" + letters(10));
+        play_voice(r.g);
+        r.g.settings().auto_speed = 32;
+        r.g.settings().options[713] = 1;
+        r.g.auto_ = true;
+        r.g.auto_since_ = r.g.now_;
+        if (!reach_voiced_t_hold(r.g)) return 58;
+        r.steps(2);
+        if (r.g.hold_since_ >= 0 || r.g.hold_next_ != 1 || r.g.audio_.position_ms("voice") != 1000) return 59;
+        if (!r.g.typing_) return 60;
+    }
+    // 25: BALDR Auto Mode, row 713 = 1, non-max auto speed 16: the voiced @t hold must
+    // stay until the auto threshold and then seek/release, not wait for voice end.
+    {
+        Rig r(true, 16, false, false, letters(10) + "@t0100" + letters(10));
+        play_voice(r.g);
+        r.g.settings().auto_speed = 16;
+        r.g.settings().options[713] = 1;
+        r.g.auto_ = true;
+        r.g.auto_since_ = r.g.now_;
+        if (!reach_voiced_t_hold(r.g)) return 61;
+        int wait_ms = r.g.auto_wait_ms();
+        if (wait_ms <= 0) return 62;
+        while (r.g.now_ + 16 < std::max(r.g.message_start_, r.g.auto_since_) + wait_ms) {
+            r.steps(1);
+            if (r.g.hold_since_ < 0) return 63;
+        }
+        r.steps(4);
+        if (r.g.hold_since_ >= 0 || r.g.hold_next_ != 1 || r.g.audio_.position_ms("voice") != 1000) return 64;
+    }
+    // 26: BALDR Auto Mode, row 713 = 0 control: a voiced @t hold still waits for the
+    // voice while it plays; stopping the voice releases the hold.
+    {
+        Rig r(true, 16, false, false, letters(10) + "@t0100" + letters(10));
+        play_voice(r.g);
+        r.g.settings().auto_speed = 32;
+        r.g.settings().options[713] = 0;
+        r.g.auto_ = true;
+        r.g.auto_since_ = r.g.now_;
+        if (!reach_voiced_t_hold(r.g)) return 65;
+        r.steps(10);
+        if (r.g.hold_since_ < 0 || r.g.audio_.position_ms("voice") != 0) return 66;
+        r.g.audio_.stop("voice", 0);
+        r.steps(2);
+        if (r.g.hold_since_ >= 0 || r.g.hold_next_ != 1) return 67;
+    }
+    // 27: Non-BALDR profiles ignore row 713 and keep the voiced @t hold while voice plays.
+    {
+        for (int gi = 0; gi < 3; ++gi) {
+            Rig r(false, 16, false, false, letters(10) + "@t0100" + letters(10));
+            r.g.engine_.profile_.generation = gi == 0 ? Generation::Majikoi
+                                             : gi == 1 ? Generation::Aozora : Generation::Parfait;
+            play_voice(r.g);
+            r.g.settings().auto_speed = 32;
+            r.g.settings().options[713] = 1;
+            r.g.auto_ = true;
+            r.g.auto_since_ = r.g.now_;
+            if (!reach_voiced_t_hold(r.g)) return 68;
+            r.steps(10);
+            if (r.g.hold_since_ < 0 || r.g.audio_.position_ms("voice") != 0) return 69;
+        }
+    }
+    // 28: BALDR Auto Mode, row 713 = 1, two voiced @t holds: the timer resets on the first
+    // crossing (0x5c0194), so the second hold must wait for the next crossing, and the end
+    // wait after the second seek must schedule a fresh full auto interval.
+    {
+        Rig r(true, 32, false, false, letters(10) + "@t0100" + letters(5) + "@t0200" + letters(10));
+        r.g.waiting_ = WaitKind::Click;
+        play_voice(r.g);
+        r.g.settings().auto_speed = 16;
+        r.g.settings().options[713] = 1;
+        r.g.auto_ = true;
+        r.g.auto_since_ = r.g.now_;
+        if (!reach_voiced_t_hold(r.g)) return 70;
+        int wait_ms = r.g.auto_wait_ms();
+        if (wait_ms <= 0) return 71;
+        while (r.g.now_ + 16 < std::max(r.g.message_start_, r.g.auto_since_) + wait_ms) {
+            r.steps(1);
+            if (r.g.hold_since_ < 0 || r.g.shown_chars_ != 10) return 72;
+        }
+        r.steps(1); // first crossing releases the first hold and seeks to 1000 ms
+        if (r.g.hold_next_ != 1 || r.g.hold_since_ < 0 || r.g.shown_chars_ != 15 ||
+            r.g.audio_.position_ms("voice") != 1000) return 73;
+        int64_t first_cross = r.g.now_;
+        r.steps(2);
+        if (r.g.hold_next_ != 1 || r.g.hold_since_ < 0 || r.g.audio_.position_ms("voice") != 1000) return 74;
+        while (r.g.now_ + 16 < first_cross + wait_ms) {
+            r.steps(1);
+            if (r.g.hold_since_ < 0 || r.g.shown_chars_ != 15) return 75;
+        }
+        r.steps(1); // second crossing releases the second hold and seeks to 2000 ms
+        if (r.g.hold_next_ != 2 || r.g.hold_since_ >= 0 || r.g.shown_chars_ != 25 ||
+            r.g.audio_.position_ms("voice") != 2000) return 76;
+        int64_t next_advance = r.g.timer_at_;
+        if (next_advance < r.g.now_ + wait_ms - 16 || next_advance <= r.g.now_ + wait_ms / 2) return 77;
+        r.steps(4);
+        if (!r.g.waiting_ || *r.g.waiting_ != WaitKind::Click || r.g.timer_at_ != next_advance) return 78;
+    }
+    // 29: BALDR Auto Mode, row 713 = 1, late voiced @t hold: a threshold crossing happened
+    // during the long prefix, resetting the counter; reaching the hold after that crossing
+    // must not release it immediately, only at the next crossing.
+    {
+        Rig r(true, 0, false, false, letters(400) + "@t0100" + letters(10));
+        r.g.waiting_ = WaitKind::Click;
+        play_voice(r.g);
+        r.g.settings().auto_speed = 16;
+        r.g.settings().options[713] = 1;
+        r.g.auto_ = true;
+        r.g.auto_since_ = r.g.now_;
+        if (!reach_voiced_t_hold(r.g, 400, 2500)) return 79;
+        int wait_ms = r.g.auto_wait_ms();
+        if (wait_ms <= 0 || r.g.now_ - std::max(r.g.message_start_, r.g.auto_since_) < wait_ms) return 80;
+        r.steps(2);
+        if (r.g.hold_since_ < 0) return 81; // old >= check releases here, before the next crossing
+        if (r.g.audio_.position_ms("voice") != 0) return 82;
+        r.steps(30);
+        if (r.g.hold_since_ < 0 || r.g.audio_.position_ms("voice") != 0) return 83;
+        int released = 0;
+        for (int i = 0; i < wait_ms / 16 + 20; ++i) {
+            r.steps(1);
+            if (r.g.hold_since_ < 0) { released = 1; break; }
+        }
+        if (!released || r.g.hold_next_ != 1 || r.g.audio_.position_ms("voice") != 1000) return 84;
     }
     return 0;
 }

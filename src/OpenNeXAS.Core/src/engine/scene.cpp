@@ -45,12 +45,13 @@ static MessageText::Dialect& dialect_state() {
 void MessageText::set_dialect(Dialect d) { dialect_state() = d; }
 MessageText::Dialect MessageText::dialect() { return dialect_state(); }
 void MessageText::set_exe_codes(bool on) { dialect_state() = on ? Dialect::Majikoi : Dialect::Aozora; }
-bool MessageText::exe_codes() { return dialect_state() == Dialect::Majikoi; }
+bool MessageText::exe_codes() { return dialect_state() == Dialect::Majikoi || dialect_state() == Dialect::Baldr; }
 
 MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>* vars) {
     MessageText m;
     const bool is_majikoi_s = dialect() == Dialect::MajikoiS;
-    const bool is_majikoi = dialect() == Dialect::Majikoi || is_majikoi_s;
+    const bool is_baldr = dialect() == Dialect::Baldr;
+    const bool is_majikoi = dialect() == Dialect::Majikoi || is_majikoi_s || is_baldr;
     const bool is_parfait = dialect() == Dialect::Parfait;
     const bool is_aozora = dialect() == Dialect::Aozora;
     const bool is_legacy = is_aozora || is_parfait;
@@ -237,8 +238,11 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
         case U'i':
             if (digits(s, i + 2, 2)) {
                 int idx = number(s, i + 2, 2);
-                if (is_legacy) {
-                    // Aozora 0x430560:2373 / Parfait 0x427080:621: @iNN sets glyph colour from char/group NN, prints nothing.
+                if (is_legacy || is_baldr) {
+                    // Aozora 0x430560:2373 / Parfait 0x427080:621: @iNN sets glyph colour from
+                    // char/group NN, prints nothing. BALDR Dive1 0x5e37fa: @iNN reads packed RGB
+                    // from the palette at 0x9d3810 (0x5f0350 bounds-checked vector lookup) into
+                    // the glyph colour field (+0x114), also printing nothing.
                     if (!has_colors) {
                         m.color_overrides.assign(m.text.size(), -1);
                         has_colors = true;
@@ -246,7 +250,7 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
                     color_ov = idx;
                     m.color_override = idx;
                 } else {
-                    // 0x469f00: integer variable interpolation (@iNN)
+                    // 0x469f00: integer variable interpolation (@iNN), Majikoi family only.
                     int val = 0;
                     if (vars) {
                         auto it = vars->find(idx);
