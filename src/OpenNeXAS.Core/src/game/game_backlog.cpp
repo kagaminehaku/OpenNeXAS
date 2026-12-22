@@ -74,6 +74,10 @@ void Game::open_backlog() {
 void Game::close_backlog() {
     backlog_open_ = false;
     backlog_text_fade_ = BacklogTextFrames; // the text's fade-out starts from the top (0x469b40)
+    // BALDR only: the closing fade still gates input (exe predicate 0x5b65f0, state 6);
+    // restart the hold-to-skip counter so input held from before the close cannot fire
+    // step_hold advances during the fade. Other profiles keep the original counter.
+    if (profile().is_baldr_sky()) hold_frames_ = 0;
 }
 
 // Once a frame. The backdrop counts up while the backlog or a system screen is open (state 2,

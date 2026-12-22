@@ -754,6 +754,9 @@ private:
     void start_exe_shake(int flags, int frames, int amp, int period);
     bool left_held_ = false, key_a_held_ = false; // the hold to go on (0x43a090)
     std::set<std::string> keys_down_;             // keys held, to drop the OS's repeats (0x524e30)
+    std::set<std::string> fade_suppressed_keys_;  // BALDR: keys first pressed during the backlog
+                                                  // closing fade; their downs are ignored until
+                                                  // key-up (cleared with keys_down_ in key())
     int hold_frames_ = 0;
     void step_hold();
     void queue_shake(LayerView& v, const StandShake& s);

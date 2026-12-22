@@ -117,6 +117,15 @@ public:
     std::function<int()> battle_difficulty_get;
     std::function<void(int)> battle_difficulty_set;
     int battle_difficulty = 2;
+    // BALDR SKY choice save-point autosave switch: Steam 0x1a4 (0 args, expression result)
+    // -> Dive1 0x1a2 (0 args, handler 0x41be3d) returns [0x833e80] (1 ON / 0 OFF; exe default
+    // 1 at 0x58d823/0x58dc30). The game layer binds this to settings option 650 while open
+    // (Steam config rows 650/651, descriptors 0x59ea83/0x59eae6; live read, no cached copy).
+    // Unbound runner/VM tests use the exe default below. It gates the script's save point
+    // (0x02c), not the selection event itself; reset_state() leaves it, and Engine::open()
+    // restores the exe default 1.
+    std::function<int()> baldr_save_point_autosave_get;
+    int baldr_save_point_autosave = 1;
 
     // Set while an event plays from the 回想 / event lists (Majikoi 0x034; Aozora 0x02b replay vs 0x02c event).
     bool replay = false;

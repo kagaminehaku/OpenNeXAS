@@ -53,6 +53,17 @@ void Game::pointer(int type, double x, double y, int button) {
         backlog_pointer(type, x, y, button);
         return;
     }
+    // BALDR closing fade: the entries are still drawn (backlog_shown_) but the backlog is no
+    // longer open. The original exe still gates wait/input processing in this transition
+    // (state 6: predicate 0x5b65f0, from the wait poller at 0x5e9c89 and the key handler at
+    // 0x5eb68c), so swallow pointer input until the fade ends instead of advancing behind
+    // it. Clearing left_held_ keeps a press begun here from feeding the hold-to-skip counter
+    // (step_hold). Scoped to BALDR: other profiles sharing this path have no equivalent exe
+    // evidence for the fade gate.
+    if (profile().is_baldr_sky() && backlog_shown_) {
+        left_held_ = false;
+        return;
+    }
     if (save_bar_pointer(type, x, y, button)) return;
     if (type == 0) {
         if (waiting_ == WaitKind::Button) hover_button(engine_.hit_button(x, y));
@@ -170,6 +181,34 @@ void Game::pointer(int type, double x, double y, int button) {
             continue_vm(-1);
             return;
         }
+        // BALDR SKY Dive1 toggled Skip Mode right-button exit: per-frame skip handler
+        // 0x5ea828 tests the right button at 0x5ea835, then 0x5ea864 calls 0x5cce40,
+        // sets mode 1 at 0x5ea86b and clears [0x76fa03] at 0x5ea875. The configured
+        // SystemMenu action (0x619732, mode mask 1 in entry 0x44) is suppressed while
+        // mode is 0x800, so consume the press instead of opening the system bar.
+        // Held Ctrl/Shift ReadSkip/AllSkip is separate (0x5e774e/0x5e775c requests
+        // fast-forward 9 while mode remains 1); keep the normal right-click resolver there.
+        if (profile().is_baldr_sky() && skip_) {
+            auto is_down = [&](const char* key) {
+                auto it = held_.find(key);
+                return it != held_.end() && it->second;
+            };
+            auto skip_key = [&](int row) {
+                auto function = settings_.function(row);
+                return function == Settings::InputFunction::ReadSkip || function == Settings::InputFunction::AllSkip;
+            };
+            bool held_skip_key = (is_down("ctrl") && skip_key(Settings::CtrlRow)) ||
+                                 (is_down("shift") && skip_key(Settings::ShiftRow));
+            if (!held_skip_key) {
+                skip_ = false;
+                skip_all_ = false;
+                // Only the ordinary click-wait skip deadline is ours to cancel; scripted
+                // Time/Choice and @a/@e message timers keep running.
+                if (waiting_ == WaitKind::Click && engine_.scene().message.end == MessageEnd::Click)
+                    timer_at_ = -1;
+                return;
+            }
+        }
         if (in_story()) run_input_function(Settings::RightClickRow);
         return;
     }
@@ -211,6 +250,7 @@ void Game::wheel(double dy) {
         screen_->wheel(dy);
         return;
     }
+    if (profile().is_baldr_sky() && backlog_shown_ && !backlog_open_) return; // BALDR closing fade: input gated (0x5b65f0 predicate)
     if (!backlog_open_ && save_bar_slide_ > 0 && save_dock_ && pointer_x_ >= save_bar_x()) {
         save_dock_->wheel(dy); // the save bar's items: protection (0x42ca80)
         return;
@@ -328,6 +368,15 @@ void Game::key(const std::string& name, bool down) {
         if (down) finish_exit();
         return;
     }
+    // BALDR closing-fade suppression, before all other key handling (choice included): a
+    // key first pressed while the backlog is fading out, and every OS repeat of it until
+    // its key-up, is ignored -- the exe gates its key handler in this transition (state 6:
+    // predicate 0x5b65f0 from 0x5eb68c). Normal BALDR keys and all other profiles are
+    // untouched; key-up cleanup below clears the set alongside keys_down_.
+    if (profile().is_baldr_sky() && down) {
+        if (backlog_shown_ && !backlog_open_) fade_suppressed_keys_.insert(name);
+        if (fade_suppressed_keys_.count(name)) return;
+    }
     if (down && waiting_ == WaitKind::Choice && choices_ready() && !screen_ && !confirm_) {
         // 0x42dc80 / 0x463fb0: up / down move (nothing hovered yet: the current slot), A picks the
         // hovered item, B cancels when RunChoice allows it (R0 = -1, SystemSE_Cancel).
@@ -364,8 +413,10 @@ void Game::key(const std::string& name, bool down) {
     // 0x524e30: a held button fires on its first frame only; the 8 directions repeat (after 16
     // frames, every 4th). The OS's key repeat is dropped for everything but the arrows.
     bool arrow = name == "Up" || name == "Down" || name == "Left" || name == "Right";
-    if (!down) keys_down_.erase(name);
-    else if (!arrow && !keys_down_.insert(name).second) return;
+    if (!down) {
+        keys_down_.erase(name);
+        if (profile().is_baldr_sky()) fade_suppressed_keys_.erase(name);
+    } else if (!arrow && !keys_down_.insert(name).second) return;
     if (!engine_.is_open() || edit_done_) return;
     if (confirm_) {
         if (down) confirm_key(name); // Parfait 0x406f00 / Aozora CheckWindow keyboard nav
@@ -454,7 +505,8 @@ void Game::key(const std::string& name, bool down) {
     }
     if (backlog_open_) {
         // Home / PgUp / PgDn / End (0x42f3b0, 0x42ef20, 0x42f150, 0x42f4a0): the top, a screen up,
-        // a screen down, the bottom.
+        // a screen down, the bottom. (BALDR closing-fade keys never reach here: key() drops
+        // them at its early suppression guard above.)
         if (name == "Escape") close_backlog();
         else if (!backlog_bar_) return;
         else if (name == "Home") backlog_bar_->set(0);
@@ -483,6 +535,13 @@ void Game::key(const std::string& name, bool down) {
             if (!profile().is_majikoi_family()) play_system_se(1);
             return;
         }
+        // BALDR SKY Dive1: unbound Down is pad bit 0x10 (DIK_DOWN 0xd0, default
+        // table entry 4 at 0x58da49); the hidden-state handler at 0x5e9b33
+        // restores only on pad bits 0xf00 (0x5e9b6e), so Down neither restores
+        // nor advances while hidden (state 2 set by the hide case at
+        // 0x614c18; in-play advance requires state & 0xc01 at 0x5c00b6). A Down
+        // bound to KeyA/KeyB was already handled as a restore above.
+        if (profile().is_baldr_sky() && name == "Down") return;
         if (!profile().is_majikoi_family()) return;
     }
     // Aozora 0x410f90:687 / Parfait 0x411c90:659: A/B/Enter/Space/Esc/Backspace during toggle Skip Mode cancels Skip.
@@ -493,6 +552,24 @@ void Game::key(const std::string& name, bool down) {
         skip_ = false;
         skip_all_ = false;
         timer_at_ = -1;
+        return;
+    }
+    // BALDR SKY Dive1 button manager Update 0x5fe980 decides the hovered button on the
+    // pad-A bit (0x5fea3a; keyboard Return/Space bind that bit through the hub arrays
+    // 0x7596e0/0x759720): callback 2 at 0x5feb22, or SE 3 and stay when the entry is not
+    // clickable (+0xc0 == 0, 0x5feb51) -- the same decision as the pointer click above.
+    if (profile().is_baldr_sky() && waiting_ == WaitKind::Button && hovered_button_ >= 0 &&
+        (name == settings_.key(Settings::KeyA) || name == "Return" || name == "Enter" || name == "Space")) {
+        int id = hovered_button_;
+        if (auto bm = engine_.scene().button_meta.find(id);
+            bm != engine_.scene().button_meta.end() && !bm->second.clickable) {
+            play_system_se(3);
+            return;
+        }
+        play_system_se(1);
+        button_callback(2, id);
+        hovered_button_ = -1;
+        continue_vm(id);
         return;
     }
     if (handle_bound_key(name)) return;

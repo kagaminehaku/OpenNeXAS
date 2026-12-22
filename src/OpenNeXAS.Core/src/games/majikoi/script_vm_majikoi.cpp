@@ -206,6 +206,20 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
         r_[0] = battle_difficulty_get ? battle_difficulty_get() : battle_difficulty;
         break;
     }
+    case 0x1a4: {
+        // Steam 0x1a4 (0 args, expression result) -> Dive1 0x1a2 (0 args, handler
+        // 0x41be3d): secondary dispatcher 0x41bce4 subtracts 0x193, bound 0xde, table
+        // 0x41d6b8 slot 0x0f at 0x41d6f4; handler returns [0x833e80]. Neighbor alignment:
+        // Steam 0x1a2..0x1a6 argc 1,0,0,1,2 -> Dive1 0x1a0..0x1a4 (0x41be21/0x41be34/
+        // 0x41be3d/0x41be46/0x41be58; 0x1a5 args 0/1 toggle [0x76fa02]). Default 1 at
+        // 0x58d823/0x58dc30; config descriptors 0x59ea83/0x59eae6 bind rows 650/651
+        // (1/0). Shipped scripts call this before a conditional 0x02c SaveChoicePoint:
+        // this is a script save point, not a selection event. 0x02c's exe guards
+        // [0x76fa94]/[0x76fa02] (0x5eec50) and [0x824308]/[0x76fa02] (0x5bc910) remain
+        // outside this mapping (replay is modeled in SaveChoicePoint).
+        r_[0] = baldr_save_point_autosave_get ? baldr_save_point_autosave_get() : baldr_save_point_autosave;
+        break;
+    }
     case 0x10c: {
         r_[0] = 0;
         // Dive1 table[0x10a] 0x5f5290 -> 0x5ec1d0: zero-arg screen wait type 2

@@ -149,6 +149,71 @@ public:
             }
             return;
         }
+        if (p.is_baldr_sky()) {
+            // BALDR SKY CCheckWindow (Dive1 ctor 0x44be00) uses its own dialog SPM
+            // loaded at 0x44c30f (string VA 0x6f01e4), not the generic Interface frames.
+            // Anchors are the constructor targets: frame 0 at (400,300), frame 9 at
+            // (716,328), two frame-1 lines at (400,300), and frame-2/3 ornaments at
+            // 400 +- max(textWidth/2 + 60, 0xbe). The shipped data has no save/load
+            // prompt strings (Dive1 types 0/1 use exe literals at 0x6effdc/0x6efff0),
+            // so verified save/load actions use short generic copy here; other types
+            // keep the shared visuals without an unverified prompt.
+            const double a = std::min(alpha_, 256) / 256.0;
+            if (a <= 0) return;
+            const double cx = 400.0, cy = 300.0;
+            TextStyle prompt_style;
+            prompt_style.font_size = 12;
+            prompt_style.char_width = 12;
+            prompt_style.row_pitch = 16;
+            prompt_style.max_row_width = 100000;
+            prompt_style.outline = 0;
+            prompt_style.gradient = false;
+            prompt_style.bold = false;
+            prompt_style.top = prompt_style.bottom = 0xFFE0F0FFu;
+            std::u32string prompt;
+            if (type_ == 0) prompt = utf8_to_utf32("Save this data?");
+            else if (type_ == 1) prompt = utf8_to_utf32("Load this data?");
+            const double prompt_w = prompt.empty() ? 0.0 : text_width(prompt, prompt_style);
+            const double ornament_x = std::max(prompt_w / 2.0 + 60.0, 190.0); // 0x44c631..0x44c64b, 0xbe minimum
+            game_.draw_spm(list, "CheckWindow.spm", 0, cx, cy, a);
+            game_.draw_spm(list, "CheckWindow.spm", 1, cx, cy, a);
+            game_.draw_spm(list, "CheckWindow.spm", 1, cx, cy, a);
+            for (double ox : {cx - ornament_x, cx + ornament_x}) {
+                game_.draw_spm(list, "CheckWindow.spm", 2, ox, cy, a);
+                game_.draw_spm(list, "CheckWindow.spm", 3, ox, cy, a);
+            }
+            game_.draw_spm(list, "CheckWindow.spm", 9, 716.0, 328.0, a);
+            if (!prompt.empty()) {
+                // 0x44c47d creates the 12px text object; 0x44c8a1 places it at
+                // (400 - width/2, 300 - height/2 - 30).
+                draw_text(list, prompt, {}, prompt_style, cx - prompt_w / 2.0,
+                          cy - prompt_style.font_size / 2.0 - 30.0, 1 << 30, a);
+            }
+            // CCheckWindowButton (ctor 0x4382a0, same SPM string at 0x4384cd): frame 4
+            // is the 99x33 base at the row's raw X/Y, frame 5 its 99x7 highlight, and
+            // frames 7/8 are the YES/NO labels (row index - 0x232 in Dive1 rows 0x239/
+            // 0x23a; the profile maps canonical rows 65/66 to raw 584/585).
+            // Selection/hover state (0x438770(true) vs false): frame 4 and frame 5
+            // settle at full alpha with flag 0x20 (whiten) when focused/hovered, and
+            // with normal alpha (0x80) otherwise. The label settles at y=0 either way
+            // (0x168 is the duplicate used only for the 8-frame 40px slide transition).
+            for (int k = 0; k < 2; ++k) {
+                Json d = game_.button_def(65 + k);
+                if (d.is_null()) continue;
+                const double bx = d["X"].as_double(), by = d["Y"].as_double();
+                const int32_t focus_blit = hovered_ == k ? 0x20 : 0;
+                game_.draw_spm(list, "CheckWindow.spm", 4, bx, by, a, focus_blit);
+                game_.draw_spm(list, "CheckWindow.spm", 5, bx, by, a, focus_blit);
+                game_.draw_spm(list, "CheckWindow.spm", 7 + k, bx, by, a);
+            }
+            // Row 67 / raw 586 is the check CButton (Dive1 row 0x23b), whose icon frames
+            // stay on the Interface path already in buttons_[2].
+            Json check = game_.button_def(67);
+            if (!check.is_null()) {
+                buttons_[2].draw(game_, list, check["X"].as_double(), check["Y"].as_double(), !asks(), alpha_);
+            }
+            return;
+        }
         double x = p.ui_number(163, 185), y = p.ui_number(164, 245);
         if (alpha_ > 0) game_.draw_frame(list, game_.interface_frame(p.ui_number(154 + type_, 9 + type_)), x, y, a);
         for (int k = 0; k < 3; ++k) {
@@ -205,9 +270,18 @@ public:
             }
         };
         if (name == "Left" || name == "Right") {
-            if (hovered_ == 0) focus(1);
-            else if (hovered_ == 1) focus(0);
-            else focus(name == "Left" ? 0 : 1);
+            if (game_.profile().is_baldr_sky()) {
+                // CCheckWindow update 0x44b964..0x44ba22: Left/Right toggles rows
+                // 0x239<->0x23a; with no focus it selects the remembered/default
+                // 0x239 (YES), and while the check control (0x23b) is focused it does nothing.
+                if (hovered_ == 2) return;
+                if (hovered_ == 0) focus(1);
+                else focus(0);
+            } else {
+                if (hovered_ == 0) focus(1);
+                else if (hovered_ == 1) focus(0);
+                else focus(name == "Left" ? 0 : 1);
+            }
             return;
         }
         if (name == "Up" || name == "Down") {
@@ -273,6 +347,21 @@ private:
                     if (opaque) return k;
                 }
             }
+            return -1;
+        }
+        if (p.is_baldr_sky()) {
+            // CCheckWindowButton hit test (Dive1 0x438130) delegates to child +0x144,
+            // the frame-4 base at the raw choice row's X/Y; test its actual pixels.
+            for (int k = 0; k < 2; ++k) {
+                Json d = game_.button_def(65 + k);
+                if (d.is_null()) continue;
+                const double bx = d["X"].as_double(), by = d["Y"].as_double();
+                for (const auto& pc : game_.spm_pieces("CheckWindow.spm", 4))
+                    if (game_.engine().piece_opaque(pc, px - bx, py - by)) return k;
+            }
+            Json check = game_.button_def(67);
+            if (!check.is_null() && buttons_[2].hit(game_, check["X"].as_double(), check["Y"].as_double(), px, py))
+                return 2;
             return -1;
         }
         double x = p.ui_number(163, 185), y = p.ui_number(164, 245);

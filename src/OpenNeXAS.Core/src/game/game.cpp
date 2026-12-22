@@ -235,6 +235,15 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
             return it == settings_.options.end() ? 2 : it->second;
         };
         engine_.vm().battle_difficulty_set = [this](int v) { settings_.options[660] = v; };
+        // BALDR SKY script save-point autosave switch (Steam 0x1a4 -> Dive1 0x1a2 ->
+        // [0x833e80]): settings option 650 is the ConfigScreen radio group at Steam rows
+        // 650/651 (default index 0 = ON, matching exe default 1 at 0x58dc30; index 1 = OFF
+        // -> 0). The exe stores 1/0 in [0x833e80]; the player stores the chosen row in
+        // settings.json Options and persists it on config close. Engine::close() clears it.
+        engine_.vm().baldr_save_point_autosave_get = [this] {
+            auto it = settings_.options.find(650);
+            return (it == settings_.options.end() ? 0 : it->second) == 0 ? 1 : 0;
+        };
     }
     engine_.vm().event_playlist_index = [] { return extras_playlist_index(3); };
     engine_.vm().event_playlist_count = [] { return extras_playlist_count(3); };
