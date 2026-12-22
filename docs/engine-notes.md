@@ -1872,21 +1872,43 @@ One folder holds all five games (`MAJIKOI_A1` … `MAJIKOI_A5`, 23 `.pac` archiv
   - `CPack::Mount` (`0x59bc80`, `0x59b9b0`, `0x59bba0`) aliases `"Config.pac"` (`0x59be47`) to `"<exe_stem>.pac"` (`"まじこいＡ－<n>.pac"`), ignores missing `.pac` files (`0x59be85` returns `0`), and inserts lowercased entry names **first-wins** (`0x59c5b6` / `0x41afd0`).
   - Bootstrap `0x48b450` mounts `"Config.pac"` first to read `System.dat` (`0x48db90`) and `PackList.dat` (`0x493720`), resets, mounts `PackList.dat` rows up to the first `type != 0` row, and reloads `.dat` tables; runtime `0x4719c0` mounts all 14 rows in row order (`type 0` optional, `type 1` disc-prompted via `col 8`/`6`/`9`, `type 2..3` skipped on `[0x676537]`, `type 3` loose-folder fallback `0x59c650`).
 
-### Editions sold one part at a time (2013, `GameProfile::older_script_numbers`)
+### Editions sold one part at a time (2013-2016) and SPARK! (`GameProfile::engine_builtins`)
 
-Read from A-3's `main.bin` (engine, built 2014-01-23) and its data:
-- **Archives are numbered**: `System3.pac`, `Script3.pac`, `Visual3.pac` ...; only `Config.pac` is not. `PackList.dat` has 60 rows,
-  `System5, System4 .. System2, System` and so on for each kind; the first archive that has a file wins. `System.dat` has the same 707 columns.
-- **Opcodes are Majikoi S's** (no unsigned shifts). `DATA`: these scripts use opcode 64 and never 67 / 68; the 2016 ones the other way round.
-- **Builtin ids**: dispatcher `0x586d1f`, 445 cases, table `0x592600` (2016: 451). Ids below `0x00b` are the same, `0x00b..0x170` are the
-  2016 ids less 4, from `0x171` less 6. `ScriptProgram::load` turns both into the 2016 numbers.
-- **`0x029 FileCrc(file, kind)`** (2016 id; `main.bin 0x582aa0`, `EXE A-1 0x4b7f80`): CRC-32 of a file, 0 when it is missing. Kind 0: in the
+Read from each edition's `main.bin` (the engine; base `0x400000`) and data. SPARK!'s `.exe` is A-5's engine, address for address.
+
+| Edition | Engine built | Builtins: dispatcher, cases, table | Opcodes | `System.dat` | Archives |
+|---|---|---|---|---|---|
+| A-1 | 2013-01-10 | `0x582ed8`, 441, `0x58e6c4` | 67, Majikoi S's | 753 columns | `Script.pac`, `System.pac` ... |
+| A-2 | 2013-06-18 | `0x584804`, 443, `0x59006c` | 67 | 694 columns | `Script2.pac` ... |
+| A-3 | 2014-01-23 | `0x586d14`, 445, `0x592600` | 67 | 707 columns | `Script3.pac` ... |
+| A-4 | 2014-10-20 | `0x49c146`, 449, `0x4a6f14` | 69, the 2016 ones | 707 columns | `Script4.pac` ... |
+| A-5, SPARK!, 2016 bundle | 2015-11-24 | `0x49cd06`, 451, `0x4a7b50` | 69 | 707 columns | `Script5.pac` / `Script.pac` / the bundle's |
+
+- **Builtin ids**: each engine only added some, which moved the ids after them up. Added (in the newer engine's numbers): A-2 `0x026`,
+  `0x06f`; A-3 `0x04c`, `0x04d`; A-4 `0x00b..0x00e`; A-5 `0x175`, `0x176`. `ScriptProgram::load` applies the ones an edition lacks, in that
+  order, so the VM sees 2016 numbers only. Ids with bit 15 (a script's own functions) stay.
+- **Which engine**: A-1 and A-2 by the columns, A-3 by its opcodes (64, never 67 / 68; from A-4 on the other way round), A-4 by its id
+  with the system data in `Config.pac` (the bundle's A-4 has `まじこいＡ－４.pac` and the 2016 numbers).
+- **Columns** (`majikoi_a_columns` turns both into the 707 below; every value the editions share is the same): A-2 lacks 25..36 and 69.
+  A-1 is A-2 without 1..4 (its id is in column 1) and without 194 (`PackList.dat`); its 32 archives (name, kind) stand in columns
+  81..144, as in Majikoi S.
+- **Archives**: `PackList.dat` of A-3 to A-5 has 60 rows, `System5, System4 .. System2, System` and so on for each kind, A-2's 30, SPARK!'s 20;
+  the first archive that has a file wins.
+- SPARK!'s id is `MAJIKOI_BS`.
+- **`0x029 FileCrc(file, kind)`** (2016 id; A-3 `0x582aa0`, `EXE A-1 0x4b7f80`): CRC-32 of a file, 0 when it is missing. Kind 0: in the
   archives, 1: in the game folder, 2 / 3: in `Save\` / `ScreenShot\`.
-- **`0x02a ProgramFile(n)`** (`main.bin 0x582980`, `EXE A-1 0x4b8230`): 0 = the running engine's own file name, 1..4 = `System.dat`'s column n
+- **`0x02a ProgramFile(n)`** (A-3 `0x582980`, `EXE A-1 0x4b8230`): 0 = the running engine's own file name, 1..4 = `System.dat`'s column n
   (`StartUpTool.exe`, `Filechk.exe`, `AutoUpdate.exe`, `Uninstall.exe`).
-- System.bin #0 and 75 scene functions use them to check `StartUpTool.exe`, `main.bin` and `Config.pac` against numbers in the script, and
-  quit with ファイルが破損しています when one differs.
-- `Script3.pac` holds 144 scripts; 50 are leftovers from the making, in another numbering, and nothing starts them.
+- **`0x00b CodeCrc(first, last, start, max size)`** (A-5 `0x4ca230`), **`0x00c CodeSize(first, last)`** (`0x4c9450`), **`0x00d CodeByte(n, offset)`**
+  (`0x4c9490`), **`0x00e CrcTable(n)`** (`0x4c9660`): the engine keeps a list of a few of its own functions (A-4 3, A-5 10), and these
+  read their code. `ProgramCode` (`program_code.cpp`) reads the same bytes from the folder's `main.bin`.
+- System.bin #0 compares files with numbers in the script and quits with ファイルが破損しています when one differs: A-1 `StartUpTool.exe` and
+  `まじこいＡ－１.exe`, A-2 `StartUpTool.exe` and `main.bin`, A-3 to A-5 `Config.pac` as well. The scenes of A-1 to A-3 start with the same
+  check, those of A-4 and A-5 with one of the engine's code.
+- **`0x11a GetStandCharId(row)`** (`EXE A-1 0x4c4c40`; Majikoi S `0x10e`, `0x545820`) takes a `Stand.dat` row, not a stand slot: records
+  of 100 bytes (S 0x5c), the first number, -1 outside the table. A-3's `h1_0728_0.bin`, SPARK! and
+  Majikoi S call it.
+- The script archives also hold leftovers from the making (A-3: 50 of 144, some in another numbering) that nothing starts.
 
 ### 707-column `System.dat` map (`EXE A-1 0x6769b0..0x677d2c`)
 

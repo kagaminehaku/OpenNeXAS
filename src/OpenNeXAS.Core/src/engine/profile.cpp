@@ -498,9 +498,30 @@ static void read_majikoi_s_system_dat(GameProfile& p, const DatTable& t) {
     }
 }
 
+// The single editions of Majikoi A-1 and A-2 (2013) have fewer columns than the 707 the reader below knows. DATA (the
+// five editions' System.dat, column by column; every value they share is the same):
+//   A-2, 694: the 707 without 25..36 and 69.
+//   A-1, 753: A-2's without 1..4 (StartUpTool.exe .. Uninstall.exe) and 194 (PackList.dat), and with Majikoi S's list of
+//   32 archives (name, kind) at 81..144 instead of that file.
+constexpr int kA1ArchiveColumn = 81, kA1ArchiveCount = 32;
+
+static std::unique_ptr<DatTable> majikoi_a_columns(const DatTable& t) {
+    std::vector<int> from;
+    for (int c = 0; c < 707; ++c) {
+        int two = c <= 24 ? c : c <= 36 || c == 69 ? DatTable::NoNumber : c < 69 ? c - 12 : c - 13;
+        if (t.columns() == 753 && two > 0)
+            two = two <= 4 || two == 194 ? DatTable::NoString : two <= 84 ? two - 4 : two < 194 ? two + 60 : two + 59;
+        from.push_back(two);
+    }
+    return t.with_columns(from);
+}
+
+using ArchiveList = std::vector<std::pair<std::string, int>>; // name, kind
+
+// listed: the archives when System.dat itself names them (A-1's single edition), else PackList.dat has them.
 static void read_majikoi_a_system_dat(
     GameProfile& p, const DatTable& t,
-    const std::function<std::optional<std::vector<uint8_t>>(const std::string&)>& read = {}) {
+    const std::function<std::optional<std::vector<uint8_t>>(const std::string&)>& read = {}, ArchiveList listed = {}) {
     auto str = [&](int col) { return col < t.columns() && t.is_string(col) ? t.get_str(0, col) : std::string(); };
     auto num = [&](int col, int fallback) { return col < t.columns() && !t.is_string(col) ? t.get_int(0, col) : fallback; };
 
@@ -551,35 +572,31 @@ static void read_majikoi_a_system_dat(
         cfg_stem = dot == std::string::npos ? p.exe : p.exe.substr(0, dot);
     }
     std::string pack_list_name = str(207);
-    if (!pack_list_name.empty() && read) {
-        if (auto pack_raw = read(pack_list_name)) {
+    if (!pack_list_name.empty() && read)
+        if (auto pack_raw = read(pack_list_name))
             if (auto pack_tbl = DatTable::parse(pack_raw->data(), pack_raw->size());
-                pack_tbl && pack_tbl->columns() >= 1 && pack_tbl->is_string(0)) {
-                bool has_config_row = false;
+                pack_tbl && pack_tbl->columns() >= 1 && pack_tbl->is_string(0))
                 for (int r = 0; r < pack_tbl->count(); ++r)
-                    if (lower(pack_tbl->get_str(r, 0)) == "config") { has_config_row = true; break; }
-                bool before_config = has_config_row;
-                for (int r = 0; r < pack_tbl->count(); ++r) {
-                    std::string a = pack_tbl->get_str(r, 0);
-                    if (a.empty()) continue;
-                    int type = pack_tbl->columns() >= 2 && !pack_tbl->is_string(1) ? pack_tbl->get_int(r, 1) : 0;
-                    std::string low = lower(a);
-                    if (low == "config") {
-                        before_config = false;
-                        if (!cfg_stem.empty()) a = cfg_stem;
-                        p.archive_order.push_back(a);
-                        continue;
-                    }
-                    bool is_patch = has_config_row
-                                        ? (before_config && type == 0)
-                                        : (type == 0 && (low == "update" || (low.size() > 6 && low.rfind("update", 0) == 0)));
-                    if (is_patch) p.patch_archives.push_back(a);
-                    p.archive_order.push_back(a);
-                    if (low.rfind("script", 0) == 0) p.script_archive = a;
-                    if (low.rfind("voice", 0) == 0) p.voice_archives.push_back(a);
-                }
-            }
+                    listed.emplace_back(pack_tbl->get_str(r, 0),
+                                        pack_tbl->columns() >= 2 && !pack_tbl->is_string(1) ? pack_tbl->get_int(r, 1) : 0);
+    const bool has_config_row =
+        std::any_of(listed.begin(), listed.end(), [](const auto& row) { return lower(row.first) == "config"; });
+    bool before_config = has_config_row;
+    for (auto [a, type] : listed) {
+        if (a.empty()) continue;
+        std::string low = lower(a);
+        if (low == "config") {
+            before_config = false;
+            if (!cfg_stem.empty()) a = cfg_stem;
+            p.archive_order.push_back(a);
+            continue;
         }
+        bool is_patch = has_config_row ? (before_config && type == 0)
+                                       : (type == 0 && (low == "update" || (low.size() > 6 && low.rfind("update", 0) == 0)));
+        if (is_patch) p.patch_archives.push_back(a);
+        p.archive_order.push_back(a);
+        if (low.rfind("script", 0) == 0) p.script_archive = a;
+        if (low.rfind("voice", 0) == 0) p.voice_archives.push_back(a);
     }
     if (!cfg_stem.empty() &&
         std::none_of(p.archive_order.begin(), p.archive_order.end(),
@@ -590,7 +607,7 @@ static void read_majikoi_a_system_dat(
     // EXE A-1 0x48b609..0x48bb9d / 0x50cb30 (cols 207-231: 25 .dat tables) and 0x471515 / 0x506061..0x50d260 (cols 232-242: 11 .spm sprites).
     p.tables.clear();
     p.sprites.clear();
-    for (int c = 207; c < t.columns() && t.is_string(c); ++c) {
+    for (int c = pack_list_name.empty() ? 208 : 207; c < t.columns() && t.is_string(c); ++c) { // A-1 alone has no PackList.dat
         const std::string& s = t.get_str(0, c);
         if (ends_with(s, ".dat")) p.tables.push_back(s);
         else if (ends_with(s, ".spm")) p.sprites.push_back(s);
@@ -830,27 +847,40 @@ GameProfile GameProfile::detect(const std::string& game_dir,
         if (auto table = DatTable::parse(system->data(), system->size()); table && table->count() == 1) {
             // DATA (System.dat dump, 2026-12-16): Majikoi S has 740 columns and col 1 == "MAJIKOI_S" (Majikoi has 498).
             // DATA (System.dat dump, 2026-12-18): Majikoi A has 707 columns and col 5 == "MAJIKOI_A1".."MAJIKOI_A5".
+            // DATA (2026-12-22): its single editions A-1 (753 columns, id in col 1) and A-2 (694); SPARK! is "MAJIKOI_BS".
+            const int columns = table->columns();
+            const int id_column = columns == 753 ? 1 : 5;
+            const std::string id = table->is_string(id_column) ? table->get_str(0, id_column) : std::string();
+            const bool majikoi_a_id = id.rfind("MAJIKOI_A", 0) == 0 || id == "MAJIKOI_BS";
             if (table->columns() == 740 && table->is_string(1) && table->get_str(0, 1) == "MAJIKOI_S") {
                 p.generation = Generation::MajikoiS;
                 read_majikoi_s_system_dat(p, *table);
-            } else if (table->columns() == 707 && table->is_string(5) && table->get_str(0, 5).rfind("MAJIKOI_A", 0) == 0) {
+            } else if ((columns == 707 || columns == 753 || columns == 694) && majikoi_a_id) {
                 p.generation = Generation::MajikoiA;
-                read_majikoi_a_system_dat(p, *table, read);
+                ArchiveList listed;
+                for (int i = 0; columns == 753 && i < kA1ArchiveCount; ++i)
+                    listed.emplace_back(table->get_str(0, kA1ArchiveColumn + 2 * i), table->get_int(0, kA1ArchiveColumn + 2 * i + 1));
+                if (columns != 707) table = majikoi_a_columns(*table);
+                read_majikoi_a_system_dat(p, *table, read, std::move(listed));
                 // A single edition's PackList.dat names Script5 .. Script: take the first one in the folder.
                 for (const std::string& a : p.archive_order)
                     if (lower(a).rfind("script", 0) == 0 && has_archive(lower(a).c_str())) {
                         p.script_archive = a;
                         break;
                     }
-                // DATA: the 2016 scripts jump with opcodes 67 / 68 and never use 64; the single editions of 2013 the other
-                // way round. ScriptProgram::load turns their numbers into the 2016 ones.
-                if (auto boot = p.boot_script.empty() ? std::nullopt : read(p.boot_script)) {
+                // The engine behind a single edition (GameProfile::engine_builtins). A-4's differs from the 2016 one in
+                // two builtins only, which nothing in the data shows: the bundle's A-4 has an archive of its own instead.
+                if (columns == 753) p.engine_builtins = 441;
+                else if (columns == 694) p.engine_builtins = 443;
+                else if (p.is_single_edition() && p.id == "MAJIKOI_A4") p.engine_builtins = 449;
+                // DATA: the scripts from A-4 on jump with opcodes 67 / 68 and never use 64; A-3's the other way round.
+                else if (auto boot = p.boot_script.empty() ? std::nullopt : read(p.boot_script)) {
                     if (auto script = Script::parse_majikoi_s(boot->data(), boot->size())) {
                         const auto& codes = script->codes();
                         auto uses = [&](uint32_t op) {
                             return std::any_of(codes.begin(), codes.end(), [op](const auto& c) { return c.opcode == op; });
                         };
-                        p.older_script_numbers = uses(64) && !uses(67) && !uses(68);
+                        if (uses(64) && !uses(67) && !uses(68)) p.engine_builtins = 445;
                     }
                 }
             } else {

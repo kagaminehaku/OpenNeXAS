@@ -26,6 +26,10 @@ public:
     static std::unique_ptr<DatTable> parse_fixed(const uint8_t* data, size_t size, size_t record_size,
                                                  const std::vector<FixedField>& fields);
 
+    // The same rows with other columns: from[i] is the column that becomes column i, NoNumber / NoString an empty one.
+    static constexpr int NoNumber = -1, NoString = -2;
+    std::unique_ptr<DatTable> with_columns(const std::vector<int>& from) const;
+
     int count() const { return static_cast<int>(rows_.size()); }
     int columns() const { return columns_; }
     bool is_string(int col) const { return col >= 0 && col < columns_ && types_[col] == 1; }

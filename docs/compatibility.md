@@ -25,6 +25,12 @@ changes (see [Updating](#updating) at the end).
 | Kono Aozora ni Yakusoku o | この青空に約束を― | 2006-03-31 | [v182](https://vndb.org/v182) | Aozora | ✅ Plays through | 2026-12-16 |
 | Maji de Watashi ni Koi Shinasai! (Ver1.01.0) | 真剣で私に恋しなさい！ | 2009-08-28 | [v1143](https://vndb.org/v1143) | Majikoi | ✅ Plays through | 2026-12-16 |
 | Maji de Watashi ni Koishinasai! S (English patch) | 真剣で私に恋しなさい！Ｓ | 2012-01-27 | [v6245](https://vndb.org/v6245) | MajikoiS | 🟢 Plays | 2026-12-17 |
+| Maji de Watashi ni Koishinasai! A-1 (sold alone) | 真剣で私に恋しなさい！Ａ－１ | 2013 | [r20967](https://vndb.org/r20967) | MajikoiA | 🟢 Plays | 2026-12-22 |
+| Maji de Watashi ni Koishinasai! A-2 (sold alone) | 真剣で私に恋しなさい！Ａ－２ | 2013 | [r25327](https://vndb.org/r25327) | MajikoiA | 🟢 Plays | 2026-12-22 |
+| Maji de Watashi ni Koishinasai! A-3 (sold alone) | 真剣で私に恋しなさい！Ａ－３ | 2014 | [r25328](https://vndb.org/r25328) | MajikoiA | 🟢 Plays | 2026-12-22 |
+| Maji de Watashi ni Koishinasai! A-4 (sold alone) | 真剣で私に恋しなさい！Ａ－４ | 2014 | [r27809](https://vndb.org/r27809) | MajikoiA | 🟢 Plays | 2026-12-22 |
+| Maji de Watashi ni Koishinasai! A-5 (sold alone) | 真剣で私に恋しなさい！Ａ－５ | 2016 | [r27810](https://vndb.org/r27810) | MajikoiA | 🟢 Plays | 2026-12-22 |
+| Maji de Watashi ni Koishinasai!! SPARK | 真剣で私に恋しなさい！番外編 ―ＳＰＡＲＫ！― | 2016 | [r48097](https://vndb.org/r48097) | MajikoiA | 🟢 Plays | 2026-12-22 |
 | BALDR SKY (Steam, Dive1+Dive2) | BALDR SKY | 2019-12-20 | [v1913](https://vndb.org/v1913) | Majikoi | 🟡 Starts | 2026-12-20 |
 | Maji de Watashi ni Koishinasai! A-1 (Package Edition) | 真剣で私に恋しなさい！Ａ－１ | 2016-12-22 | [v20598](https://vndb.org/v20598) | MajikoiA | 🟢 Plays | 2026-12-18 |
 | Maji de Watashi ni Koishinasai! A-2 (Package Edition) | 真剣で私に恋しなさい！Ａ－２ | 2016-12-22 | [v20599](https://vndb.org/v20599) | MajikoiA | 🟢 Plays | 2026-12-18 |
@@ -478,13 +484,31 @@ Checked with the 2016 5-in-1 Japanese Package Edition (`真剣で私に恋しな
     - **A-4**: Load 527, Config 399, Extras 78–101 (`99, 79, 101, 78`), Save bar 11, Backlog 9 (in-story probe: Save/Load 530, Config 399, Backlog 117, Extras `97, 103, 99, 336`).
     - **A-5**: Load 527, Config 401, Extras 67–109 (`88, 76, 109, 67`), Save bar 11, Backlog 9 (in-story probe: Save/Load 527, Config 398, Backlog 114, Extras `84, 97, 104, 322`).
 
-- **The editions sold one part at a time (2013) play too** (checked with A-3): all 258 scenes finish with no unhandled builtins
-  in the 94 scripts the game uses (4 scenes are in leftover scripts nothing starts). Against the bundle's A-3, 251 scenes are
-  in both: 187 run line for line the same, the others differ by the words and pictures the 2016 edition corrected.
-  The scripts check `StartUpTool.exe`, `main.bin` and `Config.pac` when a scene starts, so those files must be in the folder,
-  unchanged.
 
-  More in [engine-notes.md](engine-notes.md), section "Majikoi A".
+More in [engine-notes.md](engine-notes.md), section "Majikoi A".
+
+### Maji de Watashi ni Koishinasai! A-1 to A-5 sold alone, and SPARK!
+
+The parts as they came out one at a time (2013 to 2016), each in a folder of its own with its engine in `main.bin`, and
+番外編 ―ＳＰＡＲＫ！―. Checked headless; pictures and sound still need a player's eye and ear.
+
+- `nexas_tools support`: 0 issues in all six; `nexas_api_test` passes on all six (load, config, extras, save bar, backlog).
+- Sweeps, 0 unhandled builtins. Against the same part of the 2016 bundle, every scene that is in both ends in the same place
+  after the same number of lines and choices:
+
+  | Edition | Scenes | Finish | Lines | In the bundle too |
+  |---|---|---|---|---|
+  | A-1 | 293 | 293 | 41,486 | 292 |
+  | A-2 | 287 | 287 | 34,505 | 286 |
+  | A-3 | 258 | 258 | 33,724 | 251 |
+  | A-4 | 161 | 149 | | 160 |
+  | A-5 | 453 | 442 | | 452 |
+  | SPARK! | 9 | 9 | 769 | |
+
+  The 12 scenes of A-4 and 11 of A-5 that do not finish are the bundle's: the tutorial's first choice, taken again and again.
+- **Keep the game's own files, under their own names.** The scripts of A-1 to A-5 check some of them and quit with
+  ファイルが破損しています when one is missing, renamed or changed: A-1 `StartUpTool.exe` and `まじこいＡ－１.exe`, the others
+  `StartUpTool.exe` and `main.bin`, A-3 to A-5 also `Config.pac`.
 
 ## Platforms
 

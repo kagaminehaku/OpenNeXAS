@@ -93,7 +93,7 @@ public static class GameLibrary
         "Aozora" => "CLasys · Aozora (2006)",
         "Majikoi" => "NeXAS · Majikoi (2009)",
         "MajikoiS" => "NeXAS · Majikoi S (2012)",
-        "MajikoiA" => "NeXAS · Majikoi A (2016)",
+        "MajikoiA" when !IsSingleEdition(folder) => "NeXAS · Majikoi A (2016)",
         _ => DetectGeneration(folder),
     };
 
@@ -261,6 +261,9 @@ public static class GameLibrary
         }
     }
 
+    // Majikoi A sold one part at a time, and SPARK!: their engine is main.bin, started by the game's .exe.
+    private static bool IsSingleEdition(string folder) => File.Exists(Path.Combine(folder, "main.bin"));
+
     public static string DetectGeneration(string folder)
     {
         try
@@ -268,9 +271,8 @@ public static class GameLibrary
             var pacs = Directory.EnumerateFiles(folder, "*.pac", SearchOption.TopDirectoryOnly)
                 .Select(p => Path.GetFileName(p).ToLowerInvariant()).ToHashSet();
             if (pacs.Contains("table.pac")) return "NeXAS · Parfait (2005)";
+            if (pacs.Contains("config.pac") && IsSingleEdition(folder)) return "NeXAS · Majikoi A (single)";
             if (pacs.Contains("config.pac") && pacs.Contains("effect.pac")) return "NeXAS · Majikoi S (2012)";
-            if (pacs.Contains("config.pac") && pacs.Any(p => p.Length == 11 && p.StartsWith("script") && p[6] is >= '1' and <= '5'))
-                return "NeXAS · Majikoi A (2013)"; // one part sold alone: Script3.pac, System3.pac ...
             if (pacs.Contains("config.pac")) return "NeXAS · Majikoi (2009)";
             if (pacs.Contains("system.pac") && pacs.Contains("effect.pac")) return "NeXAS · Majikoi A (2016)";
             if (pacs.Contains("system.pac")) return "CLasys · Aozora (2006)";

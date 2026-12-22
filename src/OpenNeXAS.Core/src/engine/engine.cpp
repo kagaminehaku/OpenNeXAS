@@ -218,6 +218,11 @@ Engine::Engine() {
         return data ? crc32(data->data(), data->size()) : 0;
     };
     vm_->program_file = [this](int index) { return program_file(game_dir_, profile_, index); };
+    vm_->program_code = [this]() -> const ProgramCode* {
+        if (!program_code_)
+            program_code_ = std::make_unique<ProgramCode>(folder_file_path(game_dir_, program_file(game_dir_, profile_, 0)), profile_);
+        return program_code_.get();
+    };
 }
 
 // The file in the game folder itself, whatever the case of its name.
@@ -227,6 +232,11 @@ static fs::path folder_file(const std::string& game_dir, const std::string& name
     for (const auto& e : fs::directory_iterator(u8(game_dir), ec))
         if (e.is_regular_file(ec) && lower_ascii(path_utf8(e.path().filename())) == want) return e.path();
     return {};
+}
+
+std::string Engine::folder_file_path(const std::string& game_dir, const std::string& name) {
+    const fs::path path = folder_file(game_dir, name);
+    return path.empty() ? std::string() : path_utf8(path);
 }
 
 uint32_t Engine::folder_file_crc(const std::string& game_dir, const std::string& name) {
@@ -468,6 +478,7 @@ void Engine::close() {
     scene_.history.clear();
     vm_->reset_state();
     programs_.clear();
+    program_code_.reset();
     spms_.clear();
     sizes_.clear();
     alpha_maps_.clear();
@@ -742,7 +753,7 @@ const ScriptProgram* Engine::load_program(const std::string& name) {
     AssetRef ref = find(name, {profile_.script_archive.c_str(), "Script"});
     if (ref.valid())
         if (auto data = read_file(ref.archive, ref.file))
-            program = ScriptProgram::load(name, data->data(), data->size(), profile_.generation, profile_.older_script_numbers);
+            program = ScriptProgram::load(name, data->data(), data->size(), profile_.generation, profile_.engine_builtins);
     return (programs_[key] = std::move(program)).get();
 }
 

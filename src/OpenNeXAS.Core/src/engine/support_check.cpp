@@ -100,7 +100,7 @@ std::string hex(uint32_t v) {
     return b;
 }
 
-// DATA: Script3.pac of Majikoi A-3's single edition also holds 50 scripts from its making, in yet another numbering, that
+// DATA: the single editions of Majikoi A also hold scripts from their making (A-3: 50), some in yet another numbering, that
 // nothing starts. The ones the game uses: System.dat's and Event.dat's, and from those on every script a string names,
 // whole or without ".bin" (the scenes put "G1_0820_1" and ".bin" together).
 std::set<std::string> scripts_in_use(const PacArchive& scripts, const GameProfile& profile,
@@ -114,7 +114,7 @@ std::set<std::string> scripts_in_use(const PacArchive& scripts, const GameProfil
         const std::string name = lower(sjis_to_utf8(entry.name));
         auto data = scripts.read_entry(entry);
         auto& to = names[name];
-        if (auto program = ScriptProgram::load(name, data.data(), data.size(), profile.generation, profile.older_script_numbers)) {
+        if (auto program = ScriptProgram::load(name, data.data(), data.size(), profile.generation, profile.engine_builtins)) {
             add(*program, to);
             for (const auto& [_, sub] : program->user_functions) add(*sub, to);
         }
@@ -223,14 +223,14 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
     const std::string known = KnownTextCodes;
     if (auto it = archives.find(lower(profile.script_archive)); it != archives.end()) {
         const std::set<std::string> used =
-            profile.older_script_numbers ? scripts_in_use(*it->second, profile, find_in("Event.dat", {})) : std::set<std::string>{};
+            profile.is_single_edition() ? scripts_in_use(*it->second, profile, find_in("Event.dat", {})) : std::set<std::string>{};
         for (const auto& entry : it->second->entries()) {
             if (cancelled()) return Json();
             std::string name = sjis_to_utf8(entry.name);
             if (name.size() < 4 || lower(name.substr(name.size() - 4)) != ".bin") continue;
             if (!used.empty() && !used.count(lower(name))) continue;
             auto data = it->second->read_entry(entry);
-            auto program = ScriptProgram::load(name, data.data(), data.size(), profile.generation, profile.older_script_numbers);
+            auto program = ScriptProgram::load(name, data.data(), data.size(), profile.generation, profile.engine_builtins);
             if (!program) {
                 ++unreadable;
                 continue;

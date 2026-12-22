@@ -47,15 +47,15 @@ Cách lọc:
 - [ ] **Kiss Bell** (キスベル) · 2012 · [v10641](https://vndb.org/v10641)
   <br>tải: Kiss Bell - Regular Edition [r27198](https://vndb.org/r27198) · +2 ấn bản Win tương đương đã gộp · cũng có trên PS4, Switch
 - [x] **Maji de Watashi ni Koishinasai! A-1** (真剣で私に恋しなさい！A-1) · 2013 · [v20598](https://vndb.org/v20598)
-  <br>tải: Maji de Watashi ni Koishinasai! A-1 [r20967](https://vndb.org/r20967) · +2 ấn bản Win tương đương đã gộp · **Playable** (gói 5 phần 2016 `MAJIKOI_A1`: Phase B hoàn tất 181/181 builtin `EXE`, 0 unhandled, quét 296/296 cảnh, 434/434 `.nmv`, 26/26 `.mpg`, save/restore từng phần, toàn bộ màn hình UI & playlist Event Mode; chờ kiểm tra hình ảnh & âm thanh thực tế)
+  <br>tải: Maji de Watashi ni Koishinasai! A-1 [r20967](https://vndb.org/r20967) · +2 ấn bản Win tương đương đã gộp · **Playable** (gói 5 phần 2016 `MAJIKOI_A1`: Phase B hoàn tất 181/181 builtin `EXE`, 0 unhandled, quét 296/296 cảnh, 434/434 `.nmv`, 26/26 `.mpg`, save/restore từng phần, toàn bộ màn hình UI & playlist Event Mode; chờ kiểm tra hình ảnh & âm thanh thực tế; bản bán lẻ riêng cũng chạy, quét hết cảnh ngày 2026-12-22)
 - [ ] **Material Brave Ignition** (マテリアルブレイブ イグニッション) · 2013 · [v10834](https://vndb.org/v10834)
   <br>tải: Material Brave Ignition - Download Edition [r81345](https://vndb.org/r81345) · +1 ấn bản Win tương đương đã gộp
 - [x] **Maji de Watashi ni Koishinasai! A-2** (真剣で私に恋しなさい！A-2) · 2013 · [v20599](https://vndb.org/v20599)
-  <br>tải: Maji de Watashi ni Koishinasai! A-2 [r25327](https://vndb.org/r25327) · +2 ấn bản Win tương đương đã gộp · **Playable** (gói 5 phần 2016 `MAJIKOI_A2`: Phase B hoàn tất 181/181 builtin `EXE`, 0 unhandled, quét 290/290 cảnh, save/restore riêng, toàn bộ màn hình UI; chờ kiểm tra hình ảnh & âm thanh thực tế)
+  <br>tải: Maji de Watashi ni Koishinasai! A-2 [r25327](https://vndb.org/r25327) · +2 ấn bản Win tương đương đã gộp · **Playable** (gói 5 phần 2016 `MAJIKOI_A2`: Phase B hoàn tất 181/181 builtin `EXE`, 0 unhandled, quét 290/290 cảnh, save/restore riêng, toàn bộ màn hình UI; chờ kiểm tra hình ảnh & âm thanh thực tế; bản bán lẻ riêng cũng chạy, quét hết cảnh ngày 2026-12-22)
 - [ ] **Kiss Ato** (キスアト) · 2014 · [v13632](https://vndb.org/v13632)
   <br>tải: Kiss Ato Re.price - Download Edition [r73153](https://vndb.org/r73153) · +3 ấn bản Win tương đương đã gộp · cũng có trên PS4, Switch
 - [x] **Maji de Watashi ni Koishinasai! A-3** (真剣で私に恋しなさい！A-3) · 2014 · [v20600](https://vndb.org/v20600)
-  <br>tải: Maji de Watashi ni Koishinasai! A-3 [r25328](https://vndb.org/r25328) · +2 ấn bản Win tương đương đã gộp · **Playable** (gói 5 phần 2016 `MAJIKOI_A3`: Phase B hoàn tất 181/181 builtin `EXE`, 0 unhandled, quét 257/257 cảnh, save/restore riêng, toàn bộ màn hình UI; chờ kiểm tra hình ảnh & âm thanh thực tế)
+  <br>tải: Maji de Watashi ni Koishinasai! A-3 [r25328](https://vndb.org/r25328) · +2 ấn bản Win tương đương đã gộp · **Playable** (gói 5 phần 2016 `MAJIKOI_A3`: Phase B hoàn tất 181/181 builtin `EXE`, 0 unhandled, quét 257/257 cảnh, save/restore riêng, toàn bộ màn hình UI; chờ kiểm tra hình ảnh & âm thanh thực tế; bản bán lẻ riêng cũng chạy, quét hết cảnh ngày 2026-12-22)
 - [ ] **BALDR SKY ZERO 2** · 2014 · [v14000](https://vndb.org/v14000)
   <br>tải: Baldr Sky "Zero" 2 - First Press Limited Edition [r30644](https://vndb.org/r30644) · +2 ấn bản Win tương đương đã gộp
 - [ ] **Harvest OverRay** (ハーヴェストオーバーレイ) · 2014 · [v14761](https://vndb.org/v14761)
@@ -63,7 +63,7 @@ Cách lọc:
 - [ ] **Passage! ~Passage of Life~** (パサージュ！～passage of life～) · 2014 · [v15282](https://vndb.org/v15282)
   <br>tải: Passage! ~Passage of Life~ Download Edition [r78691](https://vndb.org/r78691) · +1 ấn bản Win tương đương đã gộp
 - [x] **Maji de Watashi ni Koishinasai! A-4** (真剣で私に恋しなさい！A-4) · 2014 · [v20601](https://vndb.org/v20601)
-  <br>tải: Maji de Watashi ni Koishinasai! A-4 [r27809](https://vndb.org/r27809) · +2 ấn bản Win tương đương đã gộp · **Playable** (gói 5 phần 2016 `MAJIKOI_A4`: Phase B hoàn tất 181/181 builtin `EXE`, 0 unhandled, quét 152/164 cảnh + 12 vòng lặp hướng dẫn, save/restore riêng, toàn bộ màn hình UI; chờ kiểm tra hình ảnh & âm thanh thực tế)
+  <br>tải: Maji de Watashi ni Koishinasai! A-4 [r27809](https://vndb.org/r27809) · +2 ấn bản Win tương đương đã gộp · **Playable** (gói 5 phần 2016 `MAJIKOI_A4`: Phase B hoàn tất 181/181 builtin `EXE`, 0 unhandled, quét 152/164 cảnh + 12 vòng lặp hướng dẫn, save/restore riêng, toàn bộ màn hình UI; chờ kiểm tra hình ảnh & âm thanh thực tế; bản bán lẻ riêng cũng chạy, quét hết cảnh ngày 2026-12-22)
 - [ ] **Haru Kiss** (ハルキス) · 2015 · [v15869](https://vndb.org/v15869)
   <br>tải: Haru Kiss - Regular Edition [r38553](https://vndb.org/r38553) · +1 ấn bản Win tương đương đã gộp · cũng có trên Switch
 - [ ] **Shirogane x Spirits!** (シロガネ×スピリッツ！) · 2015 · [v16338](https://vndb.org/v16338)
@@ -75,11 +75,11 @@ Cách lọc:
 - [ ] **Rep Kiss** (リプキス) · 2016 · [v18458](https://vndb.org/v18458)
   <br>tải: Rep Kiss - Download Edition [r72697](https://vndb.org/r72697) · +2 ấn bản Win tương đương đã gộp
 - [x] **Maji de Watashi ni Koishinasai! A-5** (真剣で私に恋しなさい！A-5) · 2016 · [v20602](https://vndb.org/v20602)
-  <br>tải: Maji de Watashi ni Koishinasai! A-5 [r27810](https://vndb.org/r27810) · +2 ấn bản Win tương đương đã gộp · **Playable** (gói 5 phần 2016 `MAJIKOI_A5`: Phase B hoàn tất 181/181 builtin `EXE`, 0 unhandled, quét 445/456 cảnh + 11 vòng lặp hướng dẫn, save/restore riêng, toàn bộ màn hình UI; chờ kiểm tra hình ảnh & âm thanh thực tế)
+  <br>tải: Maji de Watashi ni Koishinasai! A-5 [r27810](https://vndb.org/r27810) · +2 ấn bản Win tương đương đã gộp · **Playable** (gói 5 phần 2016 `MAJIKOI_A5`: Phase B hoàn tất 181/181 builtin `EXE`, 0 unhandled, quét 445/456 cảnh + 11 vòng lặp hướng dẫn, save/restore riêng, toàn bộ màn hình UI; chờ kiểm tra hình ảnh & âm thanh thực tế; bản bán lẻ riêng cũng chạy, quét hết cảnh ngày 2026-12-22)
 - [ ] **BALDR HEART** · 2016 · [v18783](https://vndb.org/v18783)
   <br>tải: BALDRHEART Re.price DX [r73716](https://vndb.org/r73716) · +8 ấn bản Win tương đương đã gộp
-- [ ] **Maji de Watashi ni Koishinasai!! Spark** (真剣で私に恋しなさい！！SPARK) · 2016 · [v20012](https://vndb.org/v20012)
-  <br>tải: Maji de Watashi ni Koishinasai!! SPARK [r48097](https://vndb.org/r48097)
+- [x] **Maji de Watashi ni Koishinasai!! Spark** (真剣で私に恋しなさい！！SPARK) · 2016 · [v20012](https://vndb.org/v20012)
+  <br>tải: Maji de Watashi ni Koishinasai!! SPARK [r48097](https://vndb.org/r48097) · **Playable** (9/9 cảnh, 0 unhandled; chờ kiểm tra hình ảnh & âm thanh thực tế)
 - [ ] **Maji de Watashi ni Koishinasai! A Plus Disk** (真剣で私に恋しなさい！Ａ プラスディスク) · 2016 · [v20604](https://vndb.org/v20604)
   <br>tải: Maji de Watashi ni Koishinasai! A - Special Edition [r46409](https://vndb.org/r46409) — gói 6 game · chỉ có trong bộ “Majikoi! A 特装版”
 - [ ] **Kimi no Hitomi ni Hit Me** (キミの瞳にヒットミー) · 2017 · [v20002](https://vndb.org/v20002)

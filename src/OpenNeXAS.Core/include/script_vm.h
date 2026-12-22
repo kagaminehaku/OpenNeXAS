@@ -1,6 +1,7 @@
 #pragma once
 
 #include "profile.h"
+#include "program_code.h"
 #include "scene.h"
 #include "script_program.h"
 
@@ -210,6 +211,8 @@ public:
     std::function<uint32_t(const std::string&, int)> file_crc;
     // Majikoi A 0x02a: 0 = the running engine's own file name, 1..4 = the game's other programs.
     std::function<std::string(int)> program_file;
+    // Majikoi A 0x00b..0x00d: the code of the single edition's engine; null when it cannot be read.
+    std::function<const ProgramCode*()> program_code;
     // Event Mode play list queries (Majikoi A 0x050 / 0x051, EXE A-1 0x508190 / 0x4b1fc0).
     std::function<int()> event_playlist_index;
     std::function<int()> event_playlist_count;

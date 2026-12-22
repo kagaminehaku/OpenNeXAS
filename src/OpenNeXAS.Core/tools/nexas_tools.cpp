@@ -516,7 +516,7 @@ int opcheck(const Game& game, bool all) {
         std::string low = lower(name);
         if (low.size() < 4 || low.substr(low.size() - 4) != ".bin" || !seen_bins.insert(low).second) continue;
         auto data = arc->read_entry(e);
-        auto program = ScriptProgram::load(name, data.data(), data.size(), prof.generation, prof.older_script_numbers);
+        auto program = ScriptProgram::load(name, data.data(), data.size(), prof.generation, prof.engine_builtins);
         if (!program) {
             if (failed < 10) printf("  %s: cannot load (%zu bytes)\n", name.c_str(), data.size());
             ++failed;
@@ -660,7 +660,7 @@ int calls(const Game& game, uint32_t id, int max) {
         std::string low = lower(name);
         if (low.size() < 4 || low.substr(low.size() - 4) != ".bin" || !seen_bins.insert(low).second) continue;
         auto data = arc->read_entry(e);
-        auto p = ScriptProgram::load(name, data.data(), data.size(), prof.generation, prof.older_script_numbers);
+        auto p = ScriptProgram::load(name, data.data(), data.size(), prof.generation, prof.engine_builtins);
         if (!p) continue;
         struct Arg {
             bool known;
@@ -733,7 +733,7 @@ int code(const Game& game, const std::string& file, int from, int count) {
         }
     }
     if (!data) data = game.find(file);
-    auto p = data ? ScriptProgram::load(file, data->data(), data->size(), prof.generation, prof.older_script_numbers) : nullptr;
+    auto p = data ? ScriptProgram::load(file, data->data(), data->size(), prof.generation, prof.engine_builtins) : nullptr;
     if (!p) {
         printf("%s: not a script\n", file.c_str());
         return 2;
@@ -862,7 +862,7 @@ int scenes(const Game& game) {
         std::string low = lower(name);
         if (low.size() < 4 || low.substr(low.size() - 4) != ".bin" || !seen_bins.insert(low).second) continue;
         auto data = arc->read_entry(e);
-        auto program = ScriptProgram::load(name, data.data(), data.size(), prof.generation, prof.older_script_numbers);
+        auto program = ScriptProgram::load(name, data.data(), data.size(), prof.generation, prof.engine_builtins);
         if (!program) continue;
         const auto& starts = program->function_starts;
         for (size_t f = 0; f < starts.size(); ++f) {

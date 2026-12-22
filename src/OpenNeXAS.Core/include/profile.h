@@ -16,7 +16,8 @@ namespace nexas {
 //   Aozora   (2006)  Config.pac, System.dat of 0x80-byte string cells, other tables fixed-size records, .ani sprites
 //   Majikoi  (2009-) Config.pac tables with a column header (DatTable), System.dat one settings row (498 cols), .spm sprites
 //   MajikoiS (2012)  Config.pac DatTable System.dat with 740 columns (col 1 == "MAJIKOI_S"), renumbered builtins, .nmv effects
-//   MajikoiA (2016)  Per-part .pac DatTable System.dat with 707 columns (col 5 == "MAJIKOI_A1".."MAJIKOI_A5") + PackList.dat
+//   MajikoiA (2016)  Per-part .pac DatTable System.dat with 707 columns (col 5 == "MAJIKOI_A1".."MAJIKOI_A5") + PackList.dat;
+//                    also the editions sold one part at a time (2013-2016: A-1 753 columns, A-2 694) and SPARK! ("MAJIKOI_BS")
 enum class Generation { Unknown, Parfait, Aozora, Majikoi, MajikoiS, MajikoiA };
 
 const char* generation_name(Generation g);
@@ -200,9 +201,12 @@ struct GameProfile {
     int voice_switch_count = 12;
     int default_save_font_color = 13;
 
-    // Majikoi A sold one part at a time (2013): its scripts use other opcode and builtin numbers than the 2016 bundle
-    // (ScriptProgram::load).
-    bool older_script_numbers = false;
+    // Majikoi A sold one part at a time (2013-2016): how many builtins the engine its scripts were written for has
+    // (A-1 441, A-2 443, A-3 445, A-4 449); 0 = the 451 of A-5, SPARK! and the 2016 bundle, whose numbers the VM uses.
+    // ScriptProgram::load turns the others into those.
+    int engine_builtins = 0;
+    // Majikoi A in a folder of its own, not a part of the bundle.
+    bool is_single_edition() const { return generation == Generation::MajikoiA && system_archive.empty(); }
 
     bool playable() const {
         return (generation == Generation::Majikoi || generation == Generation::MajikoiS ||

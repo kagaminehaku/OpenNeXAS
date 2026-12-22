@@ -46,6 +46,7 @@ public:
     // What the folder says about the game (generation, System.dat settings); read by open().
     const GameProfile& profile() const { return profile_; }
     // Majikoi A's scripts check their game's files before they start (builtins 0x029 / 0x02a).
+    static std::string folder_file_path(const std::string& game_dir, const std::string& name); // "" when there is none
     static uint32_t folder_file_crc(const std::string& game_dir, const std::string& name);
     static std::string program_file(const std::string& game_dir, const GameProfile& profile, int index);
     // A file by name from any archive, also when the archive keeps it under a folder (Table/VisualInfo.dat).
@@ -239,6 +240,7 @@ private:
     GameProfile profile_;
     std::map<std::string, Archive> archives_; // lower-case archive name
     std::map<std::string, std::unique_ptr<ScriptProgram>> programs_;
+    std::unique_ptr<ProgramCode> program_code_; // read when a script first asks
     std::map<std::string, std::unique_ptr<SpmFile>> spms_;
     mutable std::map<std::string, std::unique_ptr<NmvFile>> nmvs_;
     mutable std::vector<std::string> nmv_lru_;

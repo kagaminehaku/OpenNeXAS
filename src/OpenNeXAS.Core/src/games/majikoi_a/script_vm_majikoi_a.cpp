@@ -80,6 +80,7 @@ static const MajikoiAIdMap kMajikoiAIdMap[] = {
     {0x072, 0x06a}, // EndSkipToChoice(title)
     // +9 block (0x076 -> S 0x06d)
     {0x076, 0x06d}, // Background(visual_row, filter, p1, p2, p3)
+    {0x077, 0x06e}, // ClearBackground() (EXE A-1 0x4ca9a0; only A-1's single edition calls it)
     // +11 (+0x0b) block (0x084..0x107 -> S 0x079..0x0fc)
     {0x084, 0x079}, // CFade Black Open (time, noWait)
     {0x085, 0x07a}, // CFade Black Close (time, noWait)
@@ -147,8 +148,10 @@ static const MajikoiAIdMap kMajikoiAIdMap[] = {
     {0x107, 0x0fc}, // FadeStand(slot, time, blend, alpha%, queued, wait)
     // +12 (+0x0c) block (0x10a..0x174 -> S 0x0fe..0x168)
     {0x10a, 0x0fe}, // WaitStand(slot/-1, finishNow)
+    {0x11a, 0x10e}, // GetStandCharId(row) -> int (EXE A-1 0x4c4c40)
     {0x121, 0x115}, // GetStandX(slot) -> int
     {0x122, 0x116}, // GetStandY(slot) -> int
+    {0x125, 0x119}, // StandExists(slot) -> 0/1 (EXE A-1 0x4c9030)
     {0x128, 0x11c}, // ShowImage(layer, file, x, y, flags, filter, p1, p2, p3)
     {0x129, 0x11d}, // ShowSpm(layer, file, anim, x, y, flags)
     {0x131, 0x125}, // ShowVisualLayer(layer, visual_row, x, y, flags, filter, p1, p2, p3)
@@ -234,6 +237,29 @@ bool ScriptVm::call_builtin_majikoi_a(const ScriptProgram& prog, uint32_t id, in
     case 0x008: // EXE A-1 0x4c9f50: 演出速度変更無効 = 1 (start of the opening, System.bin #40)
         effect_speed_locked = true;
         break;
+    // The single editions of A-4 and A-5 check a few of their engine's functions with these (program_code.h). The addresses
+    // are A-5's main.bin's, which is the 2016 engine too.
+    case 0x00b: { // 0x4c9610 -> 0x4ca230: CodeCrc(first, last, start, max size) -> CRC-32
+        const ProgramCode* code = program_code ? program_code() : nullptr;
+        r_[0] = code ? static_cast<int>(code->crc(I(0), I(1), I(2), I(3))) : 0;
+        break;
+    }
+    case 0x00c: { // 0x4c9450: CodeSize(first, last) -> bytes from one function to the other
+        const ProgramCode* code = program_code ? program_code() : nullptr;
+        r_[0] = code ? static_cast<int>(code->address(I(1)) - code->address(I(0))) : 0;
+        break;
+    }
+    case 0x00d: { // 0x4c9490: CodeByte(function, offset)
+        const ProgramCode* code = program_code ? program_code() : nullptr;
+        r_[0] = code ? code->byte(I(0), I(1)) : 0;
+        break;
+    }
+    case 0x00e: { // 0x4c9660: CrcTable(n & 0xff), CRC-32's table (0x5ff098)
+        uint32_t v = static_cast<uint32_t>(I(0)) & 0xffu;
+        for (int bit = 0; bit < 8; ++bit) v = v & 1 ? 0xedb88320u ^ (v >> 1) : v >> 1;
+        r_[0] = static_cast<int>(v);
+        break;
+    }
     case 0x029: // EXE A-1 0x4b7f80 (2013 main.bin 0x582aa0): FileCrc(file, kind) -> CRC-32, 0 when missing
         r_[0] = file_crc ? static_cast<int>(file_crc(S(0), I(1))) : 0;
         break;

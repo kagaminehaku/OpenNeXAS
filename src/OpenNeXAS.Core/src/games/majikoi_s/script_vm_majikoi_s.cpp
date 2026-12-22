@@ -487,11 +487,9 @@ bool ScriptVm::call_builtin_majikoi_s(const ScriptProgram& prog, uint32_t id, in
         if (start_effect(Busy::Stand, I(0), 3, ms, I(5) != 0, wait)) return true;
         break;
     }
-    case 0x10e: { // EXE 0x545820: GetStandCharId(slot) -> Char/Stand id or -1
-        auto it = scene_.stands.find(I(0));
-        r_[0] = (it != scene_.stands.end() && stand_char_id) ? stand_char_id(it->second.row) : -1;
+    case 0x10e: // EXE 0x545820: GetStandCharId(row) -> Stand.dat's column 0 of that row, -1 outside the table
+        r_[0] = stand_char_id ? stand_char_id(I(0)) : -1;
         break;
-    }
     case 0x115: { // EXE 0x5465e0: GetStandX(slot) -> stand X offset
         auto it = scene_.stand_offsets.find(I(0));
         r_[0] = it != scene_.stand_offsets.end() ? it->second.x : 0;

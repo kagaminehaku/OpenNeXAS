@@ -172,7 +172,7 @@ int main(int argc, char** argv) {
         auto it = by_name.find(key);
         if (it != by_name.end()) {
             auto data = it->second.first->read_entry(*it->second.second);
-            program = ScriptProgram::load(name, data.data(), data.size(), profile.generation, profile.older_script_numbers);
+            program = ScriptProgram::load(name, data.data(), data.size(), profile.generation, profile.engine_builtins);
         }
         return (cache[key] = std::move(program)).get();
     };
@@ -194,6 +194,11 @@ int main(int argc, char** argv) {
     };
     vm.file_crc = [&](const std::string& name, int kind) { return kind == 1 ? Engine::folder_file_crc(game, name) : 0u; };
     vm.program_file = [&](int index) { return Engine::program_file(game, profile, index); };
+    std::unique_ptr<ProgramCode> code;
+    vm.program_code = [&]() -> const ProgramCode* {
+        if (!code) code = std::make_unique<ProgramCode>(Engine::folder_file_path(game, Engine::program_file(game, profile, 0)), profile);
+        return code.get();
+    };
     vm.result_sys_var = profile.result_sys_var;
     std::copy(std::begin(profile.call_arg_sys_vars), std::end(profile.call_arg_sys_vars), vm.call_arg_sys_vars);
     std::unique_ptr<DatTable> ev_table, ev_group;

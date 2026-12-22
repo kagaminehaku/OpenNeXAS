@@ -46,6 +46,20 @@ std::unique_ptr<DatTable> DatTable::parse(const uint8_t* data, size_t size) {
     return table;
 }
 
+std::unique_ptr<DatTable> DatTable::with_columns(const std::vector<int>& from) const {
+    auto table = std::unique_ptr<DatTable>(new DatTable());
+    table->columns_ = static_cast<int>(from.size());
+    auto has = [this](int c) { return c >= 0 && c < columns_; };
+    for (int c : from) table->types_.push_back(has(c) ? types_[c] : c == NoString ? 1 : 2);
+    for (const auto& row : rows_) {
+        std::vector<Cell> cells;
+        cells.reserve(from.size());
+        for (int c : from) cells.push_back(has(c) ? row[c] : c == NoString ? Cell(std::string()) : Cell(int32_t{0}));
+        table->rows_.push_back(std::move(cells));
+    }
+    return table;
+}
+
 std::unique_ptr<DatTable> DatTable::parse_fixed(const uint8_t* data, size_t size, size_t record_size,
                                                 const std::vector<FixedField>& fields) {
     if (!data || record_size == 0 || fields.empty()) return nullptr;

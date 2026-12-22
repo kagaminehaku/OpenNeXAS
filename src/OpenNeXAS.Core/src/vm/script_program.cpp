@@ -29,22 +29,29 @@ static uint32_t normalize_opcode(uint32_t opcode, Generation generation) {
     return opcode;
 }
 
-// The single editions of Majikoi A (2013; A-3's engine is main.bin) came before the 2016 engine added builtins: its
-// dispatcher (0x586d1f, 445 cases, table 0x592600) has not yet 0x00b..0x00e and 0x175 / 0x176 of the 2016 one
-// (0x49cd06, 451 cases). Its five empty ids (0x00b, 0x02a, 0x02b, 0x0e0, 0x14f) are the 2016 0x00f, 0x02e, 0x02f,
-// 0x0e4 and 0x153, and the two editions' scripts agree on the rest. Bit 15 marks a script's own function.
-static uint32_t renumber_call(uint32_t operand) {
-    const uint32_t id = operand & 0xffffu;
-    if (id < 0x00bu || (id & 0x8000u)) return operand;
-    return operand + (id < 0x171u ? 4 : 6);
+// The engines of the single editions of Majikoi A had fewer builtins than the 2016 one (dispatcher 0x49cd06, 451 cases,
+// table 0x4a7b50), and each new one moved the ids after it up. EXE (main.bin of each edition, the handlers compared in
+// order, no other difference): A-1 0x582ed8 441 cases, A-2 0x584804 443, A-3 0x586d14 445, A-4 0x49c146 449.
+static uint32_t renumber_call(uint32_t operand, int engine_builtins) {
+    static constexpr struct { int builtins; uint32_t first, count; } added[] = {
+        {443, 0x026, 1}, {443, 0x06f, 1}, // A-2: ProgramFile, 0x06f
+        {445, 0x04c, 2},                  // A-3
+        {449, 0x00b, 4},                  // A-4: CodeCrc .. CrcTable
+        {451, 0x175, 2},                  // A-5
+    };
+    uint32_t id = operand & 0xffffu;
+    if (id & 0x8000u) return operand; // a script's own function
+    for (const auto& a : added)
+        if (engine_builtins < a.builtins && id >= a.first) id += a.count;
+    return (operand & 0xffff0000u) | id;
 }
 
 std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, const uint8_t* data, size_t size,
-                                                   Generation generation, bool older_numbers) {
-    // Their opcodes are Majikoi S's: no unsigned shifts yet.
-    const Generation opcodes = older_numbers ? Generation::MajikoiS : generation;
-    auto operand_of = [older_numbers](uint32_t opcode, uint32_t operand) {
-        return older_numbers && opcode == op::Call ? renumber_call(operand) : operand;
+                                                   Generation generation, int engine_builtins) {
+    // Up to A-3 the opcodes are Majikoi S's (67 cases): no unsigned shifts yet.
+    const Generation opcodes = engine_builtins != 0 && engine_builtins < 449 ? Generation::MajikoiS : generation;
+    auto operand_of = [engine_builtins](uint32_t opcode, uint32_t operand) {
+        return engine_builtins != 0 && opcode == op::Call ? renumber_call(operand, engine_builtins) : operand;
     };
     const bool has_str_container = (generation == Generation::MajikoiS || generation == Generation::MajikoiA);
     auto script = has_str_container ? Script::parse_majikoi_s(data, size)

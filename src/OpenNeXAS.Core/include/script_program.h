@@ -14,9 +14,9 @@ namespace nexas {
 // A loaded script file: flat code arrays, its UTF-8 strings and its function table.
 class ScriptProgram {
 public:
-    // older_numbers: GameProfile::older_script_numbers.
+    // engine_builtins: GameProfile::engine_builtins.
     static std::unique_ptr<ScriptProgram> load(const std::string& name, const uint8_t* data, size_t size,
-                                               Generation generation = Generation::Majikoi, bool older_numbers = false);
+                                               Generation generation = Generation::Majikoi, int engine_builtins = 0);
 
     std::string name;
     std::vector<uint32_t> init_ops;
