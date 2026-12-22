@@ -73,6 +73,7 @@ add_library(nexas_core_obj OBJECT
     src/vm/engine_call.cpp
     src/engine/profile.cpp
     src/engine/program_code.cpp
+    src/engine/game_files.cpp
     src/engine/scene.cpp
     src/engine/engine.cpp
     src/engine/engine_json.cpp

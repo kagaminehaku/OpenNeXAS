@@ -1,22 +1,8 @@
 #include "engine/engine_internal.h"
 
-#include <array>
+#include <zlib.h>
 
 namespace nexas {
-
-static uint32_t crc32(const uint8_t* data, size_t size) {
-    static const std::array<uint32_t, 256> table = [] {
-        std::array<uint32_t, 256> t{};
-        for (uint32_t i = 0; i < 256; ++i) {
-            t[i] = i;
-            for (int k = 0; k < 8; ++k) t[i] = (t[i] >> 1) ^ (0xedb88320u & (0u - (t[i] & 1u)));
-        }
-        return t;
-    }();
-    uint32_t c = 0xffffffffu;
-    for (size_t i = 0; i < size; ++i) c = (c >> 8) ^ table[(c ^ data[i]) & 0xffu];
-    return ~c;
-}
 
 Engine::Engine() {
     vm_ = std::make_unique<ScriptVm>([this](const std::string& name) { return load_program(name); }, scene_);
@@ -212,77 +198,18 @@ Engine::Engine() {
     vm_->file_exists = [this](const std::string& name) { return find(name, {}).valid(); };
     vm_->layer_size = [this](const ImageLayer& layer) { return layer_size(layer); };
     vm_->file_crc = [this](const std::string& name, int kind) -> uint32_t {
-        if (kind == 1) return folder_file_crc(game_dir_, profile_, name);
+        if (kind == 1) return files().crc(name);
         AssetRef ref = kind == 0 ? find(name, {}) : AssetRef{}; // 2 / 3 (Save, ScreenShot folders): no script asks
         auto data = ref.valid() ? read_file(ref.archive, ref.file) : std::nullopt;
-        return data ? crc32(data->data(), data->size()) : 0;
+        return data ? static_cast<uint32_t>(crc32(0, data->data(), static_cast<uInt>(data->size()))) : 0;
     };
-    vm_->program_file = [this](int index) { return program_file(game_dir_, profile_, index); };
-    vm_->program_code = [this]() -> const ProgramCode* {
-        if (!program_code_)
-            program_code_ = std::make_unique<ProgramCode>(folder_file_path(game_dir_, profile_, program_file(game_dir_, profile_, 0)), profile_);
-        return program_code_.get();
-    };
+    vm_->program_file = [this](int index) { return files().program(index); };
+    vm_->program_code = [this] { return &files().code(); };
 }
 
-// The file in the game folder itself, whatever the case of its name.
-static fs::path folder_file(const std::string& game_dir, const std::string& name) {
-    std::error_code ec;
-    const std::string want = lower_ascii(name);
-    for (const auto& e : fs::directory_iterator(u8(game_dir), ec))
-        if (e.is_regular_file(ec) && lower_ascii(path_utf8(e.path().filename())) == want) return e.path();
-    return {};
-}
-
-// When a program was built (the PE header's time stamp), 0 when the file is not one.
-static uint32_t build_time(const std::vector<uint8_t>& d) {
-    auto u32 = [&](size_t at) { return at + 4 <= d.size() ? d[at] | d[at + 1] << 8 | d[at + 2] << 16 | uint32_t{d[at + 3]} << 24 : 0u; };
-    const size_t pe = u32(0x3c);
-    return u32(pe) == 0x4550 ? u32(pe + 8) : 0;
-}
-
-// The game's .exe under a name of someone else's choosing (Japanese names often get lost on the way). DATA (A-1 to A-4 and
-// SPARK!): its version resource says OriginalFilename "NeXAS.exe", as main.bin's does, but it was not built with main.bin;
-// an .exe that was is a copy of the engine. Nothing when different files fit.
-static fs::path renamed_game_exe(const std::string& game_dir) {
-    std::string mark;
-    for (char c : std::string("OriginalFilename\0NeXAS.exe", 26)) mark += {c, '\0'};
-    const fs::path engine = folder_file(game_dir, "main.bin");
-    auto engine_data = engine.empty() ? std::nullopt : read_binary_file(path_utf8(engine));
-    const uint32_t engine_time = engine_data ? build_time(*engine_data) : 0;
-    fs::path found;
-    std::vector<uint8_t> found_data;
-    std::error_code ec;
-    for (const auto& e : fs::directory_iterator(u8(game_dir), ec)) {
-        if (!e.is_regular_file(ec) || lower_ascii(path_utf8(e.path().extension())) != ".exe") continue;
-        auto data = read_binary_file(path_utf8(e.path()));
-        if (!data || build_time(*data) == 0 || build_time(*data) == engine_time) continue;
-        if (std::search(data->begin(), data->end(), mark.begin(), mark.end(),
-                        [](uint8_t a, char b) { return a == static_cast<uint8_t>(b); }) == data->end()) continue;
-        if (!found.empty() && *data != found_data) return {};
-        found = e.path();
-        found_data = std::move(*data);
-    }
-    return found;
-}
-
-std::string Engine::folder_file_path(const std::string& game_dir, const GameProfile& profile, const std::string& name) {
-    fs::path path = folder_file(game_dir, name);
-    if (path.empty() && !name.empty() && lower_ascii(name) == lower_ascii(profile.exe)) path = renamed_game_exe(game_dir);
-    return path.empty() ? std::string() : path_utf8(path);
-}
-
-uint32_t Engine::folder_file_crc(const std::string& game_dir, const GameProfile& profile, const std::string& name) {
-    const std::string path = folder_file_path(game_dir, profile, name);
-    auto data = path.empty() ? std::nullopt : read_binary_file(path);
-    return data ? crc32(data->data(), data->size()) : 0;
-}
-
-// 0x582980: 0 is GetModuleFileName without its folder; n is System.dat's string column n (StartUpTool.exe,
-// Filechk.exe ...). The single editions run their engine from main.bin, the bundle from the part's .exe.
-std::string Engine::program_file(const std::string& game_dir, const GameProfile& profile, int index) {
-    if (index == 0) return folder_file(game_dir, "main.bin").empty() ? profile.exe : "main.bin";
-    return index >= 1 && index <= 4 ? profile.text(index, "") : std::string();
+GameFiles& Engine::files() {
+    if (!files_) files_ = std::make_unique<GameFiles>(game_dir_, profile_, load_program(profile_.boot_script));
+    return *files_;
 }
 
 // Ogg: the last page's granule position is the stream's length in samples; the Vorbis
@@ -511,7 +438,7 @@ void Engine::close() {
     scene_.history.clear();
     vm_->reset_state();
     programs_.clear();
-    program_code_.reset();
+    files_.reset();
     spms_.clear();
     sizes_.clear();
     alpha_maps_.clear();

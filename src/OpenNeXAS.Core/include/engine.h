@@ -3,6 +3,7 @@
 #include "formats.h"
 #include "json.h"
 #include "nmv.h"
+#include "game_files.h"
 #include "pac_archive.h"
 #include "profile.h"
 #include "scene.h"
@@ -45,11 +46,6 @@ public:
     const std::string& save_dir() const { return save_dir_; }
     // What the folder says about the game (generation, System.dat settings); read by open().
     const GameProfile& profile() const { return profile_; }
-    // Majikoi A's scripts check their game's files before they start (builtins 0x029 / 0x02a).
-    // A file of the game folder, "" when there is none; the game's own .exe also when it was given another name.
-    static std::string folder_file_path(const std::string& game_dir, const GameProfile& profile, const std::string& name);
-    static uint32_t folder_file_crc(const std::string& game_dir, const GameProfile& profile, const std::string& name);
-    static std::string program_file(const std::string& game_dir, const GameProfile& profile, int index);
     // A file by name from any archive, also when the archive keeps it under a folder (Table/VisualInfo.dat).
     std::optional<std::vector<uint8_t>> read_any(const std::string& name) const;
 
@@ -241,7 +237,8 @@ private:
     GameProfile profile_;
     std::map<std::string, Archive> archives_; // lower-case archive name
     std::map<std::string, std::unique_ptr<ScriptProgram>> programs_;
-    std::unique_ptr<ProgramCode> program_code_; // read when a script first asks
+    std::unique_ptr<GameFiles> files_; // made when a script first asks
+    GameFiles& files();
     std::map<std::string, std::unique_ptr<SpmFile>> spms_;
     mutable std::map<std::string, std::unique_ptr<NmvFile>> nmvs_;
     mutable std::vector<std::string> nmv_lru_;

@@ -192,13 +192,14 @@ int main(int argc, char** argv) {
         }
         return assets->layer_size(layer);
     };
-    vm.file_crc = [&](const std::string& name, int kind) { return kind == 1 ? Engine::folder_file_crc(game, profile, name) : 0u; };
-    vm.program_file = [&](int index) { return Engine::program_file(game, profile, index); };
-    std::unique_ptr<ProgramCode> code;
-    vm.program_code = [&]() -> const ProgramCode* {
-        if (!code) code = std::make_unique<ProgramCode>(Engine::folder_file_path(game, profile, Engine::program_file(game, profile, 0)), profile);
-        return code.get();
+    std::unique_ptr<GameFiles> files;
+    auto game_files = [&]() -> GameFiles& {
+        if (!files) files = std::make_unique<GameFiles>(game, profile, load(profile.boot_script));
+        return *files;
     };
+    vm.file_crc = [&](const std::string& name, int kind) { return kind == 1 ? game_files().crc(name) : 0u; };
+    vm.program_file = [&](int index) { return game_files().program(index); };
+    vm.program_code = [&] { return &game_files().code(); };
     vm.result_sys_var = profile.result_sys_var;
     std::copy(std::begin(profile.call_arg_sys_vars), std::end(profile.call_arg_sys_vars), vm.call_arg_sys_vars);
     std::unique_ptr<DatTable> ev_table, ev_group;

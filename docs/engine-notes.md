@@ -1901,12 +1901,12 @@ Read from each edition's `main.bin` (the engine; base `0x400000`) and data. SPAR
   (`StartUpTool.exe`, `Filechk.exe`, `AutoUpdate.exe`, `Uninstall.exe`).
 - **`0x00b CodeCrc(first, last, start, max size)`** (A-5 `0x4ca230`), **`0x00c CodeSize(first, last)`** (`0x4c9450`), **`0x00d CodeByte(n, offset)`**
   (`0x4c9490`), **`0x00e CrcTable(n)`** (`0x4c9660`): the engine keeps a list of a few of its own functions (A-4 3, A-5 10), and these
-  read their code. `ProgramCode` (`program_code.cpp`) reads the same bytes from the folder's `main.bin`.
+  read their code. `ProgramCode` (`program_code.cpp`) reads the same bytes from the folder's `main.bin` (`GameFiles` finds it).
 - System.bin #0 compares files with numbers in the script and quits with ファイルが破損しています when one differs: A-1 `StartUpTool.exe` and
   `まじこいＡ－１.exe`, A-2 `StartUpTool.exe` and `main.bin`, A-3 to A-5 `Config.pac` as well. The scenes of A-1 to A-3 start with the same
   check, those of A-4 and A-5 with one of the engine's code.
-  When the game's `.exe` is not there under its name, `Engine::folder_file_path` looks for it by content: the one `.exe` whose version
-  resource says `NeXAS.exe` and that was not built with `main.bin`. Its real checksum is what the script gets.
+  `GameFiles` (`game_files.cpp`) reads those names and numbers out of System.bin; when a file is not there under its name, the `.exe` or
+  `.bin` of the folder with that number is taken for it.
 - **`0x11a GetStandCharId(row)`** (`EXE A-1 0x4c4c40`; Majikoi S `0x10e`, `0x545820`) takes a `Stand.dat` row, not a stand slot: records
   of 100 bytes (S 0x5c), the first number, -1 outside the table. A-3's `h1_0728_0.bin`, SPARK! and
   Majikoi S call it.
