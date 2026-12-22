@@ -417,6 +417,14 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   build/publish succeeded with NU1903, signed app verified with matching UUID, and nine
   packaged-core tests passed (prior six plus zoom, mode bar, message tags; autosave and message
   tags use an external `nexas_tools` helper).
+- Uncommitted verified fix: BALDR Auto Mode with row 713 checked may release a voiced `@t`
+  hold early on an auto-threshold crossing (wait `0x40` at `0x5e48b2`; `0x5c00f7` clears `bl`;
+  `0x5c0177`→`0x5c0194` resets counter/sets `bl`; `0x5c0204..0x5c0278`→`0x5e51f0` seeks
+  target via `0x5e523c` and resumes). Natural target/voice end and manual release remain
+  possible; repeated crossings and late holds use the reset phase, and the post-seek final
+  wait schedules a fresh interval. `baldr_typing_test` covers two holds, late hold, speed
+  32/16, row-713-off and non-BALDR controls. Verified through the core mixer only; no desktop
+  audio-device test.
 - Next leads: further segment-by-segment secondary-dispatch mapping and any wiring decision for
   the header-only input/clock and the unwired arena/unit readers (unit record meanings, header
   words 3..5 and later sections are still uninterpreted; arena sections remain opaque); empty

@@ -458,6 +458,8 @@ private:
     int skip_interval_ms() const;
     int64_t message_start_ = 0; // when the current message started showing (the auto counter's start)
     int64_t auto_since_ = 0;    // when auto mode was last turned on
+    int64_t baldr_auto_anchor_ = -1; // max(message_start_, auto_since_) for the BALDR row-713 auto counter
+    int64_t baldr_auto_phase_at_ = 0; // CMain+0x148 equivalent: last threshold reset/crossing (0x5c0194)
     void advance();
     void set_click_wait(bool on);
     void step_wait_icon();
