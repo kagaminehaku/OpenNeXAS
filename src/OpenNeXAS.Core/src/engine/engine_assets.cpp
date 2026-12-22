@@ -112,13 +112,23 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
     return result;
 }
 
+// A script's effect as its exe draws it. ParfaitBlur / ParfaitDusk are numbers of this engine, not of
+// the scripts: the other exes know the effects 1..11 and draw any other number plainly (A-1 stands
+// 0x4ad682), and the scripts of Majikoi S and A do pass 100.
+static ImageEffect exe_effect(ImageEffect effect, Generation generation) {
+    effect.flags &= ~ImageEffect::InheritFlag;
+    if (generation != Generation::Parfait &&
+        (effect.kind() == ImageEffect::ParfaitBlur || effect.kind() == ImageEffect::ParfaitDusk))
+        effect.flags &= ~0xffff;
+    return effect;
+}
+
 // What to draw for an image or SPM layer, relative to the layer position: source rectangles of
 // files placed at destination rectangles. Each piece carries the layer's effect, which the UI
 // applies to the whole bitmap (apply_effect); flips also mirror the rectangles here.
 std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_frame) {
     std::vector<Piece> pieces;
-    ImageEffect effect = layer.effect;
-    effect.flags &= ~ImageEffect::InheritFlag;
+    ImageEffect effect = exe_effect(layer.effect, profile_.generation);
     if ((profile_.generation == Generation::Aozora || profile_.generation == Generation::Parfait) && effect.kind() != 0)
         effect.flags |= ImageEffect::LegacyAvgGreyFlag;
     AssetRef mask;
@@ -338,8 +348,7 @@ Json Engine::layer_pieces(const ImageLayer& layer) {
 Engine::BackgroundDraw Engine::background(int row, const ImageEffect& in_effect) {
     BackgroundDraw bg;
     if (!visual_ || row < 0 || row >= visual_->count()) return bg;
-    bg.effect = in_effect;
-    bg.effect.flags &= ~ImageEffect::InheritFlag;
+    bg.effect = exe_effect(in_effect, profile_.generation);
     if ((profile_.generation == Generation::Aozora || profile_.generation == Generation::Parfait) && bg.effect.kind() != 0)
         bg.effect.flags |= ImageEffect::LegacyAvgGreyFlag | ImageEffect::LegacySepiaScaleFlag;
     bg.spot_bits = scene_.background_spot;
