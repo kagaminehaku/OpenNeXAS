@@ -182,10 +182,7 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   the test does not validate every setting or binding.
 - Boots through `Opening.mpg`, warning screen, and title screen (`TitleMenu3.spm` bit-0 hitboxes
   clickable, `Transition0ba` clears `screen_covered` per `0x5c13b0`) into dialogue.
-- Current verified `support` (exit 2 expected): 215 scripts, 302,492 calls, 257 unhandled IDs
-  (71 below `0x195`, 11,798 calls) and zero unknown text codes; this supersedes the historical
-  post-`a2a1636` count of 260/72/11,801. `opcheck` counts unnamed IDs separately from missing
-  VM cases.
+- Last verified `support` at the `0e8de20` final integration (exit 2 expected): 215 scripts, 302,492 calls, 257 unhandled IDs (71 below `0x195`, 11,798 calls) and zero unknown text codes; this supersedes the historical post-`a2a1636` count of 260/72/11,801. `opcheck` counts unnamed IDs separately from missing VM cases.
 - The two reported `@M` occurrences were ruby readings. The scanner now consumes both
   `@r` delimiters (Dive1 `0x5e4108`, `0x5e41dd`, `0x5e4245`); zero unknown text codes remain.
 - Steam-specific cases: modal notices (`0x015`, Dive1 `0x5f388e` → `0x467790`, drawn
@@ -349,20 +346,37 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   segment-by-segment: Dive1 secondary dispatch is `0x41bce4` (table `0x41d6b8`, bound `0xde`),
   and the Steam↔Dive1 gap is +2 at the secondary start but +13 by difficulty
   (`0x1e8`→`0x1db`), so no blanket offset applies.
+- `f288651` adds a numeric segment regression to `tests/baldr_combat.py` for Steam
+  `0x1e6..0x1ea`: 178/357/0/331/120 calls, local argc sets and argument fingerprints. This
+  segment aligns locally with Dive1 `0x1d9..0x1dd` (Steam `0x1e5..0x1ee` ↔ Dive1 `0x1d8..0x1e1`,
+  argc 0,1,1,1,0,2,4,0,1,1; secondary dispatcher `0x41bce4` subtracts `0x193`, bound `0xde`,
+  table `0x41d6b8`), anchored by difficulty `0x1e8`/`0x1e9` → Dive1 `0x1db`/`0x1dc` (slots
+  `0x48`/`0x49` at `0x41d7d8`/`0x41d7dc`; handlers `0x41c201`/`0x41c219` → `0x587260`/`0x587270`,
+  global `[0x76d43c]`). The other checked handlers are `0x1e6`→`0x1d9` (`0x41c1d7`, stores
+  `[0x76e1cc]`; gate `0x41df20` reads it at `0x41df4b`), `0x1e7`→`0x1da` (`0x41c1e9` →
+  `0x587220`), and `0x1ea`→`0x1dd` (`0x41c228` → `0x5871c0` → `0x506650`, constructs manager
+  `[0x76b794]`; kind 0 ctor `0x51ca70`). This is execution/arity evidence only: no gameplay
+  is implemented, no flags are wired, and the offset remains segment-local (no blanket offset).
 - Header-only combat input and clock code (`86e80ef`) and the arena/unit format readers
-  (`b0424c0`) are not called by the player or the VM yet. The input code covers keyboard masks
-  and edge/repeat handling (61 checks; keyboard `0x688120`, hub `0x6a6f20`, repeat `0x6a6f70`);
-  the clock code covers the update-schedule segment (24 checks; `0x5eb77d..0x5eb8dc` in
-  `0x5eb440`, gate predicate `0x41df20` used at `0x5eb8b0`). A caller would still have to supply
-  binding tables and state, and to resolve the clock's half-phase (unwritten in ctor
-  `0x5eaa10`/init `0x5fa370`), its kind-only speed gate, and the reported-only skip
-  `0x5c7f30(0xce)` at `0x5eb842`. The arena reader (parser `0x42c560`, loader dispatch
-  `0x566690`; index `0x565a50`/`0x564ac0`/`0x517ce0`) passes 203/203 checks over a 353-row
-  index with 203 present rows, with section contents kept opaque (section C cut at the first
-  `(0,0)` record, `0x42c990..0x42c9e5`). The unit reader covers section 0 only (loader
-  `0x5674f0`, ctor `0x56ad00`, readers `0x6b7b10`/`0x6b7970`, bounded reads
-  `0x56765f..0x5677f7`), passing 88/88 corpus files; header words 2..5 and later sections are
-  not interpreted. ASan/UBSan checks passed.
+  (`b0424c0`, with unit section 1 added by `2274852`) are not called by the player or the VM
+  yet. The input code covers keyboard masks and edge/repeat handling (61 checks; keyboard
+  `0x688120`, hub `0x6a6f20`, repeat `0x6a6f70`); the clock code covers the update-schedule
+  segment (24 checks; `0x5eb77d..0x5eb8dc` in `0x5eb440`, gate predicate `0x41df20` used at
+  `0x5eb8b0`). A caller would still have to supply binding tables and state, and to resolve the
+  clock's half-phase (unwritten in ctor `0x5eaa10`/init `0x5fa370`), its kind-only speed gate,
+  and the reported-only skip `0x5c7f30(0xce)` at `0x5eb842`. The arena reader (parser
+  `0x42c560`, loader dispatch `0x566690`; index `0x565a50`/`0x564ac0`/`0x517ce0`) passes 203/203
+  checks over a 353-row index with 203 present rows, with section contents kept opaque (section C
+  cut at the first `(0,0)` record, `0x42c990..0x42c9e5`). The unit reader now covers sections 0
+  and 1: section 0 uses loader `0x5674f0`, ctor `0x56ad00`, readers `0x6b7b10`/`0x6b7970` and
+  bounded reads `0x56765f..0x5677f7`; section 1 uses loader `0x5696b0`, which seeks header[1]
+  via `0x56b320`, resizes to 28 elements (`0x56c040` at `0x5697a5`) and reads 28 × 8-byte records
+  (`0x53f740`/`0x6b7970` at `0x5697b0..0x5697ca`), while header offsets 0..5 are read at
+  `0x569608..0x569621` (`0x56c180`, `0x6b7c40`). Corpus checks pass 88/88 files with 2,464 records
+  and 0 padding; padding after the fixed 224-byte section-1 payload before header[2] is kept
+  opaque, and header words 3..5, later sections and record meanings remain uninterpreted. The
+  reader is stricter than the exe, which does not consult header[2] for the fixed 224-byte read:
+  the payload must fit inside header[2] and the file. ASan/UBSan checks passed.
 - `39e7126`: Steam `0x02c` autosave yield now resumes on the next frame instead of stopping on
   a hidden click (Dive1 slot `0x02c` `0x5f37b6` → `0x5eec50` → `0x5bc910`; synchronous write,
   no wait state). `tests/baldr_autosave.py` (disposable save) explicitly bypasses the dormant
@@ -383,13 +397,34 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   hit-testing use these records. `tests/baldr_control_bar.py` verifies 22 idle / 24 hover draw
   items for all 11 buttons and that Save opens with no advance or history change. Other bars
   and disabled-button visuals are not covered here.
-- Next leads: segment-by-segment secondary-dispatch mapping and any wiring decision for the
-  header-only input/clock and the unwired arena/unit readers (their section meanings are still
-  uninterpreted); empty scroll arrows are not proven hittable in the exe; AUTO and edit tabs
-  remain gated pending verified policies; overwrite backup
-  `0x5b9e7e` gated `0x833e90` (group 658 default OFF, enabled case missing; requires safe
-  rotation and thumbnail rollback); zoom. Append all-read checks and replay-clock checks
-  observed no affected waits.
+- `1f6771e` restarts all four BALDR SKY Steam `0x0ff` screen-zoom/centre counters from their
+  current values on every call, including repeated targets (Dive1 slot `0x0fd` `0x5f50c4` →
+  `0x5ebd60` → `0x5c26d0`; starters `0x4550e0`/`0x432520`/`0x429f00`; `Game::present` uses a
+  BALDR-only zoom serial). `tests/baldr_zoom.py` (fresh temporary save directories) covers 8
+  numeric checks including repeated-target restart, time-0 snap, restore, background reset and
+  profile isolation: private builds failed 3/8 before the fix and pass 8/8 after; native
+  `baldr_effects_test` also passed. Combined high-bit easing (`0x10000|0x20000`) is not checked.
+  Real-script relevance is timing-dependent: 861 calls observed; of 44 same-target no-wait pairs,
+  42 were already finished by timers; the strongest candidate (12 click waits + 266 ms in 10 s)
+  gives no guaranteed trigger; the controlled test confirmed the restart.
+- `ff30149` makes BALDR `@iNN` render glyph colours instead of stray digits (Dive1 handler
+  `0x5e37fa`, palette `0x58d660`/`0x58d4b0`; live text length 11→9 and reload 9; draw checks
+  40/39 before and after). `tests/baldr_message_tags.py`.
+- `0e8de20` restores BALDR Auto/Skip bar pin/close hover and clicks (Dive1 `0x436ad0`/`0x43f760`;
+  raw frame 6 with no external FlipY; transitions simplified). `tests/baldr_mode_bar.py`.
+  Final integration at `0e8de20`: clean Release rebuild, 30 checks plus separate mosaic passed,
+  baseline counts unchanged including 960/0 mismatches, support expected exit 2; desktop
+  build/publish succeeded with NU1903, signed app verified with matching UUID, and nine
+  packaged-core tests passed (prior six plus zoom, mode bar, message tags; autosave and message
+  tags use an external `nexas_tools` helper).
+- Next leads: further segment-by-segment secondary-dispatch mapping and any wiring decision for
+  the header-only input/clock and the unwired arena/unit readers (unit record meanings, header
+  words 3..5 and later sections are still uninterpreted; arena sections remain opaque); empty
+  scroll arrows are not proven hittable in the exe; AUTO and edit tabs remain gated pending
+  verified policies; overwrite backup `0x5b9e7e` gated `0x833e90` (group 658 default OFF, enabled
+  case missing; requires safe rotation and thumbnail rollback); combined high-bit zoom easing
+  (`0x10000|0x20000`) is unchecked. Append all-read checks and replay-clock checks observed no
+  affected waits.
 - **Version constraint:** the Steam scripts and Dive1 dispatch table are not interchangeable.
   For example, `0x03b` has zero arguments and an expression result in the scripts, but
   Dive1 `0x5f3910..0x5f3926` passes three strings to `0x5ef0f0`. Both `0x03a` and `0x03b`
@@ -407,7 +442,9 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   Dive2's.
 - **Not implemented:** the real-time 2D mecha combat engine. Except for the difficulty pair
   `0x1e8`/`0x1e9`, IDs in the numeric `0x195..0x285` range have no VM case and return the
-  default `0`; that is not a correct combat outcome, and combat is not playable yet.
+  default `0`; that is not a correct combat outcome, and combat is not playable yet. `f288651`
+  adds trace/arity regression checks only (for example `0x1e6`, `0x1e7`, `0x1ea` remain
+  unimplemented), and `2274852` adds section-1 unit parsing without wiring it into the VM.
 
 ### Maji de Watashi ni Koishinasai! A (A-1 to A-5, Package Edition)
 
