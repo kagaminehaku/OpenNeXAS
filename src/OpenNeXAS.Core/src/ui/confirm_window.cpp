@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 
 namespace nexas {
 
@@ -154,10 +155,19 @@ public:
             // loaded at 0x44c30f (string VA 0x6f01e4), not the generic Interface frames.
             // Anchors are the constructor targets: frame 0 at (400,300), frame 9 at
             // (716,328), two frame-1 lines at (400,300), and frame-2/3 ornaments at
-            // 400 +- max(textWidth/2 + 60, 0xbe). The shipped data has no save/load
-            // prompt strings (Dive1 types 0/1 use exe literals at 0x6effdc/0x6efff0),
-            // so verified save/load actions use short generic copy here; other types
-            // keep the shared visuals without an unverified prompt.
+            // 400 +- max(textWidth/2 + 60, 0xbe). The question is text of the program itself,
+            // one per type (the constructor's switch on the type; the same in Dive1 and Dive2).
+            static const char* const questions[] = {
+                "セーブしますか？",
+                "ロードしますか？",
+                "セーブデータを移動しますか？",
+                "セーブデータを削除しますか？",
+                "デフォルトに戻しますか？",
+                "前の選択肢かセットアップに戻りますか？",
+                "次の選択肢かセットアップに進みますか？",
+                "タイトルに戻りますか？",
+                "ゲームを終了しますか？",
+            };
             const double a = std::min(alpha_, 256) / 256.0;
             if (a <= 0) return;
             const double cx = 400.0, cy = 300.0;
@@ -171,8 +181,7 @@ public:
             prompt_style.bold = false;
             prompt_style.top = prompt_style.bottom = 0xFFE0F0FFu;
             std::u32string prompt;
-            if (type_ == 0) prompt = utf8_to_utf32("Save this data?");
-            else if (type_ == 1) prompt = utf8_to_utf32("Load this data?");
+            if (type_ >= 0 && type_ < static_cast<int>(std::size(questions))) prompt = utf8_to_utf32(questions[type_]);
             const double prompt_w = prompt.empty() ? 0.0 : text_width(prompt, prompt_style);
             const double ornament_x = std::max(prompt_w / 2.0 + 60.0, 190.0); // 0x44c631..0x44c64b, 0xbe minimum
             game_.draw_spm(list, "CheckWindow.spm", 0, cx, cy, a);

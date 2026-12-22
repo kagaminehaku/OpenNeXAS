@@ -445,9 +445,9 @@ Checked with the Steam release (`BALDRSKYDIVE2` v1.06, `BaldrSky.exe` built 2010
   corrected. Limits: cancellation coverage is ordinary wait timers only (not scripted
   `@a`/`@e`, explicit Time or Choice timeouts); some original savepoint guards remain
   unmodelled (`0x5eec50`/`0x5bc910`: `[0x76fa94]`, `[0x76fa02]`, `[0x824308]`; `[0x76fa94]`
-  is NextChoice fast-forward, not ordinary Skip); save/load prompts use short English generic
-  copy for the two verified types only, not other dialog types; dialog feedback checks settled
-  visual state, not its tween.
+  is NextChoice fast-forward, not ordinary Skip); dialog feedback checks settled visual
+  state, not its tween. All nine confirmation types show the program's own question (the same
+  text in Dive1 and Dive2).
 - Next leads: further segment-by-segment secondary-dispatch mapping and any wiring decision for
   the header-only input/clock and the unwired arena/unit readers (unit record meanings, header
   words 3..5 and later sections are still uninterpreted; arena sections remain opaque); empty

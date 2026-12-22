@@ -20,9 +20,8 @@ BALDR layout evidence (Dive1 executable):
 - Neighboring rows: raw 584/585 are the two choices at (280,305)/(420,305); raw
   586 is the check control at (650,340); raw 583 has no frames and raw 587 is an
   unrelated option.
-- Prompt text: type 0/1 use exe literals at 0x6effdc/0x6efff0 in Dive1; the
-  shipped archives have no matching prompt data, so the player uses short generic
-  copy for those two verified actions. Type 0/1 text object creation is
+- Prompt text: every type uses a literal of the program (types 0/1 at
+  0x6effdc/0x6efff0 in Dive1), which the player repeats. Type 0/1 text object creation is
   0x44c47d (12px, packed colour 0xe0f0ff); placement 0x44c8a1 is
   x = 400 - width/2 - left_bearing, y = 300 - height/2 - left_bearing - 30.
   Ornament x is 400 +- max(text_width/2 + 60, 0xbe) at 0x44c631..0x44c64b.
