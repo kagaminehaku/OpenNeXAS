@@ -44,6 +44,27 @@ std::unique_ptr<BaldrUnitFile> BaldrUnitFile::parse(const uint8_t* data, size_t 
     // Whatever section 0 holds past the values is unread by the exe loader;
     // keep it byte for byte rather than guessing at it.
     file->trailing.assign(section.data + section.pos, section.data + section.size);
+
+    // The next section starts at header[1] and is bounded by header[2].
+    // Loader 0x5696b0 seeks to offset-table entry 1 (0x56978c..0x569799) and
+    // reads 28 fixed 8-byte elements (0x5697a5 resize to 0x1c; stride 8 in
+    // 0x53f740; 0x5697b0 size 8 read via 0x6b7970) = 224 bytes. The exe does
+    // not consult header[2] for that read, so require the fixed payload to
+    // fit before header[2] and the input end; any bytes after the payload
+    // before header[2] are kept opaque as padding. Later offsets (header[3..5])
+    // are not validated here because no reader exercised here uses them.
+    const int32_t next_word = file->header[2];
+    if (next_word < end_word) return nullptr; // section 2 before section 1
+    const size_t next = static_cast<size_t>(next_word);
+    if (next > size) return nullptr;
+    const size_t section1_extent = next - end;
+    if (section1_extent < BaldrUnitFile::kSection1Bytes) return nullptr; // overlap or truncation
+
+    BaldrReader section1{data + end, section1_extent, 0};
+    for (BaldrUnitPair& record : file->section1)
+        for (int32_t& value : record.values)
+            if (!section1.i32(value)) return nullptr;
+    file->section1_padding.assign(section1.data + section1.pos, section1.data + section1.size);
     return file;
 }
 
