@@ -25,7 +25,28 @@ int main() {
         return wait.kind == WaitKind::Time ? wait.ms : wait.kind == WaitKind::Ended ? 0 : -1;
     };
 
-    const auto& s = scene.screen;
+    auto& s = scene.screen;
+    // BALDR SKY Steam 0x0ff screen zoom -> Dive1 slot 0x0fd (0x5f50c4 -> 0x5ebd60 -> 0x5c26d0):
+    // time 50 frames is 30 frames = 500 ms; every call bumps the serial so Game::present
+    // restarts all four axes from their current values even for a repeated target.
+    const int64_t zoom_serial0 = s.zoom_serial;
+    if (run(0x0ff, {50, 120, 120, 500, 200, 0}) != 0 || s.zoom_x != 1.2 ||
+        s.zoom_y != 1.2 || s.cx != 500 || s.cy != 200 || s.zoom_ms != 500 ||
+        s.zoom_easing != 0 || s.zoom_serial != zoom_serial0 + 1) return 140;
+    if (run(0x0ff, {0, 120, 120, 500, 200, 0}) != 0 ||
+        s.zoom_serial != zoom_serial0 + 2 || s.zoom_ms != 0) return 141;
+    if (run(0x0ff, {0x10000 | 50, 120, 120, 500, 200, 0}) != 0 ||
+        s.zoom_serial != zoom_serial0 + 3 || s.zoom_ms != 500 || s.zoom_easing != 1) return 142;
+    // Other Majikoi-family profiles keep the existing behavior (serial unchanged).
+    vm.baldr_sky = false;
+    if (run(0x0ff, {50, 150, 150, static_cast<uint32_t>(-999999), static_cast<uint32_t>(-999999), 0}) != 0 || s.zoom_x != 1.5 ||
+        s.zoom_y != 1.5 || s.cx != 400 || s.cy != 300 || s.zoom_serial != zoom_serial0 + 3) return 143;
+    vm.baldr_sky = true;
+    s.zoom_x = s.zoom_y = 1;
+    s.cx = 400;
+    s.cy = 300;
+    s.zoom_ms = 0;
+    s.zoom_easing = 0;
     if (run(0x103, {100, 4, 45, 4, 0}) != 0 || s.trail_angle != 8192 ||
         s.trail_speed != 4 || s.trail_alpha != 51 || s.trail_ms != 1000) return 1;
     if (run(0x104, {30, 3, 2, 1}) != 300 || s.trail_zoom != 2 ||

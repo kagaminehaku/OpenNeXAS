@@ -767,6 +767,7 @@ private:
         Tween blur_strength, blur_distance, blur_copies; // 0x0fc
         Tween trail_alpha, trail_zoom, trail_speed;      // 0x102
         Tween mosaic_level;                              // 0x106 (BALDR SKY Steam)
+        int64_t zoom_serial = 0;                         // last applied ScreenView zoom serial
         int64_t mosaic_serial = 0;                       // last applied ScreenView serial
         int blur_pattern = 0;
         int trail_angle = 0;

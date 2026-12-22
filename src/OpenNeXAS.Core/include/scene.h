@@ -411,6 +411,10 @@ struct Turn3d {
 struct ScreenView {
     double zoom_x = 1, zoom_y = 1, cx = 400, cy = 300;
     int zoom_ms = 0, zoom_easing = 0;
+    // BALDR SKY Steam 0x0ff: every call restarts the four zoom/centre counters
+    // from their current values (Dive1 0x5c26d0 -> 0x4550e0/0x432520/0x429f00),
+    // including a repeated target; the serial tells Game::present to do the same.
+    int64_t zoom_serial = 0;
     double yaw = 0, pitch = 0;
     int turn_ms = 0;
     double dx = 0, dy = 0;

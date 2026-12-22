@@ -611,10 +611,17 @@ void Game::present() {
         else t.go(target, now_, ms, easing);
     };
     const ScreenView& sv = scene.screen;
-    follow_eased(view_.zoom_x, sv.zoom_x, sv.zoom_ms, sv.zoom_easing);
-    follow_eased(view_.zoom_y, sv.zoom_y, sv.zoom_ms, sv.zoom_easing);
-    follow_eased(view_.cx, sv.cx, sv.zoom_ms, sv.zoom_easing);
-    follow_eased(view_.cy, sv.cy, sv.zoom_ms, sv.zoom_easing);
+    const bool zoom_restart = sv.zoom_serial != view_.zoom_serial;
+    if (zoom_restart) view_.zoom_serial = sv.zoom_serial;
+    auto follow_zoom = [&](Tween& t, double target, int ms, int easing) {
+        if (!zoom_restart && t.to == target) return; // BALDR 0x0ff restarts even for the same target
+        if (fast() || ms <= 0) t.set(target);
+        else t.go(target, now_, ms, easing);
+    };
+    follow_zoom(view_.zoom_x, sv.zoom_x, sv.zoom_ms, sv.zoom_easing);
+    follow_zoom(view_.zoom_y, sv.zoom_y, sv.zoom_ms, sv.zoom_easing);
+    follow_zoom(view_.cx, sv.cx, sv.zoom_ms, sv.zoom_easing);
+    follow_zoom(view_.cy, sv.cy, sv.zoom_ms, sv.zoom_easing);
     follow(view_.yaw, sv.yaw, sv.turn_ms);
     follow(view_.pitch, sv.pitch, sv.turn_ms);
     follow_eased(view_.dx, sv.dx, sv.scroll_ms, sv.scroll_easing);

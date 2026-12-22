@@ -765,6 +765,9 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         v.cy = I(4) == -999999 ? 300 : I(4);
         v.zoom_ms = time_ms(I(0));
         v.zoom_easing = fade_easing(I(0));
+        // Dive1 0x5c26d0 always restarts the four counters from their current
+        // values, even when the target repeats; only BALDR scripts use this shift.
+        if (baldr_sky) ++v.zoom_serial;
         if (start_effect(Busy::Screen, 0, 0xc, v.zoom_ms, I(5) != 0, wait)) return true;
         break;
     }
