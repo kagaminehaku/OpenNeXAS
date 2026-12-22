@@ -1,4 +1,5 @@
 #include "game/game_internal.h"
+#include "baldr_mode_bar.h"
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -662,10 +663,20 @@ bool Game::handle_mode_bar_click(double px, double py) {
     double cw, ch;
     frame_size(close["On"].as_int(-1), cw, ch);
     double cx = close["X"].as_double();
-    bool on_close = majikoi ? bar_exe_button(b.row + 1).hit(*this, b.x + cx, b.y + close["Y"].as_double(), px, py)
-                            : x >= cx && x < cx + cw;
-    // The pin (rows 30 / 33, variables 0x632800 / 0x632804) flips its picture.
-    bool on_pin = majikoi && bar_exe_button(b.row).hit(*this, b.x + pin["X"].as_double(), b.y + pin["Y"].as_double(), px, py);
+    bool on_close = false, on_pin = false;
+    if (profile().is_baldr_sky()) {
+        // BALDR SKY Auto / Skip bar: rows 87/88 and 90/91 use AutoModeBar.spm frames 0/1
+        // (Dive1 rows 0x55/0x56 and 0x58/0x59, 0x436ad0 / 0x43f760), not the empty Interface
+        // frames their Button.dat animation ids resolve to.
+        int which = baldr_mode_bar::button_at(*this, b.x, b.y, px, py, mode_bar_skip_);
+        on_pin = which == 0;
+        on_close = which == 1;
+    } else {
+        on_close = majikoi ? bar_exe_button(b.row + 1).hit(*this, b.x + cx, b.y + close["Y"].as_double(), px, py)
+                           : x >= cx && x < cx + cw;
+        // The pin (rows 30 / 33, variables 0x632800 / 0x632804) flips its picture.
+        on_pin = majikoi && bar_exe_button(b.row).hit(*this, b.x + pin["X"].as_double(), b.y + pin["Y"].as_double(), px, py);
+    }
     if (on_pin) {
         play_system_se(1);
         mode_bar_pinned_[skip_ ? 1 : 0] = !mode_bar_pinned_[skip_ ? 1 : 0];
