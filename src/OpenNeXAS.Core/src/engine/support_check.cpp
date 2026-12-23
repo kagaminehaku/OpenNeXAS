@@ -21,7 +21,7 @@ namespace {
 namespace fs = std::filesystem;
 
 // Bump when what the check looks at changes, so saved results are made again.
-constexpr int CheckVersion = 5;
+constexpr int CheckVersion = 6;
 
 std::string lower(std::string s) {
     for (char& c : s)
@@ -224,6 +224,19 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
     if (auto it = archives.find(lower(profile.script_archive)); it != archives.end()) {
         const std::set<std::string> used =
             profile.is_single_edition() ? scripts_in_use(*it->second, profile, find_in("Event.dat", {})) : std::set<std::string>{};
+        // A patch's copy is the one that runs (Engine::find): it has to load too. Its codes are not judged, translations
+        // hold a plain @ now and then.
+        for (const auto& patch : profile.patch_archives) {
+            auto p = archives.find(lower(patch));
+            if (p == archives.end()) continue;
+            for (const auto& entry : p->second->entries()) {
+                if (cancelled()) return Json();
+                const std::string name = lower(sjis_to_utf8(entry.name));
+                if (name.size() < 4 || name.substr(name.size() - 4) != ".bin" || (!used.empty() && !used.count(name))) continue;
+                auto data = p->second->read_entry(entry);
+                if (!ScriptProgram::load(name, data.data(), data.size(), profile.generation, profile.engine_builtins)) ++unreadable;
+            }
+        }
         for (const auto& entry : it->second->entries()) {
             if (cancelled()) return Json();
             std::string name = sjis_to_utf8(entry.name);

@@ -132,7 +132,8 @@ void ScriptProgram::analyse(Generation generation) {
         }
     }
 
-    if (function_params.empty()) {
+    // The scripts without a function table; in Majikoi S / A only a cut file has none (Script::parse_majikoi_s).
+    if (function_params.empty() && generation != Generation::MajikoiS && generation != Generation::MajikoiA) {
         for (const auto& [number, start] : functions) {
             std::vector<int> slots;
             for (int i = start - 1; i >= 0 && ops[i] == op::LoadImm; --i) {

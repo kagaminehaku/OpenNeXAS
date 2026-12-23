@@ -223,7 +223,7 @@ static bool parse_majikoi_s_chunk(const uint8_t* data, size_t size, size_t& pos,
                                   std::vector<ScriptCode>& init_codes,
                                   std::vector<ScriptCode>& codes,
                                   std::vector<std::string>& strings,
-                                  std::vector<ScriptFunctionDef>& fn_defs) {
+                                  std::vector<ScriptFunctionDef>& fn_defs, bool may_be_cut) {
     if (pos + 4 > size) return false;
     uint32_t init_count = read_u32(data + pos);
     pos += 4;
@@ -293,11 +293,20 @@ static bool parse_majikoi_s_chunk(const uint8_t* data, size_t size, size_t& pos,
     };
 
     size_t tail_pos = pos;
-    if (!try_tail(int_var_count, tail_pos, fn_defs)) {
-        if (int_var_count != 0x2029u || !try_tail(0x0129u, tail_pos, fn_defs)) return false;
+    if (try_tail(int_var_count, tail_pos, fn_defs) || (int_var_count == 0x2029u && try_tail(0x0129u, tail_pos, fn_defs))) {
+        pos = tail_pos;
+        return true;
     }
-    pos = tail_pos;
-    return true;
+    // DATA (Update3.pac of the English patch for the A-1 sold alone): 34 of its 86 scripts end one byte before the end of
+    // the last int variable's name. What is gone is the string variables' names, for debugging only, and the function
+    // table: in the game's own copies of these 34 no function takes a parameter, so nothing is missed without it.
+    if (may_be_cut && int_var_count <= size - pos && data[size - 1] != 0 &&
+        static_cast<uint32_t>(std::count(data + pos, data + size, uint8_t{0})) < int_var_count) {
+        fn_defs.clear();
+        pos = size;
+        return true;
+    }
+    return false;
 }
 
 std::unique_ptr<Script> Script::parse_majikoi_s(const uint8_t* data, size_t size) {
@@ -306,7 +315,7 @@ std::unique_ptr<Script> Script::parse_majikoi_s(const uint8_t* data, size_t size
     auto script = std::unique_ptr<Script>(new Script());
     size_t pos = 0;
     if (!parse_majikoi_s_chunk(data, size, pos, script->init_codes_, script->codes_,
-                               script->strings_, script->function_defs_))
+                               script->strings_, script->function_defs_, true))
         return nullptr;
 
     while (pos + 4 <= size) {
@@ -314,7 +323,7 @@ std::unique_ptr<Script> Script::parse_majikoi_s(const uint8_t* data, size_t size
         uf.id = read_u32(data + pos);
         pos += 4;
         if (!parse_majikoi_s_chunk(data, size, pos, uf.init_codes, uf.codes,
-                                   uf.strings, uf.function_defs))
+                                   uf.strings, uf.function_defs, false))
             break;
         script->user_functions_.push_back(std::move(uf));
     }
