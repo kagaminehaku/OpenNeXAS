@@ -245,6 +245,9 @@ public:
     void close_screen();
     void run_next_choice_jump();
     bool start_script(const std::string& file, int function, const std::vector<int>& args = {});
+    // The scripts of the logos and the title (Majikoi generation): the menus and bars are off until a script turns them on
+    // (EnableMenus). EXE まじこい.exe 0x43672b: [0x57eec9] = 0 at start-up; 0x426fa9: = 0 on the way to the title.
+    bool start_front_script(const std::string& file, int function);
     void return_to_title();
     bool save_slot(int slot);
     bool load_slot(int slot);
@@ -546,6 +549,7 @@ private:
     void hold_waiting(const SceneState& scene, const LayerView* view, bool is_stand, int target, ImageLayer& layer) const;
     bool second_pass(int flags) const;
     bool save_bar_allowed() const;
+    bool front_script_ = false; // start_front_script is at it
     void draw_save_bar(DrawList& list);
     double save_bar_x() const;
     bool save_bar_pointer(int type, double x, double y, int button);

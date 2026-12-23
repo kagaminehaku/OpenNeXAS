@@ -251,7 +251,8 @@ CButton, CCheckWindow, CSaveEditBox, CConfigMenu.
   SaveBar.png 30 × 600, all transparent) at x 800 -
   30 × its counter (0 → 1 over (32 - [0x632ac8]) / 2 frames), alpha × the counter (0x482760). In
   play it opens while the pointer is in the screen's right 30 px (column 42) and closes otherwise
-  unless pinned (+0x100). Buttons: Button.dat 14 up (animation 111) at y 0, 25 down (112) at 535,
+  unless pinned (+0x100). Like the other menus it needs [0x57eec9] (`menus_enabled`), which is 0 at start-up (0x43672b) and
+  on the way to the title (0x426fa9) until a script sets it (0x013): no bar over the logos. Buttons: Button.dat 14 up (animation 111) at y 0, 25 down (112) at 535,
   26 pin (113 / 114) at 570.
 - Opening and closing (CSaveMenu 0x460830, 0x461070, 0x461130): item i waits max(1, (32 -
   [0x632ac8]) × i / 16) frames, then slides from the save bar's x (800, the bar being closed) to 0

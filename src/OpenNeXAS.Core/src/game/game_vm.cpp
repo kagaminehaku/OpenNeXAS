@@ -26,6 +26,13 @@ bool Game::can_save() const {
            !const_cast<Engine&>(engine_).vm().is_ended();
 }
 
+bool Game::start_front_script(const std::string& file, int function) {
+    front_script_ = profile().is_majikoi_family();
+    const bool ok = start_script(file, function);
+    front_script_ = false;
+    return ok;
+}
+
 bool Game::start_script(const std::string& file, int function, const std::vector<int>& args) {
     if (!engine_.can_start(file, function)) {
         status("Cannot start " + file + " #" + std::to_string(function));
@@ -47,6 +54,10 @@ bool Game::start_script(const std::string& file, int function, const std::vector
         return false;
     }
     status(file + " #" + std::to_string(function));
+    if (front_script_) {
+        front_script_ = false;
+        engine_.scene().menus_enabled = false;
+    }
     continue_vm();
     return true;
 }
@@ -101,10 +112,10 @@ void Game::return_to_title() {
         // Baldr Sky: System.dat columns 67/68 (Dive1 EXE 0x5ea516/0x5ea51d, 0x9d2cf8 / 0x9d2cdc -> 0x5f6ed0):
         // System.bin #1 (title wrapper), not #30.
         const std::string& script = profile().title_script.empty() ? std::string("System.bin") : profile().title_script;
-        start_script(script, profile().title_function);
+        start_front_script(script, profile().title_function);
         return;
     }
-    start_script("System.bin", profile().rules.title_function); // Majikoi fallback: System.bin #30 title entry
+    start_front_script("System.bin", profile().rules.title_function); // Majikoi fallback: System.bin #30 title entry
 }
 
 void Game::open_sub_screen(int menu_id, std::function<void()> on_done) {

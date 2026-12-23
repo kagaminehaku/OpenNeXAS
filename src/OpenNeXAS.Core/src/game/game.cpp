@@ -255,7 +255,7 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
         if (lower_ascii(n.as_string()) == lower_ascii(profile.boot_script)) { first = n.as_string(); break; }
     }
     if (!first.empty()) {
-        start_script(first, profile.boot_function);
+        start_front_script(first, profile.boot_function);
         return true;
     }
     for (const auto& n : names.items()) {
