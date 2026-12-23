@@ -1,5 +1,6 @@
 #pragma once
 
+#include "exe_image.h"
 #include "profile.h"
 
 #include <cstdint>
@@ -23,13 +24,7 @@ public:
     uint32_t crc(int first, int last, int start, int max_size) const;
 
 private:
-    struct Section {
-        uint32_t address, size, offset;
-    };
-    const uint8_t* at(uint32_t address) const;
-
-    std::vector<uint8_t> file_;
-    std::vector<Section> sections_;
+    ExeImage exe_;
     std::vector<uint32_t> functions_;
 };
 

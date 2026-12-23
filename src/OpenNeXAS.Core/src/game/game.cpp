@@ -528,7 +528,7 @@ void Game::draw_bgm_toast(DrawList& list) {
     s.outline = 1.5;
     s.gradient = false;
     s.top = s.bottom = 0xFFFFFFFF;
-    draw_text(list, "♪", s, base_x + slide, t.note_y, alpha);
+    draw_text(list, program_text("♪"), s, base_x + slide, t.note_y, alpha);
     draw_text(list, t.title, s, base_x + 18.0 + slide, 4.0, alpha);
 }
 

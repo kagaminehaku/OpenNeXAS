@@ -24,6 +24,7 @@ changes (see [Updating](#updating) at the end).
 | Parfait ~Chocolat Second Brew~ Re-order | パルフェ ～ショコラ second brew～ Re-order | 2005-12-22 | [r1360](https://vndb.org/r1360) | Parfait | ✅ Plays through | 2026-12-16 |
 | Kono Aozora ni Yakusoku o | この青空に約束を― | 2006-03-31 | [v182](https://vndb.org/v182) | Aozora | ✅ Plays through | 2026-12-16 |
 | Maji de Watashi ni Koi Shinasai! (Ver1.01.0) | 真剣で私に恋しなさい！ | 2009-08-28 | [v1143](https://vndb.org/v1143) | Majikoi | ✅ Plays through | 2026-12-16 |
+| Majikoi! Love Me Seriously! (English, Ver0.9.0e) | 真剣で私に恋しなさい！ | 2020-12-25 | [r64729](https://vndb.org/r64729) | Majikoi | 🟢 Plays | 2026-12-23 |
 | Maji de Watashi ni Koishinasai! S (English patch) | 真剣で私に恋しなさい！Ｓ | 2012-01-27 | [v6245](https://vndb.org/v6245) | MajikoiS | 🟢 Plays | 2026-12-17 |
 | Maji de Watashi ni Koishinasai! A-1 (sold alone) | 真剣で私に恋しなさい！Ａ－１ | 2013 | [r20967](https://vndb.org/r20967) | MajikoiA | 🟢 Plays | 2026-12-22 |
 | Maji de Watashi ni Koishinasai! A-2 (sold alone) | 真剣で私に恋しなさい！Ａ－２ | 2013 | [r25327](https://vndb.org/r25327) | MajikoiA | 🟢 Plays | 2026-12-22 |
@@ -31,6 +32,7 @@ changes (see [Updating](#updating) at the end).
 | Maji de Watashi ni Koishinasai! A-4 (sold alone) | 真剣で私に恋しなさい！Ａ－４ | 2014 | [r27809](https://vndb.org/r27809) | MajikoiA | 🟢 Plays | 2026-12-22 |
 | Maji de Watashi ni Koishinasai! A-5 (sold alone) | 真剣で私に恋しなさい！Ａ－５ | 2016 | [r27810](https://vndb.org/r27810) | MajikoiA | 🟢 Plays | 2026-12-22 |
 | Maji de Watashi ni Koishinasai!! SPARK | 真剣で私に恋しなさい！番外編 ―ＳＰＡＲＫ！― | 2016 | [r48097](https://vndb.org/r48097) | MajikoiA | 🟢 Plays | 2026-12-22 |
+| Maji de Watashi ni Koishinasai! A Plus Disk | 真剣で私に恋しなさい！Ａ プラスディスク | 2016-12-22 | [v20604](https://vndb.org/v20604) | MajikoiA | 🟢 Plays | 2026-12-23 |
 | BALDR SKY (Steam, Dive1+Dive2) | BALDR SKY | 2019-12-20 | [v1913](https://vndb.org/v1913) | Majikoi | 🟡 Starts | 2026-12-20 |
 | Maji de Watashi ni Koishinasai! A-1 (Package Edition) | 真剣で私に恋しなさい！Ａ－１ | 2016-12-22 | [v20598](https://vndb.org/v20598) | MajikoiA | 🟢 Plays | 2026-12-18 |
 | Maji de Watashi ni Koishinasai! A-2 (Package Edition) | 真剣で私に恋しなさい！Ａ－２ | 2016-12-22 | [v20599](https://vndb.org/v20599) | MajikoiA | 🟢 Plays | 2026-12-18 |
@@ -94,6 +96,17 @@ Other NeXAS games are not supported yet. Opening one shows what is missing. Try 
   - every `@` tag, ruby included;
   - ADPCM WAV;
   - `CBGMName`, `CDayWindow`, `PanicMode` (`PanicMode.bmp`), `CMouseCursor` (`Interface.spm`).
+
+### Majikoi! Love Me Seriously!
+
+The first Majikoi in English: the same program with its texts translated ([engine-notes.md](engine-notes.md), "The English
+まじこい.exe"). Checked headless; the pictures still need a player's eye.
+
+- Sweep: 210/210 scenes end (106 ended, 104 left to another file), 112,650 lines, 140 choices. `support`: 0 issues.
+- All 56,924 `.ogg` files decode. Save and load come back to the same line.
+- The font in the game's folder (`MotoyaLMaruM.ttf`) is used as it is; it does not have to be installed.
+- **Keep `Majikoi.exe`** in the folder: the info lines, the key names and the save list's texts are read from it. Without it
+  they are Japanese.
 
 ### Maji de Watashi ni Koishinasai! S
 
@@ -527,6 +540,16 @@ The parts as they came out one at a time (2013 to 2016), each in a folder of its
   ファイルが破損しています when one is missing, renamed or changed: A-1 `StartUpTool.exe` and `まじこいＡ－１.exe`, the others
   `StartUpTool.exe` and `main.bin`, A-3 to A-5 also `Config.pac`. The programs may have other names: the player finds them by
   their content (`Config.pac` must keep its name).
+- A-1 with the English patch (`Update2.pac`, `Update3.pac`): 293/293 scenes finish, 41,486 lines, as without it. Up to 0.1.1.7
+  New Game stopped on a black screen (#9): 34 of the patch's 86 scripts are cut short and were refused.
+
+### Maji de Watashi ni Koishinasai! A Plus Disk
+
+`MAJIKOI_AP`: the 2016 engine of the bundle and the tables of the A-5 sold alone. Checked headless.
+
+- `support`: 0 issues; all 6,591 `.ogg` files decode. Save and load come back to the same line.
+- Sweep: 108 of 129 scenes finish, 0 unhandled builtins. The other 21 are the tutorial and the staff's messages
+  (`x6_0000_0.bin`, `w6_0000_0.bin`): the first choice, "again", is taken again and again.
 
 ## Platforms
 

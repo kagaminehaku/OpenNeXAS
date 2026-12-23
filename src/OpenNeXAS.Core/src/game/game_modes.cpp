@@ -33,7 +33,7 @@ void Game::toggle_skip() {
     // does not start: the info line "未読文はスキップできません" and SystemSE 3. (Turning it on
     // here and stopping after the line let each press skip one unread line.)
     if (!skip_ && skip_refused()) {
-        info("未読文はスキップできません", false, true);
+        info(program_text("未読文はスキップできません"), false, true);
         play_system_se(3);
         return;
     }

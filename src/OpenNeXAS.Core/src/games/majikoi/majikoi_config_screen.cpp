@@ -951,6 +951,7 @@ void ConfigScreen::draw_config_strings(DrawList& list, double left, double top, 
     int cw = prof.ui_number(468, 14), ch = prof.ui_number(469, 17), sp = prof.ui_number(470, 0), gap = prof.ui_number(471, 0);
     bool is_baldr = baldr();
     double msg_top = page_top(message_page()), key_top = page_top(key_page());
+    const char* press_key = game_.engine().program_text().latin() ? "Press a key" : "キーを押してください";
     const size_t key_last = is_baldr ? 17 : 16; // ConfigString rows 2..17 keys in Baldr (16 bindings)
     for (size_t row = 1; row < config_strings_.size(); ++row) {
         if (config_strings_[row].size() < 2 || config_strings_[row][0] < 0) continue;
@@ -962,7 +963,7 @@ void ConfigScreen::draw_config_strings(DrawList& list, double left, double top, 
             text = s.font.empty() ? prof.ui_text(13, "ＭＳ ゴシック") : s.font;
         } else if (row >= 2 && row <= 5) {
             int btn = 159 + static_cast<int>(row); // Button.dat 161-164 (A-D)
-            text = capturing_ == btn ? "キーを押してください" : key_label(s.key(btn));
+            text = capturing_ == btn ? press_key : game_.program_text(key_label(s.key(btn)));
         } else if (row >= 6 && row <= 9) {
             // 0x45bc78: [0x632884 + i] + 1. The init sets [0x632884 + i] = i (0x4082c0); only a
             // pad button pressed on the row changes it (0x428c53), and the player has no pad.
@@ -971,7 +972,7 @@ void ConfigScreen::draw_config_strings(DrawList& list, double left, double top, 
             text = "START"; // gamepad action (raw row 762); no gamepad binding available
         } else if ((is_baldr && row >= 11 && row <= 17) || (!is_baldr && row >= 10 && row <= 16)) {
             int btn = is_baldr ? 169 + static_cast<int>(row) - 11 : 159 + static_cast<int>(row);
-            text = capturing_ == btn ? "キーを押してください" : key_label(s.key(btn));
+            text = capturing_ == btn ? press_key : game_.program_text(key_label(s.key(btn)));
         } else {
             int idx = static_cast<int>(row) - (is_baldr ? 18 : 17);
             if (idx < 0 || idx >= static_cast<int>(font_colors_.size())) continue;
@@ -1134,7 +1135,7 @@ void ConfigScreen::pointer(int type, double x, double y, int button) {
         // Gamepad buttons (rows 165-168, 0x42bbae): with no gamepad connected, refuse (SE 3) and
         // show 「ジョイパッドが無効になっています」 in the warning colour.
         if (c->kind == Kind::Key && ((c->row >= 165 && c->row <= 168) || c->row == 1762)) {
-            game_.info("ジョイパッドが無効になっています", false, true);
+            game_.info(game_.program_text("ジョイパッドが無効になっています"), false, true);
             game_.play_system_se(3);
             return;
         }
@@ -1236,7 +1237,7 @@ bool ConfigScreen::key(const std::string& name) {
             return true;
         }
         if (c.kind == Kind::Key && ((c.row >= 165 && c.row <= 168) || c.row == 1762)) {
-            game_.info("ジョイパッドが無効になっています", false, true);
+            game_.info(game_.program_text("ジョイパッドが無効になっています"), false, true);
             game_.play_system_se(3);
             return true;
         }

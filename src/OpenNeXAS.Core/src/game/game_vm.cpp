@@ -352,8 +352,8 @@ void Game::run_next_choice_jump() {
             status("End of script");
         }
     }
-    if (reason == -1) info("次の選択肢まで進みました");
-    else if (reason == -2) info("未読文で停止しました");
+    if (reason == -1) info(program_text("次の選択肢まで進みました"));
+    else if (reason == -2) info(program_text("未読文で停止しました"));
     else info("強制的に停止しました");
 }
 

@@ -309,6 +309,9 @@ static void read_system_dat(GameProfile& p, const DatTable& t) {
     l.choice_char_width = num(456, l.choice_char_width);
     if (std::string s = str(36); !s.empty()) l.name_open = s;
     if (std::string s = str(37); !s.empty()) l.name_close = s;
+    // Majikoi! Love Me Seriously! has both columns empty: the name stands alone.
+    if (str(36).empty() && str(37).empty() && map_col(37) < t.columns() && t.is_string(map_col(36)) && t.is_string(map_col(37)))
+        l.name_open.clear(), l.name_close.clear();
     l.scroll_bar_width = num(42, l.scroll_bar_width);
     l.backlog_top_anim = num(168, l.backlog_top_anim);
     l.backlog_middle_anim = num(169, l.backlog_middle_anim);

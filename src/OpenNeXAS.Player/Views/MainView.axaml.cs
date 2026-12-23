@@ -837,7 +837,9 @@ public partial class MainView : UserControl
 
             // System fonts for the in-game config font list (matches まじこい.exe 0x454ad0 / 0x454b00).
             var fonts = new JsonArray();
-            foreach (var name in EnumerateConfigFonts()) fonts.Add(name);
+            var names = EnumerateConfigFonts(Canvas.LatinFont);
+            if (Canvas.BundledFont is { } bundled && !names.Contains(bundled)) names.Insert(0, bundled);
+            foreach (var name in names) fonts.Add(name);
             _game.Call(new JsonObject { ["Op"] = "Fonts", ["List"] = fonts }.ToJsonString());
 
             LibraryHost.IsVisible = false;
@@ -1006,7 +1008,8 @@ public partial class MainView : UserControl
     }
 
     // Matches まじこい.exe 0x436b6f → 0x454ad0 / 0x454b00: FIXED_PITCH (lfPitchAndFamily & 1),
-    // SHIFTJIS_CHARSET (0x80), TRUETYPE_FONTTYPE (4), < 30 cp932 bytes, not '@'-prefixed.
+    // SHIFTJIS_CHARSET (0x80), TRUETYPE_FONTTYPE (4), < 30 cp932 bytes, not '@'-prefixed. The English
+    // game's program asks for ANSI_CHARSET (0) instead.
     private delegate int EnumFontFamProc(IntPtr lpelf, IntPtr lpntm, uint fontType, IntPtr lParam);
 
     [DllImport("user32.dll")]
@@ -1018,7 +1021,7 @@ public partial class MainView : UserControl
     [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
     private static extern int EnumFontFamiliesW(IntPtr hdc, string? lpLogfont, EnumFontFamProc lpProc, IntPtr lParam);
 
-    private static List<string> EnumerateConfigFonts()
+    private static List<string> EnumerateConfigFonts(bool latin)
     {
         var result = new List<string>();
         if (OperatingSystem.IsWindows())
@@ -1034,7 +1037,7 @@ public partial class MainView : UserControl
                         if ((fontType & 4u) == 0) return 1; // TRUETYPE_FONTTYPE
                         byte charSet = Marshal.ReadByte(lpelf, 23);         // LOGFONTW.lfCharSet
                         byte pitchAndFamily = Marshal.ReadByte(lpelf, 27);  // LOGFONTW.lfPitchAndFamily
-                        if (charSet != 0x80 || (pitchAndFamily & 1) == 0) return 1; // SHIFTJIS_CHARSET + FIXED_PITCH
+                        if (charSet != (latin ? 0 : 0x80) || (pitchAndFamily & 1) == 0) return 1; // the character set + FIXED_PITCH
                         string? name = Marshal.PtrToStringUni(lpelf + 28, 32);
                         if (string.IsNullOrEmpty(name)) return 1;
                         int nul = name.IndexOf('\0');

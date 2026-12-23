@@ -321,7 +321,8 @@ bool Game::handle_bound_key(const std::string& name) {
         s["Op"] = "screenshot";
         s["Dir"] = engine_.save_dir() + "/ScreenShot";
         request(s);
-        info(legacy ? "画面を保存しました" : "スクリーンショットを保存しました"); // Aozora 0x411e00:1113
+        info(legacy ? "画面を保存しました"
+             : engine_.program_text().latin() ? "Screenshot saved" : "スクリーンショットを保存しました"); // Aozora 0x411e00:1113
         break;
     }
     case Settings::KeyScreenMode:

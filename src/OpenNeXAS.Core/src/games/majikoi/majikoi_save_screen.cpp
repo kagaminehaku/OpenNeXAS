@@ -215,7 +215,7 @@ public:
                     game_.engine().set_slot_protected(slot, !game_.engine().slot_protected(slot));
                     game_.play_system_se(1);
                 } else {
-                    game_.info("このデータの保護は解除できません");
+                    game_.info(game_.program_text("このデータの保護は解除できません"));
                     game_.play_system_se(3);
                 }
                 return;
@@ -310,7 +310,7 @@ private:
         mode_ = mode;
         static const char* const prompts[] = {"移動（入れ替え）するデータを選択してください", "削除するデータを選択してください",
                                               "コメントを編集するデータを選択してください"};
-        game_.info(prompts[mode - 1], true);
+        game_.info(game_.program_text(prompts[mode - 1]), true);
     }
 
     // A right click leaves the mode (0x426250, SystemSE_Cancel), else closes the list.
@@ -414,6 +414,10 @@ private:
                                    tw, th, alpha);
             else
                 game_.draw_frame(list, game_.interface_frame(p.ui_number(228, 67)), left + 6, thumb_y, alpha);
+
+            // The texts are drawn on a picture of the panel's size (0x45fba5), from x 145 on. The English game's panel is
+            // 145 wide (column 41): only the thumbnail shows.
+            if (w <= 145) continue;
 
             if (info.is_null()) {
                 TextStyle s = group_style(p, 9, ui_colour(p, 9));
@@ -553,7 +557,7 @@ private:
         double box_h = 50;
         if (!saved) {
             // 「<<　ＮＯ　ＤＡＴＡ　>>」, size group 9, centred between x 30 and 770.
-            static const char* const no_data = "<<　ＮＯ　ＤＡＴＡ　>>";
+            const std::string no_data = game_.program_text("<<　ＮＯ　ＤＡＴＡ　>>");
             TextStyle s = group_style(p, 9, ui_colour(p, 9));
             int bytes = 0; // its cp932 length: 1 byte for ASCII and half-width kana, 2 for the rest
             for (char32_t ch : utf8_to_utf32(no_data)) bytes += ch < 0x80 || (ch >= 0xFF61 && ch <= 0xFF9F) ? 1 : 2;
@@ -658,12 +662,12 @@ private:
         } else if (mode_ == 1) {
             if (source_ < 0) {
                 source_ = slot;
-                game.info("移動（入れ替え）先のデータを選択してください", true);
+                game.info(game.program_text("移動（入れ替え）先のデータを選択してください"), true);
             } else if (slot != source_) {
                 int from = source_;
                 auto again = [this] {
                     source_ = -1;
-                    game_.info("移動（入れ替え）するデータを選択してください", true);
+                    game_.info(game_.program_text("移動（入れ替え）するデータを選択してください"), true);
                 };
                 game.confirm(2, [this, from, slot, again] {
                     game_.swap_slots(from, slot);
@@ -714,8 +718,8 @@ private:
         Game& game = game_;
         int row = slot - 1;
         if (game.engine().save_info(slot).is_null()) {
-            game.info(row + 1 < FirstAuto ? std::to_string(row + 1) + "番にはセーブされていません"
-                                            : "AUTO " + std::to_string(row + 1 - (FirstAuto - 1)) + "番にはセーブされていません");
+            game.info(row + 1 < FirstAuto ? game.program_text("%d番にはセーブされていません", row + 1)
+                                            : game.program_text("AUTO %d番にはセーブされていません", row + 1 - (FirstAuto - 1)));
             game.play_system_se(3);
             return;
         }
@@ -727,7 +731,7 @@ private:
         Game& game = game_;
         int row = slot - 1;
         if (save_ && game.engine().slot_protected(slot)) { // 0x42b874 / 0x42ba43
-            game.info("このデータは保護されています", false, true);
+            game.info(game.program_text("このデータは保護されています"), false, true);
             return;
         }
         if (save_) {
@@ -736,13 +740,13 @@ private:
                 newest_ = slot;
                 ++thumb_version_;
                 game_.play_system_se(5);
-                game_.info(std::to_string(slot) + "番にセーブしました");
+                game_.info(game_.program_text("%d番にセーブしました", slot));
             }, nullptr, !docked_);
             return;
         }
         if (game.engine().save_info(slot).is_null()) {
-            game.info(row + 1 < FirstAuto ? std::to_string(row + 1) + "番にはセーブされていません"
-                                            : "AUTO " + std::to_string(row + 1 - (FirstAuto - 1)) + "番にはセーブされていません");
+            game.info(row + 1 < FirstAuto ? game.program_text("%d番にはセーブされていません", row + 1)
+                                            : game.program_text("AUTO %d番にはセーブされていません", row + 1 - (FirstAuto - 1)));
             return;
         }
         game.confirm(1, [this, &game, slot] {

@@ -22,7 +22,7 @@ bool Game::save_slot(int slot) {
         request(t);
         if (!profile().is_majikoi_family() && slot > 0) {
             play_system_se(5); // Parfait 0x411c90:858 / Aozora: SystemSE_Save
-            info(std::to_string(slot) + "番にセーブしました");
+            info(program_text("%d番にセーブしました", slot));
             if (profile().generation == Generation::Aozora && slot <= 99) {
                 settings_.options[0x10918] = slot - 1; // Aozora DAT_00a86918 (0x410f90:903): last manual save slot
                 save_settings();
@@ -116,7 +116,7 @@ void Game::autosave() {
         t["Op"] = "thumbnail";
         t["Path"] = thumbnail_path(100);
         request(t);
-        info("オートセーブしました");
+        info(program_text("オートセーブしました"));
     }
 }
 
@@ -146,8 +146,8 @@ bool Game::load_slot(int slot) {
     }
     show_restored(!engine_.scene().choices.empty());
     if (!profile().is_majikoi_family() && slot > 0) {
-        info(slot >= 100 ? ("AUTO " + std::to_string(slot - 99) + "番をロードしました")
-                         : (std::to_string(slot) + "番をロードしました"));
+        info(slot >= 100 ? program_text("AUTO %d番をロードしました", slot - 99)
+                         : program_text("%d番をロードしました", slot));
     }
     status(slot == 0 ? "Quick loaded" : "Loaded slot " + std::to_string(slot));
     return true;

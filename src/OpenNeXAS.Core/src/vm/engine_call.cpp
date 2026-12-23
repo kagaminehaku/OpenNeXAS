@@ -157,7 +157,11 @@ Json Engine::call(const Json& r) {
         return Json();
     }
     if (op == "Start") return ok(start(r["File"].as_string(), r["Function"].as_int()));
-    if (op == "Profile") return profile_.to_json();
+    if (op == "Profile") {
+        Json j = profile_.to_json();
+        j["LatinFont"] = program_text_.latin();
+        return j;
+    }
     if (op == "History") return history();
     if (op == "Button") return button(r["Row"].as_int());
     if (op == "Visual") return visual_images(r["Row"].as_int());

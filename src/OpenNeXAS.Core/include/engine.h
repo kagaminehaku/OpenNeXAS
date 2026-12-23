@@ -6,6 +6,7 @@
 #include "game_files.h"
 #include "pac_archive.h"
 #include "profile.h"
+#include "program_text.h"
 #include "scene.h"
 #include "script_program.h"
 #include "script_vm.h"
@@ -46,6 +47,8 @@ public:
     const std::string& save_dir() const { return save_dir_; }
     // What the folder says about the game (generation, System.dat settings); read by open().
     const GameProfile& profile() const { return profile_; }
+    // The texts of the game's own program (info lines, key names): translated ones in a translated game.
+    const ProgramText& program_text() const { return program_text_; }
     // A file by name from any archive, also when the archive keeps it under a folder (Table/VisualInfo.dat).
     std::optional<std::vector<uint8_t>> read_any(const std::string& name) const;
 
@@ -235,6 +238,7 @@ private:
 
     std::string game_dir_, save_dir_;
     GameProfile profile_;
+    ProgramText program_text_;
     std::map<std::string, Archive> archives_; // lower-case archive name
     std::map<std::string, std::unique_ptr<ScriptProgram>> programs_;
     std::unique_ptr<GameFiles> files_; // made when a script first asks

@@ -130,10 +130,11 @@ void Game::pick_choice(double x, double y) {
     if (hovered_choice_ < 0) return;
     int slot = choices_[hovered_choice_].slot;
     if (profile().generation != Generation::Parfait) { // Parfait's CSelectMenu writes no backlog line
-        std::string log = "【選択肢】";
+        std::string log = program_text("【選択肢】@n");
+        log.resize(log.size() - 2); // the row break is added with each choice
         for (const auto& c : choices_) {
             log += "\n";
-            log += (c.slot == slot ? "＞" : "　") + c.text;
+            log += (c.slot == slot ? program_text("＞") : "　") + c.text;
         }
         engine_.scene().add_history({"", log, "", {}});
     }

@@ -170,6 +170,18 @@ table at 0x42958f); every handler leaves through 0x42bd3c, which plays system so
 1 (SystemSE_Select) unless the handler set 3 (refused) — so config clicks play SystemSE_Select. A
 button whose vt+0xd0 is set plays 3 and does nothing.
 
+**The English まじこい.exe** (Majikoi! Love Me Seriously! Ver0.9.0e, `Majikoi.exe`; `ProgramText`): まじこい.exe byte for byte,
+build time included (`0x4a82609f`), but for the texts in .rdata and 21 bytes of code:
+- `0x454b2c`: the font list takes `lfCharSet` 0 instead of 0x80 (`0x454b29` tells the two programs apart), and `0x4677fa`:
+  `CreateFontA` asks for `ANSI_CHARSET`. So a single byte 0xA1-0xDF is a Latin-1 character, not half-width kana, and
+  MotoyaLMaruM.ttf has symbols there: 0xA9 ☆, 0xAA ○, 0xAB △, 0xAC □, 0xB2 ♪, 0xD7 ×. The scripts use them (`Ran-ran-ru` +
+  0xB2), and the BGM title's note `0x553240` is 0xB2. The core still reads and lays them out as half-width kana (the same half
+  cell) and hands them to the frontend as U+00A1-U+00DF (`set_latin_font`).
+- `0x45fcef`, `0x45fdd1`, `0x45feb8`, `0x4600bc`, `0x46012e`: places and widths in the save list's panel (CSaveInfo). None of
+  it shows: the texts are drawn from x 145 on, on a picture as wide as the panel (`0x45fba5`), and System.dat column 41 makes
+  that 145. The panel is the thumbnail alone.
+- System.dat columns 36 / 37 are empty: no brackets around a name in the backlog.
+
 **Confirmation window** (CCheckWindow, ctor 0x459c60, update 0x45a090; `ConfirmWindow` in
 `ui/confirm_window.cpp`): type 0 save, 1 load, 2 move a save, 3 delete one, 4 defaults, 5 / 6 previous / next
 choice, 7 title, 8 quit. Its setting is the variable the ctor gives Button.dat row 67: rows 96-117 in
@@ -1911,6 +1923,10 @@ Read from each edition's `main.bin` (the engine; base `0x400000`) and data. SPAR
   of 100 bytes (S 0x5c), the first number, -1 outside the table. A-3's `h1_0728_0.bin`, SPARK! and
   Majikoi S call it.
 - The script archives also hold leftovers from the making (A-3: 50 of 144, some in another numbering) that nothing starts.
+
+**Cut scripts (`DATA`, the A-1 English patch's `Update3.pac`)**: 34 of its 86 scripts end one byte before the end of the last int
+variable's name; the string variables' names and the function table are gone. In the game's own copies of the 34 no function has
+a parameter, so nothing is missed without the table (`parse_majikoi_s_chunk`, `may_be_cut`).
 
 ### 707-column `System.dat` map (`EXE A-1 0x6769b0..0x677d2c`)
 

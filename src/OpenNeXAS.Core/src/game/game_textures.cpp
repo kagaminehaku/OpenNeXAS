@@ -258,6 +258,12 @@ void Game::status(const std::string& text) {
     status_until_ = now_ + 3000;
 }
 
+std::string Game::program_text(const std::string& japanese, int n) const {
+    std::string text = program_text(japanese);
+    if (auto at = text.find("%d"); at != std::string::npos) text.replace(at, 2, std::to_string(n));
+    return text;
+}
+
 void Game::info(const std::string& text, bool sticky, bool warn) {
     int64_t frame = now_ * 60 / 1000;
     for (auto& i : infos_)

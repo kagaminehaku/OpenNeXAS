@@ -185,7 +185,8 @@ Json Engine::capture(bool at_choice) {
         text = U"【行き先選択】"; // Parfait 0x41d730:98
     } else if (!scene_.choices.empty()) {
         if (profile_.generation == Generation::Parfait) text = U"【選択肢】"; // Parfait 0x41d730:86
-        else for (const auto& c : scene_.choices) text += U"【" + utf8_to_utf32(c.text) + U"】";
+        else for (const auto& c : scene_.choices)
+            text += utf8_to_utf32(program_text_.get("【") + c.text + program_text_.get("】"));
     } else {
         text = utf8_to_utf32(scene_.save_caption);
     }

@@ -69,6 +69,9 @@ std::vector<TextRun> layout_text(const std::u32string& text, const std::vector<C
 int text_rows(const std::u32string& text, const std::vector<CharSize>& sizes, const TextStyle& style);
 double text_width(const std::u32string& text, const TextStyle& style);
 
+// ProgramText::latin(): half-width kana are drawn as the Latin-1 character of the same byte.
+void set_latin_font(bool on);
+
 // Adds the first `visible` characters of the text at (x, y).
 void draw_text(DrawList& list, const std::u32string& text, const std::vector<CharSize>& sizes, const TextStyle& style,
                double x, double y, int visible = 1 << 30, double opacity = 1, int32_t flags = 0,

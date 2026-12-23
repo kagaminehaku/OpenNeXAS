@@ -1,5 +1,7 @@
 #include "engine/engine_internal.h"
 
+#include "text_layout.h"
+
 #include <zlib.h>
 
 namespace nexas {
@@ -361,6 +363,9 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
         profile_ = GameProfile::detect(game_dir, [this](const std::string& n) { return read_any(n); }, archive_names);
         if (profile_.is_baldr_sky() && !dive1.empty()) mount_dive1(dive1);
     }
+    program_text_ = profile_.generation == Generation::Majikoi && !profile_.exe.empty()
+                        ? ProgramText(path_utf8(u8(game_dir) / u8(profile_.exe))) : ProgramText();
+    set_latin_font(program_text_.latin());
     // Parfait 0x40 (64), Aozora 0x41a890:2163 (100), Majikoi (200).
     SceneState::HistoryLimit = profile_.rules.history_limit;
     {

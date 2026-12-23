@@ -9,6 +9,18 @@ namespace nexas {
 // A single cp932 byte (__mbsbtype in 0x469ca0 / 0x46b380): ASCII, the half-width katakana, and
 // the two characters cp932 keeps at 0x5c / 0x7e (¥, ‾). Latin-1 symbols such as × § ° are double
 // byte in cp932, so full width.
+static bool g_latin_font = false;
+
+void set_latin_font(bool on) { g_latin_font = on; }
+
+// The characters as the font has them. The layout still counts them as the half-width ones the text was read as.
+static std::string font_text(std::u32string text) {
+    if (g_latin_font)
+        for (char32_t& c : text)
+            if (c >= 0xFF61 && c <= 0xFF9F) c -= 0xFF61 - 0xA1;
+    return utf32_to_utf8(text);
+}
+
 static bool half_width(char32_t c) {
     return c < 0x80 || (c >= 0xFF61 && c <= 0xFF9F) || c == 0xA5 || c == 0x203E;
 }
@@ -402,7 +414,7 @@ void draw_text(DrawList& list, const std::u32string& text, const std::vector<Cha
         if (count <= 0) continue;
         float a = glyph_alpha && run.start < static_cast<int>(glyph_alpha->size()) ? (*glyph_alpha)[run.start] : 1.0f;
         if (a <= 0) continue;
-        std::string utf8 = utf32_to_utf8(run.text.substr(0, count));
+        std::string utf8 = font_text(run.text.substr(0, count));
         int32_t tex = list.add_string(utf8);
         int32_t len = static_cast<int32_t>(utf8.size());
         prepared.push_back({&run, tex, len, a});
@@ -462,7 +474,7 @@ void draw_text(DrawList& list, const std::u32string& text, const std::vector<Cha
                 c_bot = (*glyph_colors)[rb.start].bottom;
             }
             for (char32_t rc : rb.reading) {
-                std::string utf8 = utf32_to_utf8(std::u32string(1, rc));
+                std::string utf8 = font_text(std::u32string(1, rc));
                 int32_t tex = list.add_string(utf8);
                 int32_t len = static_cast<int32_t>(utf8.size());
                 if (legacy_shadow) emit_legacy_deco(tex, len, rx, ry, style.ruby_w, style.ruby_h, opacity * ra);
@@ -514,7 +526,7 @@ void draw_text(DrawList& list, const std::u32string& text, const std::vector<Cha
             for (char32_t rc : rb.reading) read_w += half_width(rc) ? rw / 2 : rw;
             double rx = x + (base_x0 + base_x1 - read_w) * 0.5;
             double ry = y + base_y - rh * 0.92;
-            std::string utf8 = utf32_to_utf8(rb.reading);
+            std::string utf8 = font_text(rb.reading);
             DrawItem& item = list.add(DrawKind::Text);
             item.texture = list.add_string(utf8);
             item.length = static_cast<int32_t>(utf8.size());

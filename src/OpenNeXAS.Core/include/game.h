@@ -230,6 +230,9 @@ public:
     // "" only closes it. sticky stays until replaced (interface colour 17), warn uses colour 18,
     // else 16. Shown while 情報メッセージ (row 80) is on.
     void info(const std::string& text, bool sticky = false, bool warn = false);
+    // A text of the program (ProgramText); n takes the place of its %d.
+    std::string program_text(const std::string& japanese) const { return engine_.program_text().get(japanese); }
+    std::string program_text(const std::string& japanese, int n) const;
     // The save bar in play: its left edge, and its pin (Aozora's save screens, game_ui_aozora.cpp).
     double save_bar_left() const { return save_bar_x(); }
     bool save_bar_pinned() const { return save_bar_pinned_; }

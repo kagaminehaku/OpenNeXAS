@@ -30,7 +30,7 @@ public sealed class GameCanvas : Control
         + "Yu Gothic UI, Noto Sans CJK JP, Noto Sans JP, Droid Sans Fallback, sans-serif";
     private FontFamily MessageFont = new(Fallbacks);
 
-    // Bundled game fonts (Baldr Sky): System.dat column 13 is the font face ("BaldrSkyCustom") and
+    // Bundled game fonts. Baldr Sky: System.dat column 13 is the font face ("BaldrSkyCustom") and
     // the game folder ships BaldrSkyCustom.dat (TrueType, internal family BaldrSkyCustom, Medium,
     // 403 Latin/Latin-ext glyphs, no kana/kanji). The Windows launcher adds BaldrSkyCustom.ttf
     // with AddFontResourceA (BaldrSky.exe .patch 0xbc1222 / 0xbc1243); the Dive1 exe itself only
@@ -39,8 +39,10 @@ public sealed class GameCanvas : Control
     // Avalonia's system font manager does not see files beside the .pac archives, so load the
     // bundled TrueType file into a font collection of its own; keep the fallbacks for the glyphs
     // it does not cover (kana/kanji).
+    // Majikoi! Love Me Seriously! ships its font as MotoyaLMaruM.ttf, for the player to install.
     private const string BundledFontKey = "fonts:OpenNeXAS.BundledFont";
     private string? _bundledFamily;
+    private bool _latinFont;
 
     /// <summary>The config's font type (the core's "font" request); the fallbacks stay behind it.</summary>
     public void SetFont(string name)
@@ -54,23 +56,31 @@ public sealed class GameCanvas : Control
         InvalidateVisual();
     }
 
+    /// <summary>The family of the font in the game's folder, null when it has none.</summary>
+    public string? BundledFont => _bundledFamily;
+
+    /// <summary>The game's program asks for Western fonts (ProgramText::latin in the core).</summary>
+    public bool LatinFont => _latinFont;
+
     // Called once on open, before any saved "font" event overrides the default.
     public void LoadGameFont(string folder)
     {
+        _latinFont = false;
         if (_game == null) return;
         try
         {
             using var doc = JsonDocument.Parse(_game.Call("{\"Op\":\"Profile\"}"));
             var profile = doc.RootElement;
-            if (profile.GetProperty("Id").GetString()?.StartsWith("BALDRSKY", StringComparison.Ordinal) != true)
-                return;
+            _latinFont = profile.TryGetProperty("LatinFont", out var latin) && latin.ValueKind == JsonValueKind.True;
             string? name = profile.GetProperty("Font").GetString();
             if (string.IsNullOrEmpty(name) || Path.GetFileName(name) != name) return;
-            string path = Path.Combine(folder, name + ".dat");
-            if (IsTrueTypeFile(path) && TryRegisterBundledFont(name, path))
+            foreach (string extension in new[] { ".dat", ".ttf" })
             {
+                string path = Path.Combine(folder, name + extension);
+                if (!IsTrueTypeFile(path) || !TryRegisterBundledFont(name, path)) continue;
                 _bundledFamily = name;
                 SetFont(name);
+                break;
             }
         }
         catch (Exception ex)
@@ -607,7 +617,9 @@ public sealed class GameCanvas : Control
     private static Color Argb(uint v) => Color.FromArgb((byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v);
 
     // The core's half_width (text_layout.cpp): ASCII, half-width katakana, ¥ and ‾ take half a cell.
-    private static bool HalfWidth(int c) => c < 0x80 || (c >= 0xFF61 && c <= 0xFF9F) || c == 0xA5 || c == 0x203E;
+    // With a Latin font the core hands the half-width katakana over as U+00A1..U+00DF.
+    private bool HalfWidth(int c) => c < 0x80 || (c >= 0xFF61 && c <= 0xFF9F) || c == 0xA5 || c == 0x203E
+                                     || (_latinFont && c is >= 0xA1 and <= 0xDF);
 
     // A text run as the engine draws it: glyphs Sy high condensed to Sx wide, a dark outline, and
     // a vertical gradient over the run.

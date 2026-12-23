@@ -454,7 +454,7 @@ void Game::run_bar_action(BarAction action) {
     case BarAction::PrevChoice: // confirmation 5 (0x42971b); none to go back to: an info line (0x429648)
         if (choice_points_.empty()) {
             if (legacy) err("これ以上戻れません");
-            else info("これ以上戻れません");
+            else info(program_text("これ以上戻れません"));
         } else {
             if (legacy) play_system_se(1);
             confirm(5, [this] { go_to_previous_choice(); });
