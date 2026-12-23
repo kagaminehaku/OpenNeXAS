@@ -837,9 +837,11 @@ public partial class MainView : UserControl
 
             // System fonts for the in-game config font list (matches まじこい.exe 0x454ad0 / 0x454b00).
             var fonts = new JsonArray();
-            var names = EnumerateConfigFonts(Canvas.LatinFont);
-            if (Canvas.BundledFont is { } bundled && !names.Contains(bundled)) names.Insert(0, bundled);
-            foreach (var name in names) fonts.Add(name);
+            // Before them the ones in the game's folder, and its program's own to come back to.
+            var names = Canvas.FolderFonts.ToList();
+            if (names.Count > 0 && Canvas.ProgramFont.Length > 0) names.Add(Canvas.ProgramFont);
+            names.AddRange(EnumerateConfigFonts(Canvas.LatinFont));
+            foreach (var name in names.Distinct()) fonts.Add(name);
             _game.Call(new JsonObject { ["Op"] = "Fonts", ["List"] = fonts }.ToJsonString());
 
             LibraryHost.IsVisible = false;

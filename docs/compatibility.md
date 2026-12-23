@@ -541,7 +541,10 @@ The parts as they came out one at a time (2013 to 2016), each in a folder of its
   `StartUpTool.exe` and `main.bin`, A-3 to A-5 also `Config.pac`. The programs may have other names: the player finds them by
   their content (`Config.pac` must keep its name).
 - A-1 with the English patch (`Update2.pac`, `Update3.pac`): 293/293 scenes finish, 41,486 lines, as without it. Up to 0.1.1.7
-  New Game stopped on a black screen (#9): 34 of the patch's 86 scripts are cut short and were refused.
+  New Game stopped on a black screen (#9): 34 of the patch's 86 scripts are cut short and were refused. The Spanish patch
+  (2026-01-06) has the same cut scripts and finishes the same 293 scenes. Its accented letters are half-width katakana codes
+  that only its own font draws as letters: its `Instalar GrisaiaCustom.ttf` has to lie in the game's folder, and is then used
+  without installing it.
 
 ### Maji de Watashi ni Koishinasai! A Plus Disk
 
