@@ -1867,6 +1867,25 @@ Majikoi S keeps the Majikoi 1 UI screen classes (`CMessageWindow` `0x53eee0`, `C
   4. **Direct `Quit(0)`** (`0x002(0)` at the end of `System.bin #1` or `@20652`): closes immediately without starting the skit.
   5. **During the skit**: left-click advances dialogue and skip fast-forwards to `Quit(0)`; no dedicated Exit keyboard shortcut exists besides Alt+F4.
 
+## BALDR SKY, the editions of 2009 (`GameProfile::baldr_2009`)
+
+`BaldrSky.exe` of 2009-03-12 (Dive1) and 2009-11-10 (Dive2); not the Steam release, which comes with `BaldrUtil.dll`. The code is
+in `baldr_dive1.cpp`, `baldr_dive1_notice.cpp` and `script_vm_baldr_2009.cpp`.
+
+- **Dispatchers**: Dive1 `0x5f12a2`, 401 cases, table `0x5f3e14`, and for the battles (from `0x191`) `0x41b609`, 223, `0x41cfd8`; Dive2
+  `0x60b160`, 405, `0x60df94`, and (from `0x195`) `0x41c22a`, 245, `0x41de40`.
+- **Dive1's ids**: Dive2 only added builtins, 4 and 22 (`baldr_dive1_builtin`), so Dive1's scripts are loaded with Dive2's numbers.
+  Its `RunChoice` (`0x0a6`, Dive2 `0x0a9`) has one argument, whether to autosave: Dive2's fourth. The Dive1 inside the Steam
+  release has 403 cases and is not taken for this one: `System.bin` calls JumpFile as `0x166` only here.
+- **Dive1's `Button.dat`** has 868 rows, Dive2's 892: `baldr_dive1_buttons` puts them at Dive2's numbers. Rows 715 / 716 are one check
+  each where Dive2 has a pair of buttons (733-736).
+- **`0x002` OpenSaveMenu(variable)** (Dive2 `0x606440`, Dive1 `0x5ec720`): the script variable is 0 in the game and 1 in the file saved
+  from this menu (Dive1 `0x5b8625` / `0x5b8656`). `Clear.bin` saves with variable 6: loaded, it starts a new game with variables 15 on
+  kept, which open the other routes. The chapters pass -1.
+- **`0x1a3`** (`0x41c377`): the setting "ask whether to save at the end of a chapter"; **`0x1c7`** (`0x41acc0`): a yes / no question.
+- **`0x1dd`** (`0x414410`): 1 when Dive1 is installed (`DIRECTORY` of `HKCU\Software\GIGA\BALDRSKY`; here `find_baldr_dive1`). System.bin #0
+  keeps it in flag 23, which the scripts of the first half ask for. **`0x1de`** (`0x414800`): Dive1's saves to take over, 0 / 1 / 2.
+
 ## Majikoi A (2016, `Generation::MajikoiA` — Executable & Data Reference)
 
 Verified on the 2016 5-in-1 Package Edition (`真剣で私に恋しなさい！Ａ`, Japanese, unpatched; five executables `まじこいＡ－１.exe` … `まじこいＡ－５.exe` built `2015-11-24 13:24:01 UTC`, timestamp `0x565464f1`, memory dumps of A-1, A-2, A-4, and A-5).

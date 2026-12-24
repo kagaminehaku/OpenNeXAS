@@ -33,6 +33,8 @@ changes (see [Updating](#updating) at the end).
 | Maji de Watashi ni Koishinasai! A-5 (sold alone) | 真剣で私に恋しなさい！Ａ－５ | 2016 | [r27810](https://vndb.org/r27810) | MajikoiA | 🟢 Plays | 2026-12-22 |
 | Maji de Watashi ni Koishinasai!! SPARK | 真剣で私に恋しなさい！番外編 ―ＳＰＡＲＫ！― | 2016 | [r48097](https://vndb.org/r48097) | MajikoiA | 🟢 Plays | 2026-12-22 |
 | Maji de Watashi ni Koishinasai! A Plus Disk | 真剣で私に恋しなさい！Ａ プラスディスク | 2016-12-22 | [v20604](https://vndb.org/v20604) | MajikoiA | 🟢 Plays | 2026-12-23 |
+| BALDR SKY Dive1 "Lost Memory" (2009) | BALDR SKY Dive1 “Lost Memory” | 2009-03-27 | [r2540](https://vndb.org/r2540) | Majikoi | 🟡 Story plays, battles are passed over | 2026-12-24 |
+| BALDR SKY Dive2 "RECORDARE" (2009) | BALDR SKY Dive2 “RECORDARE” | 2009-11-27 | [r3727](https://vndb.org/r3727) | Majikoi | 🟡 Story plays, battles are passed over | 2026-12-24 |
 | BALDR SKY (Steam, Dive1+Dive2) | BALDR SKY | 2019-12-20 | [v1913](https://vndb.org/v1913) | Majikoi | 🟡 Starts | 2026-12-20 |
 | Maji de Watashi ni Koishinasai! A-1 (Package Edition) | 真剣で私に恋しなさい！Ａ－１ | 2016-12-22 | [v20598](https://vndb.org/v20598) | MajikoiA | 🟢 Plays | 2026-12-18 |
 | Maji de Watashi ni Koishinasai! A-2 (Package Edition) | 真剣で私に恋しなさい！Ａ－２ | 2016-12-22 | [v20599](https://vndb.org/v20599) | MajikoiA | 🟢 Plays | 2026-12-18 |
@@ -140,6 +142,26 @@ human player is the only step left before promoting to ✅ Plays through.
     (4 pages, 12 colour groups, 76 voice switches), and Extras 0–3.
 
   More in [engine-notes.md](engine-notes.md), section "Majikoi S".
+
+### BALDR SKY Dive1 and Dive2 (the editions of 2009)
+
+Checked with both games as sold in 2009 (`BaldrSky.exe` of 2009-03-12 and 2009-11-10), Dive1 in a folder inside Dive2's. The
+Steam release is the next section; nothing here changes it. Checked headless: pictures and sound need a player's eye and ear.
+
+- **There is no battle engine**: a battle is passed over and the story goes on.
+- Dive1: all 143 scenes run (54,355 lines, 14 choices); Dive2: all 198 (84,024 lines, 22 choices). Neither has an unknown
+  opcode or text code. `nexas_tools support` still lists 200 / 248 builtins without a case, most of them the battles'.
+- Played from the boot script on the player core with skip on, in both: the first route to its end, the clear data saved from the
+  menu the script opens, loaded, and on into the second route.
+- Title, config (all pages), save list and confirmation window of Dive1 use its own pictures and rows.
+- **Dive2 needs Dive1** for the first half: its pictures and voices (114 backgrounds and 15,290 voice files of what the scenes ask
+  for are only there) and the routes themselves. Put Dive1's folder inside Dive2's or beside it, under any name; the title
+  then reads DIVE2+DIVE1. Without it the game starts with a later route, as the original does.
+- Dive1's saves cannot be taken over into Dive2: they name places in Dive1's scripts. The first half can be played in Dive2.
+- One voice file the scripts name (`19900084`) is in neither game.
+- The Chinese patch V1.01 keeps its text in its own program: with it the menus are Chinese (`Update.pac`) and the story Japanese.
+
+More in [engine-notes.md](engine-notes.md), section "BALDR SKY, the editions of 2009".
 
 ### BALDR SKY (Steam, Dive1+Dive2)
 

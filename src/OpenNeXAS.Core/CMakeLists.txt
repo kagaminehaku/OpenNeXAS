@@ -76,6 +76,9 @@ add_library(nexas_core_obj OBJECT
     src/engine/program_code.cpp
     src/engine/program_text.cpp
     src/engine/game_files.cpp
+    src/games/majikoi/baldr_dive1.cpp
+    src/games/majikoi/baldr_dive1_notice.cpp
+    src/games/majikoi/script_vm_baldr_2009.cpp
     src/engine/scene.cpp
     src/engine/engine.cpp
     src/engine/engine_json.cpp

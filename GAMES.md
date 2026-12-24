@@ -1,6 +1,6 @@
 # Danh sách game NeXAS
 
-Nguồn: [VNDB — engine NeXAS](https://vndb.org/r?f=fwNeXAS-), lấy qua VNDB API ngày 2026-11-29: 370 bản phát hành, 109 game.
+Nguồn: [VNDB — engine NeXAS](https://vndb.org/r?f=fwNeXAS-), lấy qua VNDB API ngày 2026-11-29: 370 bản phát hành, 109 game (đã loại 1 game khác engine, xem cuối trang).
 
 Cách lọc:
 - Mỗi game chỉ giữ **một ô**. Các ấn bản giống nhau (初回版, 通常版, DL版, 廉価版, Re.price, 新装版…) được gộp lại, kèm một bản gợi ý để tải.
@@ -14,7 +14,7 @@ Cách lọc:
 
 Đánh dấu `[x]` khi đã tải.
 
-## Windows (78)
+## Windows (77)
 
 - [ ] **BALDR FORCE** · 2002 · [v221](https://vndb.org/v221)
   <br>tải: Baldr Force EXE - Download Edition [r83534](https://vndb.org/r83534) · +7 ấn bản Win tương đương đã gộp
@@ -89,23 +89,21 @@ Cách lọc:
 - [ ] **BALDR BRINGER** · 2017 · [v21517](https://vndb.org/v21517)
   <br>tải: Baldr Bringer - Basis Edition [r54594](https://vndb.org/r54594) · +2 ấn bản Win tương đương đã gộp
 - [ ] **BALDR BULLET** · 2017 · [v306](https://vndb.org/v306)
-  <br>tải: BALDR MASTERPIECE CHRONICLE - Resale Edition [r98876](https://vndb.org/r98876) — gói 13 game · +1 ấn bản Win tương đương đã gộp · VNDB chỉ ghi NeXAS cho bản trong BALDR MASTERPIECE CHRONICLE (2017), năm ở trên là năm của bộ này
+  <br>tải: BALDR MASTERPIECE CHRONICLE - Resale Edition [r98876](https://vndb.org/r98876) — gói 13 game · +1 ấn bản Win tương đương đã gộp · VNDB chỉ ghi NeXAS cho bản trong BALDR MASTERPIECE CHRONICLE (2017), năm ở trên là năm của bộ này · **chưa chắc là NeXAS**: VNDB không ghi engine cho bản riêng
 - [ ] **BALDR SKY Core Defender** · 2017 · [v3134](https://vndb.org/v3134)
-  <br>tải: BALDR MASTERPIECE CHRONICLE - Resale Edition [r98876](https://vndb.org/r98876) — gói 13 game · +1 ấn bản Win tương đương đã gộp · VNDB chỉ ghi NeXAS cho bản trong BALDR MASTERPIECE CHRONICLE (2017), năm ở trên là năm của bộ này
-- [ ] **BALDR SKY Dive1 "Lost Memory"** · 2017 · [v1306](https://vndb.org/v1306)
-  <br>tải: BALDR MASTERPIECE CHRONICLE - Resale Edition [r98876](https://vndb.org/r98876) — gói 13 game · +2 ấn bản Win tương đương đã gộp · bản dịch chính thức: en, zh-Hans · VNDB chỉ ghi NeXAS cho bản trong BALDR MASTERPIECE CHRONICLE (2017), năm ở trên là năm của bộ này
-- [ ] **BALDR SKY Dive2 "RECORDARE"** · 2017 · [v1913](https://vndb.org/v1913)
-  <br>tải: BALDR MASTERPIECE CHRONICLE - Resale Edition [r98876](https://vndb.org/r98876) — gói 13 game · +2 ấn bản Win tương đương đã gộp · bản dịch chính thức: en, zh-Hans · VNDB chỉ ghi NeXAS cho bản trong BALDR MASTERPIECE CHRONICLE (2017), năm ở trên là năm của bộ này
+  <br>tải: BALDR MASTERPIECE CHRONICLE - Resale Edition [r98876](https://vndb.org/r98876) — gói 13 game · +1 ấn bản Win tương đương đã gộp · VNDB chỉ ghi NeXAS cho bản trong BALDR MASTERPIECE CHRONICLE (2017), năm ở trên là năm của bộ này · **chưa chắc là NeXAS**: VNDB không ghi engine cho bản riêng
+- [x] **BALDR SKY Dive1 "Lost Memory"** · 2017 · [v1306](https://vndb.org/v1306)
+  <br>tải: BALDR MASTERPIECE CHRONICLE - Resale Edition [r98876](https://vndb.org/r98876) — gói 13 game · +2 ấn bản Win tương đương đã gộp · bản dịch chính thức: en, zh-Hans · VNDB chỉ ghi NeXAS cho bản trong BALDR MASTERPIECE CHRONICLE (2017), năm ở trên là năm của bộ này · bản đĩa 2009 chạy được cốt truyện, chưa có phần chiến đấu
+- [x] **BALDR SKY Dive2 "RECORDARE"** · 2017 · [v1913](https://vndb.org/v1913)
+  <br>tải: BALDR MASTERPIECE CHRONICLE - Resale Edition [r98876](https://vndb.org/r98876) — gói 13 game · +2 ấn bản Win tương đương đã gộp · bản dịch chính thức: en, zh-Hans · VNDB chỉ ghi NeXAS cho bản trong BALDR MASTERPIECE CHRONICLE (2017), năm ở trên là năm của bộ này · bản đĩa 2009 chạy được cốt truyện (kể cả phần Dive1), chưa có phần chiến đấu
 - [ ] **BALDR SKY ZERO EXTREME** · 2017 · [v14558](https://vndb.org/v14558)
-  <br>tải: BALDR MASTERPIECE CHRONICLE - Resale Edition [r98876](https://vndb.org/r98876) — gói 13 game · +1 ấn bản Win tương đương đã gộp · VNDB chỉ ghi NeXAS cho bản trong BALDR MASTERPIECE CHRONICLE (2017), năm ở trên là năm của bộ này
-- [ ] **BALDR SKY ZERO** · 2017 · [v10833](https://vndb.org/v10833)
-  <br>tải: BALDR MASTERPIECE CHRONICLE - Resale Edition [r98876](https://vndb.org/r98876) — gói 13 game · +1 ấn bản Win tương đương đã gộp · VNDB chỉ ghi NeXAS cho bản trong BALDR MASTERPIECE CHRONICLE (2017), năm ở trên là năm của bộ này
+  <br>tải: BALDR MASTERPIECE CHRONICLE - Resale Edition [r98876](https://vndb.org/r98876) — gói 13 game · +1 ấn bản Win tương đương đã gộp · VNDB chỉ ghi NeXAS cho bản trong BALDR MASTERPIECE CHRONICLE (2017), năm ở trên là năm của bộ này · **chưa chắc là NeXAS**: VNDB không ghi engine cho bản riêng
 - [ ] **BALDRFIST** · 2017 · [v308](https://vndb.org/v308)
-  <br>tải: BALDR MASTERPIECE CHRONICLE - Resale Edition [r98876](https://vndb.org/r98876) — gói 13 game · +1 ấn bản Win tương đương đã gộp · VNDB chỉ ghi NeXAS cho bản trong BALDR MASTERPIECE CHRONICLE (2017), năm ở trên là năm của bộ này
+  <br>tải: BALDR MASTERPIECE CHRONICLE - Resale Edition [r98876](https://vndb.org/r98876) — gói 13 game · +1 ấn bản Win tương đương đã gộp · VNDB chỉ ghi NeXAS cho bản trong BALDR MASTERPIECE CHRONICLE (2017), năm ở trên là năm của bộ này · **chưa chắc là NeXAS**: VNDB không ghi engine cho bản riêng
 - [ ] **BALDRHEAD ~Busou Kin'yuu Gaiden~** (BALDRHEAD～武装金融外伝～) · 2017 · [v307](https://vndb.org/v307)
-  <br>tải: BALDR MASTERPIECE CHRONICLE - Resale Edition [r98876](https://vndb.org/r98876) — gói 13 game · +1 ấn bản Win tương đương đã gộp · VNDB chỉ ghi NeXAS cho bản trong BALDR MASTERPIECE CHRONICLE (2017), năm ở trên là năm của bộ này
+  <br>tải: BALDR MASTERPIECE CHRONICLE - Resale Edition [r98876](https://vndb.org/r98876) — gói 13 game · +1 ấn bản Win tương đương đã gộp · VNDB chỉ ghi NeXAS cho bản trong BALDR MASTERPIECE CHRONICLE (2017), năm ở trên là năm của bộ này · **chưa chắc là NeXAS**: VNDB không ghi engine cho bản riêng
 - [ ] **SKY & HEART LAST SURVIVAL** · 2017 · [v21705](https://vndb.org/v21705)
-  <br>tải: BALDR MASTERPIECE CHRONICLE - Resale Edition [r98876](https://vndb.org/r98876) — gói 13 game · +1 ấn bản Win tương đương đã gộp · VNDB chỉ ghi NeXAS cho bản trong BALDR MASTERPIECE CHRONICLE (2017), năm ở trên là năm của bộ này
+  <br>tải: BALDR MASTERPIECE CHRONICLE - Resale Edition [r98876](https://vndb.org/r98876) — gói 13 game · +1 ấn bản Win tương đương đã gộp · VNDB chỉ ghi NeXAS cho bản trong BALDR MASTERPIECE CHRONICLE (2017), năm ở trên là năm của bộ này · **chưa chắc là NeXAS**: VNDB không ghi engine cho bản riêng
 - [ ] **Soi Kano ~Gyutto Dakishimete~** (添いカノ～ぎゅっと抱きしめて～) · 2018 · [v22033](https://vndb.org/v22033)
   <br>tải: Soi Kano ~Gyutto Dakishimete~ Download Edition [r73618](https://vndb.org/r73618) · +3 ấn bản Win tương đương đã gộp
 - [ ] **Mell Kiss** (メルキス) · 2018 · [v22175](https://vndb.org/v22175)
@@ -245,3 +243,7 @@ Bản NeXAS trên console, không có bản Windows chính thức.
 - [ ] **VIRTUAL ENCORE** · 2027 · [v68347](https://vndb.org/v68347)
   <br>bản thử Win đã có: VIRTUAL ENCORE Demo [r165787](https://vndb.org/r165787) · bản dịch chính thức: zh-Hans · cũng có trên Switch
 - [ ] **Koyorenium** (コヨリニウム) · 2027 · [v69066](https://vndb.org/v69066)
+
+## Đã loại: khác engine
+
+- **BALDR SKY ZERO** · 2013 · [v10833](https://vndb.org/v10833): bản riêng dùng Unity ([r22025](https://vndb.org/r22025)); VNDB chỉ ghi NeXAS cho cả bộ BALDR MASTERPIECE CHRONICLE.

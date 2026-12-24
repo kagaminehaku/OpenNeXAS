@@ -43,6 +43,10 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     argc = std::min(argc, static_cast<int>(args_.size()));
     std::vector<Arg> args(args_.end() - argc, args_.end());
     args_.resize(args_.size() - argc);
+    // BALDR SKY Dive1's RunChoice (0x6201f0) has only Dive2's last argument, whether to autosave here (0x635900).
+    if (baldr_sky && id == builtin::RunChoice && args.size() == 1) args.insert(args.begin(), 3, Arg{});
+    if (baldr_2009)
+        if (auto waits = call_builtin_baldr_2009(prog, id, args, wait)) return *waits;
     if (baldr_sky) return call_builtin_baldr(prog, id, args, wait);
     return call_builtin_majikoi(prog, id, args, wait);
 }

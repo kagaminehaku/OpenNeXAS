@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <tuple>
@@ -142,6 +143,9 @@ public:
         }
         return v;
     }
+    void write_sys_var(int id, int value) { sys_vars_[id] = value; }
+    // Whether the script stopped at a call of this builtin.
+    bool stopped_at(uint32_t builtin) const;
     int read_sys_var(int id) const {
         auto it = sys_vars_.find(id);
         return it == sys_vars_.end() ? 0 : it->second;
@@ -185,6 +189,11 @@ public:
     Generation generation = Generation::Majikoi;
     // BALDR SKY (Steam): the Steam Script.pac uses newer builtin ids than the Dive1 exe table.
     bool baldr_sky = false;
+    // GameProfile::baldr_2009; Dive2 of that year: Dive1 is there too (baldr_dive1.h, find_baldr_dive1).
+    bool baldr_2009 = false;
+    bool baldr_dive1_installed = false;
+    // The setting "ask whether to save at the end of a chapter" (on when unset).
+    std::function<bool()> baldr_ask_to_save;
     int result_sys_var = 34;
     int call_arg_sys_vars[8] = {35, 36, 37, 38, 39, 40, 41, 42};
     // Event.dat row → (file, function), for 0x16b (Majikoi) / 0x0b5 (Aozora).
@@ -263,6 +272,8 @@ private:
     void jump_search(const ScriptProgram& prog, int from, uint32_t label_op, uint32_t label);
     bool call_builtin(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args, VmWait& wait);
+    // What the editions of 2009 have on top of it: nothing for another id, else whether the script waits.
+    std::optional<bool> call_builtin_baldr_2009(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args, VmWait& wait);
     bool call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args, VmWait& wait);
     bool call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);

@@ -695,6 +695,14 @@ void ConfigScreen::build() {
     controls_.clear();
     if (baldr()) {
         build_baldr();
+        // Dive1 has one check for each of these two icons, where Dive2 has a pair of buttons (show / hide).
+        if (game_.profile().is_baldr_dive1())
+            for (Control& c : controls_)
+                if (c.row == 733 || c.row == 735) {
+                    c.kind = Kind::Check;
+                    c.baldr_default_check = 1;
+                    c.baldr_invert_check = true;
+                }
     } else if (game_.profile().is_majikoi_s_family()) {
         const bool is_a = game_.profile().generation == Generation::MajikoiA;
         const int colours = static_cast<int>(font_colors_.size());

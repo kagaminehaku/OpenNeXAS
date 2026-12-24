@@ -204,11 +204,17 @@ struct GameProfile {
     // Majikoi A sold one part at a time (2013-2016): how many builtins the engine its scripts were written for has
     // (A-1 441, A-2 443, A-3 445, A-4 449); 0 = the 451 of A-5, SPARK! and the 2016 bundle, whose numbers the VM uses.
     // ScriptProgram::load turns the others into those.
+    // BALDR SKY Dive1 as sold in 2009: 401 (baldr_dive1.h), read as Dive2's 405.
     int engine_builtins = 0;
+    static constexpr int BaldrDive1Builtins = 401;
+    // BALDR SKY Dive1 / Dive2 as sold in 2009, not the Steam release (which comes with BaldrUtil.dll).
+    bool baldr_2009 = false;
+    bool is_baldr_dive1() const { return generation == Generation::Majikoi && engine_builtins == BaldrDive1Builtins; }
     // Majikoi A in a folder of its own, not a part of the bundle.
     bool is_single_edition() const { return generation == Generation::MajikoiA && system_archive.empty(); }
 
     bool playable() const {
+        if (is_baldr_dive1()) return !boot_script.empty();
         return (generation == Generation::Majikoi || generation == Generation::MajikoiS ||
                 generation == Generation::MajikoiA || generation == Generation::Aozora ||
                 generation == Generation::Parfait) && !boot_script.empty() &&

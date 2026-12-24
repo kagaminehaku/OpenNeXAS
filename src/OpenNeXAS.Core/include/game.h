@@ -564,6 +564,7 @@ private:
                     const LayerView* view = nullptr, double yaw = 0, double pitch = 0);
     void draw_message(DrawList& list);
     void draw_message_items(DrawList& list);
+    void draw_baldr_dive1_notice(DrawList& list);
     void draw_bars(DrawList& list);
     void draw_choices(DrawList& list);
     void draw_backlog(DrawList& list);
@@ -604,6 +605,7 @@ private:
     int extra_mode_ = 0; // 2 = ReplayMode, 3 = EventMode (Aozora 0x02b vs 0x02c)
     int last_extra_entry_ = -1; // Aozora 0x40d682: restore cursor in ExtraMode on return
     std::pair<int, int> extra_pick_{-1, -1};
+    bool script_save_ = false; // the save screen a BALDR SKY script opened is there
     std::function<void(bool, const std::string&)> edit_done_;
     std::vector<std::string> fonts_;
     mutable std::vector<Engine::FontColorEntry> font_colors_;

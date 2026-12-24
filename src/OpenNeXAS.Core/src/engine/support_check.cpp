@@ -1,5 +1,6 @@
 #include "support_check.h"
 
+#include "baldr_dive1.h"
 #include "formats.h"
 #include "opcodes.h"
 #include "pac_archive.h"
@@ -220,6 +221,12 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
     int scripts = 0, unreadable = 0, calls = 0, codes = 0;
     static const auto baldr_cases = to_set(kBaldrCases);
     const auto& cases = profile.uses_baldr_steam_builtins() ? baldr_cases : vm_cases(profile.generation);
+    std::set<uint32_t> known_2009;
+    if (profile.baldr_2009) {
+        known_2009.insert(baldr_cases.begin(), baldr_cases.end());
+        known_2009.insert(std::begin(kBaldr2009Builtins), std::end(kBaldr2009Builtins));
+    }
+    const auto& known_builtins = profile.baldr_2009 ? known_2009 : cases;
     const std::string known = KnownTextCodes;
     if (auto it = archives.find(lower(profile.script_archive)); it != archives.end()) {
         const std::set<std::string> used =
@@ -263,7 +270,7 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
                     uint32_t bid = program->operands[i] & 0xffffu;
                     bool is_user_fn = (profile.generation == Generation::MajikoiS || profile.generation == Generation::MajikoiA) &&
                                       (bid & 0x8000u) != 0;
-                    if (!is_user_fn && !cases.count(bid)) builtins[bid].add(name);
+                    if (!is_user_fn && !known_builtins.count(bid)) builtins[bid].add(name);
                 }
             }
             for (const auto& s : program->strings)

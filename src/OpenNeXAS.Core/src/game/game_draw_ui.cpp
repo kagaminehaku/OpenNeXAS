@@ -779,6 +779,7 @@ void Game::draw_overlay(DrawList& list) {
             draw_text(list, u, {}, s, cx - w / 2.0, line_cy - 7.0, 1 << 30, 1.0);
         }
     }
+    if (profile().is_baldr_dive1()) draw_baldr_dive1_notice(list);
 }
 
 } // namespace nexas

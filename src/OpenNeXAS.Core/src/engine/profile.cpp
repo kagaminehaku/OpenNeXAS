@@ -1,4 +1,5 @@
 #include "profile.h"
+#include "baldr_dive1.h"
 #include "script.h"
 #include "formats.h"
 #include "pac_archive.h"
@@ -889,6 +890,13 @@ GameProfile GameProfile::detect(const std::string& game_dir,
             } else {
                 p.generation = Generation::Majikoi;
                 read_system_dat(p, *table);
+                if (p.id == "BALDRSKY" && !p.boot_script.empty())
+                    if (auto boot = read(p.boot_script))
+                        if (auto script = Script::parse(boot->data(), boot->size()); script && is_baldr_dive1_script(*script))
+                            p.engine_builtins = BaldrDive1Builtins;
+                std::error_code ec;
+                p.baldr_2009 = p.is_baldr_dive1() ||
+                               (p.id == "BALDRSKYDIVE2" && !fs::exists(utf8_path(game_dir) / "BaldrUtil.dll", ec));
             }
         } else if (ends_with(cell_0x80(*system, 0), ".exe")) {
             p.generation = Generation::Aozora;

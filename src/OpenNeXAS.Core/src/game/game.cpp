@@ -244,6 +244,10 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
             auto it = settings_.options.find(650);
             return (it == settings_.options.end() ? 0 : it->second) == 0 ? 1 : 0;
         };
+        engine_.vm().baldr_ask_to_save = [this] { // config row 613, on at first (Dive1 0x58c798)
+            auto it = settings_.options.find(613);
+            return it == settings_.options.end() || it->second != 0;
+        };
     }
     engine_.vm().event_playlist_index = [] { return extras_playlist_index(3); };
     engine_.vm().event_playlist_count = [] { return extras_playlist_count(3); };

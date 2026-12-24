@@ -20,6 +20,7 @@ bool Game::can_save() const {
         return false; // System.bin #1 disables save ("終了時の掛け合いでは使用出来ません": S 0x00f, A 0x013)
     if (engine_.is_open() && !profile().is_majikoi_family() && playing_extra_)
         return false; // Aozora 0x4130f0:2035 / Parfait 0x4143c0:2743: Save/Load blocked in Replay/Event Mode
+    if (script_save_) return engine_.is_open();
     return engine_.is_open() && waiting_ &&
            (*waiting_ == WaitKind::Click || *waiting_ == WaitKind::Choice ||
             (*waiting_ == WaitKind::SystemMenu && engine_.scene().in_select_map)) &&
@@ -429,7 +430,18 @@ void Game::open_system_menu(int id) {
     case builtin::OpenSaveMenu:
         if (int sv = profile().rules.sysvoice_save; sv >= 0) play_system_voice(sv);
         screen_ = make_save_screen(*this, true);
+        if (profile().baldr_2009 && screen_) {
+            script_save_ = true;
+            screen_->on_close = [this, resume] {
+                script_save_ = false;
+                resume();
+            };
+            return;
+        }
         break;
+    case builtin::AskToSave:
+        confirm(0, [this] { continue_vm(1); }, [this] { continue_vm(0); });
+        return;
     case builtin::OpenLoadMenu:
         if (int sv = profile().rules.sysvoice_load; sv >= 0) play_system_voice(sv);
         screen_ = make_save_screen(*this, false);

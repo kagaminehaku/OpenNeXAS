@@ -29,6 +29,8 @@ public:
     // The same rows with other columns: from[i] is the column that becomes column i, NoNumber / NoString an empty one.
     static constexpr int NoNumber = -1, NoString = -2;
     std::unique_ptr<DatTable> with_columns(const std::vector<int>& from) const;
+    // The same columns with other rows: from[i] is the row that becomes row i.
+    std::unique_ptr<DatTable> with_rows(const std::vector<int>& from) const;
 
     int count() const { return static_cast<int>(rows_.size()); }
     int columns() const { return columns_; }

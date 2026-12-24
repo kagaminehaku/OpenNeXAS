@@ -280,6 +280,7 @@ constexpr uint32_t ParfaitTitle = 0x1000;
 constexpr uint32_t ParfaitSelectMap = 0x1001;
 constexpr uint32_t ParfaitDayEffect = 0x1002;
 constexpr uint32_t OpenSaveMenu = 0x1003;
+constexpr uint32_t AskToSave = 0x1004; // the confirmation window "セーブしますか？"; answers 1 / 0
 
 // The name of an identified builtin, nullptr for an id not identified yet.
 inline const char* name(uint32_t id) {

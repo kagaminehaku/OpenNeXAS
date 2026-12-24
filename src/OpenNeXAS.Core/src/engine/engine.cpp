@@ -1,4 +1,5 @@
 #include "engine/engine_internal.h"
+#include "baldr_dive1.h"
 
 #include "text_layout.h"
 
@@ -361,6 +362,9 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
         std::vector<std::string> archive_names;
         for (const auto& [name, arc] : archives_) archive_names.push_back(name);
         profile_ = GameProfile::detect(game_dir, [this](const std::string& n) { return read_any(n); }, archive_names);
+        const fs::path sold_dive1 = profile_.baldr_2009 && !profile_.is_baldr_dive1() ? find_baldr_dive1(u8(game_dir)) : fs::path();
+        vm_->baldr_dive1_installed = !sold_dive1.empty();
+        if (dive1.empty()) dive1 = sold_dive1;
         if (profile_.is_baldr_sky() && !dive1.empty()) mount_dive1(dive1);
     }
     program_text_ = profile_.generation == Generation::Majikoi && !profile_.exe.empty()
@@ -404,6 +408,8 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
     }
     vm_->generation = profile_.generation;
     vm_->baldr_sky = profile_.uses_baldr_steam_builtins();
+    if (profile_.is_baldr_dive1()) vm_->baldr_sky = true; // its scripts are loaded with Dive2's numbers
+    vm_->baldr_2009 = profile_.baldr_2009;
     vm_->result_sys_var = profile_.result_sys_var;
     std::copy(std::begin(profile_.call_arg_sys_vars), std::end(profile_.call_arg_sys_vars), vm_->call_arg_sys_vars);
     vm_->weekday_base = profile_.weekday_base;
@@ -421,6 +427,8 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
     stand_pos_ = load_table("StandPos.dat");
     bgm_ = load_table("Bgm.dat");
     buttons_ = load_table("Button.dat");
+    if (profile_.is_baldr_dive1() && buttons_)
+        if (auto rows = baldr_dive1_buttons(*buttons_)) buttons_ = std::move(rows);
     event_table_ = load_table("Event.dat");
     event_group_ = load_table("EventGroup.dat");
     cg_visuals_.clear();
@@ -443,6 +451,7 @@ void Engine::close() {
     vm_->battle_difficulty_set = nullptr;
     vm_->battle_difficulty = 2;
     vm_->baldr_save_point_autosave_get = nullptr;
+    vm_->baldr_ask_to_save = nullptr;
     vm_->baldr_save_point_autosave = 1;
     scene_.reset();
     scene_.history.clear();

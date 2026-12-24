@@ -1,4 +1,5 @@
 #include "script_program.h"
+#include "baldr_dive1.h"
 #include "opcodes.h"
 #include "profile.h"
 #include "script.h"
@@ -41,6 +42,7 @@ static uint32_t renumber_call(uint32_t operand, int engine_builtins) {
     };
     uint32_t id = operand & 0xffffu;
     if (id & 0x8000u) return operand; // a script's own function
+    if (engine_builtins == GameProfile::BaldrDive1Builtins) return (operand & 0xffff0000u) | baldr_dive1_builtin(id);
     for (const auto& a : added)
         if (engine_builtins < a.builtins && id >= a.first) id += a.count;
     return (operand & 0xffff0000u) | id;
@@ -49,7 +51,8 @@ static uint32_t renumber_call(uint32_t operand, int engine_builtins) {
 std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, const uint8_t* data, size_t size,
                                                    Generation generation, int engine_builtins) {
     // Up to A-3 the opcodes are Majikoi S's (67 cases): no unsigned shifts yet.
-    const Generation opcodes = engine_builtins != 0 && engine_builtins < 449 ? Generation::MajikoiS : generation;
+    const Generation opcodes =
+        generation == Generation::MajikoiA && engine_builtins != 0 && engine_builtins < 449 ? Generation::MajikoiS : generation;
     auto operand_of = [engine_builtins](uint32_t opcode, uint32_t operand) {
         return engine_builtins != 0 && opcode == op::Call ? renumber_call(operand, engine_builtins) : operand;
     };

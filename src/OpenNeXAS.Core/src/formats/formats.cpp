@@ -60,6 +60,15 @@ std::unique_ptr<DatTable> DatTable::with_columns(const std::vector<int>& from) c
     return table;
 }
 
+std::unique_ptr<DatTable> DatTable::with_rows(const std::vector<int>& from) const {
+    auto table = std::unique_ptr<DatTable>(new DatTable());
+    table->columns_ = columns_;
+    table->types_ = types_;
+    table->rows_.reserve(from.size());
+    for (int r : from) table->rows_.push_back(rows_.at(static_cast<size_t>(r)));
+    return table;
+}
+
 std::unique_ptr<DatTable> DatTable::parse_fixed(const uint8_t* data, size_t size, size_t record_size,
                                                 const std::vector<FixedField>& fields) {
     if (!data || record_size == 0 || fields.empty()) return nullptr;

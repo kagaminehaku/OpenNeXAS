@@ -10,6 +10,7 @@
 //   [sweep] <tab> file <tab> function <tab> result <tab> messages <tab> choices <tab> waits <tab> ms <tab> unhandled
 // result: "ended" (the function returned), "left <file>" (the script jumped to another file, e.g.
 // back to System.bin), "out of waits", or "cannot start". Exit code 0 unless it cannot start.
+#include "baldr_dive1.h"
 #include "opcodes.h"
 #include "engine.h"
 #include "formats.h"
@@ -115,8 +116,8 @@ int main(int argc, char** argv) {
         if (cfg_pac) cfg_names.push_back("Config");
         tbl_pac = PacArchive::open(game + "/Table.pac");
         if (tbl_pac) cfg_names.push_back("Table");
-        // Majikoi A's single editions: Script1.pac .. Script5.pac. The profile also looks at the boot script's numbers.
-        for (const char* name : {"Script5", "Script4", "Script3", "Script2", "Script1"})
+        // The profile also looks at the boot script's numbers (Majikoi A's single editions: Script1.pac .. Script5.pac).
+        for (const char* name : {"Script5", "Script4", "Script3", "Script2", "Script1", "Script"})
             if (auto p = PacArchive::open(game + "/" + name + ".pac")) {
                 cfg_names.push_back(name);
                 script_pacs.push_back(std::move(p));
@@ -183,6 +184,9 @@ int main(int argc, char** argv) {
     ScriptVm vm(load, scene);
     vm.generation = profile.generation;
     vm.baldr_sky = profile.uses_baldr_steam_builtins();
+    if (profile.is_baldr_dive1()) vm.baldr_sky = true;
+    vm.baldr_2009 = profile.baldr_2009;
+    vm.baldr_dive1_installed = profile.baldr_2009 && !profile.is_baldr_dive1() && !find_baldr_dive1(std::filesystem::u8path(game)).empty();
     // Open the player's archive resolver only for entries that query a live layer.
     std::unique_ptr<Engine> assets;
     if (vm.baldr_sky) vm.layer_size = [&](const ImageLayer& layer) {

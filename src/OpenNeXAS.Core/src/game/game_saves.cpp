@@ -13,8 +13,11 @@ bool Game::save_slot(int slot) {
         status("Can only save while waiting for a click or a choice");
         return false;
     }
+    const int mark = script_save_ ? engine_.scene().menu_arg : -1; // ScriptVm::call_builtin_baldr_2009, 0x002
+    if (mark >= 0) engine_.vm().write_sys_var(mark, 1);
     bool ok = engine_.save_to(slot, waiting_ == WaitKind::Choice,
                               profile().generation == Generation::Aozora ? &choice_points_ : nullptr);
+    if (mark >= 0) engine_.vm().write_sys_var(mark, 0);
     if (ok) {
         Json t = Json::object();
         t["Op"] = "thumbnail";
@@ -194,6 +197,13 @@ void Game::show_restored(bool at_choice) {
         present();
         screen_ = make_parfait_select_map_screen(*this, engine_.scene().choices, engine_.scene().menu_arg != 0,
                                                  [this](int val) { continue_vm(val); });
+        return;
+    }
+    script_save_ = false;
+    if (profile().baldr_2009 && engine_.vm().stopped_at(0x002)) { // saved from the script's own save menu: go on after it
+        waiting_ = WaitKind::SystemMenu;
+        present();
+        continue_vm();
         return;
     }
     waiting_ = at_choice ? WaitKind::Choice : WaitKind::Click;
