@@ -41,6 +41,7 @@ public:
         if (game.profile().id == "MATERIALBRAVE" && config_strings_.size() > 10)
             config_strings_.erase(config_strings_.begin() + 10); // the gamepad's START, which Majikoi S has no row for
         font_colors_ = game_.engine().font_colors();
+        if (game_.profile().is_fossette() && font_colors_.size() > GameProfile::FossetteColourGroups) font_colors_.resize(GameProfile::FossetteColourGroups);
         sample_color_group_ = game_.engine().char_color_group(game_.profile().ui_number(497, 476));
         build();
     }

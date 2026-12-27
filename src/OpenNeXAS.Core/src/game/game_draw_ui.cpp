@@ -59,7 +59,7 @@ void Game::draw_message_items(DrawList& list) {
     // window open has its text alone, made at (20, 200), 760 wide, then moved to y 280 less half
     // its surface's height (0x43ab88, 0x43ac39; surface height at 0x46b16f: extent + row_inset +
     // shadow + 2 × outline + 16; once in マジこい！, ACT_A_OP line 23548).
-    double box_x = window ? wx + l.text_x : 20, box_y = window ? wy + l.text_y : 200;
+    double box_x = window ? wx + l.text_x : scene.plain_x, box_y = window ? wy + l.text_y : scene.plain_y;
     if (!window) {
         TextStyle s;
         s.max_row_width = 760;
@@ -120,7 +120,7 @@ void Game::draw_message_items(DrawList& list) {
 
     int pf_deco = settings_.option(144) > 0 ? 1 : settings_.option(147) > 0 ? 0 : 2; // [0xe9aef0] / [0xa8692c]
     TextStyle style;
-    style.max_row_width = window ? l.text_width : 760;
+    style.max_row_width = window ? l.text_width : scene.plain_width;
     style.char_width = l.font_width + l.font_spacing;
     style.font_size = l.font_height;
     style.row_pitch = l.font_height + l.line_gap;
@@ -169,7 +169,7 @@ void Game::draw_message_items(DrawList& list) {
                     break;
                 }
         }
-        if (is_aozora) {
+        if (profile().has_aozora_scene()) {
             for (const auto& [r, y] : line_y) {
                 DrawItem& sh = list.add(DrawKind::Fill);
                 sh.x = static_cast<float>(text_x + 1), sh.y = static_cast<float>(row_top + y + 2);

@@ -63,6 +63,7 @@ uint32_t Game::char_font_colour(int char_id, uint32_t fallback) const {
     int base = 200 + 4 * group;
     auto ch = [&](int k, int def) {
         auto s = settings_.sliders.find(base + k);
+        if (profile().is_fossette() && group >= GameProfile::FossetteColourGroups) s = settings_.sliders.end(); // no rows for them
         int v = s != settings_.sliders.end() ? static_cast<int>(std::lround(s->second * 16)) : def;
         return static_cast<uint32_t>(std::clamp(v * 16, 0, 255));
     };

@@ -8,7 +8,7 @@ namespace nexas {
 // is that frame of the .spm (base body + expression patches), with its origin (the feet) at
 // StandPos.dat[slot].
 bool Engine::stand_place(int slot, int& x, int& y) const {
-    if (profile_.generation == Generation::Aozora) {
+    if (profile_.has_aozora_scene()) {
         // Aozora.exe CStand (0x42ed10 / 0x482868): 33 slots (3 Z-rows x 11 cols), cols 0..1 off-screen.
         static const int kAozoraCols[11] = {-8, 8, -4, 4, -3, 3, -2, 2, -1, 1, 0};
         int col = ((slot % 11) + 11) % 11;
@@ -34,8 +34,8 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
         int y = ScreenHeight;
         ImageLayer layer;
         const std::string& spm = stand_->get_str(s.row, 3);
-        if (profile_.generation == Generation::Aozora || profile_.generation == Generation::Parfait) {
-            if (profile_.generation == Generation::Aozora) {
+        if (profile_.has_aozora_scene() || profile_.generation == Generation::Parfait) {
+            if (profile_.has_aozora_scene()) {
                 // Aozora.exe CStand (0x42ed10 / 0x4355d0): 33 slots (3 Z-rows × 11 cols), table @ 0x482868.
                 static const int kAozoraCols[11] = {-8, 8, -4, 4, -3, 3, -2, 2, -1, 1, 0};
                 int col = ((s.slot % 11) + 11) % 11;
@@ -58,6 +58,11 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
                 layer.frame = 0;
             }
             layer.mask_file = stand_->get_str(s.row, 1);
+            if (ani && ani->version_1) { // Fossette: a frame for every face, laid out around the feet
+                y = ScreenHeight;
+                layer.frame = stand_->get_int(s.row, 4);
+                layer.mask_file.clear();
+            }
             if (stand_->columns() >= 8) {
                 const std::string& patch = stand_->get_str(s.row, 5);
                 if (!patch.empty()) {
@@ -89,7 +94,7 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
         layer.rotate_cycle = s.rotate_cycle;
         layer.fade_ms = s.fade_ms;
         layer.effect = s.effect;
-        if ((profile_.generation == Generation::Aozora || profile_.generation == Generation::Parfait) &&
+        if ((profile_.has_aozora_scene() || profile_.generation == Generation::Parfait) &&
             layer.effect.kind() == 0 &&
             (profile_.generation != Generation::Parfait || scene_.background_effect.kind() == 0) &&
             visual_ && scene_.background_row >= 0 && scene_.background_row < visual_->count()) {
@@ -131,10 +136,10 @@ static ImageEffect exe_effect(ImageEffect effect, Generation generation) {
 std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_frame) {
     std::vector<Piece> pieces;
     ImageEffect effect = exe_effect(layer.effect, profile_.generation);
-    if ((profile_.generation == Generation::Aozora || profile_.generation == Generation::Parfait) && effect.kind() != 0)
+    if ((profile_.has_aozora_scene() || profile_.generation == Generation::Parfait) && effect.kind() != 0)
         effect.flags |= ImageEffect::LegacyAvgGreyFlag;
     AssetRef mask;
-    bool aozora_opaque = profile_.generation == Generation::Aozora && (layer.flags & 1) != 0;
+    bool aozora_opaque = profile_.has_aozora_scene() && (layer.flags & 1) != 0;
     if (!layer.mask_file.empty() && !aozora_opaque) mask = find(layer.mask_file, {"Stand", "System"});
     if (layer.is_nmv()) {
         if (const NmvFile* nmv = load_nmv(layer.file); nmv && !nmv->frames.empty()) {
@@ -183,7 +188,7 @@ std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_fram
             // Aozora CSurface_VFunc05_0044c5e0 / CScriptObject_004286c0: 24-bit BMP uses #000000 color-key
             // unless flags & 1 (opaque blit) is set.
             bool keyed = false;
-            if (profile_.generation == Generation::Aozora && !aozora_opaque && !mask.valid() &&
+            if (profile_.has_aozora_scene() && !aozora_opaque && !mask.valid() &&
                 lower_ascii(ref.file).size() > 4 && lower_ascii(ref.file.substr(ref.file.size() - 4)) == ".bmp")
                 keyed = true;
             pieces.push_back({ref, 0, 0, w, h, 0, 0, double(w), double(h), effect, mask, keyed});
@@ -210,6 +215,17 @@ std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_fram
                 pmask = find(stem + "-msk.fil", {"System", "Stand"});
                 if (!pmask.valid()) pmask = find(stem + "-msk.bmp", {"System", "Stand"});
                 if (!pmask.valid()) keyed = true; // 24-bit .ani BMP without mask uses #000000 color-key (e.g. Parfait Mouse.bmp)
+            }
+            if (spm->version_1 && !aozora_opaque && lower_ascii(ref.file).size() > 4 &&
+                lower_ascii(ref.file.substr(ref.file.size() - 4)) == ".bmp") {
+                if (!pieces.empty() && pieces[0].mask.valid() && !pieces[0].patch.valid()) { // the face, put on the body first
+                    pieces[0].patch = ref;
+                    pieces[0].patch_x = part.dest_left - static_cast<int>(pieces[0].dx) + pieces[0].sx;
+                    pieces[0].patch_y = part.dest_top - static_cast<int>(pieces[0].dy) + pieces[0].sy;
+                    continue;
+                }
+                pmask = find(ref.file.substr(0, ref.file.size() - 4) + ".fil", {"Stand", "System"});
+                keyed = !pmask.valid();
             }
             pieces.push_back({ref, part.src_left, part.src_top, sw, sh, double(part.dest_left), double(part.dest_top),
                               double(part.dest_right - part.dest_left), double(part.dest_bottom - part.dest_top), effect, pmask, keyed});
@@ -377,7 +393,7 @@ Engine::BackgroundDraw Engine::background(int row, const ImageEffect& in_effect)
     BackgroundDraw bg;
     if (!visual_ || row < 0 || row >= visual_->count()) return bg;
     bg.effect = exe_effect(in_effect, profile_.generation);
-    if ((profile_.generation == Generation::Aozora || profile_.generation == Generation::Parfait) && bg.effect.kind() != 0)
+    if ((profile_.has_aozora_scene() || profile_.generation == Generation::Parfait) && bg.effect.kind() != 0)
         bg.effect.flags |= ImageEffect::LegacyAvgGreyFlag | ImageEffect::LegacySepiaScaleFlag;
     bg.spot_bits = scene_.background_spot;
     bg.image = find(visual_->get_str(row, 8), {"Visual", "Bg", "System"});

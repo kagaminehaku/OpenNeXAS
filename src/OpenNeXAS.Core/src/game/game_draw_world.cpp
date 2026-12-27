@@ -77,7 +77,7 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
     // by default the middle of the picture, as the exe's sprites).
     // Aozora .ani sprites (CSprite 0x435000): pivot is the frame origin (ox, oy), already at (0, 0).
     double cx = 0, cy = 0;
-    if (around_center && !pieces.empty() && !(profile().generation == Generation::Aozora && layer.is_spm())) {
+    if (around_center && !pieces.empty() && !(profile().has_aozora_scene() && layer.is_spm())) {
         double l = 1e9, t = 1e9, r = -1e9, b = -1e9;
         for (const auto& p : pieces) {
             l = std::min(l, p.dx); t = std::min(t, p.dy);
@@ -159,7 +159,7 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
         double src_h = sb - st, dst_w = dr - dl;
         // Majikoi widens by amp on each side only when sprite width == ScreenWidth (0x473c35).
         // Aozora (CScriptObject_004286c0:1318) always widens by min(amp, w/2 - 1) on each side.
-        double margin = profile().generation == Generation::Aozora
+        double margin = profile().has_aozora_scene()
                             ? static_cast<double>(std::max(0, std::min(amp_a, static_cast<int>(dst_w) / 2 - 1)))
                             : (static_cast<int>(std::lround(dst_w)) == ScreenWidth ? amp_a : 0);
         double kw = dst_w > 0 ? (dst_w + 2 * margin) / dst_w : 1;
@@ -264,7 +264,7 @@ void Game::follow_wave(LayerView& view, const SpriteWave& w) {
         if (fast() || ms <= 0) t.set(target);
         else t.go(target, now_, ms, easing);
     };
-    if (profile().generation == Generation::Aozora) {
+    if (profile().has_aozora_scene()) {
         // Aozora CScriptObject_00429d60: does not reset phase, applies speed immediately, linear amp tween.
         view.a_serial = w.a_serial;
         go(view.a_amp, w.a_amp, w.a_ms, 0);
@@ -603,7 +603,7 @@ ImageLayer Game::animated(const LayerView& v) const {
     ImageLayer l = v.layer;
     if (v.depth_set) l.depth = static_cast<int>(std::lround(v.depth.at(now_)));
     // Aozora's .ani sprites run their animation, looping (0x42a090 +0x3c).
-    if (profile().generation == Generation::Aozora && l.is_spm()) l.ani_ticks = v.anim_ticks;
+    if (profile().has_aozora_scene() && l.is_spm()) l.ani_ticks = v.anim_ticks;
     if (l.is_nmv()) {
         if (const NmvFile* nmv = engine_.load_nmv(l.file)) {
             int64_t elapsed = v.nmv_start >= 0 ? std::max<int64_t>(0, now_ - v.nmv_start) : 0;
@@ -644,7 +644,7 @@ void Game::drop_dead_stands_() {
 static double shake_offset(int64_t now, int64_t start, int ms, int amp, int period, bool endless_ok);
 
 bool Game::second_pass(int flags) const {
-    if (profile().generation == Generation::Aozora) return false; // Aozora CObjectManager::Draw 0x426090: all CScriptObjects in world pass
+    if (profile().has_aozora_scene()) return false; // Aozora CObjectManager::Draw 0x426090: all CScriptObjects in world pass
     return (flags & (0x80 | 0x02 | 0x40)) != 0;
 }
 
@@ -717,7 +717,7 @@ void Game::draw_second_pass(DrawList& list, bool over_message) {
         draw_speed(list);  // group 0x08, order 0x1925a (0x4860b0)
         draw_radial(list); // group 0x08, order 0x1925b (0x484ad0)
         // Emitters whose sprites are screen-fixed (flag 0x10, as 0x02f / 0x030 map it), after the layers.
-        if (engine_.is_open() && profile().generation != Generation::Aozora)
+        if (engine_.is_open() && !profile().has_aozora_scene())
             for (const auto& [id, set] : engine_.scene().particle_sets) {
                 // EXE A-1 0x4fdca0 (1641..1654): CScriptObjectGroup uses standard draw-group flags directly.
                 int fl = profile().is_majikoi_family() ? set.flags : (set.flags | ((set.flags & 0x10) ? 0x40 : 0));
@@ -730,7 +730,7 @@ void Game::draw_second_pass(DrawList& list, bool over_message) {
 }
 
 int64_t Game::layer_z(int id, int flags) const {
-    if (profile().generation == Generation::Aozora) {
+    if (profile().has_aozora_scene()) {
         // Aozora.exe CScriptObject::Init (0x42856d): ONLY bit 0x02 lifts layer to list 4 (in front of CStand);
         // without bit 0x02 it sits in list 2 (behind CStand), sorted by id. Flag 0x01 is opaque blit only.
         return (flags & 0x02) ? (id + 0x18a8a) : (id + 2);
@@ -803,7 +803,7 @@ void Game::draw_world(DrawList& list) {
     }
     // Aozora 0x065 (CVisual_00432030): up to 16 overlays composited into the background surface,
     // inheriting background effect, flips, AozoraZoom, and 0x06c brightness.
-    if (profile().generation == Generation::Aozora && engine_.is_open() && !engine_.scene().bg_overlays.empty()) {
+    if (profile().has_aozora_scene() && engine_.is_open() && !engine_.scene().bg_overlays.empty()) {
         ImageEffect ov_eff = background_ ? background_->effect : ImageEffect{};
         for (const auto& ov : engine_.scene().bg_overlays) {
             AssetRef ref = engine_.find(ov.file, {"Visual", "System", "Bg"});
@@ -815,7 +815,7 @@ void Game::draw_world(DrawList& list) {
         }
     }
     // Aozora 0x063 (CVisual::Init 0x4325d0): raw effect bits 0x7c0000 overlay SpotB / SpotW / Cinema.
-    if (profile().generation == Generation::Aozora && background_ && background_->spot_bits != 0) {
+    if (profile().has_aozora_scene() && background_ && background_->spot_bits != 0) {
         int bits = background_->spot_bits;
         const char* spot_name = (bits & 0xc0000) ? "SpotB.png" : (bits & 0x300000) ? "SpotW.png" : "Cinema.png";
         AssetRef ref = engine_.find(spot_name, {"Visual", "System"});
@@ -824,7 +824,7 @@ void Game::draw_world(DrawList& list) {
             draw_texture(list, {ref.archive, ref.file, false, ImageEffect{}}, 0, 0, bg_w, bg_h, op, DrawWorld);
         }
     }
-    if (profile().generation == Generation::Aozora && background_ &&
+    if (profile().has_aozora_scene() && background_ &&
         background_->effect.kind() == ImageEffect::AozoraZoom) {
         // Aozora.exe CVisual_00432030 case 0xd (0x4323b0): centered zoom (v1<<8)/100 x (v2<<8)/100 about (W/2, H/2).
         double sx = ((background_->effect.v1 << 8) / 100) / 256.0;
@@ -875,7 +875,7 @@ void Game::draw_world(DrawList& list) {
         if (!second_pass(ghosts_[i].layer.sort_flags())) order.push_back({ghosts_[i].z, 1, static_cast<int>(i)});
     for (size_t i = 0; i < dying_stands_.size(); ++i)
         order.push_back({stand_z(dying_stands_[i].first, dying_stands_[i].second.layer.depth, dying_stands_[i].second.layer.spawn_order), 4, static_cast<int>(i)});
-    bool aozora = profile().generation == Generation::Aozora;
+    bool aozora = profile().has_aozora_scene();
     auto skip_aozora_layer = [&](int flags) {
         if (!aozora) return false;
         if (capturing_ && (flags & 0x08)) return true; // 0x42a68e: hidden in snapshot

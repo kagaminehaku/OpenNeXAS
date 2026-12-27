@@ -3,6 +3,7 @@
 #include "parfait_remake.h"
 #include "baldr_dive1.h"
 #include "baldr_kin.h"
+#include "fossette.h"
 #include "script.h"
 #include "formats.h"
 #include "pac_archive.h"
@@ -361,6 +362,29 @@ static void read_system_dat(GameProfile& p, const DatTable& t) {
         p.width = 800;
         p.height = 600;
     }
+}
+
+// Fossette: Majikoi's columns, and Aozora's places in the scene (fossette.h; the offsets are Aozora's in another order).
+static void read_fossette_system_dat(GameProfile& p, const std::vector<uint8_t>& d) {
+    const auto table = fossette_system(d);
+    read_system_dat(p, *table);
+    for (auto& n : p.numbers)
+        if (n == FossetteNoNumber) n.reset();
+    p.title_script = cell_sjis(d, 0x26c, 0x40);
+    p.title_function = le32_at(d, 0x2ac, 1);
+    p.voice_switch_count = le32_at(d, 0x1090, 28);
+    p.default_save_font_color = le32_at(d, 0x1094, 31);
+    p.result_sys_var = le32_at(d, 0x1098, 2);
+    for (int i = 0; i < 8; ++i) p.call_arg_sys_vars[i] = le32_at(d, 0x109c + i * 4, 3 + i);
+    GameProfile::Layout& l = p.layout;
+    for (int g = 0; g < 16; ++g)
+        for (int k = 0; k < 4; ++k) l.aozora_size_groups[g][k] = le32_at(d, 0xd44 + g * 16 + k * 4, 0);
+    auto rgb = [&](size_t off) {
+        auto part = [&](size_t i) { return static_cast<uint32_t>(std::clamp(le32_at(d, off + 4 * i, 0), 0, 255)); };
+        return 0xFF000000u | part(0) << 16 | part(1) << 8 | part(2);
+    };
+    l.underline_color = rgb(0xd20), l.underline_shadow = rgb(0xd2c);
+    l.ruby_width = l.aozora_size_groups[6][0], l.ruby_height = l.aozora_size_groups[6][1], l.ruby_gap = l.aozora_size_groups[6][2];
 }
 
 static void read_majikoi_s_system_dat(GameProfile& p, const DatTable& t) {
@@ -921,6 +945,10 @@ GameProfile GameProfile::detect(const std::string& game_dir,
                 p.baldr_2009 = p.is_read_as_dive2() ||
                                (p.id == "BALDRSKYDIVE2" && !fs::exists(utf8_path(game_dir) / "BaldrUtil.dll", ec));
             }
+        } else if (is_fossette_system(*system)) {
+            p.generation = Generation::Majikoi;
+            p.engine_builtins = FossetteBuiltins;
+            read_fossette_system_dat(p, *system);
         } else if (ends_with(cell_0x80(*system, 0), ".exe")) {
             p.generation = Generation::Aozora;
             read_aozora_system_dat(p, *system);
@@ -970,7 +998,7 @@ GameProfile GameProfile::detect(const std::string& game_dir,
         p.notes.push_back("no System.dat and no Table.pac: unknown NeXAS generation");
     }
 
-    p.rules = GameProfile::rules_for(p.generation);
+    p.rules = GameProfile::rules_for(p.is_fossette() ? Generation::Aozora : p.generation);
 
     if (p.exe.empty() && !exes.empty()) p.exe = exes.front();
     if (!p.exe.empty() && std::none_of(exes.begin(), exes.end(), [&](const std::string& e) { return lower(e) == lower(p.exe); }))

@@ -87,6 +87,8 @@ add_library(nexas_core_obj OBJECT
     src/engine/game_files.cpp
     src/games/majikoi/baldr_dive1.cpp
     src/games/majikoi/baldr_kin.cpp
+    src/games/aozora/fossette.cpp
+    src/games/aozora/script_vm_fossette.cpp
     src/games/majikoi/baldr_dive1_notice.cpp
     src/games/majikoi/script_vm_baldr_2009.cpp
     src/games/majikoi/script_vm_sakahari.cpp

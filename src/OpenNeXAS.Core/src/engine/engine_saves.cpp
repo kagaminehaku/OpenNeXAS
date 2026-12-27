@@ -320,6 +320,10 @@ Json Engine::capture(bool at_choice) {
     sc["Images"] = images;
     sc["WindowVisible"] = scene_.window_visible;
     sc["WindowPlain"] = scene_.window_plain;
+    if (profile_.is_fossette()) {
+        sc["LineVoiceVolume"] = scene_.line_voice_volume;
+        sc["PlainX"] = scene_.plain_x, sc["PlainY"] = scene_.plain_y, sc["PlainWidth"] = scene_.plain_width;
+    }
     sc["Speaker"] = scene_.speaker;
     sc["SpeakerChar"] = scene_.speaker_char;
     sc["SaveChar"] = scene_.save_char;
@@ -536,7 +540,7 @@ Json Engine::capture(bool at_choice) {
     // Majikoi: scene_.save_char (0x016). Aozora (0x422860:7984): speaker_char when window open else System.dat +0x8c8 (13).
     // Parfait (0x41d730:60-113): speaker_char when window open else 0xb (11 = white).
     int font_col = scene_.save_char;
-    if (profile_.generation == Generation::Aozora || profile_.generation == Generation::Parfait)
+    if (profile_.has_aozora_scene() || profile_.generation == Generation::Parfait)
         font_col = (scene_.window_visible && !scene_.message.text.empty()) ? scene_.speaker_char : profile_.default_save_font_color;
     save["FontColor"] = font_col;
     save["EventId"] = scene_.event_id;
@@ -724,6 +728,8 @@ bool Engine::restore(const Json& save) {
     }
     scene_.window_visible = sc["WindowVisible"].as_bool();
     scene_.window_plain = sc["WindowPlain"].as_bool();
+    scene_.line_voice_volume = sc["LineVoiceVolume"].as_int(100);
+    scene_.plain_x = sc["PlainX"].as_int(20), scene_.plain_y = sc["PlainY"].as_int(200), scene_.plain_width = sc["PlainWidth"].as_int(760);
     scene_.speaker = sc["Speaker"].as_string();
     scene_.speaker_char = sc["SpeakerChar"].as_int(-1);
     scene_.save_char = sc["SaveChar"].as_int(-1);
@@ -923,7 +929,7 @@ bool Engine::restore(const Json& save) {
     // Aozora 0x423570:8712 and the Majikoi family (0x451f40's loop over 0x62f438 → 0x41fdd0, S
     // 0x5570fc, A-1 0x47c3c1, BALDR SKY Dive1 0x5bbdb1: each passes 0x32) restore
     // looping SE with a 30-frame (0x32 = 500 ms) fade-in, at the saved pitch %.
-    int se_restore_fade = profile_.generation == Generation::Aozora || profile_.is_majikoi_family() ? restore_fade : 0;
+    int se_restore_fade = profile_.has_aozora_scene() || profile_.is_majikoi_family() ? restore_fade : 0;
     for (const auto& [ch, l] : scene_.looping_se)
         scene_.pending_audio.push_back({AudioKind::Se, ch, true, l.name, l.volume, true, se_restore_fade,
                                         profile_.is_majikoi_family() ? l.pitch : 100});

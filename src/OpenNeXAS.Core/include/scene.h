@@ -666,6 +666,8 @@ public:
     bool menus_enabled = true;       // 0x013 / 0x014: right-click menu, bars and shortcut keys
     std::set<int> hidden_faces;      // Parfait Remake 0x13c / 0x13b: characters without a face in the window, -1 = all
     bool cursor_hidden = false;      // Majikoi 0x012/0x011, Aozora 0x010/0x00f (0x4252c0/0x4252b0), Parfait 0x009/0x008
+    int line_voice_volume = 100;                                  // Fossette 0x0ca: the voices' volume, percent
+    int plain_x = 20, plain_y = 200, plain_width = 760;           // Fossette 0x0b7: the text's place without a window
     bool backlog_face_hidden = false; // Aozora 0x02e/0x02d: DAT_00a8641c (0x41c9e0: suppress face icon in backlog)
     // Aozora 0x04b (0x41c130): every sprite's +0x1dc and every emitter's +0x1c4 — their frame
     // stops (0x42a090 / 0x42abf0 return at once).

@@ -1,6 +1,7 @@
 #include "engine/engine_internal.h"
 #include "baldr_dive1.h"
 #include "baldr_kin.h"
+#include "fossette.h"
 #include "parfait_remake.h"
 #include "material_brave.h"
 #include "sakahari.h"
@@ -421,7 +422,7 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
     SceneState::HistoryLimit = profile_.rules.history_limit;
     {
         std::vector<CharSize> groups;
-        if (profile_.generation == Generation::Majikoi) {
+        if (profile_.generation == Generation::Majikoi && !profile_.is_fossette()) {
             for (int h = 0; h < 15; ++h)
                 groups.push_back(CharSize{profile_.number(420 + 4 * h, 0), profile_.number(421 + 4 * h, 0)});
             // BALDR SKY shares Majikoi's message syntax except @iNN: Dive1 0x5e35d0 dispatches
@@ -453,7 +454,8 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
         }
         MessageText::set_size_groups(std::move(groups));
     }
-    vm_->generation = profile_.generation;
+    vm_->generation = profile_.has_aozora_scene() ? Generation::Aozora : profile_.generation;
+    vm_->fossette = profile_.is_fossette();
     vm_->jumps_keep_calls = profile_.is_parfait_remake();
     vm_->baldr_sky = profile_.uses_baldr_steam_builtins();
     if (profile_.is_read_as_dive2()) vm_->baldr_sky = true; // its scripts are loaded with Dive2's numbers
@@ -786,6 +788,7 @@ std::unique_ptr<DatTable> Engine::load_table(const std::string& name) const {
     if (!data) return nullptr;
     if (profile_.generation == Generation::Aozora)
         return parse_aozora_table(low, data->data(), data->size());
+    if (profile_.is_fossette()) return fossette_table(low, data->data(), data->size());
     auto table = DatTable::parse(data->data(), data->size());
     return profile_.is_parfait_remake() ? parfait_remake_table(low, std::move(table), profile_.giga_game()) : std::move(table);
 }
@@ -818,6 +821,9 @@ const SpmFile* Engine::load_spm(const std::string& name) {
         if (ref.valid())
             if (auto data = read_file(ref.archive, ref.file))
                 spm = SpmFile::parse(data->data(), data->size());
+        if (spm && spm->version_1)
+            if (const AssetRef table = find(file.substr(0, file.size() - 4) + ".spc", {"System", "Stand"}); table.valid())
+                if (auto data = read_file(table.archive, table.file)) spm->read_spc(data->data(), data->size());
         return spm;
     };
     const bool whole = profile_.is_parfait_remake() && key == "interface.spm";

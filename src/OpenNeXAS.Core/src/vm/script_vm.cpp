@@ -1030,6 +1030,7 @@ bool ScriptVm::show_message(int char_id, int face_row, const std::string& name, 
                               scene_.all_text_read;
 
     MessageText message = MessageText::parse(text, &sys_vars_);
+    if (fossette && message.voice_volume == 100) message.voice_volume = scene_.line_voice_volume;
     if (!message.voice.empty()) {
         scene_.pending_audio.push_back({AudioKind::Voice, 0, true, message.voice, message.voice_volume, false, 0});
         scene_.pending_audio.back().voice_char = message.voice_no_char ? -1 : char_id; // @l

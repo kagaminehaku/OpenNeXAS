@@ -209,10 +209,52 @@ static std::unique_ptr<SpmFile> parse_ani(const uint8_t* data, size_t size) {
     return spm;
 }
 
+static void read_animations(SpmFile& spm, const uint8_t* data, size_t size, size_t pos) {
+    if (pos + 8 > size) return;
+    bool overrun = false;
+    auto I = [&]() -> int32_t {
+        if (pos + 4 > size) { overrun = true; return 0; }
+        int32_t v = read_i32(data + pos);
+        pos += 4;
+        return v;
+    };
+    const int pages = I(); // frames a step holds (a stand's mouths); the first is the one shown
+    int count = I();
+    std::vector<SpmAnimation> anims;
+    bool ok = count >= 0 && count <= 100000 && pages >= 1 && pages <= 256;
+    for (int a = 0; ok && a < count; ++a) {
+        const void* nul = pos < size ? memchr(data + pos, 0, size - pos) : nullptr;
+        if (!nul) { ok = false; break; }
+        size_t len = static_cast<const uint8_t*>(nul) - (data + pos);
+        SpmAnimation anim;
+        anim.name = sjis_to_utf8(std::string_view(reinterpret_cast<const char*>(data + pos), len));
+        pos += len + 1;
+        int steps = I();
+        I(); I();
+        if (overrun || steps < 0 || steps > 100000) { ok = false; break; }
+        anim.steps.resize(steps);
+        for (auto& s : anim.steps) {
+            s.duration = I();
+            s.frame = I();
+            for (int p = 1; p < pages; ++p) I();
+        }
+        if (overrun) { ok = false; break; }
+        anims.push_back(std::move(anim));
+    }
+    if (ok) spm.animations = std::move(anims);
+}
+
+void SpmFile::read_spc(const uint8_t* data, size_t size) {
+    static const char magic[] = "SPC VER-1.0";
+    if (version_1 && size > 13 && memcmp(data, magic, sizeof(magic) - 1) == 0) read_animations(*this, data, size, 13);
+}
+
 std::unique_ptr<SpmFile> SpmFile::parse(const uint8_t* data, size_t size) {
     if (size >= 48 && memcmp(data, "ANI\0", 4) == 0) return parse_ani(data, size);
-    static const char magic[] = "SPM VER-2.0";
-    if (size < 17 || memcmp(data, magic, sizeof(magic) - 1) != 0) return nullptr;
+    static const char magic[] = "SPM VER-2.0", magic_1[] = "SPM VER-1.00";
+    if (size < 17) return nullptr;
+    const bool version_1 = memcmp(data, magic_1, sizeof(magic_1)) == 0; // laid out as 2.00, without the animation table
+    if (!version_1 && memcmp(data, magic, sizeof(magic) - 1) != 0) return nullptr;
     // 2.02 (DATA: 23 sprites of Parfait Remake's System.pac) has one more byte after the hit mask and after a
     // part's flags, 0 in all of them.
     if (data[11] != '0' && data[11] != '2') return nullptr;
@@ -228,6 +270,7 @@ std::unique_ptr<SpmFile> SpmFile::parse(const uint8_t* data, size_t size) {
     };
 
     auto spm = std::make_unique<SpmFile>();
+    spm->version_1 = version_1;
     int frame_count = I();
     if (overrun || frame_count < 0 || frame_count > 100000) return nullptr;
     spm->frames.reserve(frame_count);
@@ -269,6 +312,7 @@ std::unique_ptr<SpmFile> SpmFile::parse(const uint8_t* data, size_t size) {
             part.flag = I();
             pos += extra;
             part.alpha = I();
+            if (version_1 && part.alpha == 0) part.alpha = 256; // not set in the .bmp ones
             I();
         }
         if (overrun) return nullptr;
@@ -287,32 +331,9 @@ std::unique_ptr<SpmFile> SpmFile::parse(const uint8_t* data, size_t size) {
     }
 
     // The animation table; a sprite without one (or a damaged one) keeps none.
-    if (pos + 8 <= size) {
-        const int pages = I(); // frames a step holds (a stand's mouths); the first is the one shown
-        int count = I();
-        std::vector<SpmAnimation> anims;
-        bool ok = count >= 0 && count <= 100000 && pages >= 1 && pages <= 256;
-        for (int a = 0; ok && a < count; ++a) {
-            const void* nul = pos < size ? memchr(data + pos, 0, size - pos) : nullptr;
-            if (!nul) { ok = false; break; }
-            size_t len = static_cast<const uint8_t*>(nul) - (data + pos);
-            SpmAnimation anim;
-            anim.name = sjis_to_utf8(std::string_view(reinterpret_cast<const char*>(data + pos), len));
-            pos += len + 1;
-            int steps = I();
-            I(); I();
-            if (overrun || steps < 0 || steps > 100000) { ok = false; break; }
-            anim.steps.resize(steps);
-            for (auto& s : anim.steps) {
-                s.duration = I();
-                s.frame = I();
-                for (int p = 1; p < pages; ++p) I();
-            }
-            if (overrun) { ok = false; break; }
-            anims.push_back(std::move(anim));
-        }
-        if (ok) spm->animations = std::move(anims);
-    }
+    if (!spm->version_1) read_animations(*spm, data, size, pos);
+    else // Without its .spc a frame's number stands for an animation of that frame alone.
+        for (int f = 0; f < frame_count; ++f) spm->animations.push_back({"", {{0, f}}});
     return spm;
 }
 

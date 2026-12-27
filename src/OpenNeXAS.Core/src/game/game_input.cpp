@@ -123,7 +123,7 @@ void Game::pointer(int type, double x, double y, int button) {
 
     // Aozora 0x024 SetSkipJump (CMain_00411e00:1160 / CChar_004046c0): locks all normal input;
     // Left-click triggers jump to skip_jump_func when >= 0 and read/extra.
-    if (profile().generation == Generation::Aozora && engine_.scene().skip_jump) {
+    if (profile().has_aozora_scene() && engine_.scene().skip_jump) {
         if (button == 0 && engine_.scene().skip_jump_func >= 0 &&
             (engine_.scene().message_was_read || playing_extra_)) {
             int target = engine_.scene().skip_jump_func;
@@ -248,7 +248,7 @@ void Game::wheel(double dy) {
     cursor_key_hidden_ = false;
     mouse_used_ = true, mouse_idle_ = 0;
     if (!engine_.is_open() || confirm_ || panic_mode_ || window_hidden_) return; // Aozora 0x410f90:915 blocks wheel when hidden
-    if (profile().generation == Generation::Aozora && engine_.scene().skip_jump && !screen_) return;
+    if (profile().has_aozora_scene() && engine_.scene().skip_jump && !screen_) return;
     if (screen_) {
         screen_->wheel(dy);
         return;
@@ -498,7 +498,7 @@ void Game::key(const std::string& name, bool down) {
         return;
     }
     // Aozora 0x024 SetSkipJump (CMain_00411e00:1160): locks normal gameplay keys; Button A jumps if eligible.
-    if (profile().generation == Generation::Aozora && engine_.scene().skip_jump) {
+    if (profile().has_aozora_scene() && engine_.scene().skip_jump) {
         if (name == settings_.key(Settings::KeyPanic) || name == settings_.key(Settings::KeyScreenshot) ||
             name == settings_.key(Settings::KeyScreenMode)) {
             handle_bound_key(name);

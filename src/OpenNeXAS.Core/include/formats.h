@@ -90,7 +90,10 @@ class SpmFile {
 public:
     // Parses both "SPM VER-2.00" (Majikoi) and "ANI\0" (Aozora / Parfait) sprite files.
     static std::unique_ptr<SpmFile> parse(const uint8_t* data, size_t size);
+    // "SPC VER-1.00": the animation table of a "SPM VER-1.00" file, which holds only frames.
+    void read_spc(const uint8_t* data, size_t size);
 
+    bool version_1 = false; // "SPM VER-1.00" (Fossette): a .bmp in it is cut out by its .fil, or by its black
     bool is_ani = false; // true when parsed from "ANI\0" (layer.frame indexes animations, not frames)
     std::vector<SpmFrame> frames;
     std::vector<std::string> images; // UTF-8 file names

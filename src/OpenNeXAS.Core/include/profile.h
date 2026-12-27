@@ -225,6 +225,11 @@ struct GameProfile {
     bool is_sakahari() const { return generation == Generation::Majikoi && engine_builtins == SakahariBuiltins; }
     bool is_baldr_dive1() const { return generation == Generation::Majikoi && engine_builtins == BaldrDive1Builtins; }
     bool is_baldr_divex() const { return generation == Generation::Majikoi && engine_builtins == BaldrDiveXBuiltins; }
+    static constexpr int FossetteColourGroups = 11; // its settings rows 200..243; the voices follow
+    static constexpr int FossetteBuiltins = 231; // fossette.h
+    bool is_fossette() const { return generation == Generation::Majikoi && engine_builtins == FossetteBuiltins; }
+    // The scripts and the scene are Aozora's; Fossette has Majikoi's interface around them.
+    bool has_aozora_scene() const { return generation == Generation::Aozora || is_fossette(); }
     bool is_core_defender() const { return generation == Generation::Majikoi && engine_builtins == CoreDefenderBuiltins; }
     // The BALDR games whose scripts are loaded with Dive2's numbers.
     bool is_read_as_dive2() const { return is_baldr_dive1() || is_baldr_divex() || is_core_defender(); }

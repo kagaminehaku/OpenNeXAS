@@ -439,6 +439,8 @@ void SceneState::reset() {
     button_exit = false;
     plane = 0;
     planes.clear();
+    line_voice_volume = 100;
+    plain_x = 20, plain_y = 200, plain_width = 760;
     backlog_face_hidden = false;
     sprites_paused = false;
     save_char = -1; // 0x438430: [0x6323d8] = -1

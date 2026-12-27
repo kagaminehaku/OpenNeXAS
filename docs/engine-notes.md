@@ -2209,6 +2209,22 @@ Every one of the **23** `out of waits` scenes is a standalone tutorial replay lo
     1. `Launcher/Launcher.csv` (`offset 54`, `706 B`, CP932): configures a `480×540` launcher window (`d3dx9_35.dll`), 5 launch buttons (`まじこいＡ－１..５.exe`), 5 per-part config buttons (`StartUpTool.exe -p まじこいＡ－１..５`), `readme.txt`, `Filechk.exe`, `Uninstall.exe`, and `終了`.
     2. `Launcher/Setup.png` (`offset 760`, `484,909 B`, `470×470` 8-bit RGB): single composite banner image for the launcher window (each `まじこいＡ－n.exe` carries its own distinct per-part `.rsrc` icon, which the OpenNeXAS library already uses).
 
+## Fossette (`Fossette.exe`, 2006-12-26)
+
+- **Builtins**: 231 (`0x41f58f`, table `0x420bd8`) against Aozora's 206 (`0x42089e`), in the same order. `fossette_builtin` gives
+  Aozora's number; what Aozora has not becomes `0x800` + the number and is in `script_vm_fossette.cpp`. `0x005`-`0x009` open CG,
+  music, replay, event and character mode; `0x0ca` is the voices' volume for the lines that follow, `0x0b7` the text's place without
+  a window, `0x0cb` goes on when the message has shown for so many frames.
+- **System.dat**: one record of 4300 bytes. Its numbers from `0x9b0` on are those of Majikoi's columns 114 to 497 without the ones
+  it has not (`fossette_system`, stretch by stretch); 28 names of 64 bytes from `0x2b0`, of which `0x770` / `0x7b0` / `0x7f0` are the
+  sprites of the tracks' names, the events' names and the characters' icons.
+- **Tables**: records of a fixed size as Aozora's, without a header: Visual 148, Stand 104, BGM 104, Event 396, Char 40, FontColor
+  76, CGMode 64, one number in MusicMode, EventMode and ReplayMode. Button.dat has 152 records in Majikoi's order, some left out.
+- **Sprites**: `SPM VER-1.00` is laid out as 2.00 without the table of animations, which is in the `.spc` file of the same name.
+- **Stands**: a frame of the sprite for each row (column 4), its `.bmp` body masked by the `.fil` of the same name, the face put on
+  the body. Their place is measured from the bottom of the screen.
+- **Settings**: rows 200-243 are 11 colours, the voices follow; FontColor.dat has 28 rows.
+
 ## Sakaagari Hurricane (`Sakahari.exe`, 2008-09-03)
 
 - **Builtins**: 398 (`0x44d9c8`, table `0x450c3c`) against Majikoi's 405 (`0x43d72d`). Handler by handler they are the same, in the

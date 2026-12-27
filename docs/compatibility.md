@@ -41,6 +41,7 @@ changes (see [Updating](#updating) at the end).
 | Girls Frantic Clan | ガールズフランティッククラン | 2022 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
 | Aquarium | — | 2023 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
 | Amaekata wa Kanojo Nari ni | — | 2016 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
+| Fossette -Café au Le Ciel Bleu- | フォセット | 2006 | — | Aozora / Majikoi | 🟢 Plays | 2026-12-28 |
 | Sakaagari Hurricane | さかあがりハリケーン | 2008 | — | Majikoi | 🟢 Plays | 2026-12-28 |
 | BALDR SKY ZERO EXTREME | BALDR SKY ZERO EXTREME | 2013 | — | Majikoi S | 🟢 Plays | 2026-12-28 |
 | Material Brave | マテリアルブレイブ | 2012 | — | Majikoi S | 🟡 Story plays, exploring and battles are passed over | 2026-12-28 |
@@ -684,6 +685,19 @@ program itself, with its sound, has not been run with these games yet.
   every battle won, and each day's free time ends at once, so the routes that hang on the heroines are not reached.
 - The start-up check lists the builtins of Material Brave's battles as not supported.
 - The row for the window's size in Material Brave's settings is empty, and the button for the gamepad's START cannot be set.
+
+## Fossette (2006)
+
+Between Aozora and Majikoi: the scripts and the scene are Aozora's, the interface is Majikoi's. Frames were drawn without a
+window and looked at; the program itself, with its sound, has not been run with this game yet.
+
+- All scripts but two run from their start to their end; the two have no function 0. Title, list of
+  stories, story, settings, save list, CG mode, music mode, replay mode and the quiz's title are right.
+- Memorial mode shows the CGs, music and scenes of Parfait, Chocolat and Aozora where they are installed. It is not there, and
+  neither is the viewer of characters.
+- In the settings the rows for the speed of effects and for the letters' shadow and outline do nothing yet.
+- A few movements of the title's sprites are left out.
+- With a translation in the same folder the game has two parts: its own `Fossette.exe` and the translation's.
 
 ## BALDR SKY DiveX and Core Defender (2010)
 

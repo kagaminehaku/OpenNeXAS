@@ -183,7 +183,9 @@ int main(int argc, char** argv) {
     if (profile.generation == Generation::MajikoiS || profile.generation == Generation::MajikoiA)
         MessageText::set_dialect(MessageText::Dialect::MajikoiS);
     ScriptVm vm(load, scene);
-    vm.generation = profile.generation;
+    vm.generation = profile.has_aozora_scene() ? Generation::Aozora : profile.generation;
+    vm.fossette = profile.is_fossette();
+    if (profile.is_fossette()) MessageText::set_dialect(MessageText::Dialect::Aozora);
     vm.baldr_sky = profile.uses_baldr_steam_builtins();
     if (profile.is_read_as_dive2()) vm.baldr_sky = true;
     vm.string_scripts = profile.is_baldr_divex();
@@ -210,7 +212,7 @@ int main(int argc, char** argv) {
     vm.result_sys_var = profile.result_sys_var;
     std::copy(std::begin(profile.call_arg_sys_vars), std::end(profile.call_arg_sys_vars), vm.call_arg_sys_vars);
     std::unique_ptr<DatTable> ev_table, ev_group;
-    if (profile.generation == Generation::Aozora) {
+    if (profile.has_aozora_scene()) {
         using K = DatTable::FixedKind;
         using F = DatTable::FixedField;
         auto I = [](size_t off) { return F{K::Int32, off, 4, 0}; };

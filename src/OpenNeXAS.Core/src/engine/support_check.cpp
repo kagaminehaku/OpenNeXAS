@@ -2,6 +2,7 @@
 
 #include "baldr_dive1.h"
 #include "formats.h"
+#include "fossette.h"
 #include "opcodes.h"
 #include "pac_archive.h"
 #include "profile.h"
@@ -242,6 +243,10 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
     if (profile.is_sakahari() || profile.is_read_as_dive2()) {
         known_2009.insert(std::begin(GameProfile::SakahariOnly), std::end(GameProfile::SakahariOnly));
     }
+    if (profile.is_fossette()) {
+        known_2009 = vm_cases(Generation::Aozora);
+        known_2009.insert({0x852, 0x853, 0x854, 0x879, 0x8a8, 0x8b7, 0x8ca, 0x8cb, 0x8e0, 0x8e1}); // script_vm_fossette.cpp
+    }
     const auto& known_builtins = known_2009.empty() ? cases : known_2009;
     const std::string known = KnownTextCodes;
     if (auto it = archives.find(lower(profile.script_archive)); it != archives.end()) {
@@ -367,6 +372,8 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
                 if (shape == shapes.end() && !named.count(base) && base != "system.dat") continue;
                 auto data = pac->read_entry(entry);
                 auto t = DatTable::parse(data.data(), data.size());
+                if (profile.is_fossette()) // its own layout
+                    t = base == "system.dat" ? fossette_system(data) : fossette_table(base, data.data(), data.size());
                 std::string problem;
                 if (!t) problem = "does not parse";
                 else if (shape != shapes.end() && t->columns() != shape->second)
