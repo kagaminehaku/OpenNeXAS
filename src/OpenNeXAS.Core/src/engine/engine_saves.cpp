@@ -367,6 +367,21 @@ Json Engine::capture(bool at_choice) {
         sc["HiddenFaces"] = hidden;
     }
     if (scene_.plane != 0) sc["Plane"] = scene_.plane;
+    if (!scene_.planes.empty()) {
+        Json planes = Json::array();
+        for (const auto& [number, p] : scene_.planes) {
+            Json o = Json::object();
+            o["Number"] = number;
+            o["BackgroundRow"] = p.background_row;
+            o["Hidden"] = p.hidden;
+            o["X"] = p.x;
+            o["Y"] = p.y;
+            o["Dx"] = p.dx;
+            o["Dy"] = p.dy;
+            planes.push_back(o);
+        }
+        sc["Planes"] = planes;
+    }
     if (!scene_.script_tables.empty()) {
         Json tables = Json::array();
         for (const auto& [slot, name] : scene_.script_tables) {
@@ -746,6 +761,14 @@ bool Engine::restore(const Json& save) {
     scene_.hidden_faces.clear();
     for (const auto& who : sc["HiddenFaces"].items()) scene_.hidden_faces.insert(who.as_int());
     scene_.plane = sc["Plane"].as_int();
+    scene_.planes.clear();
+    for (const auto& o : sc["Planes"].items()) {
+        Plane& p = scene_.planes[o["Number"].as_int()];
+        p.background_row = o["BackgroundRow"].as_int(-1);
+        p.hidden = o["Hidden"].as_bool();
+        p.x = o["X"].as_double(), p.y = o["Y"].as_double();
+        p.dx = o["Dx"].as_double(), p.dy = o["Dy"].as_double();
+    }
     scene_.script_tables.clear();
     for (const auto& t : sc["ScriptTables"].items()) scene_.script_tables[t["Slot"].as_int()] = t["File"].as_string();
     scene_.face_file = sc["FaceFile"].as_string();

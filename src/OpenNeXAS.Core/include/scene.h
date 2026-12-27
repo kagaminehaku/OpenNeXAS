@@ -412,6 +412,24 @@ struct Turn3d {
     int serial = 0;
 };
 
+// Erases the entries of a map or set for which `gone` is true.
+template <class Container, class Test>
+void erase_where(Container& from, Test gone) {
+    for (auto it = from.begin(); it != from.end();) it = gone(*it) ? from.erase(it) : std::next(it);
+}
+
+// Parfait Remake's planes (0x1a2-0x1a9): pictures of their own over the first one, for a split screen. Their stands, layers
+// and groups are among the scene's, numbered from plane x kPlaneStep on; a plane's background is a layer there.
+constexpr int kPlaneStep = 1000000, kPlaneBackground = 850000;
+struct Plane {
+    int background_row = -1;
+    bool hidden = false;
+    double x = 0, y = 0; // where it lies (0x1a6)
+    int move_ms = 0, move_easing = 0;
+    double dx = 0, dy = 0; // its own scroll
+    int scroll_ms = 0, scroll_easing = 0;
+};
+
 // The whole picture (background, stands, layers): zoom around (cx, cy) (0x0ff), 3D turn (0x101)
 // and offset (0x105); the background alone: zoom (0x0b0). Each with the time of its last change.
 struct ScreenView {
@@ -597,6 +615,7 @@ public:
     bool button_exit = false; // Parfait Remake 0x067: that function ends the wait, giving button_exit_value
     int button_exit_value = -1;
     int plane = 0;                            // Parfait Remake 0x1a2: the plane the script draws on
+    std::map<int, Plane> planes;              // number 0 only once it has moved
     std::map<int, std::string> script_tables; // Parfait Remake 0x026: tables of the scripts' own
     bool button_cancel = false;
     // RunChoice's first argument (0x44ae40: [0x632460] = arg & 0xff): the cancel button takes the

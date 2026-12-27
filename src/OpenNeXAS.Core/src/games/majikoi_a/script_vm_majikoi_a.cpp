@@ -210,11 +210,7 @@ bool ScriptVm::call_builtin_majikoi_a(const ScriptProgram& prog, uint32_t id, in
         if (clamped > 0) current_bgm_row_ = args_[args_.size() - clamped].value;
     }
 
-    if (scene_.plane != 0 && parfait_remake_draws(id)) { // another plane's: not shown
-        args_.resize(args_.size() - std::min(argc, static_cast<int>(args_.size())));
-        r_[0] = 0;
-        return false;
-    }
+    if (!on_plane_ && !scene_.planes.empty() && parfait_remake_draws(id)) return call_builtin_on_plane(prog, id, argc, wait);
     if (id >= kParfaitRemakeBase) return call_builtin_parfait_remake(prog, id, argc, wait);
     for (const auto& entry : kMajikoiAIdMap) {
         if (entry.a_id == id)

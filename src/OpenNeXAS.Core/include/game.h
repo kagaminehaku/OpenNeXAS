@@ -667,6 +667,8 @@ private:
 
     // scene views
     std::map<int, LayerView> stand_views_, layer_views_;
+    struct PlaneView { Tween x, y, dx, dy; };
+    std::map<int, PlaneView> plane_views_; // Parfait Remake's planes (scene.h)
     std::vector<Ghost> ghosts_;
     // Layers removed by 0x04e with arg 1 while busy: drawn until their queue has run (0x479420).
     std::vector<std::pair<int, LayerView>> dying_layers_;

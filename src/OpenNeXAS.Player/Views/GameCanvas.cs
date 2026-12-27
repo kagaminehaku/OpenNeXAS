@@ -338,6 +338,27 @@ public sealed class GameCanvas : Control
                     i = end;
                     break;
                 }
+                case DrawKinds.MaskBegin:
+                {
+                    int end = i + 1;
+                    while (end < items.Length && items[end].Kind != DrawKinds.MaskEnd) end++;
+                    if (Texture(item.Texture) is { } shape && item.W > 0 && item.H > 0)
+                    {
+                        var size = shape.PixelSize;
+                        var brush = new ImageBrush(shape)
+                        {
+                            Stretch = Stretch.Fill,
+                            SourceRect = new RelativeRect(item.Sw < 0 ? new Rect(0, 0, size.Width, size.Height)
+                                : new Rect(item.Sx, item.Sy, item.Sw, item.Sh), RelativeUnit.Absolute),
+                            DestinationRect = new RelativeRect(item.X, item.Y, item.W, item.H, RelativeUnit.Absolute),
+                            Opacity = Math.Clamp(item.Opacity, 0, 1),
+                        };
+                        using (ctx.PushOpacityMask(brush, new Rect(0, 0, ScreenWidth, ScreenHeight)))
+                            DrawItems(ctx, items[(i + 1)..end], strings, worldOnly, seen);
+                    }
+                    i = end;
+                    break;
+                }
             }
         }
     }

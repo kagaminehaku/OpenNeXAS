@@ -91,14 +91,12 @@ std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, cons
         program->ops.push_back(normalize_opcode(c.opcode, opcodes));
         program->operands.push_back(operand_of(c.opcode, c.operand));
     }
-    TextEncoding text;
-    if (script->has_header()) {
-        for (const auto& s : script->strings()) text.add(s);
-        for (const auto& uf : script->user_functions())
-            for (const auto& s : uf.strings) text.add(s);
-    }
+    TextEncoding text(script->has_header());
+    for (const auto& s : script->strings()) text.add(s);
+    for (const auto& uf : script->user_functions())
+        for (const auto& s : uf.strings) text.add(s);
     program->strings.reserve(script->strings().size());
-    for (const auto& s : script->strings()) program->strings.push_back(text.utf8() ? s : sjis_to_utf8(s));
+    for (const auto& s : script->strings()) program->strings.push_back(text.decode(s));
     for (const auto& def : script->function_defs()) {
         program->function_params[def.id] = def.param_vars;
         program->function_defaults[def.id] = def.param_defaults;
@@ -114,7 +112,7 @@ std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, cons
                 sub->operands.push_back(operand_of(c.opcode, c.operand));
             }
             sub->strings.reserve(uf.strings.size());
-            for (const auto& s : uf.strings) sub->strings.push_back(text.utf8() ? s : sjis_to_utf8(s));
+            for (const auto& s : uf.strings) sub->strings.push_back(text.decode(s));
             program->user_functions[uf.id] = std::move(sub);
         }
     }

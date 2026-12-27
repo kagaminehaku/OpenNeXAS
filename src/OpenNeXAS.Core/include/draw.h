@@ -20,6 +20,8 @@ enum class DrawKind : int32_t {
                       //   texture = group id (stable while it lasts), opacity, aux = rule (0 = fade), aux2 = cut
     GroupEnd = 4,
     SpriteQuad = 5,   // as Sprite, drawn onto the quad's four corners (a 3D turn in perspective)
+    MaskBegin = 6,    // as Sprite, but not drawn: items up to MaskEnd show only through its alpha (× opacity)
+    MaskEnd = 7,
 };
 
 // A sprite's aux: how the exe's Direct3D draw puts it on the screen, with v = opacity. Sprites go

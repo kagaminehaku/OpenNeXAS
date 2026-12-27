@@ -1958,6 +1958,7 @@ Remake's as they are read; a game is known by the number of columns of its `Syst
 | Ai Kiss FD: Nanase After | `0x60b6a7`, 557 | 1111 | 553 | 1280 x 720 |
 | Girls Frantic Clan | `0x612eb7`, 577 | 1116 | 569 | 1920 x 1080 |
 | Aquarium | `0x61f9b7`, 601 | 1139 | 553 | 1920 x 1080 |
+| Amaekata wa Kanojo Nari ni | `0x49afe8`, 467 | 842 | 496 | 1280 x 720 |
 
 - **Builtin ids**: each engine added some in between. Those Parfait Remake lacks are numbered `kGigaOwn` + Aquarium's id, the
   newest engine's; one that Aquarium lacks too gets `kGigaOwn + 0x300` + its own.
@@ -1969,8 +1970,18 @@ Remake's as they are read; a game is known by the number of columns of its `Syst
   is also named without its ending.
 - **Tables for scripts** (`0x426`-`0x429`, `0x830`): a script opens any `.dat` file, as it is in the archive, and reads its cells and
   its count of rows. Girls Frantic Clan keeps its whole game in them.
-- **Planes** (`0x5a2`, `0x5a6`, `0x5a8`): pictures, stands and objects made while a plane from 1 to 99 is chosen go on a second screen
-  that splits the picture. Only plane 0 is drawn.
+- **Planes** (`0x5a2` chooses, `0x5a3` deletes, `0x5a4` / `0x5a5` show and hide, `0x5a6` moves, `0x5a8` tells the current one; addresses of
+  Parfait Remake): the background, stands, layers and groups made while a plane is chosen are that plane's, and so are a scroll and "all"
+  (-1) in a call. The planes are drawn in the order of their numbers (`0x628950`), each on a surface of its own. A layer with flag `0x2000` is
+  not drawn (group `0x80`, `0x630580`): it is the shape its plane is cut to, `picture x (1 - shape) + plane x shape`, black where the plane is
+  empty. A plane's place moves its sprites except those with flag `0x800` or `0x80` (`0x61d46a`); `0x88` keeps one from the scroll, `0x90`
+  from the shake. In a scene the numbers of plane n's sprites begin at n x 1,000,000 (`kPlaneStep`). Planes from 100 on hold what lies over
+  everything and are drawn as layers of plane 0.
+- **Amaekata wa Kanojo Nari ni** is the oldest of them: one `Interface.spm` (and `KeyboardButton.spm`) for all of the interface, whose
+  animations are numbered through, and 22 fonts of four columns where Parfait Remake has 23 of eight; number 12 is the one more.
+- **Translations in GBK**: the Chinese copy has scripts and tables in GBK beside file names in Shift-JIS, in one file. A file counts as GBK when
+  its text reads as that and not as Shift-JIS; in it a string that reads as plain Shift-JIS stays so (`TextEncoding`).
+- **Patches**: a script that cannot be read in the archive that comes first (`UpdateN.pac`) is taken from `Script.pac`.
 - **`0x467 ExitSelectButton(value)`** ends the wait for a button from inside the function called for it.
 - **`0x569`** tells whether a layer is a button that can be pressed, **`0x584` / `0x9ce`** the frame an animation has reached and how
   many it has.

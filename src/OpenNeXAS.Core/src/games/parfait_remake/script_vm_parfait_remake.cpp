@@ -151,8 +151,16 @@ bool ScriptVm::call_builtin_parfait_remake(const ScriptProgram& prog, uint32_t i
     case 0x4c7: return majikoi(builtin::WaitTransition);
     case 0x8ed: return start_effect(Busy::Screen, 0, 1, time_ms(I(0)), I(2) != 0, wait); // sepia: only its time
     case 0x4e2: return majikoi(builtin::RadialLine);
-    case 0x4e5: return wait_effects(Busy::Screen, 0, 1, false, wait);
-    case 0x4e6: return wait_effects(Busy::Screen, 0, 2, false, wait);
+    case 0x4d7: { // 0x5db370: (time, %, wait): how large the view shows everything, about its middle
+        ScreenView& v = scene_.screen;
+        v.zoom_x = v.zoom_y = I(1) / 100.0;
+        v.zoom_ms = time_ms(I(0)), v.zoom_easing = fade_easing(I(0));
+        return start_effect(Busy::Screen, 0, 0xa, v.zoom_ms, I(2) != 0, wait);
+    }
+    // Each waits for one kind of the screen's effects.
+    case 0x4e5: case 0x4e6: case 0x4e7: case 0x4e8: case 0x4e9: case 0x4ea: case 0x4eb: case 0x4ec: case 0x4ed: case 0x4ee: case 0x4ef:
+    case 0x4f0: case 0x4f1: case 0x4f2: case 0x4f3: case 0x4f4: case 0x4f5: case 0x4f6: case 0x4f7: case 0x4f8: case 0x4f9:
+        return wait_effects(Busy::Screen, 0, static_cast<int>(id - 0x4e4), false, wait);
     case 0x4fa: r_[0] = static_cast<int>(-scene_.screen.dx); break;
     case 0x4fb: r_[0] = static_cast<int>(-scene_.screen.dy); break; // 0x5dbb60: how far the screen is scrolled down
     case 0x4fd: return majikoi(builtin::ShowStandEx);
@@ -260,7 +268,10 @@ bool ScriptVm::call_builtin_parfait_remake(const ScriptProgram& prog, uint32_t i
         return wait_effects(Busy::Layer, I(0), static_cast<int>(id - 0x56c), I(1) != 0, wait);
     // A film on a layer, waited for to its end: Keiken Zero na Classmate, Ai Kiss FD, Aquarium.
     case 0x9c5: return wait_effects(Busy::Layer, I(0), 0x17, I(1) != 0, wait);
-    case 0x581: return majikoi(builtin::LayerCenter);
+    case 0x55c: // 0x5e7b30: (layer, time, size, %, queued, wait): torn into columns; only its time
+        return start_effect(Busy::Layer, I(0), 0xd, time_ms(I(1)), I(5) != 0, wait);
+    case 0x580: return majikoi(builtin::LayerValue081); // 0x5e9420: (layer, x, y): where the picture's own corner lies
+    case 0x581: case 0x582: return majikoi(builtin::LayerCenter); // of its size, of its turn (0x5e95d0)
     case 0x583: // (layer, animation, step, ?), below 0 = as it is
         if (I(1) >= 0) majikoi(builtin::SetSpmFrame);
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) it->second.step = argc > 2 ? I(2) : -1;
@@ -282,12 +293,40 @@ bool ScriptVm::call_builtin_parfait_remake(const ScriptProgram& prog, uint32_t i
         }
         break;
     }
-    case 0x5a0: case 0x5a3: break; // deletes an object of a kind no script makes
-    // Planes: pictures of their own, shown over each other. From 100 on they hold what lies over everything, which is the
-    // same as layers of the one picture; what a script puts on 1-99 (the other half of a split picture) is not shown.
-    case 0x5a2: scene_.plane = I(0) < 100 ? std::max(0, I(0)) : 0; break;
-    case 0x5a6: break; // (time, x, y, wait): the plane moves
-    case 0x5a8: r_[0] = scene_.plane; break;
+    case 0x5a0: break; // deletes an object of a kind no script makes
+    // Planes (scene.h). From 100 on they hold what lies over everything: here layers of the first one.
+    case 0x5a2:
+        if (I(0) < 0) break;
+        scene_.plane = I(0) < 100 ? I(0) : 0;
+        if (scene_.plane != 0) scene_.planes[scene_.plane];
+        break;
+    case 0x5a3: { // 0x5b7750: deletes a plane (below 0: all) with what is on it, but not the first, not the current one
+        if (I(0) == 0 || I(0) == scene_.plane) break;
+        std::vector<int> gone;
+        for (const auto& [number, p] : scene_.planes)
+            if (number != 0 && number != scene_.plane && (I(0) < 0 || number == I(0))) gone.push_back(number);
+        for (int number : gone) {
+            auto on_it = [&](const auto& entry) { return entry.first / kPlaneStep == number; };
+            erase_where(scene_.images, on_it);
+            erase_where(scene_.stands, on_it);
+            erase_where(scene_.stand_offsets, on_it);
+            erase_where(scene_.particle_sets, on_it);
+            erase_where(scene_.buttons, [&](int id_) { return id_ / kPlaneStep == number; });
+            scene_.planes.erase(number);
+        }
+        break;
+    }
+    case 0x5a4: case 0x5a5: // 0x5b7d20, 0x5b7d80: shown, hidden
+        if (auto it = scene_.planes.find(I(0)); it != scene_.planes.end()) it->second.hidden = id == 0x5a5;
+        break;
+    case 0x5a6: { // 0x5b7de0 (time, x, y, wait): the plane moves
+        if (scene_.plane == 0 && !scene_.planes.count(0) && I(1) == 0 && I(2) == 0) break;
+        Plane& p = scene_.planes[scene_.plane];
+        p.x = I(1), p.y = I(2);
+        p.move_ms = time_ms(I(0)), p.move_easing = fade_easing(I(0));
+        return start_effect(Busy::Screen, 0, 0x16, p.move_ms, I(3) != 0, wait);
+    }
+    case 0x5a8: case 0x5a9: r_[0] = scene_.plane; break;
     case 0x5ae: { // (row, time): the track gives way to another
         std::vector<Arg> play(7, Arg{});
         play[0] = args.empty() ? Arg{-1, false} : args[0];
@@ -307,6 +346,9 @@ bool ScriptVm::call_builtin_parfait_remake(const ScriptProgram& prog, uint32_t i
     case 0x5c4: // (character, file, ?)
         if (!args.empty()) args.erase(args.begin());
         return majikoi_s(0x1a4);
+    case 0x5c1: // 0x5f2fb0: one of the system's seven sounds
+        if (I(0) >= 0 && I(0) <= 6) scene_.pending_audio.push_back({AudioKind::SystemSe, I(0), true});
+        break;
     case 0x5c7: break;
     case 0x5d2: { // 0x59e530 (what for, character): -1 the settings' character, -2 any
         const std::string name = system_voice_file ? system_voice_file(I(0), argc > 1 ? I(1) : -1) : std::string();
@@ -326,6 +368,90 @@ bool ScriptVm::call_builtin_parfait_remake(const ScriptProgram& prog, uint32_t i
         break;
     }
     return false;
+}
+
+bool ScriptVm::call_builtin_on_plane(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait) {
+    argc = std::min(argc, static_cast<int>(args_.size()));
+    std::vector<Arg> args(args_.end() - argc, args_.end());
+    args_.resize(args_.size() - argc);
+    const int first = scene_.plane * kPlaneStep, background = first + kPlaneBackground;
+    auto I = [&](int i) { return i < argc ? args[i].value : 0; };
+    auto call = [&](uint32_t to, const std::vector<Arg>& with) {
+        args_.insert(args_.end(), with.begin(), with.end());
+        on_plane_ = true;
+        const bool waits = call_builtin_majikoi_a(prog, to, static_cast<int>(with.size()), wait);
+        on_plane_ = false;
+        return waits;
+    };
+    auto numbers = [](std::initializer_list<int> values) {
+        std::vector<Arg> list;
+        for (int v : values) list.push_back(Arg{v, false});
+        return list;
+    };
+
+    if (scene_.plane != 0) {
+        Plane& plane = scene_.planes[scene_.plane];
+        switch (id) {
+        case 0x076: { // the background (row, filter, 3 values): a layer below all others
+            r_[0] = 0;
+            plane.background_row = I(0);
+            plane.dx = plane.dy = 0, plane.scroll_ms = 0;
+            scene_.images.erase(background);
+            if (I(0) < 0) return false;
+            global_.seen_visuals.insert(I(0));
+            const bool waits = call(0x131, numbers({background, I(0), 0, 0, 0, I(1), I(2), I(3), I(4)}));
+            scene_.images[background].file = "#background:" + std::to_string(I(0));
+            return waits;
+        }
+        case 0x077:
+            r_[0] = 0;
+            plane.background_row = -1;
+            scene_.images.erase(background);
+            return false;
+        case 0x0d0: // its scroll (time, x, y, wait)
+            r_[0] = 0;
+            plane.dx = -I(1), plane.dy = -I(2);
+            plane.scroll_ms = time_ms(I(0)), plane.scroll_easing = fade_easing(I(0));
+            return start_effect(Busy::Screen, 0, 0x10, plane.scroll_ms, I(3) != 0, wait);
+        case 0x47e: { // the background moves, is zoomed
+            const auto at = scene_.images.find(background);
+            if (at == scene_.images.end()) return false;
+            return call(0x135, numbers({background, I(0), I(1) != 99999 ? I(1) : static_cast<int>(at->second.x),
+                                        I(2) != 99999 ? I(2) : static_cast<int>(at->second.y), 0, I(3)}));
+        }
+        case 0x47f: case 0x89b:
+            if (I(3) != -999999 && I(4) != -999999) call(0x581, numbers({background, I(3), I(4)}));
+            return call(0x139, numbers({background, I(0), I(1), I(2), 0, I(5)}));
+        case 0x48b: r_[0] = plane.background_row; return false;
+        case 0x48c: return call(0x173, numbers({background}));
+        case 0x48d: return call(0x174, numbers({background}));
+        default: break;
+        }
+    }
+    if (id < 0x0ed || (id >= 0x47c && id <= 0x48d) || id == 0x89b || argc == 0) return call(id, args); // of the first picture
+
+    if (I(0) >= 0) {
+        args[0].value += first;
+        if (id == 0x0f0) args[1].value += first; // from one slot to the other
+        return call(id, args);
+    }
+    // All stands, all layers, all groups: this plane's.
+    std::vector<int> all;
+    auto gather = [&](const auto& map) {
+        for (const auto& entry : map)
+            if (entry.first / kPlaneStep == scene_.plane && entry.first != background) all.push_back(entry.first);
+    };
+    if (id == 0x0ef || id == 0x0f3) gather(scene_.stands);
+    else if (id == 0x134) gather(scene_.images);
+    else if (id == 0x17b) gather(scene_.particle_sets);
+    else return call(id, args);
+    r_[0] = 0;
+    bool waits = false;
+    for (int number : all) {
+        args[0].value = number;
+        waits = call(id, args) || waits;
+    }
+    return waits;
 }
 
 } // namespace nexas

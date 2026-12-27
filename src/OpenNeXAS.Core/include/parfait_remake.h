@@ -17,18 +17,19 @@ namespace nexas {
 
 bool is_parfait_remake_table(const DatTable& system);
 
-// Six more games have this engine a little older or newer (giga_games.cpp). What is read of them is first turned into
+// Seven more games have this engine a little older or newer (giga_games.cpp). What is read of them is first turned into
 // Parfait Remake's, so everything after that is the same. A game's number is GameProfile::giga_game(), 0 = Parfait Remake.
 constexpr int kParfaitRemakeColumns = 947, kParfaitRemakeRows = 494; // of System.dat, Button.dat
 int find_giga_game(const DatTable& system); // -1: none of them
 std::unique_ptr<DatTable> giga_columns(const DatTable& system, int game); // null: nothing to turn
 std::unique_ptr<DatTable> giga_buttons(const DatTable& buttons, int game);
+bool giga_one_interface(int game); // its interface is one Interface.spm still, as Majikoi A's
 constexpr uint32_t kGigaOwn = 0x400; // a builtin Parfait Remake does not have: this + its id in Aquarium, the newest
 uint32_t giga_builtin(uint32_t id, int game);
 // System.dat with Majikoi A's 707 columns, and Button.dat with its 465 rows; what the game's own table holds follows
 // from there on, for the screens that are this game's own.
 constexpr int kParfaitRemakeSystemColumns = 707, kParfaitRemakeButtonRows = 465;
-std::unique_ptr<DatTable> parfait_remake_columns(const DatTable& system);
+std::unique_ptr<DatTable> parfait_remake_columns(const DatTable& system, bool one_interface);
 // Any table of Config.pac (its name in lower case) as Majikoi A has it.
 std::unique_ptr<DatTable> parfait_remake_table(const std::string& name, std::unique_ptr<DatTable> table, int game);
 
@@ -47,7 +48,8 @@ uint32_t parfait_remake_builtin(uint32_t id);
 bool parfait_remake_draws(uint32_t a_id); // whether it (Majikoi A's id) is about pictures, stands, objects: what a plane has of its own
 
 // Majikoi A keeps all pictures of the interface in Interface.spm. Here each part has a file of its own with the same
-// animations under the same names, numbered from 0. This puts them back into one: file n's from n x 200 on.
-std::unique_ptr<SpmFile> parfait_remake_interface(const std::function<std::unique_ptr<SpmFile>(const std::string&)>& load);
+// animations under the same names, numbered from 0. This puts them back into one: file n's from n x 300 on.
+std::unique_ptr<SpmFile> parfait_remake_interface(const std::function<std::unique_ptr<SpmFile>(const std::string&)>& load,
+                                                  bool one_interface);
 
 } // namespace nexas

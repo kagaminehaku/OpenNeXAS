@@ -19,7 +19,10 @@ constexpr const char* kInterfaceFiles[InterfaceFiles] = {
     "Command", "KeyboardButton"};
 constexpr int kInterfaceStep = 300; // Config.spm, the largest, has 183 animations, Aquarium's 242
 
-int interface_anim(int file, int anim) { return file == Plain || anim < 0 ? anim : file * kInterfaceStep + anim; }
+// `one`: the game keeps them all in Interface.spm, the numbers go on through it (Amaekata); only the keys have their own file.
+int interface_anim(int file, int anim, bool one) {
+    return file == Plain || anim < 0 || (one && file != KeyboardButton) ? anim : file * kInterfaceStep + anim;
+}
 
 // Majikoi A's columns first..last are this System.dat's from `from` on; animation numbers are those of `file`.
 struct Columns { int first, last, from, file; };
@@ -60,7 +63,7 @@ constexpr Columns kColumns[] = {
     {546, 563, 685, Plain}, {564, 608, 706, Plain}, {697, 706, 937, Plain},
 };
 constexpr int kColumnCount = kParfaitRemakeSystemColumns;
-// 22 fonts of width, height, spacing and line gap; here each has four more numbers.
+// 22 fonts of width, height, spacing and line gap; here each has four more numbers, and number 12 is one more.
 constexpr int kFontColumn = 609, kFonts = 22, kFontFrom = 751, kFontStep = 8;
 // Texts that have no counterpart here: key names and the like.
 constexpr struct { int first, last; } kTextColumns[] = {{186, 189}, {194, 200}};
@@ -92,15 +95,16 @@ constexpr Builtin kBuiltins[] = {
     {0x094, 0x08a}, {0x0a3, 0x099}, {0x0a4, 0x09a}, {0x0a5, 0x09b}, {0x0a6, 0x09c}, {0x0aa, 0x0a0}, {0x0ab, 0x0a1},
     {0x0ac, 0x0a2}, {0x0ad, 0x0a3}, {0x0b0, 0x0a6}, {0x0b4, 0x0aa}, {0x0b5, 0x0ab}, {0x0bc, 0x0b0}, {0x0c1, 0x0b5},
     {0x0c2, 0x0b6}, {0x0c6, 0x0ba}, {0x0c8, 0x0bc}, {0x0c9, 0x0bd}, {0x0ca, 0x0be}, {0x0cb, 0x0bf}, {0x0cf, 0x0c0},
-    {0x0d0, 0x0c1}, {0x0d9, 0x0ca}, {0x0de, 0x0cf}, {0x0df, 0x0d0}, {0x0fc, 0x0ed}, {0x0fe, 0x0ef}, {0x0ff, 0x0f0},
-    {0x102, 0x0f3}, {0x105, 0x0f6}, {0x10d, 0x0fe}, {0x116, 0x107}, {0x134, 0x121}, {0x135, 0x122}, {0x13a, 0x125},
-    {0x13d, 0x128}, {0x13e, 0x129}, {0x146, 0x131}, {0x148, 0x133}, {0x149, 0x134}, {0x14a, 0x135}, {0x14e, 0x139},
-    {0x150, 0x13b}, {0x156, 0x141}, {0x157, 0x142}, {0x15f, 0x14a}, {0x160, 0x14b}, {0x168, 0x152}, {0x16c, 0x155},
-    {0x185, 0x16d}, {0x186, 0x16e}, {0x18b, 0x173}, {0x18c, 0x174}, {0x18d, 0x177}, {0x190, 0x17a}, {0x191, 0x17b},
-    {0x192, 0x17c}, {0x193, 0x17d}, {0x194, 0x17e}, {0x196, 0x180}, {0x197, 0x181}, {0x198, 0x182}, {0x199, 0x183},
-    {0x19a, 0x184}, {0x19b, 0x185}, {0x19d, 0x187}, {0x1aa, 0x192}, {0x1ab, 0x193}, {0x1ac, 0x194}, {0x1ad, 0x195},
-    {0x1b2, 0x19a}, {0x1b4, 0x19c}, {0x1b5, 0x19d}, {0x1b9, 0x1a0}, {0x1ba, 0x1a1}, {0x1bb, 0x1a2}, {0x1be, 0x1a5},
-    {0x1c5, 0x1ac}, {0x1d5, 0x1bc}, {0x1d8, 0x1bf}, {0x1d9, 0x1c0}, {0x1da, 0x1c1}, {0x1db, 0x1c2},
+    {0x0d0, 0x0c1}, {0x0d9, 0x0ca}, {0x0dc, 0x0cd}, {0x0de, 0x0cf}, {0x0df, 0x0d0}, {0x0fc, 0x0ed}, {0x0fe, 0x0ef},
+    {0x0ff, 0x0f0}, {0x102, 0x0f3}, {0x105, 0x0f6}, {0x10d, 0x0fe}, {0x116, 0x107}, {0x134, 0x121}, {0x135, 0x122},
+    {0x13a, 0x125}, {0x13d, 0x128}, {0x13e, 0x129}, {0x146, 0x131}, {0x148, 0x133}, {0x149, 0x134}, {0x14a, 0x135},
+    {0x14e, 0x139}, {0x150, 0x13b}, {0x156, 0x141}, {0x157, 0x142}, {0x15e, 0x149}, {0x15f, 0x14a}, {0x160, 0x14b},
+    {0x168, 0x152}, {0x16c, 0x155}, {0x185, 0x16d}, {0x186, 0x16e}, {0x18b, 0x173}, {0x18c, 0x174}, {0x18d, 0x177},
+    {0x190, 0x17a}, {0x191, 0x17b}, {0x192, 0x17c}, {0x193, 0x17d}, {0x194, 0x17e}, {0x196, 0x180}, {0x197, 0x181},
+    {0x198, 0x182}, {0x199, 0x183}, {0x19a, 0x184}, {0x19b, 0x185}, {0x19d, 0x187}, {0x1aa, 0x192}, {0x1ab, 0x193},
+    {0x1ac, 0x194}, {0x1ad, 0x195}, {0x1b2, 0x19a}, {0x1b4, 0x19c}, {0x1b5, 0x19d}, {0x1b9, 0x1a0}, {0x1ba, 0x1a1},
+    {0x1bb, 0x1a2}, {0x1be, 0x1a5}, {0x1c5, 0x1ac}, {0x1d5, 0x1bc}, {0x1d8, 0x1bf}, {0x1d9, 0x1c0}, {0x1da, 0x1c1},
+    {0x1db, 0x1c2},
 };
 
 } // namespace
@@ -109,13 +113,13 @@ bool is_parfait_remake_table(const DatTable& system) {
     return system.columns() == 947 && system.is_string(9) && system.count() == 1 && system.get_str(0, 9) == "PARFAITREMAKE";
 }
 
-std::unique_ptr<DatTable> parfait_remake_columns(const DatTable& system) {
+std::unique_ptr<DatTable> parfait_remake_columns(const DatTable& system, bool one) {
     std::vector<int> from(kColumnCount, DatTable::NoNumber), file(kColumnCount, Plain);
     for (const auto& t : kTextColumns) std::fill(from.begin() + t.first, from.begin() + t.last + 1, DatTable::NoString);
     for (const auto& c : kColumns)
         for (int i = c.first; i <= c.last; ++i) from[i] = c.from + i - c.first, file[i] = c.file;
     for (int f = 0; f < kFonts; ++f)
-        for (int i = 0; i < 4; ++i) from[kFontColumn + 4 * f + i] = kFontFrom + kFontStep * f + i;
+        for (int i = 0; i < 4; ++i) from[kFontColumn + 4 * f + i] = kFontFrom + kFontStep * (f + (f >= 12)) + i;
     // After them the table as it is, for the screens that differ, with the same animation numbers.
     for (int c = 0; c < system.columns(); ++c) from.push_back(c), file.push_back(Plain);
     for (const auto& c : kColumns)
@@ -127,12 +131,12 @@ std::unique_ptr<DatTable> parfait_remake_columns(const DatTable& system) {
     for (const auto& c : kOwn) std::fill_n(file.begin() + kColumnCount + c.first, c.count, c.file);
     auto table = system.with_columns(from);
     for (int c = 0; c < static_cast<int>(from.size()); ++c)
-        if (file[c] != Plain) table->set_int(0, c, interface_anim(file[c], table->get_int(0, c)));
+        if (file[c] != Plain) table->set_int(0, c, interface_anim(file[c], table->get_int(0, c), one));
     return table;
 }
 
 // Button.dat with Majikoi A's rows. The settings pages have other controls: their rows stay empty.
-static std::unique_ptr<DatTable> parfait_remake_buttons(const DatTable& buttons) {
+static std::unique_ptr<DatTable> parfait_remake_buttons(const DatTable& buttons, bool one) {
     if (buttons.count() != 494 || buttons.columns() < 6) return nullptr;
     std::vector<int> from(kRowCount, 0), file(kRowCount, Plain); // row 0 is an empty one
     for (const auto& r : kRows)
@@ -150,7 +154,7 @@ static std::unique_ptr<DatTable> parfait_remake_buttons(const DatTable& buttons)
         if (file[r] == Plain) continue;
         const bool slider = table->get_int(r, 2) > 0;
         for (int c = 3; c <= 5; ++c)
-            table->set_int(r, c, interface_anim(slider ? Slider : (r == 55 || r == kRowCount + 79) && c != 5 ? Config : file[r], table->get_int(r, c)));
+            table->set_int(r, c, interface_anim(slider ? Slider : (r == 55 || r == kRowCount + 79) && c != 5 ? Config : file[r], table->get_int(r, c), one));
     }
     // Yes and No have no plain picture, only the one of a button that is not pointed at (column 4) and the lit one (5).
     for (int r : {85, 86}) {
@@ -162,9 +166,10 @@ static std::unique_ptr<DatTable> parfait_remake_buttons(const DatTable& buttons)
 
 std::unique_ptr<DatTable> parfait_remake_table(const std::string& name, std::unique_ptr<DatTable> table, int game) {
     if (!table) return table;
+    const bool one = giga_one_interface(game);
     if (name == "system.dat") {
         if (auto columns = giga_columns(*table, game)) table = std::move(columns);
-        return parfait_remake_columns(*table);
+        return parfait_remake_columns(*table, one);
     }
     // What the columns left out hold: a character's voice volume (always 32); the middle of a stand's face; the tab and
     // the flag of an entry of the extras.
@@ -180,11 +185,11 @@ std::unique_ptr<DatTable> parfait_remake_table(const std::string& name, std::uni
     }
     if (name == "buttonex.dat" && table->columns() == 12)
         for (int r = 0; r < table->count(); ++r)
-            for (int c = 8; c <= 10; ++c) table->set_int(r, c, interface_anim(Config, table->get_int(r, c)));
+            for (int c = 8; c <= 10; ++c) table->set_int(r, c, interface_anim(Config, table->get_int(r, c), one));
     if (name == "button.dat")
         if (auto rows = giga_buttons(*table, game)) table = std::move(rows);
     if (name == "button.dat")
-        if (auto rows = parfait_remake_buttons(*table)) return rows;
+        if (auto rows = parfait_remake_buttons(*table, one)) return rows;
     return table;
 }
 
@@ -196,16 +201,18 @@ uint32_t parfait_remake_builtin(uint32_t id) {
 bool parfait_remake_draws(uint32_t a_id) {
     auto in = [&](uint32_t first, uint32_t last) { return a_id >= first && a_id <= last; };
     if (a_id == kParfaitRemakeBase + 0x18e || a_id == kParfaitRemakeBase + 0x19e) return false; // the free numbers
-    return in(0x076, 0x083) || in(0x0ed, 0x124) || in(0x126, 0x189) || in(kParfaitRemakeBase + 0x07c, kParfaitRemakeBase + 0x08d) ||
+    return in(0x076, 0x083) || a_id == 0x0d0 || in(0x0ed, 0x124) || in(0x126, 0x189) || in(kParfaitRemakeBase + 0x07c, kParfaitRemakeBase + 0x08d) ||
            in(kParfaitRemakeBase + 0x0fc, kParfaitRemakeBase + 0x13a) || in(kParfaitRemakeBase + 0x13d, kParfaitRemakeBase + 0x1a0) ||
            a_id == 0x89b || a_id == 0x97e || a_id == 0x9c5;
 }
 
-std::unique_ptr<SpmFile> parfait_remake_interface(const std::function<std::unique_ptr<SpmFile>(const std::string&)>& load) {
+std::unique_ptr<SpmFile> parfait_remake_interface(const std::function<std::unique_ptr<SpmFile>(const std::string&)>& load,
+                                                  bool one) {
     auto all = std::make_unique<SpmFile>();
     for (int f = 0; f < InterfaceFiles; ++f) {
+        if (one && f != 0 && f != KeyboardButton) continue;
         all->animations.resize(static_cast<size_t>(f) * kInterfaceStep);
-        auto part = load(std::string(kInterfaceFiles[f]) + ".spm");
+        auto part = load(std::string(one && f == 0 ? "Interface" : kInterfaceFiles[f]) + ".spm");
         if (!part) continue;
         const int part_frames = static_cast<int>(part->frames.size());
         const int first_frame = static_cast<int>(all->frames.size()), first_image = static_cast<int>(all->images.size());

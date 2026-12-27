@@ -290,6 +290,9 @@ private:
     bool call_builtin_majikoi_s(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_majikoi_a(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_parfait_remake(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
+    // One about pictures while there are planes: the numbers it names are the current plane's.
+    bool call_builtin_on_plane(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
+    bool on_plane_ = false; // it is being called with those numbers
     int64_t now() const { return clock ? clock() : own_clock_; }
     // A builtin's time scaled by an effect speed: frames × (32 - speed) / 16.
     int screen_ms(int value) const;

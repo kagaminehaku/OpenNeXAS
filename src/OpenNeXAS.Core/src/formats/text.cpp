@@ -3,6 +3,7 @@
 namespace nexas {
 
 #include "sjis_table.inc"
+#include "gbk_table.inc"
 
 void append_utf8(std::string& out, char32_t c) {
     if (c < 0x80) {
@@ -56,7 +57,49 @@ std::string sjis_to_utf8(std::string_view sjis) {
     return out;
 }
 
+static std::string gbk_to_utf8(std::string_view gbk) {
+    std::string out;
+    out.reserve(gbk.size() * 3 / 2);
+    for (size_t i = 0; i < gbk.size(); ++i) {
+        const uint8_t b = static_cast<uint8_t>(gbk[i]);
+        const uint8_t t = i + 1 < gbk.size() ? static_cast<uint8_t>(gbk[i + 1]) : 0;
+        if (b < 0x80) out += static_cast<char>(b);
+        else if (b == 0x80 || b == 0xFF || t < 0x40 || t == 0xFF) append_utf8(out, 0xFFFD);
+        else {
+            const uint16_t c = kGbkTable[b - 0x81][t - 0x40];
+            append_utf8(out, c ? c : 0xFFFD);
+            ++i;
+        }
+    }
+    return out;
+}
+
+std::string TextEncoding::decode(std::string_view text) const {
+    if (utf8()) return std::string(text);
+    if (gbk()) { // the names of files stay as they were
+        TextEncoding one(false);
+        one.add(text);
+        if (one.odd_ != 0) return gbk_to_utf8(text);
+    }
+    return sjis_to_utf8(text);
+}
+
 void TextEncoding::add(std::string_view s) {
+    for (size_t i = 0; i < s.size(); ++i) { // as Shift-JIS
+        const uint8_t b = static_cast<uint8_t>(s[i]);
+        if (b < 0x80) continue;
+        ++wide_;
+        const int lead = lead_index(b);
+        const uint8_t t = i + 1 < s.size() ? static_cast<uint8_t>(s[i + 1]) : 0;
+        if (lead >= 0 && t >= 0x40 && t <= 0xFC && kSjisTable[lead][t - 0x40]) ++i;
+        else ++odd_;
+    }
+    for (size_t i = 0; gbk_ && i < s.size(); ++i) {
+        const uint8_t b = static_cast<uint8_t>(s[i]);
+        if (b < 0x80) continue;
+        const uint8_t t = ++i < s.size() ? static_cast<uint8_t>(s[i]) : 0;
+        gbk_ = b > 0x80 && b < 0xFF && t >= 0x40 && t < 0xFF && kGbkTable[b - 0x81][t - 0x40];
+    }
     for (size_t i = 0; valid_ && i < s.size();) {
         const uint8_t b = static_cast<uint8_t>(s[i++]);
         if (b < 0x80) continue;

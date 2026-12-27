@@ -736,6 +736,7 @@ int64_t Game::layer_z(int id, int flags) const {
         return (flags & 0x02) ? (id + 0x18a8a) : (id + 2);
     }
     // 0x47fbc0: the first flag found of 0x80, 0x02, 0x40, 0x01 (sprite +0x9c = the layer number)
+    if (id % kPlaneStep == kPlaneBackground && id >= kPlaneStep) return id - kPlaneBackground + 1; // a plane's background
     if (flags & 0x80) return id + 0x19653;
     if (flags & 0x02) return id + 0x1926b;
     if (flags & 0x40) return id + 0x18e72;
@@ -768,6 +769,8 @@ void Game::draw_world(DrawList& list) {
     double wx = shake_offset(now_, shake_start_, shake_ms_, shake_ax_, shake_period_, false) + exe_shake_.world_x;
     double wy = shake_offset(now_, shake_start_, shake_ms_, shake_ay_, shake_period_, false) + exe_shake_.world_y;
     double dx = view_.dx.at(now_), dy = view_.dy.at(now_);
+    double px = 0, py = 0; // where the plane lies
+    if (auto it = plane_views_.find(0); it != plane_views_.end()) px = it->second.x.at(now_), py = it->second.y.at(now_);
     auto shift_items = [&](size_t from, double ox, double oy) {
         if (ox == 0 && oy == 0) return;
         for (size_t i = from; i < list.items.size(); ++i) {
@@ -857,7 +860,7 @@ void Game::draw_world(DrawList& list) {
     }
     // 0x47e760: world scroll and shake apply per-object in the first pass, BEFORE zoom, 3D turn,
     // darken/white/mul/add, curtain and post-processing (0x47bf20:1747-1922).
-    shift_items(first, dx + wx, dy + wy);
+    shift_items(first, dx + px + wx, dy + py + wy);
 
     // Stands, the fading ghosts of replaced / removed stands and image layers in the exe's draw
     // order; equal orders keep this order (a ghost over the stand that replaced it).
@@ -901,8 +904,9 @@ void Game::draw_world(DrawList& list) {
                 bool no_scroll = (pf & 0x10) != 0;
                 shift_items(obj_first, (no_scroll ? 0.0 : dx) + wx, (no_scroll ? 0.0 : dy) + wy);
             } else {
-                shift_items(obj_first, ((pf & 0x08) ? 0.0 : dx) + ((pf & 0x10) ? 0.0 : wx),
-                            ((pf & 0x08) ? 0.0 : dy) + ((pf & 0x10) ? 0.0 : wy));
+                const bool follows = !(pf & 0x800);
+                shift_items(obj_first, ((pf & 0x08) ? 0.0 : dx) + ((pf & 0x10) ? 0.0 : wx) + (follows ? px : 0.0),
+                            ((pf & 0x08) ? 0.0 : dy) + ((pf & 0x10) ? 0.0 : wy) + (follows ? py : 0.0));
             }
             return;
         }
@@ -910,7 +914,7 @@ void Game::draw_world(DrawList& list) {
             const Ghost& g = ghosts_[e.key];
             draw_layer(list, g.layer, g.x + g.slide_x.at(now_), g.y + g.slide_y.at(now_), g.opacity.at(now_), g.angle, g.around_center ? g.scale_x.at(now_) : 1,
                        g.around_center ? g.scale_y.at(now_) : 1, false, g.around_center);
-            shift_items(obj_first, dx + wx, dy + wy);
+            shift_items(obj_first, dx + px + wx, dy + py + wy);
             return;
         }
         const LayerView& v = e.kind == 3   ? dying_layers_[e.key].second
@@ -931,7 +935,7 @@ void Game::draw_world(DrawList& list) {
         if (e.kind == 0 || e.kind == 4) {
             draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle.at(now_), 1, 1, false,
                        false, &v, v.yaw_at(now_), v.pitch_at(now_));
-            shift_items(obj_first, dx + wx, dy + wy);
+            shift_items(obj_first, dx + px + wx, dy + py + wy);
         } else {
             bool breathing = v.layer.scale_pulse_x.period_ms > 0; // 0x054
             double zx = v.scale_x.at(now_) * (breathing ? v.layer.scale_pulse_x.at(now_ - v.scale_pulse_start) : 1);
@@ -963,11 +967,48 @@ void Game::draw_world(DrawList& list) {
                 // Majikoi 0x471f70:4604-4611: flag 0x08 disables scroll, flag 0x10 disables shake.
                 ox = ((has_parallax || (sf & 0x08)) ? 0.0 : dx) + ((sf & 0x10) ? 0.0 : wx);
                 oy = ((has_parallax || (sf & 0x08)) ? 0.0 : dy) + ((sf & 0x10) ? 0.0 : wy);
+                if (!(v.layer.flags & 0x800)) ox += px, oy += py; // 0x61d46a of Parfait Remake
             }
             shift_items(obj_first, ox, oy);
         }
     };
-    for (const Entry& e : order) draw_world_entry(e);
+    // Parfait Remake's planes lie over the first in the order of their numbers. A layer with flag 0x2000 on one of them is
+    // the shape the plane is cut to.
+    int plane = 0;
+    bool masked = false, shown = true;
+    auto end_mask = [&] {
+        if (masked) list.add(DrawKind::MaskEnd).flags = DrawWorld;
+        masked = false;
+    };
+    auto enter_plane = [&](int number) {
+        end_mask();
+        plane = number;
+        const auto state = engine_.scene().planes.find(number);
+        shown = state != engine_.scene().planes.end() && !state->second.hidden;
+        const PlaneView view = plane_views_.count(number) ? plane_views_[number] : PlaneView{};
+        dx = view.dx.at(now_), dy = view.dy.at(now_), px = view.x.at(now_), py = view.y.at(now_);
+        for (const Entry& e : order) {
+            if (!shown || masked || e.kind != 2 || e.key / kPlaneStep != number || !(layer_views_.at(e.key).layer.flags & 0x2000)) continue;
+            const size_t at = list.items.size();
+            draw_world_entry(e);
+            shown = list.items.size() > at; // faded out: nothing shows through
+            if (!shown) break;
+            list.items.resize(at + 1);
+            list.items[at].kind = static_cast<int32_t>(DrawKind::MaskBegin);
+            masked = true;
+            DrawItem& black = list.add(DrawKind::Fill); // where nothing is on the plane (0x629a80)
+            black.flags = DrawWorld;
+            black.w = static_cast<float>(ScreenWidth), black.h = static_cast<float>(ScreenHeight);
+            black.color = 0xFF000000;
+        }
+    };
+    for (const Entry& e : order) {
+        const int number = e.z < kPlaneStep ? 0 : static_cast<int>(e.z / kPlaneStep);
+        if (number != plane) enter_plane(number);
+        if (!shown || (number != 0 && e.kind == 2 && (layer_views_.at(e.key).layer.flags & 0x2000))) continue;
+        draw_world_entry(e);
+    }
+    end_mask();
 
     // Zoom about (cx, cy) (0x47bf20 Stage 1, forced neutral while a transition runs, 1503-1509).
     // Aozora CObjectManager::Draw (0x426090:673-779): ScreenWave occupies the else branch of ScreenZoom.

@@ -16,6 +16,7 @@ bool Engine::stand_place(int slot, int& x, int& y) const {
         y = 0;
         return true;
     }
+    if (slot >= kPlaneStep) slot %= kPlaneStep;
     if (!profile_.is_majikoi_family() || !stand_pos_ ||
         slot < 0 || slot >= stand_pos_->count())
         return false;
@@ -66,8 +67,8 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
                 }
             }
         } else {
-            x = stand_pos_ ? stand_pos_->get_int(s.slot, 0) : ScreenWidth / 2;
-            y = stand_pos_ ? stand_pos_->get_int(s.slot, 1) : ScreenHeight;
+            x = stand_pos_ ? stand_pos_->get_int(s.slot % kPlaneStep, 0) : ScreenWidth / 2;
+            y = stand_pos_ ? stand_pos_->get_int(s.slot % kPlaneStep, 1) : ScreenHeight;
             if (!spm.empty() && load_spm(spm)) {
                 layer.file = spm;
                 layer.frame = stand_->get_int(s.row, 4);
@@ -157,13 +158,15 @@ std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_fram
             of.frame = animated ? stand_->get_int(row, 4) : 0;
             return this->pieces(still(of));
         }
-    } else if (layer.file.rfind("#visual:", 0) == 0 && visual_) {
-        int vrow = std::atoi(layer.file.c_str() + 8);
+    } else if ((layer.file.rfind("#visual:", 0) == 0 || layer.file.rfind("#background:", 0) == 0) && visual_) {
+        const bool placed = layer.file[1] == 'b'; // a plane's background lies where Visual.dat says
+        int vrow = std::atoi(layer.file.c_str() + layer.file.find(':') + 1);
         if (vrow >= 0 && vrow < visual_->count()) {
             AssetRef ref = find(visual_->get_str(vrow, 8), {"Visual", "Bg", "System"});
             int w = 0, h = 0;
             if (ref.valid() && size_of(ref, w, h)) {
                 Piece p{ref, 0, 0, w, h, 0, 0, double(w), double(h), effect, mask, false};
+                if (placed) p.dx = -visual_->get_int(vrow, 3), p.dy = -visual_->get_int(vrow, 4);
                 AssetRef pref = find(visual_->get_str(vrow, 9), {"Visual", "Bg", "System"});
                 if (pref.valid()) {
                     p.patch = pref;

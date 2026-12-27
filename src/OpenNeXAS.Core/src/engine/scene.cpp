@@ -429,6 +429,7 @@ void SceneState::reset() {
     hidden_faces.clear();
     button_exit = false;
     plane = 0;
+    planes.clear();
     backlog_face_hidden = false;
     sprites_paused = false;
     save_char = -1; // 0x438430: [0x6323d8] = -1

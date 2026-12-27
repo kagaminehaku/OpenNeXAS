@@ -119,6 +119,7 @@ Engine::Engine() {
     // speaker), each of columns 3-10 that holds a Stand.dat row gives the run of rows around it
     // with the same Stand.dat column 0; the first range holding the row names its speaker.
     vm_->stand_exit_slot = [this](int slot) {
+        if (slot >= kPlaneStep) slot %= kPlaneStep;
         return profile_.is_majikoi_family() && stand_pos_ && slot >= 0 && slot < stand_pos_->count() &&
                stand_pos_->columns() >= 3 && stand_pos_->get_int(slot, 2) != 0;
     };
@@ -779,6 +780,10 @@ const ScriptProgram* Engine::load_program(const std::string& script) {
     if (ref.valid())
         if (auto data = read_file(ref.archive, ref.file))
             program = ScriptProgram::load(name, data->data(), data->size(), profile_.generation, profile_.engine_builtins);
+    // A patch's copy that is damaged (the Chinese one of Amaekata has one cut to 77 bytes): the game's own.
+    if (ref.valid() && !program && lower_ascii(ref.archive) != "script")
+        if (auto data = read_file("Script", ref.file))
+            program = ScriptProgram::load(name, data->data(), data->size(), profile_.generation, profile_.engine_builtins);
     return (programs_[key] = std::move(program)).get();
 }
 
@@ -795,7 +800,7 @@ const SpmFile* Engine::load_spm(const std::string& name) {
         return spm;
     };
     const bool whole = profile_.is_parfait_remake() && key == "interface.spm";
-    return (spms_[key] = whole ? parfait_remake_interface(load) : load(name)).get();
+    return (spms_[key] = whole ? parfait_remake_interface(load, giga_one_interface(profile_.giga_game())) : load(name)).get();
 }
 
 const SpmAnimation* Engine::spm_animation(const std::string& file, int id) {

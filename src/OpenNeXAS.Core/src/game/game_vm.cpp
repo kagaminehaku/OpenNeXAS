@@ -652,6 +652,14 @@ void Game::present() {
     engine_.scene().screen.scroll_put = engine_.scene().screen.bg_zoom_put = false;
     follow_eased(view_.dx, sv.dx, sv.scroll_ms, sv.scroll_easing);
     follow_eased(view_.dy, sv.dy, sv.scroll_ms, sv.scroll_easing);
+    erase_where(plane_views_, [&](const auto& entry) { return !scene.planes.count(entry.first); });
+    for (const auto& [number, plane] : scene.planes) {
+        PlaneView& view = plane_views_[number];
+        follow_eased(view.x, plane.x, plane.move_ms, plane.move_easing);
+        follow_eased(view.y, plane.y, plane.move_ms, plane.move_easing);
+        follow_eased(view.dx, plane.dx, plane.scroll_ms, plane.scroll_easing);
+        follow_eased(view.dy, plane.dy, plane.scroll_ms, plane.scroll_easing);
+    }
     follow(view_.bg_zoom_x, sv.bg_zoom_x, sv.bg_zoom_ms);
     follow(view_.bg_zoom_y, sv.bg_zoom_y, sv.bg_zoom_ms);
     follow_eased(view_.bg_x, sv.bg_x, sv.bg_move_ms, sv.bg_move_easing);
