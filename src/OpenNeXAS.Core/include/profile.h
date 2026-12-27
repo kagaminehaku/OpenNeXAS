@@ -214,6 +214,7 @@ struct GameProfile {
     // BALDR SKY Dive1 as sold in 2009: 401 (baldr_dive1.h), read as Dive2's 405.
     int engine_builtins = 0;
     static constexpr int BaldrDive1Builtins = 401;
+    static constexpr int BaldrDiveXBuiltins = 706, CoreDefenderBuiltins = 403; // baldr_kin.h, read as Dive2's too
     static constexpr int SakahariBuiltins = 398; // Sakaagari Hurricane (2008), read as Majikoi's 405
     // Majikoi's numbers only script_vm_sakahari.cpp knows.
     static constexpr uint32_t SakahariOnly[] = {0x015, 0x024, 0x033, 0x050, 0x092, 0x093, 0x094, 0x095, 0x096, 0x097, 0x098,
@@ -223,6 +224,10 @@ struct GameProfile {
     bool baldr_2009 = false;
     bool is_sakahari() const { return generation == Generation::Majikoi && engine_builtins == SakahariBuiltins; }
     bool is_baldr_dive1() const { return generation == Generation::Majikoi && engine_builtins == BaldrDive1Builtins; }
+    bool is_baldr_divex() const { return generation == Generation::Majikoi && engine_builtins == BaldrDiveXBuiltins; }
+    bool is_core_defender() const { return generation == Generation::Majikoi && engine_builtins == CoreDefenderBuiltins; }
+    // The BALDR games whose scripts are loaded with Dive2's numbers.
+    bool is_read_as_dive2() const { return is_baldr_dive1() || is_baldr_divex() || is_core_defender(); }
     // Parfait Remake, read as Majikoi A (parfait_remake.h): 476.
     static constexpr int ParfaitRemakeBuiltins = 476;
     static constexpr int GigaStep = 1000; // the games with Parfait Remake's engine: its number + this x the game's
@@ -233,7 +238,7 @@ struct GameProfile {
     bool is_single_edition() const { return generation == Generation::MajikoiA && system_archive.empty() && !is_parfait_remake(); }
 
     bool playable() const {
-        if (is_baldr_dive1()) return !boot_script.empty();
+        if (is_read_as_dive2()) return !boot_script.empty();
         return (generation == Generation::Majikoi || generation == Generation::MajikoiS ||
                 generation == Generation::MajikoiA || generation == Generation::Aozora ||
                 generation == Generation::Parfait) && !boot_script.empty() &&

@@ -41,7 +41,7 @@ public:
     const std::string& str(int index) const;
 
 private:
-    void analyse(Generation generation);
+    void analyse(Generation generation, bool has_function_table);
 };
 
 } // namespace nexas

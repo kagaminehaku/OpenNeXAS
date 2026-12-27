@@ -1919,6 +1919,20 @@ in `baldr_dive1.cpp`, `baldr_dive1_notice.cpp` and `script_vm_baldr_2009.cpp`.
 - **`0x1dd`** (`0x414410`): 1 when Dive1 is installed (`DIRECTORY` of `HKCU\Software\GIGA\BALDRSKY`; here `find_baldr_dive1`). System.bin #0
   keeps it in flag 23, which the scripts of the first half ask for. **`0x1de`** (`0x414800`): Dive1's saves to take over, 0 / 1 / 2.
 
+### DiveX and Core Defender (`baldr_kin.cpp`)
+
+- `BaldrSkyDX.exe` dispatches at `0x78047c` (706 cases, table `0x7836f4`), the battles' half at `0x449d87` (table `0x44bea4`, from
+  `0x19a` on). 399 of Dive2's 405 and 236 of its 245 battle builtins are there, in the same order; `baldr_divex_builtin` has the
+  stretches. DiveX's scripts are Majikoi S's kind (string variables, functions of their own, opcodes 61-66), so
+  `ScriptVm::string_scripts` turns that half of the VM on for a Majikoi engine.
+- DiveX's `System.dat` has 505 columns: Dive2's 496 with nine more at 7..15, the address of the updates. `Button.dat` has 1111
+  rows, Core Defender's 234 (`baldr_divex_buttons`, `core_defender_buttons`).
+- Core Defender dispatches at `0x4d90f2` (403 cases): Dive2's without `0x02d` and `0x0aa`. From `0x193` on the stages have
+  builtins of their own, read as `0x800` + the number: `0x1ad` tells how a stage ended (1 lost, 2 won: `Battle_Stage_01.bin`).
+- CTitleBar (Dive2 `0x447890`) puts the bar together from `TitleBar.spm`: 0 the bar, 6 the sign, 7 an arrow, 9..15 the names. The
+  places here are those in Core Defender's `TitleBar.png`, which has the finished bars. `TabBar.spm`: 0 / 1 the two buttons, 21..28
+  the names of the save list's tabs, 29..34 those of the settings.
+
 ## Majikoi A (2016, `Generation::MajikoiA` — Executable & Data Reference)
 
 Verified on the 2016 5-in-1 Package Edition (`真剣で私に恋しなさい！Ａ`, Japanese, unpatched; five executables `まじこいＡ－１.exe` … `まじこいＡ－５.exe` built `2015-11-24 13:24:01 UTC`, timestamp `0x565464f1`, memory dumps of A-1, A-2, A-4, and A-5).

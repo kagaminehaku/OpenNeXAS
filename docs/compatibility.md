@@ -46,6 +46,8 @@ changes (see [Updating](#updating) at the end).
 | Material Brave | マテリアルブレイブ | 2012 | — | Majikoi S | 🟡 Story plays, exploring and battles are passed over | 2026-12-28 |
 | BALDR SKY Dive1 "Lost Memory" (2009) | BALDR SKY Dive1 “Lost Memory” | 2009-03-27 | [r2540](https://vndb.org/r2540) | Majikoi | 🟡 Story plays, battles are passed over | 2026-12-24 |
 | BALDR SKY Dive2 "RECORDARE" (2009) | BALDR SKY Dive2 “RECORDARE” | 2009-11-27 | [r3727](https://vndb.org/r3727) | Majikoi | 🟡 Story plays, battles are passed over | 2026-12-24 |
+| BALDR SKY DiveX "DREAM WORLD" | BALDR SKY DiveX “DREAM WORLD” | 2010 | — | Majikoi | 🟡 Story plays, battles are passed over | 2026-12-28 |
+| BALDR SKY Core Defender | バルドスカイ コアディフェンダー | 2010 | — | Majikoi | 🟡 Story plays, the stages are passed over | 2026-12-28 |
 | BALDR SKY (Steam, Dive1+Dive2) | BALDR SKY | 2019-12-20 | [v1913](https://vndb.org/v1913) | Majikoi | 🟡 Starts | 2026-12-20 |
 | Maji de Watashi ni Koishinasai! A-1 (Package Edition) | 真剣で私に恋しなさい！Ａ－１ | 2016-12-22 | [v20598](https://vndb.org/v20598) | MajikoiA | 🟢 Plays | 2026-12-18 |
 | Maji de Watashi ni Koishinasai! A-2 (Package Edition) | 真剣で私に恋しなさい！Ａ－２ | 2016-12-22 | [v20599](https://vndb.org/v20599) | MajikoiA | 🟢 Plays | 2026-12-18 |
@@ -682,6 +684,20 @@ program itself, with its sound, has not been run with these games yet.
   every battle won, and each day's free time ends at once, so the routes that hang on the heroines are not reached.
 - The start-up check lists the builtins of Material Brave's battles as not supported.
 - The row for the window's size in Material Brave's settings is empty, and the button for the gamepad's START cannot be set.
+
+## BALDR SKY DiveX and Core Defender (2010)
+
+Both have the engine of BALDR SKY Dive2 (2009) with a few things put in or left out; their scripts and tables are turned into
+Dive2's as they are read. Frames were drawn without a window and looked at; the program itself, with its sound, has not been run
+with these games yet.
+
+- **DiveX**: all 204 scenes run and a walk through each of the three parts tried goes on for more than 21,000 lines. Title,
+  settings, story and save list are right. The battles, the survival mode and the tutorial's fights are passed over; about 200
+  builtins, nearly all of the battles, have no case yet.
+- **Core Defender**: all 14 scenes run, one leading to the next. The stages (its tower defence) are not there: each counts as
+  won. The settings page is not right yet: Core Defender has fewer rows, and controls it has not are drawn at wrong places.
+- The bars with the menu's name and the tabs at the bottom of the settings are now drawn for all BALDR SKY games of 2009 and
+  2010, in their final place (the exe slides the parts in).
 
 ## Sakaagari Hurricane (2008)
 

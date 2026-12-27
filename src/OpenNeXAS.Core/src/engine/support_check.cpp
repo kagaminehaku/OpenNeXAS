@@ -238,8 +238,8 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
         known_2009.insert(baldr_cases.begin(), baldr_cases.end());
         known_2009.insert(std::begin(kBaldr2009Builtins), std::end(kBaldr2009Builtins));
     }
-    if (profile.is_sakahari()) {
-        known_2009 = cases;
+    if (profile.is_sakahari()) known_2009 = cases;
+    if (profile.is_sakahari() || profile.is_read_as_dive2()) {
         known_2009.insert(std::begin(GameProfile::SakahariOnly), std::end(GameProfile::SakahariOnly));
     }
     const auto& known_builtins = known_2009.empty() ? cases : known_2009;
@@ -276,7 +276,8 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
                 for (size_t i = 0; i < p.ops.size(); ++i) {
                     uint32_t o = p.ops[i];
                     bool known_op = o <= op::JumpFwd38 ||
-                                    ((profile.generation == Generation::MajikoiS || profile.generation == Generation::MajikoiA) &&
+                                    ((profile.generation == Generation::MajikoiS || profile.generation == Generation::MajikoiA ||
+                                     profile.is_baldr_divex()) &&
                                      (o == op::IntToStr || o == op::ReturnValue || o == op::JumpAbs ||
                                       o == op::JumpAbsIfZero || o == op::JumpAbsIfNonZero || o == op::StrToInt)) ||
                                     (profile.generation == Generation::MajikoiA &&
@@ -285,7 +286,8 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
                     else if (o == op::Call) {
                         ++calls;
                         uint32_t bid = p.operands[i] & 0xffffu;
-                        bool is_user_fn = (profile.generation == Generation::MajikoiS || profile.generation == Generation::MajikoiA) &&
+                        bool is_user_fn = (profile.generation == Generation::MajikoiS || profile.generation == Generation::MajikoiA ||
+                                     profile.is_baldr_divex()) &&
                                           (bid & 0x8000u) != 0;
                         if (!is_user_fn && !known_builtins.count(bid)) builtins[bid].add(name);
                     }

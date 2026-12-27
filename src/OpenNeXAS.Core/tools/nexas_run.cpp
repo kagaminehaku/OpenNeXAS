@@ -185,9 +185,10 @@ int main(int argc, char** argv) {
     ScriptVm vm(load, scene);
     vm.generation = profile.generation;
     vm.baldr_sky = profile.uses_baldr_steam_builtins();
-    if (profile.is_baldr_dive1()) vm.baldr_sky = true;
+    if (profile.is_read_as_dive2()) vm.baldr_sky = true;
+    vm.string_scripts = profile.is_baldr_divex();
     vm.baldr_2009 = profile.baldr_2009;
-    vm.sakahari = profile.is_sakahari();
+    vm.sakahari = profile.is_sakahari() || profile.is_baldr_divex() || profile.is_core_defender();
     vm.baldr_dive1_installed = profile.baldr_2009 && !profile.is_baldr_dive1() && !find_baldr_dive1(std::filesystem::u8path(game)).empty();
     // Open the player's archive resolver only for entries that query a live layer.
     std::unique_ptr<Engine> assets;

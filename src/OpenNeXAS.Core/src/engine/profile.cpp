@@ -2,6 +2,7 @@
 #include "material_brave.h"
 #include "parfait_remake.h"
 #include "baldr_dive1.h"
+#include "baldr_kin.h"
 #include "script.h"
 #include "formats.h"
 #include "pac_archive.h"
@@ -906,14 +907,18 @@ GameProfile GameProfile::detect(const std::string& game_dir,
                 read_majikoi_a_system_dat(p, *parfait_remake_table("system.dat", std::move(table), game), read);
             } else {
                 p.generation = Generation::Majikoi;
+                const bool divex = columns == 505;
+                if (divex) table = baldr_divex_columns(*table);
                 read_system_dat(p, *table);
+                if (divex) p.engine_builtins = BaldrDiveXBuiltins;
+                if (p.id == "BALDRSKYCOREDEFENDER") p.engine_builtins = CoreDefenderBuiltins;
                 if (p.id == "SAKAHARI") p.engine_builtins = SakahariBuiltins;
                 if (p.id == "BALDRSKY" && !p.boot_script.empty())
                     if (auto boot = read(p.boot_script))
                         if (auto script = Script::parse(boot->data(), boot->size()); script && is_baldr_dive1_script(*script))
                             p.engine_builtins = BaldrDive1Builtins;
                 std::error_code ec;
-                p.baldr_2009 = p.is_baldr_dive1() ||
+                p.baldr_2009 = p.is_read_as_dive2() ||
                                (p.id == "BALDRSKYDIVE2" && !fs::exists(utf8_path(game_dir) / "BaldrUtil.dll", ec));
             }
         } else if (ends_with(cell_0x80(*system, 0), ".exe")) {

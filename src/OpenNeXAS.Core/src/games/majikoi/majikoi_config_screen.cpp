@@ -100,6 +100,7 @@ private:
     int slider_steps(const Control& c) const;  // the slider's value as the exe keeps it, 0..maximum
     void step_controls();
     void hover(ExeButton* b);
+    bool draw_spm_tab(DrawList& list, int k, const Json& row, double tab_x, double opacity);
     int tab_at(double x, double y); // the tab bar's button (rows 44-48) under the point, or -1
     double slider_value(int row) const;
     void set_slider(int row, double v, int max_steps);
@@ -943,6 +944,21 @@ int ConfigScreen::tab_at(double x, double y) {
     return -1;
 }
 
+// A tab of BALDR SKY's settings from TabBar.spm: the button (0 and 1, the wide one) and the names from 29 on, as the save
+// list's from 21 on.
+bool ConfigScreen::draw_spm_tab(DrawList& list, int k, const Json& row, double tab_x, double opacity) {
+    if (row["On"].as_int(-1) >= 0) return false;
+    const int box = game_.spm_frame("tabbar.spm", k == tab_count() - 1 ? 1 : 0), name = game_.spm_frame("tabbar.spm", 29 + k);
+    double x0, y0, x1, y1, u0, v0, u1, v1;
+    if (box < 0 || name < 0 || !game_.spm_rect("tabbar.spm", box, x0, y0, x1, y1) ||
+        !game_.spm_rect("tabbar.spm", name, u0, v0, u1, v1))
+        return false;
+    const double x = tab_x + row["X"].as_double(), y = row["Y"].as_double();
+    game_.draw_spm(list, "tabbar.spm", box, x, y, opacity);
+    game_.draw_spm(list, "tabbar.spm", name, x + (x1 - x0 - (u1 - u0)) / 2 - u0, y + (y1 - y0 - (v1 - v0)) / 2 - v0, opacity);
+    return true;
+}
+
 // Key names as まじこい.exe's table 0x57a8a0 displays them (full-width letters, digits, F-keys).
 static std::string key_label(const std::string& key) {
     if (key.empty()) return "";
@@ -1108,9 +1124,12 @@ void ConfigScreen::draw(DrawList& list) {
     // pages' tabs and デフォルトに戻す; the system bar; the title bar (column 237 + 2) at
     // (0, 35 × c - 35).
     double tab_x = 30 * c_open - 30;
-    game_.draw_frame(list, game_.interface_frame(prof.ui_number(202, 38)), tab_x, TabY, c_open);
+    // BALDR SKY's rows have no pictures: draw_spm_tab puts them together.
+    const bool from_spm = baldr() && game_.spm_frame("tabbar.spm", 0) >= 0;
+    if (!from_spm) game_.draw_frame(list, game_.interface_frame(prof.ui_number(202, 38)), tab_x, TabY, c_open);
     for (int k = 0; k < tab_count(); ++k) {
         Json d = game_.button_def(tab_row(k));
+        if (from_spm && !d.is_null() && draw_spm_tab(list, k, d, tab_x, c_open)) continue;
         if (!d.is_null()) tabs_[k].draw(game_, list, tab_x + d["X"].as_double(), TabY, true, a);
     }
     game_.draw_bar(list, game_.system_bar_x(), game_.interface_frame(prof.ui_number(189, 34)), Game::system_buttons(), system_hover_);

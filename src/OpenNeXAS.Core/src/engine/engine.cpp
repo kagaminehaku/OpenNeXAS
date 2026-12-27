@@ -1,5 +1,6 @@
 #include "engine/engine_internal.h"
 #include "baldr_dive1.h"
+#include "baldr_kin.h"
 #include "parfait_remake.h"
 #include "material_brave.h"
 #include "sakahari.h"
@@ -455,9 +456,10 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
     vm_->generation = profile_.generation;
     vm_->jumps_keep_calls = profile_.is_parfait_remake();
     vm_->baldr_sky = profile_.uses_baldr_steam_builtins();
-    if (profile_.is_baldr_dive1()) vm_->baldr_sky = true; // its scripts are loaded with Dive2's numbers
+    if (profile_.is_read_as_dive2()) vm_->baldr_sky = true; // its scripts are loaded with Dive2's numbers
     vm_->baldr_2009 = profile_.baldr_2009;
-    vm_->sakahari = profile_.is_sakahari();
+    vm_->string_scripts = profile_.is_baldr_divex();
+    vm_->sakahari = profile_.is_sakahari() || profile_.is_baldr_divex() || profile_.is_core_defender();
     vm_->result_sys_var = profile_.result_sys_var;
     std::copy(std::begin(profile_.call_arg_sys_vars), std::end(profile_.call_arg_sys_vars), vm_->call_arg_sys_vars);
     vm_->weekday_base = profile_.weekday_base;
@@ -477,6 +479,10 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
     buttons_ = load_table("Button.dat");
     if (profile_.is_baldr_dive1() && buttons_)
         if (auto rows = baldr_dive1_buttons(*buttons_)) buttons_ = std::move(rows);
+    if (profile_.is_baldr_divex() && buttons_)
+        if (auto rows = baldr_divex_buttons(*buttons_)) buttons_ = std::move(rows);
+    if (profile_.is_core_defender() && buttons_)
+        if (auto rows = core_defender_buttons(*buttons_)) buttons_ = std::move(rows);
     if (profile_.is_sakahari() && buttons_)
         if (auto rows = sakahari_buttons(*buttons_)) buttons_ = std::move(rows);
     if (profile_.id == "MATERIALBRAVE" && buttons_)

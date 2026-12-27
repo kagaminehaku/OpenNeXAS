@@ -34,6 +34,9 @@ std::optional<bool> ScriptVm::call_builtin_baldr_2009(const ScriptProgram& prog,
     case 0x1de: // 0x414800: has Dive1 saves to take over (0 no, 1 yes, 2 yes, and Dive2 has some)? They name places in Dive1's
         r_[0] = 0; // own scripts, so none here.
         return false;
+    case 0x9ad: // Core Defender's 0x1ad: how a stage ended. The stages are not there; 2 goes on with the story.
+        r_[0] = 2;
+        return false;
     default:
         return std::nullopt;
     }

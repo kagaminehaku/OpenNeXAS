@@ -542,7 +542,39 @@ int Game::resolve_legacy_interface(int anim, int64_t ticks) {
     return -1;
 }
 
+// BALDR SKY's CTitleBar (Dive2 0x447890) puts its bar together from TitleBar.spm: the bar (0), the sign (6), three arrows
+// (7) and the name of the menu (9: save, load, config, CG, music, replay, event). The places are those of the finished
+// bars in Core Defender's TitleBar.png; the parts slide in there in the exe, which is not done.
+int Game::baldr_title_bar(int type) {
+    const std::string key = "titlebar.spm#" + std::to_string(type);
+    if (auto it = virtual_frame_ids_.find({key, 0, "", false}); it != virtual_frame_ids_.end()) return it->second;
+    std::vector<Engine::Piece> pieces;
+    auto put = [&](int anim, double x, double y) {
+        const int frame = spm_frame("titlebar.spm", anim, 0);
+        double x0, y0, x1, y1;
+        if (frame < 0 || !spm_rect("titlebar.spm", frame, x0, y0, x1, y1)) return;
+        for (Engine::Piece p : spm_pieces("titlebar.spm", frame)) {
+            p.dx += x - x0, p.dy += y - y0;
+            pieces.push_back(std::move(p));
+        }
+    };
+    put(0, 0, 0);
+    if (!pieces.empty()) {
+        put(6, 6, 6);
+        for (int k = 0; k < 3; ++k) put(7, 24 + 4 * k, 10);
+        put(9 + type, 40, 10);
+    }
+    const int id = pieces.empty() ? -1 : next_virtual_frame_++;
+    virtual_frame_ids_[{key, 0, "", false}] = id;
+    if (id >= 0) frame_pieces_[id] = std::move(pieces);
+    return id;
+}
+
 int Game::interface_frame(int anim, int64_t ticks) {
+    if (profile().is_baldr_sky() && anim > 0)
+        for (int k = 0; k < 7; ++k)
+            if (anim == profile().ui_number(237 + k, 72 + k))
+                if (const int bar = baldr_title_bar(k); bar >= 0) return bar;
     const SpmAnimation* a = engine_.spm_animation(InterfaceSpm, anim);
     if (a) return a->frame_at(ticks, true);
     return resolve_legacy_interface(anim, ticks);

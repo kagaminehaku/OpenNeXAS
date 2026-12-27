@@ -1,5 +1,6 @@
 #include "script_program.h"
 #include "baldr_dive1.h"
+#include "baldr_kin.h"
 #include "opcodes.h"
 #include "parfait_remake.h"
 #include "profile.h"
@@ -52,6 +53,8 @@ static uint32_t renumber_call(uint32_t operand, int engine_builtins) {
             if (id >= later) ++id;
         return (operand & 0xffff0000u) | id;
     }
+    if (engine_builtins == GameProfile::BaldrDiveXBuiltins) return (operand & 0xffff0000u) | baldr_divex_builtin(id);
+    if (engine_builtins == GameProfile::CoreDefenderBuiltins) return (operand & 0xffff0000u) | core_defender_builtin(id);
     if (engine_builtins == GameProfile::BaldrDive1Builtins) return (operand & 0xffff0000u) | baldr_dive1_builtin(id);
     if (GameProfile::is_giga(engine_builtins))
         return (operand & 0xffff0000u) | parfait_remake_builtin(giga_builtin(id, engine_builtins / GameProfile::GigaStep));
@@ -69,12 +72,14 @@ std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, cons
         return engine_builtins != 0 && opcode == op::Call ? renumber_call(operand, engine_builtins) : operand;
     };
     // Parfait Remake's only names the two variables all scripts share, in another layout; the others' is empty.
-    if (GameProfile::is_giga(engine_builtins) && size >= 16 && name == "__global.bin") {
+    if ((GameProfile::is_giga(engine_builtins) || engine_builtins == GameProfile::BaldrDiveXBuiltins) && size >= 16 &&
+        name == "__global.bin") {
         auto program = std::make_unique<ScriptProgram>();
         program->name = name;
         return program;
     }
-    const bool has_str_container = (generation == Generation::MajikoiS || generation == Generation::MajikoiA);
+    const bool has_str_container = generation == Generation::MajikoiS || generation == Generation::MajikoiA ||
+                                   engine_builtins == GameProfile::BaldrDiveXBuiltins;
     auto script = has_str_container ? Script::parse_majikoi_s(data, size)
                                     : Script::parse(data, size);
     if (!script) return nullptr;
@@ -122,7 +127,7 @@ std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, cons
             program->user_functions[uf.id] = std::move(sub);
         }
     }
-    program->analyse(generation);
+    program->analyse(generation, has_str_container);
     return program;
 }
 
@@ -131,7 +136,7 @@ const std::string& ScriptProgram::str(int index) const {
     return index >= 0 && index < static_cast<int>(strings.size()) ? strings[index] : empty;
 }
 
-void ScriptProgram::analyse(Generation generation) {
+void ScriptProgram::analyse(Generation generation, bool has_function_table) {
     uint32_t call_local_id = GameProfile::rules_for(generation).call_local_builtin;
     uint32_t r0 = 0;
     std::vector<uint32_t> args;
@@ -158,7 +163,7 @@ void ScriptProgram::analyse(Generation generation) {
     }
 
     // The scripts without a function table; in Majikoi S / A only a cut file has none (Script::parse_majikoi_s).
-    if (function_params.empty() && generation != Generation::MajikoiS && generation != Generation::MajikoiA) {
+    if (function_params.empty() && !has_function_table) {
         for (const auto& [number, start] : functions) {
             std::vector<int> slots;
             for (int i = start - 1; i >= 0 && ops[i] == op::LoadImm; --i) {

@@ -199,6 +199,7 @@ public:
     void open_parfait_title(bool stop_all_audio = true);
     void start_parfait_scenario(const std::string& bin_file);
     void open_sub_screen(int menu_id, std::function<void()> on_done);
+    int baldr_title_bar(int type);
     int virtual_frame_for(const std::string& file, int frame = -1, const std::string& mask_file = "", bool keyed = false);
     Json button_def(int row) { return engine_.button(profile().ui_button_row(row)); }
     Json raw_button_def(int row) { return engine_.button(row); }

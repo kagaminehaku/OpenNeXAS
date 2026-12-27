@@ -77,7 +77,9 @@ std::unique_ptr<DatTable> DatTable::with_rows(const std::vector<int>& from) cons
     table->columns_ = columns_;
     table->types_ = types_;
     table->rows_.reserve(from.size());
-    for (int r : from) table->rows_.push_back(rows_.at(static_cast<size_t>(r)));
+    std::vector<Cell> empty;
+    for (int type : types_) empty.push_back(type == 1 ? Cell(std::string()) : Cell(int32_t{-1}));
+    for (int r : from) table->rows_.push_back(r < 0 ? empty : rows_.at(static_cast<size_t>(r)));
     return table;
 }
 

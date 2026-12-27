@@ -254,6 +254,7 @@ public:
     std::function<int(const std::string&)> animation_count;
     // Parfait Remake: the file of a system voice (what for, character: -1 the settings', -2 any), "" for none.
     std::function<std::string(int, int)> system_voice_file;
+    bool string_scripts = false; // Majikoi S's kind of scripts (strings, functions of their own) with other builtins: DiveX
     std::function<std::string(int)> stand_face_file; // Stand.dat's row -> its face's file
     // Majikoi A 0x00b..0x00d: the code of the single edition's engine; null when it cannot be read.
     std::function<const ProgramCode*()> program_code;
@@ -312,6 +313,7 @@ private:
     // The builtins of the same engine that only BALDR SKY ZERO EXTREME's and Material Brave's scripts call.
     std::optional<bool> call_builtin_material_brave(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args,
                                                     VmWait& wait);
+    bool has_string_vm() const;
     bool call_builtin_zero_extreme(const ScriptProgram& prog, uint32_t id, std::vector<Arg> args, VmWait& wait);
     bool call_builtin_majikoi_a(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_parfait_remake(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
