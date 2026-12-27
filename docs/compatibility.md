@@ -42,6 +42,8 @@ changes (see [Updating](#updating) at the end).
 | Aquarium | — | 2023 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
 | Amaekata wa Kanojo Nari ni | — | 2016 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
 | Sakaagari Hurricane | さかあがりハリケーン | 2008 | — | Majikoi | 🟢 Plays | 2026-12-28 |
+| BALDR SKY ZERO EXTREME | BALDR SKY ZERO EXTREME | 2013 | — | Majikoi S | 🟢 Plays | 2026-12-28 |
+| Material Brave | マテリアルブレイブ | 2012 | — | Majikoi S | 🟡 Story plays, exploring and battles are passed over | 2026-12-28 |
 | BALDR SKY Dive1 "Lost Memory" (2009) | BALDR SKY Dive1 “Lost Memory” | 2009-03-27 | [r2540](https://vndb.org/r2540) | Majikoi | 🟡 Story plays, battles are passed over | 2026-12-24 |
 | BALDR SKY Dive2 "RECORDARE" (2009) | BALDR SKY Dive2 “RECORDARE” | 2009-11-27 | [r3727](https://vndb.org/r3727) | Majikoi | 🟡 Story plays, battles are passed over | 2026-12-24 |
 | BALDR SKY (Steam, Dive1+Dive2) | BALDR SKY | 2019-12-20 | [v1913](https://vndb.org/v1913) | Majikoi | 🟡 Starts | 2026-12-20 |
@@ -666,6 +668,20 @@ After a change that can affect a game:
 3. Update its paragraph in [Details](#details): the sweep numbers, what was read from the exe, and
    what is still open.
 4. When the builtins changed, regenerate [builtins.tsv](builtins.tsv) with `tests\builtins.ps1`.
+
+## BALDR SKY ZERO EXTREME (2013) and Material Brave (2012)
+
+Read with Majikoi S's engine: both programs have the same 429 builtins. Frames were drawn without a window and looked at; the
+program itself, with its sound, has not been run with these games yet.
+
+- **ZERO EXTREME**: all 5 scenes run (8 scripts, 3,178 calls, nothing unknown). Title, settings, story, confirmation window and the
+  save list (12 rows, as in the game) are drawn from its own tables. It is a book of stories; there are no battles in it.
+- **Material Brave**: from the first chapter to the credits and back to the title the story runs in one go: 13 chapters, every
+  day of each, about 14,600 lines. **Not there:** walking on the island, the 3D battles, the free time of a day (talks with the
+  heroines, errands, equipment) and what they lead to. The script goes on as if every place of the story had been reached and
+  every battle won, and each day's free time ends at once, so the routes that hang on the heroines are not reached.
+- The start-up check lists the builtins of Material Brave's battles as not supported.
+- The row for the window's size in Material Brave's settings is empty, and the button for the gamepad's START cannot be set.
 
 ## Sakaagari Hurricane (2008)
 

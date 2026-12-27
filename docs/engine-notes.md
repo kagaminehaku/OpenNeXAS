@@ -1867,6 +1867,39 @@ Majikoi S keeps the Majikoi 1 UI screen classes (`CMessageWindow` `0x53eee0`, `C
   4. **Direct `Quit(0)`** (`0x002(0)` at the end of `System.bin #1` or `@20652`): closes immediately without starting the skit.
   5. **During the skit**: left-click advances dialogue and skip fast-forwards to `Quit(0)`; no dedicated Exit keyboard shortcut exists besides Alt+F4.
 
+### ZERO EXTREME and Material Brave (`script_vm_zero_extreme.cpp`, `material_brave.cpp`, `script_vm_material_brave.cpp`)
+
+`bszex.exe` dispatches at `0x571448` (table `0x57c780`), `MaterialBrave.exe` at `0x620fdc` (table `0x62b8e0`): 429 cases, Majikoi
+S's numbers. They call many that Majikoi S's scripts never do. Those are Majikoi's under another number; the distance is the same
+for a whole stretch:
+
+| Majikoi S engine | Majikoi | What |
+| --- | --- | --- |
+| `0x06f`..`0x072`, `0x094`..`0x0a4` | +`0x41` | the background and its changes |
+| `0x0b0`, `0x0bb`..`0x0da` | +`0x40` | the whole screen |
+| `0x0e0`..`0x0fd` | +`0x3e` | stands |
+| `0x11c`..`0x123` | -`0xd8` | layers |
+| `0x12a`..`0x140` | -`0xda` | |
+| `0x144`..`0x162` | -`0xdb` | |
+| `0x16c`..`0x17c` | -`0xdc` | groups of sprites, script objects |
+| `0x18a`..`0x191` | -`0x15` | sounds |
+
+- `System.dat`: ZERO EXTREME has Majikoi S's 740 columns, Material Brave 757 with a few put in between
+  (`material_brave_columns`); its `Button.dat` rows are shifted the same way (`material_brave_buttons`). Strings in the table's
+  struct are 28 bytes long. Column 395 is the height of the bar of tabs, 423 the rows of the save list.
+- `ConfigString.dat` row 0 is -1 -1 in ZERO EXTREME: no sample message. Material Brave's row 10 is the gamepad's START, which
+  Majikoi S has not.
+- `SystemVoice.dat` has 26 lines for a speaker in Material Brave.
+- Text codes only Material Brave has: `@V` (a voice, as `@v`) and `@b-100`..`@b100` after it, the side it comes from.
+- Material Brave's own builtins, `0x1ad`..`0x303`, are in a second table (`0x4f68c2`, table `0x4fc95c`). The days: `0x1ad` starts a
+  chapter (`[0x7f2bb4]`, day 1), `0x1ae` reads it, `0x1b1` / `0x1b2` the day (`[0x7f2bb8]`), `0x2d3` / `0x2d4` the days left
+  (`[0x7f629c]`), `0x2d1` / `0x2d2` one more, one less. `DayFlow.bin` chooses the next part of the story from these.
+- Exploring: `0x2b7` (function, once, kind, two values) names the function an event calls; kinds seen: 0 the player asks to stop,
+  1 out of stamina, 3 a place reached, 6 a treasure, 7 and 9 what a quest looks for. `0x2ad` walks, `0x2bc` gives the function of the
+  event that ended the walk, `0x2b9` drops an event, `0x2b0` ends the exploring. Here `0x2bc` gives the places in the order they were
+  named, then the function that ends the exploring.
+- `0x1c8` (5, -1) opens the free time of a day; here the day ends (`DayFlow.bin` #3).
+
 ## BALDR SKY, the editions of 2009 (`GameProfile::baldr_2009`)
 
 `BaldrSky.exe` of 2009-03-12 (Dive1) and 2009-11-10 (Dive2); not the Steam release, which comes with `BaldrUtil.dll`. The code is
