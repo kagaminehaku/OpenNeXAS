@@ -204,6 +204,11 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
         return false;
     }
     settings_.set_profile_defaults(profile);
+    if (profile.is_parfait_remake()) {
+        const auto commands = engine_.int_table("KeyCommand.dat");
+        for (int i = 0; !commands.empty() && i < std::min<int>(kParfaitRemakeKeys, static_cast<int>(commands[0].size())); ++i)
+            settings_.set_default(kParfaitRemakeFirstKey + i, commands[0][i]);
+    }
     // Parfait (0x407810) & Aozora (0x408680:945): volume channels default 0x40 (100%), no master slider.
     if (!settings_.volumes_chosen()) settings_.use_default_volumes();
     // Parfait 0x407810:103-104: ControlBar (DAT_00e9a670) and AutoModeBar (DAT_00e9a678) default pinned ON.
@@ -297,6 +302,7 @@ void Game::apply_settings() {
     } else {
         engine_.set_bgm_bank_offset(0);
         engine_.set_system_voice(-1, 1.0f);
+        if (profile().is_parfait_remake()) engine_.set_system_voice_character(settings_.option(kParfaitRemakeSystemVoice));
     }
     Json master = Json::object();
     master["Op"] = "master";

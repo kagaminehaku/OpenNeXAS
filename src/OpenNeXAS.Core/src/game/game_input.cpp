@@ -16,6 +16,7 @@ void Game::pointer(int type, double x, double y, int button) {
         mode_bar_dragging_ = false;
         save_settings();
     }
+    if (type == 2 && button > 0 && command_skip_) hold_skip(false, false);
     if (button == 1 && type == 2 && engine_.is_open() && !profile().is_majikoi_family())
         run_input_function(Settings::RightClickRow, true);
     if (button == 2 && type == 2 && !profile().is_majikoi_family())
@@ -209,11 +210,13 @@ void Game::pointer(int type, double x, double y, int button) {
                 return;
             }
         }
-        if (in_story()) run_input_function(Settings::RightClickRow);
+        if (profile().is_parfait_remake()) run_command(settings_.option(kParfaitRemakeSettings + 421), true);
+        else if (in_story()) run_input_function(Settings::RightClickRow);
         return;
     }
     if (button == 2) {
-        if (in_story()) run_input_function(Settings::WheelRow);
+        if (profile().is_parfait_remake()) run_command(settings_.option(kParfaitRemakeSettings + 422), true);
+        else if (in_story()) run_input_function(Settings::WheelRow);
         return;
     }
     if (handle_bar_click(x, y)) return;
@@ -272,6 +275,7 @@ void Game::wheel(double dy) {
 }
 
 bool Game::handle_bound_key(const std::string& name) {
+    if (profile().is_parfait_remake()) return run_key_command(name, true);
     bool ao = profile().generation == Generation::Aozora;
     bool pf = profile().generation == Generation::Parfait;
     bool legacy = ao || pf;
@@ -424,7 +428,7 @@ void Game::key(const std::string& name, bool down) {
         return;
     }
     if (panic_mode_) {
-        bool exit_panic = name == settings_.key(Settings::KeyPanic) ||
+        bool exit_panic = (profile().is_parfait_remake() ? key_is_panic(name) : name == settings_.key(Settings::KeyPanic)) ||
                           (profile().is_majikoi_family() && name == "Escape");
         if (down && exit_panic) toggle_panic_mode();
         return;
@@ -438,6 +442,10 @@ void Game::key(const std::string& name, bool down) {
     }
     bool ctrl = name == "LeftCtrl" || name == "RightCtrl";
     bool shift = name == "LeftShift" || name == "RightShift";
+    if (!down && profile().is_parfait_remake()) {
+        run_key_command(name, false);
+        return;
+    }
     if (!down) {
         // Key repeat sends key-down again while held; only the first one counts.
         if (ctrl && held_["ctrl"]) {
@@ -466,7 +474,8 @@ void Game::key(const std::string& name, bool down) {
         return;
     }
     if (screen_) {
-        screen_->key(name);
+        if (!screen_->key(name) && profile().is_parfait_remake() && key_is_right_click(name))
+            screen_->pointer(1, pointer_x_, pointer_y_, 1);
         return;
     }
     // Parfait 0x411810:447-476 (sys_vars[21] Staff Roll -> label 4, sys_vars[23] Ending -> label 1):

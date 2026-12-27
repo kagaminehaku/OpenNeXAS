@@ -289,7 +289,7 @@ void Game::draw_message_items(DrawList& list) {
     // mark on a line read before at the window + 129 / 130 with the window's opacity (+0x90).
     // Aozora CModeIcon (0x424c30): MessageIcon.ani anim 0/1 click-wait, anim 2 @p/unvoiced-@t mark, anim 3 read mark.
     bool read = scene.message_was_read;
-    if (wait_icon_.alpha > 0 && !(is_classic && auto_)) {
+    if (wait_icon_.alpha > 0 && !(is_classic && auto_) && !(profile().is_parfait_remake() && settings_.option(1207) != 0)) {
         if (is_classic) {
             int wf = spm_frame("MessageIcon.ani", read ? 1 : 0, wait_icon_.ticks[read ? 1 : 0]);
             if (wf >= 0) draw_spm(list, "MessageIcon.ani", wf, wx + l.wait_anim_x, wy + l.wait_anim_y, wait_icon_.alpha / 256.0);

@@ -207,6 +207,9 @@ public:
     void play_bgm_row(int row);
     void start_extra(int mode, int entry);
     void autosave();
+    // The state into the first of the files first..last, the others one further, the last one dropped.
+    bool save_rotating(int first, int last);
+    void play_volume_test(const std::string& channel, const std::string& name, double volume); // the settings' samples
     // Character text colour from FontColor.dat + Config RGB sliders 200-243 ([0x64b4ec], 0x408cd0).
     uint32_t char_font_colour(int char_id, uint32_t fallback = 0xFFFFFFu) const;
     void apply_text_gradient(TextStyle& s, uint32_t rgb) const;
@@ -479,6 +482,17 @@ private:
     void toggle_skip();
     bool skip_refused(); // reading-only skip at an unread line: it does not start
     void run_input_function(int row, bool released = false);
+    // Parfait Remake: every key and button does one of 27 things the player chose (parfait_remake_keys.cpp).
+    bool run_key_command(const std::string& name, bool down); // false: a key with a fixed use
+    void run_command(int command, bool down);
+    int key_command(const std::string& name) const; // -1: a key with a fixed use
+    bool key_is_right_click(const std::string& name) const;
+    bool key_is_panic(const std::string& name) const;
+    void hold_skip(bool on, bool all);
+    void quick_save();
+    void quick_load();
+    bool command_skip_ = false; // skipping while a key is held
+    std::string volume_test_bgm_;
     void button_callback(int code, int layer);
     void hover_button(int id);
     void start_angle_cycle(LayerView& v, const Pulse& cycle);

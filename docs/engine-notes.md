@@ -1939,6 +1939,11 @@ Read from the game's program (built 2021-02-17, base `0x400000`) and data.
   (`Visual.dat`'s patch). Thumbnails are `T_<name>.png`.
 - **Sound bar** (`0x635be0`): the track's title (`BGMTitle.spm`) at (5, 12), its gauge (column 398) as far as it has got, and
   played / whole time from (412, 413) on with the digits, colon and slash of columns 400-411, 414 and 415 apart.
+- **Settings** (`CConfigMenu` `0x5f6f58`): nine pages (`Config.spm` animations 0-8) one below the other under the title and the tab bar
+  (column 419, rows 96-106); a tab moves to its page (`0x5f8a70`). The controls' table is filled at `0x549000-0x5537a0`: kind, variable
+  and value for each row from 129 on; `ButtonEX.dat` adds rows that set a script's flag. Defaults are columns 99-229.
+- **Keys**: each has one of 27 actions, a bit each, in the order of rows 297-326 (`Command.spm`). Rows 327-408 are the keys
+  (`KeyboardButton.spm`, defaults in `KeyCommand.dat`), 421-428 mouse buttons and gestures, 430-439 touch, 441-455 the pad.
 
 ### Editions sold one part at a time (2013-2016) and SPARK! (`GameProfile::engine_builtins`)
 

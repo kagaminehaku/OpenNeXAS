@@ -117,6 +117,7 @@ void draw_info_chip(Game& g, DrawList& list, const GameProfile& p, int cx, int c
 // Majikoi screen factories (games/majikoi/)
 std::unique_ptr<GameScreen> make_majikoi_save_screen(Game& game, bool save);
 std::unique_ptr<GameScreen> make_parfait_remake_save_screen(Game& game, bool save);
+std::unique_ptr<GameScreen> make_parfait_remake_config_screen(Game& game);
 std::unique_ptr<GameScreen> make_majikoi_extras_screen(Game& game, int mode, int allowed, std::function<void(int, int)> play);
 std::unique_ptr<GameScreen> make_majikoi_config_screen(Game& game);
 

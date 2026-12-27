@@ -10,12 +10,13 @@ enum InterfaceFile {
     MessageWindow, MessageIcon, TimeGauge, CheckWindow, MessageBox, BackLog, ScrollBar, ControlBar, SystemBar,
     SpeedControlBar, QuickConfigBar, ExtraModeBar, SoundBar, SlideshowBar, TabBar, Save, NewIcon, TitleBar, SelectMenu,
     HelpChip, MouseCursor, Config, Slider, ExtraMode, PlayList, Loading, ExtraModeControlBar,
-    ExtraModeButton, InterfaceFiles, Plain = -1
+    ExtraModeButton, Command, KeyboardButton, InterfaceFiles, Plain = -1
 };
 constexpr const char* kInterfaceFiles[InterfaceFiles] = {
     "MessageWindow", "MessageIcon", "TimeGauge", "CheckWindow", "MessageBox", "BackLog", "ScrollBar", "ControlBar", "SystemBar",
     "SpeedControlBar", "QuickConfigBar", "ExtraModeBar", "SoundBar", "SlideshowBar", "TabBar", "Save", "NewIcon", "TitleBar", "SelectMenu",
-    "HelpChip", "MouseCursor", "Config", "Slider", "ExtraMode", "PlayList", "Loading", "ExtraModeControlBar", "ExtraModeButton"};
+    "HelpChip", "MouseCursor", "Config", "Slider", "ExtraMode", "PlayList", "Loading", "ExtraModeControlBar", "ExtraModeButton",
+    "Command", "KeyboardButton"};
 constexpr int kInterfaceStep = 200; // Config.spm, the largest, has 183 animations
 
 int interface_anim(int file, int anim) { return file == Plain || anim < 0 ? anim : file * kInterfaceStep + anim; }
@@ -115,8 +116,10 @@ std::unique_ptr<DatTable> parfait_remake_columns(const DatTable& system) {
     for (int c = 0; c < system.columns(); ++c) from.push_back(c), file.push_back(Plain);
     for (const auto& c : kColumns)
         for (int i = 0; i <= c.last - c.first; ++i) file[kColumnCount + c.from + i] = c.file;
-    // Animations Majikoi A has no column for: the quick saves' digits; the sound bar's gauge and digits.
-    static const struct { int first, count, file; } kOwn[] = {{446, 11, Save}, {398, 1, SoundBar}, {400, 12, SoundBar}};
+    // Animations Majikoi A has no column for: the quick saves' digits; the sound bar's gauge and digits; the questions before
+    // a quick save and quick load; the list of characters and the pages of the settings.
+    static const struct { int first, count, file; } kOwn[] = {{446, 11, Save}, {398, 1, SoundBar}, {400, 12, SoundBar}, {335, 2, CheckWindow},
+                                                                 {515, 3, Config}, {519, 9, Config}};
     for (const auto& c : kOwn) std::fill_n(file.begin() + kColumnCount + c.first, c.count, c.file);
     auto table = system.with_columns(from);
     for (int c = 0; c < static_cast<int>(from.size()); ++c)
@@ -135,6 +138,9 @@ static std::unique_ptr<DatTable> parfait_remake_buttons(const DatTable& buttons)
     for (const auto& r : kRows)
         for (int i = 0; i <= r.last - r.first; ++i) file[kRowCount + r.from + i] = r.file;
     std::fill(file.begin() + kRowCount + 80, file.begin() + kRowCount + 107, TabBar);
+    // The settings' actions, the keys they go on, and the other places for them.
+    static const struct { int first, last, file; } kInputs[] = {{297, 326, Command}, {327, 408, KeyboardButton}, {421, 428, Command}, {430, 439, Command}, {441, 455, Command}};
+    for (const auto& r : kInputs) std::fill(file.begin() + kRowCount + r.first, file.begin() + kRowCount + r.last + 1, r.file);
     auto table = buttons.with_rows(from);
     for (int r = 0; r < static_cast<int>(from.size()); ++r) {
         if (file[r] == Plain) continue;
@@ -165,6 +171,9 @@ std::unique_ptr<DatTable> parfait_remake_table(const std::string& name, std::uni
             if (c < t.first || c >= t.first + t.count) from.push_back(c);
         return table->with_columns(from);
     }
+    if (name == "buttonex.dat" && table->columns() == 12)
+        for (int r = 0; r < table->count(); ++r)
+            for (int c = 8; c <= 10; ++c) table->set_int(r, c, interface_anim(Config, table->get_int(r, c)));
     if (name == "button.dat")
         if (auto rows = parfait_remake_buttons(*table)) return rows;
     return table;

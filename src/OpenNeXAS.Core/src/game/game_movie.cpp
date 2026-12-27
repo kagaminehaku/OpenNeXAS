@@ -305,7 +305,12 @@ void Game::request(Json event) {
         int64_t loop_start = e["LoopStart"].is_null() ? 0 : static_cast<int64_t>(e["LoopStart"].as_int());
         int64_t start_sample = e["StartSample"].is_null() ? 0 : static_cast<int64_t>(e["StartSample"].as_int());
         float start_vol = e["StartVolume"].is_null() ? -1.0f : static_cast<float>(e["StartVolume"].as_double(-1.0));
-        if (!data || !audio_.play(channel, std::move(*data), static_cast<float>(e["Volume"].as_double(1)),
+        double volume = e["Volume"].as_double(1);
+        if (profile().is_parfait_remake()) { // each character's voice and the system voice have a volume of their own
+            if (!e["VoiceSwitch"].is_null()) volume *= settings_.slider(kParfaitRemakeVoiceVolumes + e["VoiceSwitch"].as_int());
+            else if (channel == "sysvoice") volume = settings_.slider(kParfaitRemakeSettings + 284);
+        }
+        if (!data || !audio_.play(channel, std::move(*data), static_cast<float>(volume),
                                   e["Loop"].as_bool(), fade, static_cast<float>(e["Pitch"].as_int(100)) / 100.0f,
                                   loop_start, start_sample, start_vol))
             fprintf(stderr, "[Audio] cannot play %s/%s on %s\n", e["Archive"].as_string().c_str(),

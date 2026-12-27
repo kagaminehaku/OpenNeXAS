@@ -2,6 +2,7 @@
 
 #include "game.h"
 #include "opcodes.h"
+#include "parfait_remake.h"
 #include "text.h"
 
 #include <algorithm>

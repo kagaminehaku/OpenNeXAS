@@ -1,5 +1,6 @@
 #include "settings.h"
 #include "json.h"
+#include "parfait_remake.h"
 #include "profile.h"
 
 #include <algorithm>
@@ -63,6 +64,7 @@ void Settings::set_profile_defaults(const GameProfile& p) {
             // EXE A-1 0x4945df: col 172 ([0x67c6c4] = (col 172 > 0), Config row 222: show face even when stand is on screen).
             profile_options_[3222] = p.number(172, 1) > 0 ? 1 : 0;
         }
+        if (p.is_parfait_remake()) set_parfait_remake_defaults(p);
         profile_sliders_[86] = std::clamp(p.layout.back_red, 0, 16) / 16.0;
         profile_sliders_[87] = std::clamp(p.layout.back_green, 0, 16) / 16.0;
         profile_sliders_[88] = std::clamp(p.layout.back_blue, 0, 16) / 16.0;
@@ -120,6 +122,30 @@ void Settings::set_profile_defaults(const GameProfile& p) {
         default_window_opacity_ = 0.5;
     }
     if (!window_opacity_chosen_) use_default_window_opacity();
+}
+
+// 0x5b2150-0x5b3110: the settings Parfait Remake has besides Majikoi A's, from System.dat. The first button of a pair is 0.
+void Settings::set_parfait_remake_defaults(const GameProfile& p) {
+    auto column = [&](int c) { return p.number(kParfaitRemakeSystemColumns + c, 0); };
+    static constexpr int kPairs[][2] = {{1095, 100}, {1097, 101}, {1103, 102}, {1105, 103}, {1109, 105}, {1207, 110}, {UnderlineRow, 111},
+                                        {5167, 115}, {1091, 116}, {1161, 127}, {1163, 128}, {1165, 129}, {5189, 130}, {1186, 131},
+                                        {PunctuationWaitRow, 162}, {160, 187}};
+    for (const auto& [row, c] : kPairs) profile_options_[row] = column(c) != 0 ? 0 : 1;
+    static constexpr int kValues[][2] = {{137, 157}, {141, 158}, {144, 159}, {147, 160}, {5255, 163}, {5256, 164}, {ReadTextAtOnceRow, 165},
+                                         {5258, 166}, {5264, 167}, {712, 170}, {5268, 171}, {5269, 172}, {715, 174}, {5272, 175},
+                                         {5289, 186}, {5291, 188}, {kParfaitRemakeSystemVoice, 189}, {5409, 190}, {5413, 192},
+                                         {5414, 193}, {5415, 194}, {5429, 204}};
+    for (const auto& [row, c] : kValues) profile_options_[row] = column(c);
+    for (int i = 0; i < 8; ++i) profile_options_[5175 + i] = column(119 + i);  // the program's checks
+    for (int i = 0; i < 8; ++i) profile_options_[5421 + i] = column(196 + i);  // mouse buttons and gestures
+    for (int i = 0; i < 10; ++i) profile_options_[5430 + i] = column(205 + i); // touch
+    for (int i = 0; i < 15; ++i) profile_options_[5441 + i] = column(215 + i); // pad
+    default_window_opacity_ = std::clamp(column(108), 0, 32) / 32.0;
+    profile_options_[5440] = 1;
+    profile_options_[5410] = column(191) >= 4 ? 2 : column(191) >= 2 ? 1 : 0;  // the wheel's lines, 1 2 4
+    profile_options_[3091] = 3;                                                // the fourth window size, 1280 x 720
+    profile_sliders_[5284] = std::clamp(column(182), 0, 32) / 32.0;
+    for (int i = 0; i < p.voice_switch_count; ++i) profile_sliders_[kParfaitRemakeVoiceVolumes + i] = 1;
 }
 
 int Settings::option(int row) const {

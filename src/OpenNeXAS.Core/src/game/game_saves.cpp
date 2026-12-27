@@ -103,24 +103,27 @@ void Game::cycle_font(int d) {
     request(f);
 }
 
-void Game::autosave() {
+bool Game::save_rotating(int first, int last) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    // Parfait (0x41e9d0) & Aozora (0x423190) keep 10 autosaves, files 100-109 (9 moves); Majikoi keeps 20.
-    const int first = profile().rules.first_autosave_slot, last = profile().rules.last_autosave_slot;
     for (int s = last - 1; s >= first; --s) {
         engine_.delete_save(s + 1);
         engine_.swap_saves(s, s + 1);
         fs::remove(fs::u8path(thumbnail_path(s + 1)), ec);
         if (fs::exists(fs::u8path(thumbnail_path(s)), ec)) fs::rename(fs::u8path(thumbnail_path(s)), fs::u8path(thumbnail_path(s + 1)), ec);
     }
-    if (engine_.save_to(first, waiting_ == WaitKind::Choice)) {
-        Json t = Json::object();
-        t["Op"] = "thumbnail";
-        t["Path"] = thumbnail_path(first);
-        request(t);
+    if (!engine_.save_to(first, waiting_ == WaitKind::Choice)) return false;
+    Json t = Json::object();
+    t["Op"] = "thumbnail";
+    t["Path"] = thumbnail_path(first);
+    request(t);
+    return true;
+}
+
+void Game::autosave() {
+    // Parfait (0x41e9d0) & Aozora (0x423190) keep 10 autosaves, files 100-109 (9 moves); Majikoi keeps 20.
+    if (save_rotating(profile().rules.first_autosave_slot, profile().rules.last_autosave_slot))
         info(program_text("オートセーブしました"));
-    }
 }
 
 // The save list's move and delete: the save and its thumbnail together.
@@ -239,6 +242,25 @@ void Game::play_voice(const std::string& voice, int char_id) {
         ? (std::clamp(last_voice_volume_, 0, 100) / 100.0) : 1.0;
     j["Volume"] = static_cast<double>(settings_.voice_volume) * scale;
     j["Loop"] = false;
+    j["FadeMs"] = 0;
+    request(j);
+}
+
+void Game::play_volume_test(const std::string& channel, const std::string& name, double volume) {
+    if (audio_.is_playing(channel) && channel == "bgm" && name == volume_test_bgm_) {
+        audio_.stop(channel, 0);
+        return;
+    }
+    const AssetRef ref = name.empty() ? AssetRef{} : engine_.find(name + ".ogg", {"Bgm", "Se", "Voice", "System"});
+    if (!ref.valid()) return;
+    if (channel == "bgm") volume_test_bgm_ = name;
+    Json j = Json::object();
+    j["Op"] = "play";
+    j["Archive"] = ref.archive;
+    j["File"] = ref.file;
+    j["Channel"] = channel;
+    j["Volume"] = volume;
+    j["Loop"] = channel == "bgm";
     j["FadeMs"] = 0;
     request(j);
 }

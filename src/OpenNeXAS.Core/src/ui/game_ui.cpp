@@ -651,6 +651,7 @@ std::unique_ptr<GameScreen> make_parfait_config_screen(Game& game); // game_ui_a
 std::unique_ptr<GameScreen> make_config_screen(Game& game) {
     if (game.profile().generation == Generation::Aozora) return make_aozora_config_screen(game);
     if (game.profile().generation == Generation::Parfait) return make_parfait_config_screen(game);
+    if (game.profile().is_parfait_remake()) return make_parfait_remake_config_screen(game);
     if (!game.profile().is_majikoi_family() && game.raw_button_def(68).is_null())
         return std::make_unique<LegacyConfigScreen>(game);
     return make_majikoi_config_screen(game);

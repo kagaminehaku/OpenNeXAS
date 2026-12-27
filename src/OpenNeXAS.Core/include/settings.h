@@ -70,6 +70,8 @@ public:
     // from saved overrides so reset_to_defaults() restores them.
     void set_profile_defaults(const GameProfile& profile);
 
+    void set_default(int row, int value) { profile_options_[row] = value; }
+
     int option(int row) const;
     bool voice_switch_on(const GameProfile& profile, int sw) const;
     double slider(int row) const;
@@ -98,6 +100,7 @@ private:
     double default_window_opacity_ = 1;
     bool window_opacity_chosen_ = false;
     void use_default_window_opacity();
+    void set_parfait_remake_defaults(const GameProfile& profile);
 };
 
 } // namespace nexas

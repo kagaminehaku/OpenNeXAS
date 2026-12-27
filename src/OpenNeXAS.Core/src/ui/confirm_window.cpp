@@ -1,5 +1,6 @@
 // Confirmation window (CCheckWindow, all generations).
 #include "game.h"
+#include "parfait_remake.h"
 #include "ui/ui_shared.h"
 #include "text.h"
 
@@ -224,7 +225,8 @@ public:
             return;
         }
         double x = p.ui_number(163, 185), y = p.ui_number(164, 245);
-        if (alpha_ > 0) game_.draw_frame(list, game_.interface_frame(p.ui_number(154 + type_, 9 + type_)), x, y, a);
+        if (alpha_ > 0) game_.draw_frame(list, game_.interface_frame(type_ >= 9 ? p.number(kParfaitRemakeSystemColumns + 335 + type_ - 9, 0) // quick save, quick load
+                                                                        : p.ui_number(154 + type_, 9 + type_)), x, y, a);
         for (int k = 0; k < 3; ++k) {
             Json d = game_.button_def(65 + k);
             if (!d.is_null()) buttons_[k].draw(game_, list, x + d["X"].as_double(), y + d["Y"].as_double(), k != 2 || !asks(), alpha_);
@@ -317,9 +319,9 @@ public:
     // Types 0 / 1 (save / load) take rows 96 / 98 only inside the save list (game mode 0x40) and
     // 100 / 102 elsewhere, e.g. the save bar in play (0x459c60).
     static int setting_row(int type, bool in_list = true) {
-        static const int rows[] = {96, 98, 104, 106, 108, 110, 112, 114, 116};
+        static const int rows[] = {96, 98, 104, 106, 108, 110, 112, 114, 116, kParfaitRemakeSettings + 197, kParfaitRemakeSettings + 199};
         if (!in_list && (type == 0 || type == 1)) return type == 0 ? 100 : 102;
-        return type >= 0 && type < 9 ? rows[type] : 96;
+        return type >= 0 && type < static_cast<int>(std::size(rows)) ? rows[type] : 96;
     }
     static bool asks(Game& game, int type, bool in_list = true) { return game.settings().option(setting_row(type, in_list)) == 0; }
 

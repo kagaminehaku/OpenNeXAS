@@ -26,6 +26,11 @@ std::unique_ptr<DatTable> parfait_remake_table(const std::string& name, std::uni
 // Save files: 1-120 the player's, then 24 autosaves and 12 quick saves, the newest first.
 constexpr int kParfaitRemakeFirstAutosave = 201, kParfaitRemakeFirstQuickSave = 301;
 
+// Settings Majikoi A has no row for: this + their row in Button.dat. Among them what a key does, 82 of them from row 327
+// on (KeyCommand.dat has the defaults); then each voice's volume, and who speaks the system voice (-2 = anyone).
+constexpr int kParfaitRemakeSettings = 5000, kParfaitRemakeFirstKey = kParfaitRemakeSettings + 327, kParfaitRemakeKeys = 82;
+constexpr int kParfaitRemakeVoiceVolumes = 5500, kParfaitRemakeSystemVoice = 5600;
+
 // A builtin id as Majikoi A's, or kParfaitRemakeBase + id for one Majikoi A's VM does not have
 // (ScriptVm::call_builtin_parfait_remake).
 constexpr uint32_t kParfaitRemakeBase = 0x400;

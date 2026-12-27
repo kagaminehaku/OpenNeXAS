@@ -220,7 +220,7 @@ Engine::Engine() {
         std::vector<std::string> names;
         auto table = load_table("SystemVoiceFileName.dat");
         if (!table || kind < 0 || kind > 18) return std::string();
-        if (character == -1) character = profile_.number(189, -2);
+        if (character == -1) character = system_voice_character_;
         for (int r = kind; r < table->count(); r += 19)
             for (int c = 0; (character < 0 || r / 19 == character) && c < table->columns(); ++c)
                 if (!table->get_str(r, c).empty()) names.push_back(table->get_str(r, c));

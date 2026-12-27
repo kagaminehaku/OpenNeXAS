@@ -246,6 +246,13 @@ std::vector<std::vector<int>> Engine::int_table(const std::string& name) const {
     return out;
 }
 
+std::vector<std::string> Engine::string_column(const std::string& name) const {
+    std::vector<std::string> out;
+    const auto table = load_table(name);
+    for (int r = 0; table && r < table->count(); ++r) out.push_back(table->get_str(r, 0));
+    return out;
+}
+
 std::vector<Engine::FontColorEntry> Engine::font_colors() const {
     std::vector<FontColorEntry> out;
     if (profile_.generation == Generation::Parfait) { // no FontColor.dat: 0x460450 and the config's names

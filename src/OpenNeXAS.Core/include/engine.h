@@ -133,6 +133,8 @@ public:
     // A Config.pac table's int cells, row by row (CGMode.dat, MusicMode.dat, ReplayMode.dat,
     // EventMode.dat, Scene.dat, ConfigString.dat); empty when the table is missing.
     std::vector<std::vector<int>> int_table(const std::string& name) const;
+    std::vector<std::string> string_column(const std::string& name) const; // the first column
+    void set_system_voice_character(int character) { system_voice_character_ = character; } // Parfait Remake
     // FontColor.dat rows (name and default R / G / B in 0..16, 0x408b80) and Char.dat column 1
     // (a character's FontColor.dat index, -1 when missing).
     struct FontColorEntry {
@@ -289,6 +291,7 @@ private:
     bool voice_switches_built_ = false;
     float bgm_volume_ = 1, se_volume_ = 1, voice_volume_ = 1; // set from the settings (the exe starts them at 16 / 32, 0x4083bf)
     int sysvoice_char_ = -1;
+    int system_voice_character_ = -2;
     float sysvoice_volume_ = 1;
 };
 
