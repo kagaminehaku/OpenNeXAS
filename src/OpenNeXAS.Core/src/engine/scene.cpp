@@ -86,6 +86,7 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
             continue;
         }
         switch (s[i + 1]) {
+        case U'V': // Material Brave: the voice of a line heard from one side, with @b
         case U'v': {
             size_t start = i + 2, stop = start;
             if (is_majikoi_s) {
@@ -99,6 +100,13 @@ MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>
                 while (stop < s.size() && (ascii_digit(s[stop]) || (s[stop] >= U'a' && s[stop] <= U'z')) && stop - start < 16) ++stop;
             }
             m.voice = ascii(s, start, stop);
+            i = stop - 1;
+            break;
+        }
+        case U'b': { // Material Brave: @b-100 .. @b100, how far left or right the voice is
+            size_t stop = i + 2;
+            if (stop < s.size() && s[stop] == U'-') ++stop;
+            while (stop < s.size() && ascii_digit(s[stop])) ++stop;
             i = stop - 1;
             break;
         }

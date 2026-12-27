@@ -6,6 +6,7 @@
 #include "pac_archive.h"
 #include "profile.h"
 #include "script_program.h"
+#include "script_vm.h"
 #include "text.h"
 
 #include <algorithm>
@@ -56,8 +57,15 @@ template <size_t N> std::set<uint32_t> to_set(const uint32_t (&a)[N]) {
 
 const std::set<uint32_t>& vm_cases(Generation g) {
     static const std::set<uint32_t> majikoi = to_set(kMajikoiCases), aozora = to_set(kAozoraCases),
-                                    parfait = to_set(kParfaitCases), majikoi_s = to_set(kMajikoiSCases),
+                                    parfait = to_set(kParfaitCases),
                                     majikoi_a = to_set(kMajikoiACases), none;
+    static const std::set<uint32_t> majikoi_s = [] {
+        std::set<uint32_t> s = to_set(kMajikoiSCases), known = to_set(kBaldrCases);
+        known.insert(std::begin(GameProfile::SakahariOnly), std::end(GameProfile::SakahariOnly));
+        for (uint32_t id = 0; id < 429; ++id)
+            if (known.count(zero_extreme_to_majikoi(id)) && zero_extreme_to_majikoi(id) != 0) s.insert(id);
+        return s;
+    }();
     switch (g) {
     case Generation::Majikoi: return majikoi;
     case Generation::Aozora: return aozora;
@@ -69,7 +77,7 @@ const std::set<uint32_t>& vm_cases(Generation g) {
 }
 
 // The @ codes MessageText::parse (scene.cpp) knows; keep in step with its switch.
-constexpr const char* KnownTextCodes = "vnswthHkaecldofmigrp@";
+constexpr const char* KnownTextCodes = "vVbnswthHkaecldofmigrp@";
 
 // Codes the parser takes but does not do as the generation's exe does, with why
 // (docs/engine-notes.md). None at present: the Majikoi generation's @c / @l / @p / @t / @f / @r

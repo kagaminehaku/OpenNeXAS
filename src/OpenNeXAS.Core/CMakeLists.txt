@@ -48,6 +48,8 @@ add_custom_command(
             -DSRC_AOZORA=${CMAKE_CURRENT_SOURCE_DIR}/src/games/aozora/script_vm_aozora.cpp
             -DSRC_PARFAIT=${CMAKE_CURRENT_SOURCE_DIR}/src/games/parfait/script_vm_parfait.cpp
             -DSRC_MAJIKOI_S=${CMAKE_CURRENT_SOURCE_DIR}/src/games/majikoi_s/script_vm_majikoi_s.cpp
+            -DSRC_ZERO_EXTREME=${CMAKE_CURRENT_SOURCE_DIR}/src/games/majikoi_s/script_vm_zero_extreme.cpp
+            -DSRC_MATERIAL_BRAVE=${CMAKE_CURRENT_SOURCE_DIR}/src/games/majikoi_s/script_vm_material_brave.cpp
             -DSRC_MAJIKOI_A=${CMAKE_CURRENT_SOURCE_DIR}/src/games/majikoi_a/script_vm_majikoi_a.cpp
             -DSRC_PARFAIT_REMAKE=${CMAKE_CURRENT_SOURCE_DIR}/src/games/parfait_remake/script_vm_parfait_remake.cpp -DOUT=${NEXAS_VM_CASES}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/vm_cases.cmake
@@ -55,6 +57,8 @@ add_custom_command(
             ${CMAKE_CURRENT_SOURCE_DIR}/src/games/aozora/script_vm_aozora.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/games/parfait/script_vm_parfait.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/games/majikoi_s/script_vm_majikoi_s.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/games/majikoi_s/script_vm_zero_extreme.cpp
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/games/majikoi_s/script_vm_material_brave.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/games/majikoi_a/script_vm_majikoi_a.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/src/games/parfait_remake/script_vm_parfait_remake.cpp
             ${CMAKE_CURRENT_SOURCE_DIR}/cmake/vm_cases.cmake
@@ -124,6 +128,9 @@ add_library(nexas_core_obj OBJECT
     src/games/majikoi/majikoi_extras_screen.cpp
     src/games/majikoi/majikoi_config_screen.cpp
     src/games/majikoi_s/script_vm_majikoi_s.cpp
+    src/games/majikoi_s/script_vm_material_brave.cpp
+    src/games/majikoi_s/script_vm_zero_extreme.cpp
+    src/games/majikoi_s/material_brave.cpp
     src/games/majikoi_a/script_vm_majikoi_a.cpp
     src/games/parfait_remake/giga_games.cpp
     src/games/parfait_remake/parfait_remake.cpp

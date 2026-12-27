@@ -303,10 +303,12 @@ void Game::apply_settings() {
     } else {
         engine_.set_bgm_bank_offset(0);
         engine_.set_system_voice(-1, 1.0f);
-        if (profile().is_sakahari())
-            if (auto speakers = engine_.load_table("SystemVoice.dat")) {
-                const int row = settings_.option(SakahariSystemVoiceRow);
-                if (row >= 0 && row < speakers->count()) engine_.set_system_voice(speakers->get_int(row, 0), 1.0f);
+        if (profile().is_sakahari() || profile().generation == Generation::MajikoiS)
+            if (auto speakers = engine_.load_table("SystemVoice.dat"); speakers && speakers->count() > 2) {
+                int row = settings_.option(SakahariSystemVoiceRow);
+                if (row < 0 || row >= speakers->count()) row = speakers->count() - 1;
+                engine_.set_system_voice(speakers->get_int(row, 0), 1.0f);
+                engine_.set_system_voice_character(speakers->get_int(row, 0));
             }
         if (profile().is_parfait_remake()) engine_.set_system_voice_character(settings_.option(kParfaitRemakeSystemVoice));
     }

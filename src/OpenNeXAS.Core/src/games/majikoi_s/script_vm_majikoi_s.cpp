@@ -632,9 +632,7 @@ bool ScriptVm::call_builtin_majikoi_s(const ScriptProgram& prog, uint32_t id, in
         break;
     }
 
-    default:
-        ++unhandled_[id];
-        break;
+    default: return call_builtin_zero_extreme(prog, id, std::move(args), wait);
     }
     return false;
 }

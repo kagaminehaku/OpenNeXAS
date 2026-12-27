@@ -38,6 +38,8 @@ public:
           bar_(game, &scroll_, static_cast<int>(page_top(game.profile().is_baldr_sky() ? 5 : 4)),
                static_cast<int>(H) - game.profile().ui_number(42, 30) - 70, 40) {
         config_strings_ = game_.engine().int_table("ConfigString.dat");
+        if (game.profile().id == "MATERIALBRAVE" && config_strings_.size() > 10)
+            config_strings_.erase(config_strings_.begin() + 10); // the gamepad's START, which Majikoi S has no row for
         font_colors_ = game_.engine().font_colors();
         sample_color_group_ = game_.engine().char_color_group(game_.profile().ui_number(497, 476));
         build();
@@ -75,7 +77,8 @@ private:
         std::string help() const { return def["Help"].as_string(); }
     };
 
-    static constexpr double PageTop = 35, PageBottom = 535, TabY = 535;
+    static constexpr double PageTop = 35;
+    const double TabY = game_.profile().tab_bar_y(H), PageBottom = TabY; // 535 of 600
     static constexpr double ScrollX = 770;
 
     void build();
@@ -109,6 +112,7 @@ private:
         game_.save_settings();
         close();
     }
+    void add_system_voices(int first);
     double page_top(int page);   // a page's top in the column
     // The bars' and the column's counter, 0 → 1 over 8 frames; after closing it counts back to 0
     // (0x45aa64, state 6) and the menu goes.
@@ -360,24 +364,27 @@ const std::vector<RadioDef>& radios() {
     return r;
 }
 
-RowSpec classify(int raw) {
+constexpr int ColourFirst = 261;
+
+RowSpec classify(int raw, int colours = 12, int voices = 76) {
     RowSpec s;
+    const int voice_first = ColourFirst + 4 * colours;
     if (raw >= 88 && raw <= 166) s.page = 0;
-    else if ((raw >= 167 && raw <= 210) || (raw >= 261 && raw <= 308)) s.page = 1;
-    else if ((raw >= 211 && raw <= 221) || (raw >= 309 && raw <= 384)) s.page = 2;
+    else if ((raw >= 167 && raw <= 210) || (raw >= ColourFirst && raw < voice_first)) s.page = 1;
+    else if ((raw >= 211 && raw <= 221) || (raw >= voice_first && raw < voice_first + voices)) s.page = 2;
     else if (raw >= 222 && raw <= 260) s.page = 3;
     else return s;
 
-    // 12 character font colour groups (261..308 -> canonical 200..247).
-    if (raw >= 261 && raw <= 308) {
-        s.key = 200 + (raw - 261);
+    // The characters' font colours (S: 12 groups, 261..308 -> canonical 200..247).
+    if (raw >= ColourFirst && raw < voice_first) {
+        s.key = 200 + (raw - ColourFirst);
         s.group = s.key;
-        s.slider_max = ((raw - 261) % 4 < 3) ? 16 : 0;
+        s.slider_max = ((raw - ColourFirst) % 4 < 3) ? 16 : 0;
         return s;
     }
-    // 76 character voice switches (309..384).
-    if (raw >= 309 && raw <= 384) {
-        s.key = 1000 + raw;
+    // The characters' voice switches (S: 76, 309..384).
+    if (raw >= voice_first) {
+        s.key = 1309 + (raw - voice_first);
         s.group = s.key;
         s.is_check = true;
         return s;
@@ -708,9 +715,10 @@ void ConfigScreen::build() {
         const bool is_a = game_.profile().generation == Generation::MajikoiA;
         const int colours = static_cast<int>(font_colors_.size());
         const int voices = game_.profile().voice_switch_count;
-        const int last = is_a ? config_rows_a::ColourFirst + 4 * colours + voices - 1 : 384;
+        const int last = is_a ? config_rows_a::ColourFirst + 4 * colours + voices - 1
+                              : config_rows_s::ColourFirst + 4 * colours + voices - 1;
         for (int raw = 88; raw <= last; ++raw) {
-            auto spec = is_a ? config_rows_a::classify(raw, colours, voices) : config_rows_s::classify(raw);
+            auto spec = is_a ? config_rows_a::classify(raw, colours, voices) : config_rows_s::classify(raw, colours, voices);
             if (spec.page < 0) continue;
             Json d = game_.raw_button_def(raw);
             if (d.is_null() || (d["On"].as_int(-1) < 0 && d["Extra"].as_int(-1) < 0)) continue;
@@ -723,6 +731,9 @@ void ConfigScreen::build() {
             controls_.push_back({spec.key, d, kind, spec.group, spec.index, top, spec.slider_max});
             controls_.back().button = ExeButton::of(d);
         }
+        // Who speaks in the menus (DATA: only ZERO EXTREME and Material Brave have more than one): after the voice
+        // switches, a second set of them for characters not met yet.
+        if (!is_a) add_system_voices(config_rows_s::ColourFirst + 4 * colours + 2 * voices);
         // EXE 0x58468d: ButtonEx.dat adds extra config radio buttons backed by global flags (DAT_0083a5e0):
         // col 1 = page, col 2 = global flag index, col 3 = value, col 5..11 = X, Y, Width, On, Off, Extra, Help.
         Json ex = game_.engine().button_ex_defs();
@@ -768,20 +779,25 @@ void ConfigScreen::build() {
             }
             if (controls_.size() > before) controls_.back().button = ExeButton::of(d);
         }
-        if (game_.profile().is_sakahari()) {
-            auto speakers = game_.engine().load_table("SystemVoice.dat");
-            for (int k = 0; speakers && k < std::min(speakers->count(), SakahariSystemVoices); ++k) {
-                const int flag = speakers->get_int(k, 1); // the story of a character opens it
-                if (flag >= 0 && game_.engine().vm().read_global_flag(flag) == 0) continue;
-                Json d = game_.button_def(SakahariSystemVoiceRow + k);
-                if (d.is_null()) continue;
-                controls_.push_back({SakahariSystemVoiceRow + k, d, Kind::Radio, SakahariSystemVoiceRow, k, page_top(2), 0});
-                controls_.back().button = ExeButton::of(d);
-            }
-        }
+        if (game_.profile().is_sakahari()) add_system_voices(SakahariSystemVoiceRow);
     }
     for (int k = 0; k < tab_count(); ++k) tabs_[k] = ExeButton::of(game_.button_def(tab_row(k)));
     hovered_ = nullptr;
+}
+
+// One of the characters of SystemVoice.dat, each with its row from `first` on. The last one is nobody.
+void ConfigScreen::add_system_voices(int first) {
+    auto speakers = game_.engine().load_table("SystemVoice.dat");
+    if (!speakers || speakers->count() < 3) return;
+    for (int k = 0; k < speakers->count(); ++k) {
+        const int flag = speakers->get_int(k, 1); // the story of a character opens it
+        if (flag >= 0 && game_.engine().vm().read_global_flag(flag) == 0) continue;
+        Json d = game_.raw_button_def(first + k);
+        if (d.is_null() || (d["On"].as_int(-1) < 0 && d["Extra"].as_int(-1) < 0)) continue;
+        controls_.push_back({SakahariSystemVoiceRow + k, d, Kind::Radio, SakahariSystemVoiceRow,
+                             !game_.profile().is_sakahari() && k == speakers->count() - 1 ? -1 : k, page_top(2), 0});
+        controls_.back().button = ExeButton::of(d);
+    }
 }
 
 // The pages' heights from their frames (Baldr: anims 65-69; Majikoi columns 233-236); the
@@ -1070,7 +1086,10 @@ void ConfigScreen::draw(DrawList& list) {
     draw_config_strings(list, left, top, c_open);
     int64_t now_frame = game_.now() * 60 / 1000;
     step_sample(now_frame);
-    if (!config_strings_.empty() && config_strings_[0].size() >= 2 && config_strings_[0][0] >= 0)
+    if (game_.profile().generation == Generation::MajikoiS && !config_strings_.empty() && config_strings_[0].size() >= 2 &&
+        config_strings_[0][0] < 0)
+        ; // ZERO EXTREME has no sample
+    else if (!config_strings_.empty() && config_strings_[0].size() >= 2 && config_strings_[0][0] >= 0)
         draw_sample(list, left + config_strings_[0][0], top + page_top(message_page()) + config_strings_[0][1], now_frame);
     else
         draw_sample(list, left + 40, top + page_top(message_page()) + 219, now_frame);

@@ -254,6 +254,7 @@ public:
     std::function<int(const std::string&)> animation_count;
     // Parfait Remake: the file of a system voice (what for, character: -1 the settings', -2 any), "" for none.
     std::function<std::string(int, int)> system_voice_file;
+    std::function<std::string(int)> stand_face_file; // Stand.dat's row -> its face's file
     // Majikoi A 0x00b..0x00d: the code of the single edition's engine; null when it cannot be read.
     std::function<const ProgramCode*()> program_code;
     // Event Mode play list queries (Majikoi A 0x050 / 0x051, EXE A-1 0x508190 / 0x4b1fc0).
@@ -308,6 +309,10 @@ private:
     bool call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_majikoi_s(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
+    // The builtins of the same engine that only BALDR SKY ZERO EXTREME's and Material Brave's scripts call.
+    std::optional<bool> call_builtin_material_brave(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args,
+                                                    VmWait& wait);
+    bool call_builtin_zero_extreme(const ScriptProgram& prog, uint32_t id, std::vector<Arg> args, VmWait& wait);
     bool call_builtin_majikoi_a(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_parfait_remake(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     // One about pictures while there are planes: the numbers it names are the current plane's.
@@ -388,5 +393,8 @@ private:
 
 // Engine time arguments: low 16 bits in 1/100 s, 1 = a single frame.
 int time_ms(int value);
+
+// The Majikoi builtin a Majikoi S engine's number stands for, where script_vm_zero_extreme.cpp has no case of its own; else 0.
+uint32_t zero_extreme_to_majikoi(uint32_t id);
 
 } // namespace nexas

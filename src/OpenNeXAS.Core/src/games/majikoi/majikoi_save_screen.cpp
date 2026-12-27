@@ -31,7 +31,8 @@ class SaveScreen : public HitScreen {
 public:
     SaveScreen(Game& game, bool save)
         : HitScreen(game), save_(save), opened_frame_(game.now() * 60 / 1000),
-          bar_(game, &(g_save_scroll = std::clamp(game.settings().save_scroll, 0, rows_of(game) - Shown)), rows_of(game), Shown, 1) {
+          bar_(game, &(g_save_scroll = std::clamp(game.settings().save_scroll, 0, rows_of(game) - shown_of(game.profile()))), rows_of(game),
+               shown_of(game.profile()), 1), Shown(shown_of(game.profile())) {
         newest_ = newest_slot();
         for (int k = 0; k < 8; ++k) tabs_[k] = ExeButton::of(game_.button_def(36 + k));
         new_fade_.start();
@@ -78,7 +79,7 @@ public:
 
         // Tab bar (0x484510): column 201 at (30 × c - 30, 600 - 30 - 35), its buttons 36-43 on it:
         // the first slot shown becomes 1, 25, 50, 75 or the first autosave.
-        double tab_x = p.ui_number(42, 30) * c - p.ui_number(42, 30), tab_y = H - p.ui_number(42, 30) - 35;
+        double tab_x = p.ui_number(42, 30) * c - p.ui_number(42, 30), tab_y = p.tab_bar_y(H);
         int a = static_cast<int>(256 * c);
         bool has_btn_dat = !game_.button_def(36).is_null();
         if (has_btn_dat) {
@@ -267,7 +268,7 @@ private:
     int tab_at(double x, double y) {
         const GameProfile& p = game_.profile();
         double c = bar_counter(game_.now() * 60 / 1000);
-        double tab_x = p.ui_number(42, 30) * c - p.ui_number(42, 30), tab_y = H - p.ui_number(42, 30) - 35;
+        double tab_x = p.ui_number(42, 30) * c - p.ui_number(42, 30), tab_y = p.tab_bar_y(H);
         if (p.is_baldr_sky()) {
             for (int k = 0; k < BaldrJumpTabs; ++k) {
                 double bx, by, bw, bh;
@@ -333,7 +334,10 @@ private:
 
     // 99 slots, then 20 autosaves: the scroll bar is made for 119 rows, 10 shown (0x4396a5); a
     // row of 100 or more is drawn as an autosave (0x460ed5).
-    static constexpr int Shown = 10, FirstAuto = 100;
+    // ZERO EXTREME and Material Brave, 720 high: 12 (System.dat's column 423).
+    static int shown_of(const GameProfile& p) { return p.generation == Generation::MajikoiS ? std::clamp(p.number(423, 10), 1, MostShown) : 10; }
+    static constexpr int MostShown = 16, FirstAuto = 100;
+    const int Shown;
     // 99 slots + 20 autosaves; Parfait 99 + 10 (0x41e320: 0x6d rows).
     static int rows_of(Game& g) { return g.profile().rules.save_list_rows; }
     static int BarFrames() { return menu_frames(8, 16); }
@@ -763,7 +767,7 @@ private:
     int64_t opened_frame_, frame_ = -1;
     ScrollBar bar_;
     int newest_ = -1;
-    Glow glow_[Shown];
+    Glow glow_[MostShown];
     int thumb_version_ = 0;     // bumped on each save, so the thumbnail is read again
     struct SavePanel {
         int item = -1, slot = -1;

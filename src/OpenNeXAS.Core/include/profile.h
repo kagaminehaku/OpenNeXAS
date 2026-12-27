@@ -193,6 +193,10 @@ struct GameProfile {
     int ui_number(int m1_col, int fallback) const;
     std::string ui_text(int m1_col, const std::string& fallback) const;
     int ui_button_row(int m1_row) const;
+    // The bar with the tabs of the settings and the save list: 535 of 600.
+    int tab_bar_y(int height) const {
+        return generation == Generation::MajikoiS ? number(395, height - 65) : height - ui_number(42, 30) - 35;
+    }
 
     // Aozora System.dat +0x8cc..+0x8ec: sys_var index for choice/button results and CallFile/CallLocal args.
     int result_sys_var = 34;
@@ -201,6 +205,8 @@ struct GameProfile {
     int save_comment_bytes = 44;
     int voice_switch_count = 12;
     int default_save_font_color = 13;
+    // SystemVoiceFileName.dat: rows for each character, one for each thing the menus have a line for.
+    int system_voice_lines = 16;
 
     // Majikoi A sold one part at a time (2013-2016): how many builtins the engine its scripts were written for has
     // (A-1 441, A-2 443, A-3 445, A-4 449); 0 = the 451 of A-5, SPARK! and the 2016 bundle, whose numbers the VM uses.

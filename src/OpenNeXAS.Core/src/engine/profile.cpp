@@ -1,4 +1,5 @@
 #include "profile.h"
+#include "material_brave.h"
 #include "parfait_remake.h"
 #include "baldr_dive1.h"
 #include "script.h"
@@ -860,9 +861,14 @@ GameProfile GameProfile::detect(const std::string& game_dir,
             const int id_column = columns == 753 ? 1 : 5;
             const std::string id = table->is_string(id_column) ? table->get_str(0, id_column) : std::string();
             const bool majikoi_a_id = id.rfind("MAJIKOI_A", 0) == 0 || id == "MAJIKOI_BS";
-            if (table->columns() == 740 && table->is_string(1) && table->get_str(0, 1) == "MAJIKOI_S") {
+            if (columns == 740 || (columns == MaterialBraveColumns && table->is_string(1) && table->get_str(0, 1) == "MATERIALBRAVE")) {
                 p.generation = Generation::MajikoiS;
+                if (columns == MaterialBraveColumns) {
+                    table = material_brave_columns(*table);
+                    p.system_voice_lines = 26;
+                }
                 read_majikoi_s_system_dat(p, *table);
+                if (p.id == "BALDRSKYZERO_EXTREME") p.id = "ZERO_EXTREME"; // not BALDR SKY's engine (is_baldr_sky)
             } else if ((columns == 707 || columns == 753 || columns == 694) && majikoi_a_id) {
                 p.generation = Generation::MajikoiA;
                 ArchiveList listed;
@@ -894,6 +900,7 @@ GameProfile GameProfile::detect(const std::string& game_dir,
             } else if (const int game = find_giga_game(*table); game >= 0) {
                 p.generation = Generation::MajikoiA;
                 p.engine_builtins = ParfaitRemakeBuiltins + GigaStep * game;
+                p.system_voice_lines = 19;
                 p.rules.first_autosave_slot = kParfaitRemakeFirstAutosave;
                 p.rules.last_autosave_slot = kParfaitRemakeFirstAutosave + 23;
                 read_majikoi_a_system_dat(p, *parfait_remake_table("system.dat", std::move(table), game), read);

@@ -1,6 +1,7 @@
 #include "engine/engine_internal.h"
 #include "baldr_dive1.h"
 #include "parfait_remake.h"
+#include "material_brave.h"
 #include "sakahari.h"
 
 #include "text_layout.h"
@@ -111,6 +112,9 @@ Engine::Engine() {
                 ++count;
         }
         return count;
+    };
+    vm_->stand_face_file = [this](int row) {
+        return stand_ && row >= 0 && row < stand_->count() ? stand_->get_str(row, 2) : std::string();
     };
     vm_->stand_char_id = [this](int row) -> int {
         if (!stand_ || row < 0 || row >= stand_->count()) return -1;
@@ -231,14 +235,16 @@ Engine::Engine() {
             size_of(find(visual_->get_str(scene_.background_row, 8), {"Visual", "Bg", "System"}), w, h);
         return {w, h};
     };
-    // Parfait Remake: 19 rows of up to 16 names for each character of SystemVoice.dat (the first 19 are empty).
+    // Rows of up to 16 names for each character of SystemVoice.dat (the first ones are empty).
     vm_->system_voice_file = [this](int kind, int character) {
         std::vector<std::string> names;
         auto table = load_table("SystemVoiceFileName.dat");
-        if (!table || kind < 0 || kind > 18) return std::string();
+        const int lines = profile_.system_voice_lines;
+        if (!table || kind < 0 || kind >= lines) return std::string();
         if (character == -1) character = system_voice_character_;
-        for (int r = kind; r < table->count(); r += 19)
-            for (int c = 0; (character < 0 || r / 19 == character) && c < table->columns(); ++c)
+        if (character == -1) return std::string(); // nobody; -2: any of them
+        for (int r = kind; r < table->count(); r += lines)
+            for (int c = 0; (character < 0 || r / lines == character) && c < table->columns(); ++c)
                 if (!table->get_str(r, c).empty()) names.push_back(table->get_str(r, c));
         return names.empty() ? std::string() : names[std::random_device{}() % names.size()];
     };
@@ -473,6 +479,8 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
         if (auto rows = baldr_dive1_buttons(*buttons_)) buttons_ = std::move(rows);
     if (profile_.is_sakahari() && buttons_)
         if (auto rows = sakahari_buttons(*buttons_)) buttons_ = std::move(rows);
+    if (profile_.id == "MATERIALBRAVE" && buttons_)
+        if (auto rows = material_brave_buttons(*buttons_)) buttons_ = std::move(rows);
     event_table_ = load_table("Event.dat");
     event_group_ = load_table("EventGroup.dat");
     cg_visuals_.clear();
