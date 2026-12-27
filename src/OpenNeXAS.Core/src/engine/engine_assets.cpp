@@ -418,6 +418,14 @@ AssetRef Engine::face() {
     const auto& hidden = scene_.hidden_faces;
     if (!hidden.empty() && (hidden.count(-1) || (stand_ && scene_.face_row >= 0 && hidden.count(stand_->get_int(scene_.face_row, 0)))))
         return {};
+    // Column 62 of Majikoi's System.dat stands before the file's name here (0x45d3c0), not in the backlog: Sakaagari
+    // Hurricane has "#", a larger picture of each face.
+    if (const std::string prefix = profile_.generation == Generation::Majikoi ? profile_.text(62, "") : ""; !prefix.empty()) {
+        if (!scene_.face_file.empty())
+            if (AssetRef large = find(prefix + scene_.face_file, {"Face"}); large.valid()) return large;
+        if (stand_ && scene_.face_row >= 0 && scene_.face_row < stand_->count())
+            if (AssetRef large = find(prefix + stand_->get_str(scene_.face_row, 2), {"Face"}); large.valid()) return large;
+    }
     return face_of(scene_.face_row, scene_.face_file);
 }
 

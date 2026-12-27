@@ -208,8 +208,14 @@ struct GameProfile {
     // BALDR SKY Dive1 as sold in 2009: 401 (baldr_dive1.h), read as Dive2's 405.
     int engine_builtins = 0;
     static constexpr int BaldrDive1Builtins = 401;
+    static constexpr int SakahariBuiltins = 398; // Sakaagari Hurricane (2008), read as Majikoi's 405
+    // Majikoi's numbers only script_vm_sakahari.cpp knows.
+    static constexpr uint32_t SakahariOnly[] = {0x015, 0x024, 0x033, 0x050, 0x092, 0x093, 0x094, 0x095, 0x096, 0x097, 0x098,
+                                                0x099, 0x09a, 0x09b, 0x09c, 0x09d, 0x09e, 0x09f, 0x0a0, 0x0e6, 0x124, 0x129,
+                                                0x12d, 0x14a, 0x14b, 0x14c, 0x150, 0x151, 0x152, 0x153, 0x156, 0x15b, 0x178};
     // BALDR SKY Dive1 / Dive2 as sold in 2009, not the Steam release (which comes with BaldrUtil.dll).
     bool baldr_2009 = false;
+    bool is_sakahari() const { return generation == Generation::Majikoi && engine_builtins == SakahariBuiltins; }
     bool is_baldr_dive1() const { return generation == Generation::Majikoi && engine_builtins == BaldrDive1Builtins; }
     // Parfait Remake, read as Majikoi A (parfait_remake.h): 476.
     static constexpr int ParfaitRemakeBuiltins = 476;
@@ -239,6 +245,9 @@ struct GameProfile {
     // Resolves an optional part selector ("" / Id / SystemArchive stem / Exe) to a System.dat .pac stem:
     // "" for single-game folders, a .pac stem for multi-part folders, or "__invalid_part__" if unknown.
     static std::string resolve_part_archive(const std::string& game_dir, const std::string& part);
+    // A game and a translation of it in one folder are parts too. They share archives: these are the ones of the part
+    // (name as the game's own program has it, path), empty when the folder holds no such pair.
+    static std::vector<std::pair<std::string, std::string>> copy_archives(const std::string& game_dir, const std::string& system_archive);
     Json to_json() const;
 
     // The settings of another System.dat-like table (builtin 0x000): what read_system_dat reads.

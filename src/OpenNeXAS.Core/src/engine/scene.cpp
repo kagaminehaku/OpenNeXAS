@@ -419,6 +419,7 @@ void SceneState::reset() {
     stands.clear();
     stand_offsets.clear();
     stand_rotations.clear();
+    stand_scales.clear();
     stand_shakes.clear();
     stand_turns.clear();
     layer_shakes.clear();

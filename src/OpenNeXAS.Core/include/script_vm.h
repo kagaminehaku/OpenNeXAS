@@ -47,6 +47,7 @@ struct GlobalData {
 struct FrameSnapshot {
     std::string program;
     int pc = 0;
+    bool marked = false;
 };
 
 struct UserFrameSnapshot {
@@ -57,8 +58,17 @@ struct UserFrameSnapshot {
     std::map<int, std::string> str_vars;
 };
 
+// A script object (ScriptVm::ScriptObject).
+struct ScriptObjectSnapshot {
+    int slot = 0;
+    std::string program;
+    int update = -1, finish = -1;
+    std::map<std::string, std::map<int, int>> vars;
+};
+
 // Everything needed to resume the interpreter at a wait point.
 struct VmSnapshot {
+    std::vector<ScriptObjectSnapshot> objects;
     std::string program;
     int pc = 0;
     std::vector<FrameSnapshot> calls; // bottom to top
@@ -92,6 +102,9 @@ public:
     bool jump_to_function(int function); // jump to function in current script keeping scene (Aozora 0x41ade0)
     VmWait run();
     void run_callback(int function, const std::vector<int>& values);
+    // One frame of the script objects, 60 a second.
+    void step_script_objects();
+    bool has_script_objects() const { return !script_objects_.empty(); }
 
     const ScriptProgram* program() const { return program_; }
     int last_line() const { return last_line_; } // the last Line opcode's operand (exe VM +0x20c)
@@ -195,6 +208,8 @@ public:
     // GameProfile::baldr_2009; Dive2 of that year: Dive1 is there too (baldr_dive1.h, find_baldr_dive1).
     bool baldr_2009 = false;
     bool baldr_dive1_installed = false;
+    // Sakaagari Hurricane (GameProfile::SakahariBuiltins): what its scripts use and Majikoi's do not.
+    bool sakahari = false;
     // The setting "ask whether to save at the end of a chapter" (on when unset).
     std::function<bool()> baldr_ask_to_save;
     int result_sys_var = 34;
@@ -252,6 +267,7 @@ private:
     struct Frame {
         const ScriptProgram* program;
         int pc;
+        bool marked = false; // made by CallFile / CallLocal2: what ReturnFile goes back to
     };
     // Majikoi S user-defined function frame (0x8000+uid, EXE 0x4e5710 / 0x4e5830):
     // separate stack with its own bytecode, string literal table, local int vars and local str vars.
@@ -270,6 +286,7 @@ private:
 
     void enter(const ScriptProgram* program);
     void run_init_codes(const ScriptProgram* program);
+    void bind_parameters(int function, const std::vector<int>& args);
     const std::string& resolve_str(const ScriptProgram& prog, int handle) const;
     std::string& str_var_ref(int handle);
     int& int_var_ref(int idx);
@@ -284,6 +301,9 @@ private:
     bool call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args, VmWait& wait);
     // What the editions of 2009 have on top of it: nothing for another id, else whether the script waits.
     std::optional<bool> call_builtin_baldr_2009(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args, VmWait& wait);
+    std::optional<bool> call_builtin_sakahari(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args, VmWait& wait);
+    void run_script_object(int slot, int function, const std::vector<int>& values);
+    void delete_script_object(int slot); // -1: all of them
     bool call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args, VmWait& wait);
     bool call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
@@ -317,6 +337,15 @@ private:
     // Each file is compiled with its own variable table (Effect.bin's parameter slots would
     // otherwise clobber the story's variables); cross-file state uses system variables.
     std::unordered_map<const ScriptProgram*, std::unordered_map<int, int>> vars_by_program_;
+    // A script running beside the story with variables of its own: `update` every frame until it is deleted, then `finish`.
+    struct ScriptObject {
+        const ScriptProgram* program = nullptr;
+        int update = -1, finish = -1;
+        int serial = 0;
+        std::unordered_map<const ScriptProgram*, std::unordered_map<int, int>> vars;
+    };
+    std::map<int, ScriptObject> script_objects_;
+    int script_object_serial_ = 0;
     std::unordered_map<int, int> no_program_vars_;
     std::unordered_map<int, int>* vars_ = &no_program_vars_;
     // Majikoi S string variables (bit 31 handles), __GLOBAL.bin vars (bit 30, EXE 0x4e4750/0x4e4870),

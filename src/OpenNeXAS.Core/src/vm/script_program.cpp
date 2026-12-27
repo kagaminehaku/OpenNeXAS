@@ -46,6 +46,12 @@ static uint32_t renumber_call(uint32_t operand, int engine_builtins) {
     };
     uint32_t id = operand & 0xffffu;
     if (id & 0x8000u) return operand; // a script's own function
+    if (engine_builtins == GameProfile::SakahariBuiltins) {
+        // EXE: Sakahari.exe 0x44d9c8 (table 0x450c3c) against Majikoi's 0x43d72d, handler by handler: these came later.
+        for (uint32_t later : {0x02au, 0x02bu, 0x02du, 0x04du, 0x0aau, 0x170u, 0x171u})
+            if (id >= later) ++id;
+        return (operand & 0xffff0000u) | id;
+    }
     if (engine_builtins == GameProfile::BaldrDive1Builtins) return (operand & 0xffff0000u) | baldr_dive1_builtin(id);
     if (GameProfile::is_giga(engine_builtins))
         return (operand & 0xffff0000u) | parfait_remake_builtin(giga_builtin(id, engine_builtins / GameProfile::GigaStep));

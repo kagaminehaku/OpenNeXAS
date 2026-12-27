@@ -41,6 +41,7 @@ changes (see [Updating](#updating) at the end).
 | Girls Frantic Clan | ガールズフランティッククラン | 2022 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
 | Aquarium | — | 2023 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
 | Amaekata wa Kanojo Nari ni | — | 2016 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
+| Sakaagari Hurricane | さかあがりハリケーン | 2008 | — | Majikoi | 🟢 Plays | 2026-12-28 |
 | BALDR SKY Dive1 "Lost Memory" (2009) | BALDR SKY Dive1 “Lost Memory” | 2009-03-27 | [r2540](https://vndb.org/r2540) | Majikoi | 🟡 Story plays, battles are passed over | 2026-12-24 |
 | BALDR SKY Dive2 "RECORDARE" (2009) | BALDR SKY Dive2 “RECORDARE” | 2009-11-27 | [r3727](https://vndb.org/r3727) | Majikoi | 🟡 Story plays, battles are passed over | 2026-12-24 |
 | BALDR SKY (Steam, Dive1+Dive2) | BALDR SKY | 2019-12-20 | [v1913](https://vndb.org/v1913) | Majikoi | 🟡 Starts | 2026-12-20 |
@@ -665,3 +666,12 @@ After a change that can affect a game:
 3. Update its paragraph in [Details](#details): the sweep numbers, what was read from the exe, and
    what is still open.
 4. When the builtins changed, regenerate [builtins.tsv](builtins.tsv) with `tests\builtins.ps1`.
+
+## Sakaagari Hurricane (2008)
+
+Majikoi's engine a year earlier. Checked on 2026-12-28 without the player's window: every script and table is read (118,806 calls,
+none unknown), all 115 scenes run to where they lead, and these were drawn and looked at: title, story, the characters' icons, the
+map of the common route, the four settings pages, saves, the four extras. Sound was not listened to.
+
+- A copy with its Chinese translation beside it (`坂上台风.exe`, `School.pac`, `PileUp*.pac`) is listed as two games, and both play.
+- Not done: the game saves by itself at the next stop after the script asks for it; here it saves where it is asked.

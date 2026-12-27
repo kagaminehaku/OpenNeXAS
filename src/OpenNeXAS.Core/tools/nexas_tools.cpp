@@ -89,6 +89,13 @@ struct Game {
         lookup_order.clear();
         part_sys_arc = GameProfile::resolve_part_archive(folder, part);
 
+        if (const auto copy = GameProfile::copy_archives(folder, part_sys_arc); !copy.empty()) {
+            part_sys_arc.clear();
+            for (const auto& [name, path] : copy)
+                if (auto arc = PacArchive::open(path)) archives[name] = std::move(arc);
+            return !archives.empty();
+        }
+
         std::error_code ec;
         std::vector<fs::path> pacs;
         for (const auto& e : fs::directory_iterator(u8path_of(folder), ec))

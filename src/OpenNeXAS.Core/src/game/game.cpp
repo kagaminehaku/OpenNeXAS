@@ -1,4 +1,5 @@
 #include "game/game_internal.h"
+#include "sakahari.h"
 #include "support_check.h"
 #include <array>
 #include <cctype>
@@ -302,6 +303,11 @@ void Game::apply_settings() {
     } else {
         engine_.set_bgm_bank_offset(0);
         engine_.set_system_voice(-1, 1.0f);
+        if (profile().is_sakahari())
+            if (auto speakers = engine_.load_table("SystemVoice.dat")) {
+                const int row = settings_.option(SakahariSystemVoiceRow);
+                if (row >= 0 && row < speakers->count()) engine_.set_system_voice(speakers->get_int(row, 0), 1.0f);
+            }
         if (profile().is_parfait_remake()) engine_.set_system_voice_character(settings_.option(kParfaitRemakeSystemVoice));
     }
     Json master = Json::object();

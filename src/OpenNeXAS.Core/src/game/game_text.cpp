@@ -333,6 +333,10 @@ void Game::step(int dt_ms) {
             // Majikoi A CScriptObjectGroup::Update (EXE A-1 0x4fdf20, vtable 0x6062ac): 60 Hz particle step.
             step_particles();
         }
+        if (engine_.vm().has_script_objects() && !engine_.scene().sprites_paused && !screen_ && !backlog_open_ && !confirm_) {
+            engine_.vm().step_script_objects();
+            present();
+        }
         step_hold();
         for (auto& [id, v] : stand_views_) {
             step_sprite_shake(v.sshake);

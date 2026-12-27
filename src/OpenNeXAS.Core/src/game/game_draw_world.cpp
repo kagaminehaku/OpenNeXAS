@@ -933,7 +933,7 @@ void Game::draw_world(DrawList& list) {
         }
         double opacity = v.opacity.at(now_) * v.layer.pulse.at(now_ - v.pulse_start);
         if (e.kind == 0 || e.kind == 4) {
-            draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle.at(now_), 1, 1, false,
+            draw_layer(list, v.layer, v.x.at(now_) + sx, v.y.at(now_) + sy, opacity, v.angle_at(now_), v.scale_x.at(now_), v.scale_y.at(now_), false,
                        false, &v, v.yaw_at(now_), v.pitch_at(now_));
             shift_items(obj_first, dx + px + wx, dy + py + wy);
         } else {

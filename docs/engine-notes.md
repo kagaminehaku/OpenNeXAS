@@ -2161,3 +2161,26 @@ Every one of the **23** `out of waits` scenes is a standalone tutorial replay lo
   - Custom 2-entry obfuscated archive (`u32 count ^ 0x26aca46e = 2`, followed by two 21-byte CRC-64 directory records and 8 zero bytes, with payloads block-XORed by the ASCII entry path):
     1. `Launcher/Launcher.csv` (`offset 54`, `706 B`, CP932): configures a `480×540` launcher window (`d3dx9_35.dll`), 5 launch buttons (`まじこいＡ－１..５.exe`), 5 per-part config buttons (`StartUpTool.exe -p まじこいＡ－１..５`), `readme.txt`, `Filechk.exe`, `Uninstall.exe`, and `終了`.
     2. `Launcher/Setup.png` (`offset 760`, `484,909 B`, `470×470` 8-bit RGB): single composite banner image for the launcher window (each `まじこいＡ－n.exe` carries its own distinct per-part `.rsrc` icon, which the OpenNeXAS library already uses).
+
+## Sakaagari Hurricane (`Sakahari.exe`, 2008-09-03)
+
+- **Builtins**: 398 (`0x44d9c8`, table `0x450c3c`) against Majikoi's 405 (`0x43d72d`). Handler by handler they are the same, in the
+  same order; Majikoi added `0x02a`, `0x02b`, `0x02d`, `0x04d`, `0x0aa`, `0x170`, `0x171`. The scripts are read with Majikoi's numbers
+  (`ScriptProgram::load`), so every number below is Majikoi's.
+- **Shorter calls**: AddChoice has no condition, RunChoice no arguments, PlaySystemVoice only the line (the character is the setting's).
+- **Script objects** (`0x09e` / `0x09f` / `0x0a0`, `0x443080`, class at `0x554dd4`): (slot, file, function every frame, function now,
+  function at the end, 8 arguments). Each has an interpreter and variables of its own; a step runs its function to the end whatever
+  it asks to wait for (`0x47afa0` keeps the wait state). `EffectIcon.bin` moves the icons over the characters' heads this way.
+- **Sprite groups** (`0x090`-`0x09d`): Majikoi A's `0x17a`-`0x187`, in the same order.
+- **Calls** (`0x16d`, `0x16e`): both leave a record (`0x632270`, up to 16), and `0x16f` goes back to the last one, through any plain
+  calls (`0x16c`) made since. The map (`AreaSelect.bin`) leaves its endless loop like that. `0x16a` passes eight arguments on.
+- **Stands**: `0x129` scales (`0x44c1d0`), `0x12d` rocks between two angles (`0x44c6e0`), `0x124` changes the row at once
+  (`0x44bb80`); `0x14b` the row in a slot, `0x150` / `0x151` the slot's place, `0x152` / `0x153` the offset from it.
+- **System.dat**: Majikoi's columns, 2 less from 71 on (as BALDR SKY). Column 62 stands before the name of a face's file in the
+  message window (`0x45d3c0`), not in the backlog; it is `#` here and in BALDR SKY, whose `#F_*.png` are the large faces.
+  Column 131 is the frame behind the face (`0x45d490`, -1 in all of them).
+- **Button.dat**: 263 rows. Majikoi's 118 and 119 are missing, and 252-257 choose who speaks in the menus (`SystemVoice.dat`:
+  character, the global flag that opens it; nobody at first).
+- **A translation beside the game**: its exe is the game's with other archive names written over the old ones (`School` for
+  `Config`, `PileUp` for `Update`; Fossette's has `FARMER` for `Update`). `GameProfile::copy_archives` compares the two exes at the
+  places where those names stand.

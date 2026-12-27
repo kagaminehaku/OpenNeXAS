@@ -111,6 +111,9 @@ void Game::draw_message_items(DrawList& list) {
                 border.color = 0xFF000000u;
                 border.opacity = static_cast<float>(is_parfait ? f_alpha : frame_alpha);
             }
+            if (profile().generation == Generation::Majikoi) // what is behind it (0x45d5eb)
+                if (int frame = profile().ui_number(131, -1); frame >= 0)
+                    draw_frame_blit(list, interface_frame(frame), wx + l.face_x, wy + l.face_y, 0x80, 0, f_alpha);
             draw_texture(list, {face.archive, face.file, false, {}}, wx + l.face_x, wy + l.face_y, fw, fh, f_alpha);
         }
     }

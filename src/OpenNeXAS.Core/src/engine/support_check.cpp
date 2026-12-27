@@ -171,8 +171,12 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
 
     std::map<std::string, std::unique_ptr<PacArchive>> archives;
     std::error_code ec;
+    const auto copy = GameProfile::copy_archives(game_dir, sys_arc);
+    if (!copy.empty()) sys_arc.clear();
+    for (const auto& [name, path] : copy)
+        if (auto pac = PacArchive::open(path)) archives[name] = std::move(pac);
     for (const auto& e : fs::directory_iterator(u8(game_dir), ec)) {
-        if (!e.is_regular_file(ec) || lower(utf8(e.path().extension())) != ".pac") continue;
+        if (!copy.empty() || !e.is_regular_file(ec) || lower(utf8(e.path().extension())) != ".pac") continue;
         if (auto pac = PacArchive::open(utf8(e.path()))) archives[lower(utf8(e.path().stem()))] = std::move(pac);
     }
     auto find_in = [&](const std::string& name, const std::vector<std::string>& order) -> std::optional<std::vector<uint8_t>> {
@@ -226,7 +230,11 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
         known_2009.insert(baldr_cases.begin(), baldr_cases.end());
         known_2009.insert(std::begin(kBaldr2009Builtins), std::end(kBaldr2009Builtins));
     }
-    const auto& known_builtins = profile.baldr_2009 ? known_2009 : cases;
+    if (profile.is_sakahari()) {
+        known_2009 = cases;
+        known_2009.insert(std::begin(GameProfile::SakahariOnly), std::end(GameProfile::SakahariOnly));
+    }
+    const auto& known_builtins = known_2009.empty() ? cases : known_2009;
     const std::string known = KnownTextCodes;
     if (auto it = archives.find(lower(profile.script_archive)); it != archives.end()) {
         const std::set<std::string> used =
@@ -342,6 +350,7 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
                 std::string name = entry.file_name();
                 std::string base = lower(name.substr(name.find_last_of('/') + 1));
                 if (base.size() < 4 || base.substr(base.size() - 4) != ".dat") continue;
+                if (profile.is_sakahari() && base == "char.dat") continue; // name, order, voice switch: the first 3 of 11
                 auto shape = shapes.find(base);
                 // A .dat System.dat does not name and the player does not read may be anything
                 // (まじこい！'s TDM45.dat is a tool's memory dump).

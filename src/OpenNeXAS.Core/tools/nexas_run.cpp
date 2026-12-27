@@ -99,6 +99,7 @@ int main(int argc, char** argv) {
     int max_waits = args.size() > 4 ? std::stoi(args[4]) : 60;
 
     std::string sys_arc = GameProfile::resolve_part_archive(game, part_arg);
+    if (sys_arc == "Config") sys_arc.clear(); // a game with a translation beside it: the game
     std::vector<std::unique_ptr<PacArchive>> overlays;
     for (const char* ov : {"Update.pac", "Reorder.pac", "Reorder2.pac"})
         if (auto p = PacArchive::open(game + "/" + ov)) overlays.push_back(std::move(p));
@@ -186,6 +187,7 @@ int main(int argc, char** argv) {
     vm.baldr_sky = profile.uses_baldr_steam_builtins();
     if (profile.is_baldr_dive1()) vm.baldr_sky = true;
     vm.baldr_2009 = profile.baldr_2009;
+    vm.sakahari = profile.is_sakahari();
     vm.baldr_dive1_installed = profile.baldr_2009 && !profile.is_baldr_dive1() && !find_baldr_dive1(std::filesystem::u8path(game)).empty();
     // Open the player's archive resolver only for entries that query a live layer.
     std::unique_ptr<Engine> assets;
@@ -319,6 +321,7 @@ int main(int argc, char** argv) {
     std::string result = started ? "out of waits" : "cannot start";
     for (int n = 0; started && n < max_waits; ++n) {
         VmWait w = vm.run();
+        for (int f = 0; f < 60 && vm.has_script_objects(); ++f) vm.step_script_objects(); // a second a step
         if (steplog) std::fprintf(steplog, "Y %d\n", static_cast<int>(w.kind));
         // As Game::render after each step: the background object has run (0x454c70's +0x660).
         if (scene.background_row >= 0) scene.background_drawn = true;

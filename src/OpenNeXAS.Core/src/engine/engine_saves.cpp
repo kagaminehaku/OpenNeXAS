@@ -214,6 +214,7 @@ Json Engine::capture(bool at_choice) {
         Json fj = Json::object();
         fj["Program"] = f.program;
         fj["Pc"] = f.pc;
+        fj["Marked"] = f.marked;
         calls.push_back(fj);
     }
     vm["Calls"] = calls;
@@ -251,6 +252,21 @@ Json Engine::capture(bool at_choice) {
         }
         vm["UserCalls"] = std::move(ucalls);
     }
+    if (!s.objects.empty()) {
+        Json objects = Json::array();
+        for (const auto& o : s.objects) {
+            Json oj = Json::object();
+            oj["Slot"] = o.slot;
+            oj["Program"] = o.program;
+            oj["Update"] = o.update;
+            oj["Finish"] = o.finish;
+            Json ovars = Json::object();
+            for (const auto& [name, m] : o.vars) ovars[name] = int_map(m);
+            oj["Vars"] = std::move(ovars);
+            objects.push_back(std::move(oj));
+        }
+        vm["Objects"] = std::move(objects);
+    }
     vm["SysVars"] = int_map(s.sys_vars);
     vm["LastLine"] = s.last_line;
     vm["ParfaitChoice"] = s.parfait_choice;
@@ -284,6 +300,21 @@ Json Engine::capture(bool at_choice) {
         offsets[std::to_string(slot)] = oj;
     }
     sc["StandOffsets"] = offsets;
+    if (!scene_.stand_scales.empty() || !scene_.stand_rotations.empty()) {
+        Json scales = Json::array(), angles = Json::array();
+        for (const auto& [slot, s] : scene_.stand_scales) {
+            Json sj = Json::object();
+            sj["Slot"] = slot, sj["X"] = s.x, sj["Y"] = s.y;
+            scales.push_back(std::move(sj));
+        }
+        for (const auto& [slot, r] : scene_.stand_rotations) {
+            Json rj = Json::object();
+            rj["Slot"] = slot, rj["Angle"] = r.first;
+            angles.push_back(std::move(rj));
+        }
+        sc["StandScales"] = std::move(scales);
+        sc["StandAngles"] = std::move(angles);
+    }
     Json images = Json::object();
     for (const auto& [id, l] : scene_.images) images[std::to_string(id)] = layer_to_json(l);
     sc["Images"] = images;
@@ -606,7 +637,10 @@ bool Engine::restore(const Json& save) {
     VmSnapshot s;
     s.program = v["Program"].as_string();
     s.pc = v["Pc"].as_int();
-    for (const auto& f : v["Calls"].items()) s.calls.push_back({f["Program"].as_string(), f["Pc"].as_int()});
+    for (const auto& f : v["Calls"].items()) s.calls.push_back({f["Program"].as_string(), f["Pc"].as_int(), f["Marked"].as_bool()});
+    if (!v["Calls"].items().empty() && !v["Calls"].items().front().has("Marked")) // an older save: the calls into other files
+        for (size_t i = 0; i < s.calls.size(); ++i)
+            s.calls[i].marked = s.calls[i].program != (i + 1 < s.calls.size() ? s.calls[i + 1].program : s.program);
     for (const auto& e : v["ExprStack"].items()) s.expr_stack.push_back(e.as_int());
     for (size_t i = 0; i < 4 && i < v["Registers"].size(); ++i) s.registers[i] = v["Registers"][i].as_int();
     for (const auto& [name, m] : v["Vars"].members()) s.vars[name] = int_map(m);
@@ -625,6 +659,20 @@ bool Engine::restore(const Json& save) {
             uf.int_vars = int_map(uj["IntVars"]);
             uf.str_vars = str_map(uj["StrVars"]);
             s.user_calls.push_back(std::move(uf));
+        }
+    }
+    if (v.has("Objects")) {
+        for (const auto& oj : v["Objects"].items()) {
+            ScriptObjectSnapshot o;
+            o.slot = oj["Slot"].as_int();
+            o.program = oj["Program"].as_string();
+            o.update = oj["Update"].as_int(-1);
+            o.finish = oj["Finish"].as_int(-1);
+            for (const auto& [name, m] : oj["Vars"].members()) {
+                if (!valid_keys(m)) return false;
+                o.vars[name] = int_map(m);
+            }
+            s.objects.push_back(std::move(o));
         }
     }
     s.sys_vars = int_map(v["SysVars"]);
@@ -652,6 +700,10 @@ bool Engine::restore(const Json& save) {
         if (st.has("Afterimage")) state.after = afterimage_from_json(st["Afterimage"]);
         scene_.stands[state.slot] = state;
     }
+    if (sc.has("StandScales"))
+        for (const auto& sj : sc["StandScales"].items()) scene_.stand_scales[sj["Slot"].as_int()] = {sj["X"].as_double(1), sj["Y"].as_double(1), 0};
+    if (sc.has("StandAngles"))
+        for (const auto& rj : sc["StandAngles"].items()) scene_.stand_rotations[rj["Slot"].as_int()] = {rj["Angle"].as_double(0), 0};
     for (const auto& [slot, o] : sc["StandOffsets"].members())
         scene_.stand_offsets[key_int(slot)] = StandOffset{o["X"].as_int(), o["Y"].as_int(), 0, o["Easing"].as_int()};
     for (const auto& [id, l] : sc["Images"].members()) {

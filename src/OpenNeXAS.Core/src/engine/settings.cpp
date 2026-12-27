@@ -2,6 +2,7 @@
 #include "json.h"
 #include "parfait_remake.h"
 #include "profile.h"
+#include "sakahari.h"
 
 #include <algorithm>
 #include <cmath>
@@ -38,6 +39,7 @@ void Settings::set_profile_defaults(const GameProfile& p) {
     profile_sliders_.clear();
     default_volumes_.fill(p.rules.default_volume);
     default_window_opacity_ = 1;
+    if (p.is_sakahari()) profile_options_[SakahariSystemVoiceRow] = SakahariSystemVoices - 1; // [0x62b0c8] = -1: nobody
     if (p.is_majikoi_s_family()) {
         // S EXE 0x57ccc0 / A-1 EXE 0x4942e0: settings defaults live in System.dat (backdrop RGB/A/interlace in layout.back_*).
         // S EXE 0x57cddb (col 155, [0x82a118]) / A-1 EXE 0x494400 (col 119, [0x67c558]): 4 = the system's cursor.

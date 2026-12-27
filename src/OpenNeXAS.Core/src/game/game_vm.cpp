@@ -234,6 +234,8 @@ void Game::continue_vm(std::optional<int> result) {
                 // Resume on the next frame (no recursion if 0x02c is called repeatedly) after
                 // the autosave has been written, instead of stopping on an invisible click wait.
                 schedule(1);
+            } else if (autosave_yield) {
+                schedule(1); // Majikoi's 0x02c (0x4540f0) waits for nothing either
             } else if (fast() && wait.skip_mode != 2) schedule(1);
             // Aozora Wait(0, mode) (0x41b1d0 / 0x41ffb0): waits for click / auto (mode 0) or skip (mode != 2).
             else if (auto_ && wait.skip_mode == 0) schedule(auto_wait_ms());
@@ -958,6 +960,13 @@ void Game::update_stands(bool instant) {
         if (left_to_queue(slot, it->second, QueuedSpriteAction::Kind::Rotate)) continue;
         if (fast() || rot.second <= 0) it->second.angle.set(rot.first);
         else it->second.angle.go(rot.first, now_, rot.second);
+    }
+    for (auto& [slot, v] : stand_views_) {
+        const auto it = scene.stand_scales.find(slot);
+        const auto to = it == scene.stand_scales.end() ? SceneState::StandScale{} : it->second;
+        if (v.scale_x.to == to.x && v.scale_y.to == to.y) continue;
+        if (fast() || to.ms <= 0) v.scale_x.set(to.x), v.scale_y.set(to.y);
+        else v.scale_x.go(to.x, now_, to.ms), v.scale_y.go(to.y, now_, to.ms);
     }
     for (const auto& [slot, record] : scene.stand_turns) {
         auto it = stand_views_.find(slot);

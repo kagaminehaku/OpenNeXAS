@@ -1,6 +1,7 @@
 #include "engine/engine_internal.h"
 #include "baldr_dive1.h"
 #include "parfait_remake.h"
+#include "sakahari.h"
 
 #include "text_layout.h"
 
@@ -280,9 +281,11 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
 
     std::string sys_arc = GameProfile::resolve_part_archive(game_dir, part);
     if (sys_arc == "__invalid_part__") return false;
+    const auto copy = GameProfile::copy_archives(game_dir, sys_arc); // a game and its translation in one folder
+    if (!copy.empty()) sys_arc.clear();
 
     std::error_code ec;
-    auto mount_pac = [&](const fs::path& p) {
+    auto mount_pac = [&](const fs::path& p, const std::string& name = {}) {
         auto pac = PacArchive::open(path_utf8(p));
         if (!pac) {
             fprintf(stderr, "[engine] cannot open %s\n", path_utf8(p.filename()).c_str());
@@ -292,7 +295,7 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
         arc.pac = std::move(pac);
         for (const auto& e : arc.pac->entries())
             arc.by_name.emplace(lower_ascii(e.file_name()), Archive::Entry{arc.pac.get(), &e});
-        archives_[lower_ascii(path_utf8(p.stem()))] = std::move(arc);
+        archives_[name.empty() ? lower_ascii(path_utf8(p.stem())) : name] = std::move(arc);
     };
     // Baldr Sky Dive2 (Steam): Dive1/Visual.pac and Dive1/Voice.pac overlay the root archives.
     // Root Dive2 exe: .rdata VA 0x7039cc/0x703a9c "Visual.pac"/"Voice.pac",
@@ -372,8 +375,9 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
         }
         if (archives_.empty()) return false;
     } else {
+        for (const auto& [name, path] : copy) mount_pac(u8(path), name);
         for (const auto& entry : fs::directory_iterator(u8(game_dir), ec)) {
-            if (!entry.is_regular_file(ec)) continue;
+            if (!copy.empty() || !entry.is_regular_file(ec)) continue;
             std::string ext = lower_ascii(path_utf8(entry.path().extension()));
             if (ext != ".pac") continue;
             mount_pac(entry.path());
@@ -447,6 +451,7 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
     vm_->baldr_sky = profile_.uses_baldr_steam_builtins();
     if (profile_.is_baldr_dive1()) vm_->baldr_sky = true; // its scripts are loaded with Dive2's numbers
     vm_->baldr_2009 = profile_.baldr_2009;
+    vm_->sakahari = profile_.is_sakahari();
     vm_->result_sys_var = profile_.result_sys_var;
     std::copy(std::begin(profile_.call_arg_sys_vars), std::end(profile_.call_arg_sys_vars), vm_->call_arg_sys_vars);
     vm_->weekday_base = profile_.weekday_base;
@@ -466,6 +471,8 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
     buttons_ = load_table("Button.dat");
     if (profile_.is_baldr_dive1() && buttons_)
         if (auto rows = baldr_dive1_buttons(*buttons_)) buttons_ = std::move(rows);
+    if (profile_.is_sakahari() && buttons_)
+        if (auto rows = sakahari_buttons(*buttons_)) buttons_ = std::move(rows);
     event_table_ = load_table("Event.dat");
     event_group_ = load_table("EventGroup.dat");
     cg_visuals_.clear();

@@ -47,6 +47,8 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
     if (baldr_sky && id == builtin::RunChoice && args.size() == 1) args.insert(args.begin(), 3, Arg{});
     if (baldr_2009)
         if (auto waits = call_builtin_baldr_2009(prog, id, args, wait)) return *waits;
+    if (sakahari)
+        if (auto waits = call_builtin_sakahari(prog, id, args, wait)) return *waits;
     if (baldr_sky) return call_builtin_baldr(prog, id, args, wait);
     return call_builtin_majikoi(prog, id, args, wait);
 }
@@ -1350,6 +1352,7 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
             swap_maps(scene_.stands);
             swap_maps(scene_.stand_offsets);
             swap_maps(scene_.stand_rotations);
+            swap_maps(scene_.stand_scales);
             swap_maps(scene_.stand_turns);
             if (auto it = scene_.stands.find(to); it != scene_.stands.end()) it->second.slot = to, it->second.fade_ms = 0;
             if (auto it = scene_.stands.find(from); it != scene_.stands.end()) it->second.slot = from, it->second.fade_ms = 0;
@@ -1607,20 +1610,28 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         std::string file = S(0);
         log("jump file " + file + " #" + std::to_string(I(1)));
         if (!start(file, I(1))) { wait = end(); return true; }
+        std::vector<int> values; // up to eight (0x44a390)
+        for (int i = 2; i < n; ++i) values.push_back(I(i));
+        bind_parameters(I(1), values);
         break;
     }
     case builtin::CallLocal:
-    case builtin::CallLocal2:
         call_function(&prog, I(0), args, 1);
         break;
-    case builtin::CallFile:
-        if (const ScriptProgram* other = loader_(S(0))) call_function(other, I(1), args, 2);
+    // Both leave a record for ReturnFile (0x632270, 0x62dfb8; 0x44a590, 0x44a690).
+    case builtin::CallLocal2:
+    case builtin::CallFile: {
+        const ScriptProgram* other = id == builtin::CallFile ? loader_(S(0)) : &prog;
+        const size_t depth = calls_.size();
+        if (other) call_function(other, I(id == builtin::CallFile ? 1 : 0), args, id == builtin::CallFile ? 2 : 1);
+        if (calls_.size() > depth) calls_.back().marked = true;
         break;
+    }
     case builtin::ReturnFile: {
-        // Back to the file that called this one with 0x16d, leaving the local calls made in
-        // this file; nothing when no other file called it (exe: no record at 0x632270).
+        // Back to the last CallFile or CallLocal2, leaving the plain local calls made since; nothing when there was
+        // none (exe: no record at 0x632270).
         size_t k = calls_.size();
-        while (k > 0 && calls_[k - 1].program == program_) --k;
+        while (k > 0 && !calls_[k - 1].marked) --k;
         if (k == 0) break;
         calls_.resize(k);
         return_from_function();

@@ -1,5 +1,6 @@
 // Majikoi config screen (CConfigMenu 0x45a600).
 #include "game.h"
+#include "sakahari.h"
 #include "ui/ui_shared.h"
 #include "opcodes.h"
 #include "text.h"
@@ -766,6 +767,17 @@ void ConfigScreen::build() {
                 controls_.push_back({row, d, kind, first, index, top, 0});
             }
             if (controls_.size() > before) controls_.back().button = ExeButton::of(d);
+        }
+        if (game_.profile().is_sakahari()) {
+            auto speakers = game_.engine().load_table("SystemVoice.dat");
+            for (int k = 0; speakers && k < std::min(speakers->count(), SakahariSystemVoices); ++k) {
+                const int flag = speakers->get_int(k, 1); // the story of a character opens it
+                if (flag >= 0 && game_.engine().vm().read_global_flag(flag) == 0) continue;
+                Json d = game_.button_def(SakahariSystemVoiceRow + k);
+                if (d.is_null()) continue;
+                controls_.push_back({SakahariSystemVoiceRow + k, d, Kind::Radio, SakahariSystemVoiceRow, k, page_top(2), 0});
+                controls_.back().button = ExeButton::of(d);
+            }
         }
     }
     for (int k = 0; k < tab_count(); ++k) tabs_[k] = ExeButton::of(game_.button_def(tab_row(k)));

@@ -87,7 +87,12 @@ bool ScriptVm::start_with_args(const std::string& file, int function, const std:
     bgm_wait_position_ = 0;
     current_bgm_row_ = current_bgm2_row_ = -1;
     if (!start(file, function)) return false;
-    // EXE A-1 0x4a9044 -> 0x58eec0: bind top-level entry parameters (99999 falls back to trailer defaults).
+    bind_parameters(function, args);
+    return true;
+}
+
+// EXE A-1 0x4a9044 -> 0x58eec0: bind top-level entry parameters (99999 falls back to trailer defaults).
+void ScriptVm::bind_parameters(int function, const std::vector<int>& args) {
     auto params = program_->function_params.find(function);
     auto defs = program_->function_defaults.find(function);
     if (params != program_->function_params.end()) {
@@ -98,7 +103,6 @@ bool ScriptVm::start_with_args(const std::string& file, int function, const std:
             (*vars_)[params->second[i]] = val;
         }
     }
-    return true;
 }
 
 void ScriptVm::reset_state() {
@@ -114,6 +118,7 @@ void ScriptVm::reset_state() {
     user_calls_.clear();
     initialized_programs_.clear();
     sys_vars_.clear();
+    script_objects_.clear();
     std::fill(std::begin(r_), std::end(r_), 0);
     calls_.clear();
     expr_stack_.clear();
@@ -172,7 +177,7 @@ VmSnapshot ScriptVm::capture() const {
     VmSnapshot s;
     s.program = program_ ? program_->name : "";
     s.pc = pc_;
-    for (const auto& f : calls_) s.calls.push_back({f.program->name, f.pc});
+    for (const auto& f : calls_) s.calls.push_back({f.program->name, f.pc, f.marked});
     s.expr_stack = expr_stack_;
     std::copy(std::begin(r_), std::end(r_), s.registers);
     for (const auto& [program, vars] : vars_by_program_)
@@ -195,6 +200,11 @@ VmSnapshot ScriptVm::capture() const {
         us.str_vars.insert(uf.str_vars.begin(), uf.str_vars.end());
         s.user_calls.push_back(std::move(us));
     }
+    for (const auto& [slot, object] : script_objects_) {
+        ScriptObjectSnapshot o{slot, object.program->name, object.update, object.finish, {}};
+        for (const auto& [program, vars] : object.vars) o.vars[program->name] = std::map<int, int>(vars.begin(), vars.end());
+        s.objects.push_back(std::move(o));
+    }
     s.sys_vars = sys_vars_;
     s.last_line = last_line_;
     s.parfait_choice = static_cast<int>(parfait_choice_);
@@ -215,7 +225,7 @@ bool ScriptVm::restore(const VmSnapshot& s) {
     for (const auto& f : s.calls) {
         const ScriptProgram* p = loader_(f.program);
         if (!valid_pc(p, f.pc)) return false;
-        frames.push_back({p, f.pc});
+        frames.push_back({p, f.pc, f.marked});
     }
 
     std::vector<std::pair<const ScriptProgram*, std::unordered_map<int, int>>> restored_vars;
@@ -269,6 +279,15 @@ bool ScriptVm::restore(const VmSnapshot& s) {
     global_str_vars_.insert(s.global_str_vars.begin(), s.global_str_vars.end());
     initialized_programs_ = std::move(restored_initialized);
     user_calls_ = std::move(restored_user_calls);
+    script_objects_.clear();
+    for (const auto& o : s.objects) {
+        const ScriptProgram* p = loader_(o.program);
+        if (!p) continue;
+        ScriptObject object{p, o.update, o.finish, ++script_object_serial_, {}};
+        for (const auto& [name, vars] : o.vars)
+            if (const ScriptProgram* of = loader_(name)) object.vars[of] = std::unordered_map<int, int>(vars.begin(), vars.end());
+        script_objects_[o.slot] = std::move(object);
+    }
     sys_vars_ = s.sys_vars;
     calls_ = std::move(frames);
     expr_stack_ = s.expr_stack;
@@ -467,6 +486,64 @@ void ScriptVm::run_callback(int function, const std::vector<int>& values) {
     expr_stack_ = std::move(expr);
     args_ = std::move(args);
     own_clock_ = clock;
+}
+
+// 0x47afa0: the object's interpreter steps until the function returns, whatever it asks to wait for; the story's own
+// state stays.
+void ScriptVm::run_script_object(int slot, int function, const std::vector<int>& values) {
+    auto it = script_objects_.find(slot);
+    if (it == script_objects_.end() || function < 0 || ended_ || !program_ || callback_depth_ >= 0) return;
+    const int serial = it->second.serial;
+    const ScriptProgram* program = program_;
+    const int pc = pc_, line = last_line_;
+    int registers[4];
+    std::copy(std::begin(r_), std::end(r_), registers);
+    auto expr = std::move(expr_stack_);
+    auto args = std::move(args_);
+    auto calls = std::move(calls_);
+    auto vars = std::move(vars_by_program_);
+    const int64_t clock = own_clock_;
+    expr_stack_.clear(), args_.clear(), calls_.clear();
+    vars_by_program_ = std::move(it->second.vars);
+
+    enter(it->second.program);
+    std::vector<Arg> in;
+    for (int v : values) in.push_back({v, false});
+    call_function(program_, function, in, 0);
+    callback_depth_ = 1;
+    for (int slices = 0; slices < 64 && !ended_ && !calls_.empty(); ++slices) run();
+    callback_depth_ = -1;
+
+    // It may have deleted itself, or made another in its place.
+    it = script_objects_.find(slot);
+    if (it != script_objects_.end() && it->second.serial == serial) it->second.vars = std::move(vars_by_program_);
+    vars_by_program_ = std::move(vars);
+    calls_ = std::move(calls);
+    expr_stack_ = std::move(expr);
+    args_ = std::move(args);
+    std::copy(std::begin(registers), std::end(registers), r_);
+    own_clock_ = clock;
+    last_line_ = line;
+    ended_ = false;
+    enter(program);
+    pc_ = pc;
+}
+
+void ScriptVm::step_script_objects() {
+    std::vector<int> slots;
+    for (const auto& [slot, object] : script_objects_) slots.push_back(slot);
+    for (int slot : slots)
+        if (auto it = script_objects_.find(slot); it != script_objects_.end()) run_script_object(slot, it->second.update, {});
+}
+
+void ScriptVm::delete_script_object(int slot) {
+    std::vector<int> slots;
+    for (const auto& [s, object] : script_objects_)
+        if (slot < 0 || s == slot) slots.push_back(s);
+    for (int s : slots) {
+        run_script_object(s, script_objects_[s].finish, {}); // nothing while an object deletes itself
+        script_objects_.erase(s);
+    }
 }
 
 VmWait ScriptVm::end() {
@@ -889,9 +966,11 @@ bool ScriptVm::return_from_function() {
 void ScriptVm::forget_stand_motion(int slot) {
     if (slot < 0) {
         scene_.stand_rotations.clear();
+        scene_.stand_scales.clear();
         scene_.stand_turns.clear();
     } else {
         scene_.stand_rotations.erase(slot);
+        scene_.stand_scales.erase(slot);
         scene_.stand_turns.erase(slot);
     }
 }

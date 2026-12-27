@@ -9,6 +9,9 @@
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <map>
+#include <set>
 
 namespace nexas {
 
@@ -897,6 +900,7 @@ GameProfile GameProfile::detect(const std::string& game_dir,
             } else {
                 p.generation = Generation::Majikoi;
                 read_system_dat(p, *table);
+                if (p.id == "SAKAHARI") p.engine_builtins = SakahariBuiltins;
                 if (p.id == "BALDRSKY" && !p.boot_script.empty())
                     if (auto boot = read(p.boot_script))
                         if (auto script = Script::parse(boot->data(), boot->size()); script && is_baldr_dive1_script(*script))
@@ -984,9 +988,116 @@ static std::optional<std::vector<uint8_t>> read_pac_file(const PacArchive& pac, 
     return std::nullopt;
 }
 
+// A translation comes with a copy of the game's program in which the names of some archives have been written over:
+// Fossette_chs.exe reads FARMER.pac where Fossette.exe reads Update.pac. Each copy: the archive that names it as a part,
+// and its archives, the name in the game's own program -> the file's.
+struct GameCopy {
+    std::string system_archive;
+    std::map<std::string, std::string> archives;
+};
+
+static std::vector<GameCopy> game_copies(const std::string& game_dir) {
+    static const std::set<std::string> known = {"bgm", "config", "face", "script", "se", "stand", "system", "thumbnail", "update", "visual", "voice"};
+    auto is_update = [](const std::string& name) { return name == "update" || (name.size() == 7 && name.rfind("update", 0) == 0 && isdigit(name[6])); };
+    std::error_code ec;
+    std::map<std::string, std::string> disk;
+    bool others = false;
+    for (const auto& e : fs::directory_iterator(utf8_path(game_dir), ec)) {
+        if (!e.is_regular_file(ec) || lower(path_utf8(e.path().extension())) != ".pac") continue;
+        const std::string stem = path_utf8(e.path().stem()), low = lower(stem);
+        disk[low] = stem;
+        others = others || (!known.count(low) && !is_update(low));
+    }
+    if (!others || !disk.count("config") || !disk.count("script")) return {};
+
+    std::vector<std::vector<uint8_t>> programs;
+    for (const auto& name : game_exes(game_dir)) {
+        const fs::path path = utf8_path(game_dir) / utf8_path(name);
+        const auto size = fs::file_size(path, ec);
+        if (ec || size > 64u << 20) continue;
+        std::ifstream in(path, std::ios::binary);
+        std::vector<uint8_t> bytes(static_cast<size_t>(size));
+        if (in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size))) programs.push_back(std::move(bytes));
+    }
+    std::vector<std::map<std::string, std::string>> renamed; // one for each translation
+    for (const auto& own : programs)
+        for (const auto& copy : programs) {
+            if (&own == &copy || own.size() != copy.size()) continue;
+            std::map<std::string, std::string> names;
+            for (const auto& [low, stem] : disk) {
+                for (auto at = copy.begin(); (at = std::search(at, copy.end(), stem.begin(), stem.end())) != copy.end(); ++at) {
+                    const size_t from = static_cast<size_t>(at - copy.begin());
+                    const uint8_t after = from + stem.size() < copy.size() ? copy[from + stem.size()] : 0;
+                    if (after != 0 && after != '.') continue;
+                    std::string was;
+                    for (size_t i = from; i < own.size() && isalnum(own[i]) && was.size() < 16; ++i) was += static_cast<char>(own[i]);
+                    was = lower(was);
+                    if (was != low && (known.count(was) || is_update(was))) names[was] = stem;
+                }
+            }
+            if (names.empty()) continue;
+            if (names.count("update")) // the numbered ones follow: "%s%d"
+                for (char n = '2'; n <= '9'; ++n)
+                    if (auto it = disk.find(lower(names["update"]) + n); it != disk.end()) names.emplace(std::string("update") + n, it->second);
+            renamed.push_back(std::move(names));
+        }
+    if (renamed.empty()) return {};
+
+    std::set<std::string> foreign;
+    for (const auto& names : renamed)
+        for (const auto& [_, stem] : names) foreign.insert(lower(stem));
+    GameCopy own{disk["config"], {}};
+    for (const auto& [low, stem] : disk)
+        if (!foreign.count(low)) own.archives[low] = stem;
+    std::vector<GameCopy> copies = {own};
+    for (const auto& names : renamed) {
+        GameCopy copy = own;
+        if (names.count("update"))
+            for (auto it = copy.archives.begin(); it != copy.archives.end();) it = is_update(it->first) ? copy.archives.erase(it) : std::next(it);
+        for (const auto& [was, stem] : names) copy.archives[was] = stem;
+        copy.system_archive = names.count("config") ? names.at("config") : names.begin()->second;
+        copies.push_back(std::move(copy));
+    }
+    return copies;
+}
+
+std::vector<std::pair<std::string, std::string>> GameProfile::copy_archives(const std::string& game_dir, const std::string& system_archive) {
+    std::vector<std::pair<std::string, std::string>> out;
+    if (system_archive.empty()) return out;
+    for (const auto& copy : game_copies(game_dir))
+        if (lower(copy.system_archive) == lower(system_archive))
+            for (const auto& [name, stem] : copy.archives) out.emplace_back(name, path_utf8(utf8_path(game_dir) / utf8_path(stem + ".pac")));
+    return out;
+}
+
 std::vector<GamePart> GameProfile::list_parts(const std::string& game_dir) {
     std::error_code ec;
     if (!fs::is_directory(utf8_path(game_dir), ec)) return {};
+
+    if (const auto copies = game_copies(game_dir); !copies.empty()) {
+        std::vector<GamePart> out;
+        for (const auto& copy : copies) {
+            std::vector<std::pair<std::string, std::unique_ptr<PacArchive>>> pacs;
+            std::vector<std::string> names;
+            for (const auto& [name, stem] : copy.archives)
+                if (auto pac = PacArchive::open(path_utf8(utf8_path(game_dir) / utf8_path(stem + ".pac")))) {
+                    names.push_back(name);
+                    pacs.emplace_back(name, std::move(pac));
+                }
+            std::stable_sort(pacs.begin(), pacs.end(), [](const auto& a, const auto& b) { // the last update first
+                const bool ua = a.first.rfind("update", 0) == 0, ub = b.first.rfind("update", 0) == 0;
+                return ua != ub ? ua : ua && a.first > b.first;
+            });
+            auto read = [&](const std::string& name) -> std::optional<std::vector<uint8_t>> {
+                for (const auto& [_, pac] : pacs)
+                    if (auto data = read_pac_file(*pac, lower(name))) return data;
+                return std::nullopt;
+            };
+            const GameProfile p = detect(game_dir, read, names);
+            out.push_back({p.id, p.title.empty() ? copy.system_archive : p.title, p.exe, copy.system_archive, p.generation, p.playable()});
+        }
+        return out;
+    }
 
     struct PacItem {
         std::string stem;

@@ -552,6 +552,8 @@ public:
     // stands change at once (0x454c70).
     bool background_drawn = false;
     std::map<int, std::pair<double, int>> stand_rotations; // slot → (angle°, ms)
+    struct StandScale { double x = 1, y = 1; int ms = 0; };
+    std::map<int, StandScale> stand_scales; // Majikoi 0x129
     std::vector<StandShake> stand_shakes;      // started since the last render
     std::vector<std::pair<int, int>> stand_swaps; // 0x123: slots whose sprites swapped since the last render
     // 0x127 with time 0 and not queued since the last render, in order: (slot, x, y). The exe moves
