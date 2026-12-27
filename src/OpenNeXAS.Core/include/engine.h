@@ -1,5 +1,6 @@
 #pragma once
 
+#include "fnt_font.h"
 #include "formats.h"
 #include "json.h"
 #include "nmv.h"
@@ -101,6 +102,8 @@ public:
     std::vector<std::pair<int, ImageLayer>> stands();
     // マジこい！: StandPos.dat's place of a slot (false when there is none).
     bool stand_place(int slot, int& x, int& y) const;
+    // A .fnt file of the game by its name; null when there is none.
+    const FntFont* load_font(const std::string& file) const;
     bool size_of(const AssetRef& ref, int& width, int& height);
     Json process_audio(bool skipping, bool bgm_playing);
     void reset_audio();
@@ -257,6 +260,7 @@ private:
     mutable std::map<std::string, std::unique_ptr<NmvFile>> nmvs_;
     mutable std::vector<std::string> nmv_lru_;
     std::map<std::string, std::pair<int, int>> sizes_;
+    mutable std::map<std::string, std::unique_ptr<FntFont>> fonts_; // null: no such file, or none that is one
     struct AlphaMap {
         int w = 0, h = 0;
         std::vector<uint8_t> alpha; // empty = treat all in-bounds pixels as opaque

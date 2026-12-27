@@ -509,11 +509,18 @@ void Engine::close() {
     char_voice_switch_.clear();
     speaker_ranges_built_ = false;
     speaker_ranges_.clear();
+    fonts_.clear();
     game_dir_.clear();
 }
 
 std::optional<std::vector<uint8_t>> Engine::read_file(const std::string& archive, const std::string& name) const {
     if (archive == "@movie") return movie_sound_ ? std::optional<std::vector<uint8_t>>(*movie_sound_) : std::nullopt;
+    if (archive == "@text") { // a text object's line: "font|colour|text" (Engine::pieces)
+        const size_t a = name.find('|'), b = a == std::string::npos ? a : name.find('|', a + 1);
+        const FntFont* font = b == std::string::npos ? nullptr : load_font(name.substr(0, a));
+        if (!font) return std::nullopt;
+        return font->draw(name.substr(b + 1), static_cast<uint32_t>(std::strtoul(name.c_str() + a + 1, nullptr, 16)));
+    }
     if (archive == "@nmv") {
         size_t hash = name.rfind('#');
         if (hash == std::string::npos || hash == 0 || hash + 1 >= name.size()) return std::nullopt;
@@ -837,6 +844,15 @@ std::pair<int, int> Engine::layer_size(const ImageLayer& layer) {
         r = std::max(r, p.dx + p.dw); b = std::max(b, p.dy + p.dh);
     }
     return {static_cast<int>(std::lround(r - l)), static_cast<int>(std::lround(b - t))};
+}
+
+const FntFont* Engine::load_font(const std::string& file) const {
+    auto [it, added] = fonts_.try_emplace(lower_ascii(file));
+    if (added) {
+        const AssetRef ref = find(file, {"System"});
+        if (auto data = ref.valid() ? read_file(ref.archive, ref.file) : std::nullopt) it->second = FntFont::parse(std::move(*data));
+    }
+    return it->second.get();
 }
 
 bool Engine::size_of(const AssetRef& ref, int& width, int& height) {

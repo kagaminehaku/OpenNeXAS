@@ -69,6 +69,7 @@ add_library(nexas_core_obj OBJECT
     src/formats/zstd.cpp
     src/formats/script.cpp
     src/formats/text.cpp
+    src/formats/fnt_font.cpp
     src/formats/formats.cpp
     src/formats/json.cpp
     src/vm/script_program.cpp

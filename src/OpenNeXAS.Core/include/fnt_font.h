@@ -1,0 +1,31 @@
+// The engine's own bitmap fonts (.fnt in System.pac): each glyph is a picture of brightness and alpha, most with a dark
+// edge drawn in. The text objects of Parfait Remake's engine are written with them (docs/engine-notes.md).
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace nexas {
+
+class FntFont {
+public:
+    static std::unique_ptr<FntFont> parse(std::vector<uint8_t> data); // null when it is none
+
+    int height() const { return height_; }
+    struct Box { int left = 0, top = 0, width = 1, height = 1; }; // from the text's place
+    Box box(const std::string& text) const; // of a UTF-8 text; '\n' starts a line
+    std::vector<uint8_t> draw(const std::string& text, uint32_t rgb) const; // its box as a .png, in one colour
+
+private:
+    struct Glyph { int x, y, w, h, advance; size_t pixels; };
+    struct Placed { const Glyph* glyph; int x, y; };
+    std::vector<Placed> place(const std::string& text, Box& box) const;
+    std::vector<uint8_t> data_;
+    std::vector<Glyph> glyphs_;
+    int width_ = 0, height_ = 0;
+};
+
+} // namespace nexas

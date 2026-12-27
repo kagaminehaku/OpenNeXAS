@@ -141,6 +141,12 @@ std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_fram
             AssetRef ref{"@nmv", layer.file + "#" + std::to_string(fi)};
             pieces.push_back({ref, 0, 0, nmv->width, nmv->height, 0, 0, double(nmv->width), double(nmv->height), effect, {}, false});
         }
+    } else if (const FntFont* font = layer.text.empty() ? nullptr : load_font(layer.text_font)) {
+        char colour[8];
+        std::snprintf(colour, sizeof colour, "%06x", static_cast<unsigned>(layer.fill_color & 0xffffff));
+        const FntFont::Box b = font->box(layer.text);
+        pieces.push_back({{"@text", layer.text_font + "|" + colour + "|" + layer.text}, 0, 0, b.width, b.height, double(b.left),
+                          double(b.top), double(b.width), double(b.height), effect, {}, false});
     } else if (layer.file.rfind("#stand:", 0) == 0) { // Parfait Remake's engine 0x17e: a Stand.dat picture as an object
         const int row = std::atoi(layer.file.c_str() + 7);
         if (stand_ && row >= 0 && row < stand_->count()) {

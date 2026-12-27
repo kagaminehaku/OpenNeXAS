@@ -1976,6 +1976,9 @@ Remake's as they are read; a game is known by the number of columns of its `Syst
   many it has.
 - **A jump keeps the calls** (`0x63e640`, `0x63e6c0`): only `CallFile` (`0x63e7c0`), `CallLocal` and `Return` (`0x63eb20`) touch the depth. Girls
   Frantic Clan calls a chapter from `01GamePhase.bin`; the chapter ends with a jump to `adv.bin`, and the `Return` there goes back.
+- **Text objects** (`0x540`: layer, font, text, place, colour) are drawn with the engine's bitmap fonts (`fnt_font.cpp`). A `.fnt` is `FNT\0`, the
+  cell's size (after `DATA VER-`, a version and the font's name in the newer ones), a packed table with each glyph's place, size and offset, and the
+  glyphs as brightness and alpha, their dark edge drawn in, in the order of Shift-JIS, 189 for each first byte.
 - **Mirrored parts**: a part of an `.spm` frame with `0x10000000` / `0x20000000` in its flag is mirrored in its own place.
 - A scroll or a zoom that takes no time and one that takes time after it, in the same step: the second begins where the first put it.
 

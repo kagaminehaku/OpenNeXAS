@@ -67,7 +67,7 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
         item.aux = layer.blit == 0 ? 1 : layer.blit;
         return;
     }
-    if (!layer.text.empty()) {
+    if (!layer.text.empty() && !engine_.load_font(layer.text_font)) {
         draw_text(list, layer.text, object_text_style(layer), x, y, opacity, DrawWorld);
         return;
     }
