@@ -493,9 +493,10 @@ private:
     void quick_load();
     bool command_skip_ = false; // skipping while a key is held
     std::string volume_test_bgm_;
-    void button_callback(int code, int layer);
+    bool button_callback(int code, int layer); // whether it ended the wait for a button
     void hover_button(int id);
     void start_angle_cycle(LayerView& v, const Pulse& cycle);
+    TextStyle object_text_style(const ImageLayer& layer) const;
     void hide_message_window();
     void toggle_panic_mode();
     void show_bgm_toast(const std::string& title);
@@ -790,7 +791,7 @@ private:
     void step_shake();
     // The whole picture (SceneState::screen): zoom around (cx, cy), 3D turn, offset.
     struct ScreenTweens {
-        Tween zoom_x, zoom_y, cx, cy, yaw, pitch, dx, dy, bg_zoom_x, bg_zoom_y, white, darken, bg_value, legacy_brightness, wave_amp, wave_speed;
+        Tween zoom_x, zoom_y, cx, cy, yaw, pitch, dx, dy, bg_zoom_x, bg_zoom_y, bg_x, bg_y, white, darken, bg_value, legacy_brightness, wave_amp, wave_speed;
         Tween vwave_amp, vwave_speed;       // 0x0f8: +0x3f0, +0x40c
         int vwave_freq = 0, vwave_phase = 0; // 0x0f8: +0x428, +0x42c
         Tween mul_r, mul_g, mul_b, add_r, add_g, add_b, roll; // 0x0f3 / 0x0f4 / 0x109

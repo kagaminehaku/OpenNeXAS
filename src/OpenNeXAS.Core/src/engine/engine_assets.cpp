@@ -85,6 +85,7 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
         layer.x = x;
         layer.y = y;
         layer.opacity = s.opacity;
+        layer.rotate_cycle = s.rotate_cycle;
         layer.fade_ms = s.fade_ms;
         layer.effect = s.effect;
         if ((profile_.generation == Generation::Aozora || profile_.generation == Generation::Parfait) &&
@@ -140,6 +141,16 @@ std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_fram
             AssetRef ref{"@nmv", layer.file + "#" + std::to_string(fi)};
             pieces.push_back({ref, 0, 0, nmv->width, nmv->height, 0, 0, double(nmv->width), double(nmv->height), effect, {}, false});
         }
+    } else if (layer.file.rfind("#stand:", 0) == 0) { // Parfait Remake's engine 0x17e: a Stand.dat picture as an object
+        const int row = std::atoi(layer.file.c_str() + 7);
+        if (stand_ && row >= 0 && row < stand_->count()) {
+            ImageLayer of = layer;
+            const std::string& spm = stand_->get_str(row, 3);
+            const bool animated = !spm.empty() && load_spm(spm);
+            of.file = animated ? spm : stand_->get_str(row, 1) + ".png";
+            of.frame = animated ? stand_->get_int(row, 4) : 0;
+            return this->pieces(still(of));
+        }
     } else if (layer.file.rfind("#visual:", 0) == 0 && visual_) {
         int vrow = std::atoi(layer.file.c_str() + 8);
         if (vrow >= 0 && vrow < visual_->count()) {
@@ -168,7 +179,8 @@ std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_fram
                 keyed = true;
             pieces.push_back({ref, 0, 0, w, h, 0, 0, double(w), double(h), effect, mask, keyed});
         }
-    } else if (const SpmFile* spm = load_spm(layer.file); spm && !spm->frames.empty()) {
+    } else if (const SpmFile* spm = load_spm(layer.file); spm && !spm->frames.empty() &&
+               !(profile_.is_parfait_remake() && layer.frame >= static_cast<int>(spm->frames.size()))) { // a frame it lacks: nothing
         int fi = layer.frame;
         if (!raw_frame && spm->is_ani && fi >= 0 && fi < static_cast<int>(spm->animations.size())) {
             int af = spm->animations[fi].frame_at(std::max(0, layer.ani_ticks), true);
@@ -194,6 +206,13 @@ std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_fram
                               double(part.dest_right - part.dest_left), double(part.dest_bottom - part.dest_top), effect, pmask, keyed});
             pieces.back().blit = part.flag & ~0x30000000;
             pieces.back().alpha = part.alpha;
+            // A part may be mirrored in its own place: the fighters of Girls Frantic Clan on the player's side.
+            int iw = 0, ih = 0;
+            if (profile_.is_parfait_remake() && (part.flag & 0x30000000) && size_of(ref, iw, ih)) {
+                Piece& p = pieces.back();
+                if (part.flag & 0x10000000) p.effect.flags ^= ImageEffect::FlipXFlag, p.sx = iw - (p.sx + p.sw);
+                if (part.flag & 0x20000000) p.effect.flags ^= ImageEffect::FlipYFlag, p.sy = ih - (p.sy + p.sh);
+            }
         }
     }
     if (!layer.patch_file.empty()) {
@@ -354,6 +373,7 @@ Engine::BackgroundDraw Engine::background(int row, const ImageEffect& in_effect)
     bg.spot_bits = scene_.background_spot;
     bg.image = find(visual_->get_str(row, 8), {"Visual", "Bg", "System"});
     bg.patch = find(visual_->get_str(row, 9), {"Visual", "Bg", "System"});
+    if (profile_.is_parfait_remake()) bg.origin_x = visual_->get_int(row, 3), bg.origin_y = visual_->get_int(row, 4);
     if (bg.patch.valid()) {
         bg.patch_x = visual_->get_int(row, 10);
         bg.patch_y = visual_->get_int(row, 11);

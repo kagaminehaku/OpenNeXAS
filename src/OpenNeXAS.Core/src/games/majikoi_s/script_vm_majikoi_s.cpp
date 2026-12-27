@@ -120,20 +120,6 @@ static const MajikoiSIdMap kMajikoiSIdMap[] = {
     {0x190, builtin::StopSeNow,         0x56ec50, 0x44ad80},
 };
 
-// UTF-8 codepoint helpers: ScriptProgram converts CP932 strings to UTF-8, so 1 UTF-8 codepoint ==
-// 1 Shift-JIS character (DBCS lead+trail pair or ASCII byte), matching EXE 0x56b1c0/0x56b2e0/0x56b320.
-std::vector<size_t> utf8_offsets(const std::string& s) {
-    std::vector<size_t> off;
-    for (size_t i = 0; i < s.size();) {
-        off.push_back(i);
-        unsigned char c = static_cast<unsigned char>(s[i]);
-        size_t step = (c < 0x80) ? 1 : (c < 0xE0) ? 2 : (c < 0xF0) ? 3 : 4;
-        i += std::min(step, s.size() - i);
-    }
-    off.push_back(s.size());
-    return off;
-}
-
 std::string lower_ascii_s(std::string s) {
     for (char& c : s)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
@@ -261,7 +247,7 @@ bool ScriptVm::call_builtin_majikoi_s(const ScriptProgram& prog, uint32_t id, in
             wait = end();
             return true;
         }
-        calls_.clear();
+        calls_ = calls_after_jump();
         user_calls_.clear();
         dyn_strings_.clear();
         vars_by_program_.erase(target);
@@ -292,7 +278,9 @@ bool ScriptVm::call_builtin_majikoi_s(const ScriptProgram& prog, uint32_t id, in
         if (!event_entry) break;
         auto [file, fn] = event_entry(I(0));
         if (file.empty()) break;
+        std::vector<Frame> kept = calls_after_jump();
         if (!start(file, fn)) { wait = end(); return true; }
+        calls_ = std::move(kept);
         break;
     }
     case 0x03f: { // EXE 0x58edb0: JumpLocal(func, args...)

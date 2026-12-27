@@ -86,6 +86,10 @@ Json Engine::layer_to_json(const ImageLayer& l) {
     j["Y"] = l.y;
     j["Frame"] = l.frame;
     if (l.step >= 0) j["Step"] = l.step;
+    if (!l.text.empty()) j["Text"] = l.text, j["TextFont"] = l.text_font, j["TextColor"] = static_cast<int>(l.fill_color);
+    if (l.drift_x != 0 || l.drift_y != 0) j["DriftX"] = l.drift_x, j["DriftY"] = l.drift_y;
+    if (l.speed != 0) j["Speed"] = l.speed, j["Direction"] = l.direction;
+    if (l.flip_bits != 0) j["Flip"] = l.flip_bits;
     j["PutX"] = l.put_x;
     j["PutY"] = l.put_y;
     j["Flags"] = l.flags;
@@ -137,6 +141,10 @@ ImageLayer Engine::layer_from_json(const Json& j) {
     l.y = j["Y"].as_int();
     l.frame = j["Frame"].as_int();
     l.step = j["Step"].as_int(-1);
+    if (j.has("Text")) l.text = j["Text"].as_string(), l.text_font = j["TextFont"].as_string(), l.fill_color = static_cast<uint32_t>(j["TextColor"].as_int());
+    l.drift_x = j["DriftX"].as_int(), l.drift_y = j["DriftY"].as_int();
+    l.speed = j["Speed"].as_int(), l.direction = j["Direction"].as_int();
+    l.flip_bits = j["Flip"].as_int();
     l.put_x = j.has("PutX") ? j["PutX"].as_int() : l.x;
     l.put_y = j.has("PutY") ? j["PutY"].as_int() : l.y;
     l.flags = j["Flags"].as_int();

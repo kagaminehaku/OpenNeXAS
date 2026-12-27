@@ -1918,7 +1918,7 @@ Read from the game's program (built 2021-02-17, base `0x400000`) and data.
 - **System.dat**: 947 columns. Majikoi A's 707 are picked out of them; each of the 22 fonts has 8 numbers instead of 4.
   `Char.dat`, `Stand.dat`, `CGMode.dat`, `ReplayMode.dat` and `MusicMode.dat` have one or two columns more.
 - **Interface**: no `Interface.spm` but a file for each part, its animations numbered from 0 and named as in Majikoi A's.
-  They are joined, file n from animation 200 n on. An animation's number is not its first frame's in `Title_Parts01.spm`,
+  They are joined, file n from animation 300 n on. An animation's number is not its first frame's in `Title_Parts01.spm`,
   so the click test looks the frame up (`Engine::still`).
 - **System voice** (`0x59e530`): `SystemVoiceFileName.dat` has 19 rows for each character of `SystemVoice.dat` and up to 16
   files a row, one of them picked at random. `System.dat` column 189 is who speaks, -2 = anyone.
@@ -1944,6 +1944,40 @@ Read from the game's program (built 2021-02-17, base `0x400000`) and data.
   and value for each row from 129 on; `ButtonEX.dat` adds rows that set a script's flag. Defaults are columns 99-229.
 - **Keys**: each has one of 27 actions, a bit each, in the order of rows 297-326 (`Command.spm`). Rows 327-408 are the keys
   (`KeyboardButton.spm`, defaults in `KeyCommand.dat`), 421-428 mouse buttons and gestures, 430-439 touch, 441-455 the pad.
+
+### The games around Parfait Remake (`giga_games.cpp`)
+
+The same engine a little earlier or later. What a script calls and the rows and columns of the tables are turned into Parfait
+Remake's as they are read; a game is known by the number of columns of its `System.dat`.
+
+| Game | Builtins: dispatcher, cases | `System.dat` | `Button.dat` | Screen |
+|---|---|---|---|---|
+| Oni Ama | `0x5b4dae`, 473 | 947 | 469 rows | 1280 x 720 |
+| Keiken Zero na Classmate | `0x5d3542`, 480 | 971 | 525 | 1920 x 1080 |
+| Tonari ni Kanojo no Iru Shiawase, summer | `0x6011a7`, 529 | 1097 | 548 | 1280 x 720 |
+| Ai Kiss FD: Nanase After | `0x60b6a7`, 557 | 1111 | 553 | 1280 x 720 |
+| Girls Frantic Clan | `0x612eb7`, 577 | 1116 | 569 | 1920 x 1080 |
+| Aquarium | `0x61f9b7`, 601 | 1139 | 553 | 1920 x 1080 |
+
+- **Builtin ids**: each engine added some in between. Those Parfait Remake lacks are numbered `kGigaOwn` + Aquarium's id, the
+  newest engine's; one that Aquarium lacks too gets `kGigaOwn + 0x300` + its own.
+- **`Button.dat`**: from Keiken Zero na Classmate on a row of -99999 ends each group of buttons. The last five groups have one row
+  for each heroine, so their lengths differ. `CGMode.dat` has 50 columns there instead of 34.
+- **`Visual.dat`** columns 3 and 4 are the point of the picture that stands at the screen's top left (a picture larger than the screen).
+- **Settings**: the pages begin at column 420 + the height of the tab bar (`0x5f7292`).
+- **Scripts** may be UTF-8, may have the header `VER-1.00` and may number their functions past 255 (266 in Girls Frantic Clan). A script
+  is also named without its ending.
+- **Tables for scripts** (`0x426`-`0x429`, `0x830`): a script opens any `.dat` file, as it is in the archive, and reads its cells and
+  its count of rows. Girls Frantic Clan keeps its whole game in them.
+- **Planes** (`0x5a2`, `0x5a6`, `0x5a8`): pictures, stands and objects made while a plane from 1 to 99 is chosen go on a second screen
+  that splits the picture. Only plane 0 is drawn.
+- **`0x467 ExitSelectButton(value)`** ends the wait for a button from inside the function called for it.
+- **`0x569`** tells whether a layer is a button that can be pressed, **`0x584` / `0x9ce`** the frame an animation has reached and how
+  many it has.
+- **A jump keeps the calls** (`0x63e640`, `0x63e6c0`): only `CallFile` (`0x63e7c0`), `CallLocal` and `Return` (`0x63eb20`) touch the depth. Girls
+  Frantic Clan calls a chapter from `01GamePhase.bin`; the chapter ends with a jump to `adv.bin`, and the `Return` there goes back.
+- **Mirrored parts**: a part of an `.spm` frame with `0x10000000` / `0x20000000` in its flag is mirrored in its own place.
+- A scroll or a zoom that takes no time and one that takes time after it, in the same step: the second begins where the first put it.
 
 ### Editions sold one part at a time (2013-2016) and SPARK! (`GameProfile::engine_builtins`)
 

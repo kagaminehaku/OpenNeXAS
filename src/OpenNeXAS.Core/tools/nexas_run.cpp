@@ -133,7 +133,7 @@ int main(int argc, char** argv) {
         for (auto& p : script_pacs) order.push_back(p.get());
         for (PacArchive* a : order) {
             for (const auto& e : a->entries()) {
-                std::string en = lower_ascii(sjis_to_utf8(e.name));
+                std::string en = lower_ascii(e.file_name());
                 if (en == key || (en.size() > key.size() && en.compare(en.size() - key.size(), key.size(), key) == 0 &&
                                   (en[en.size() - key.size() - 1] == '/' || en[en.size() - key.size() - 1] == '\\')))
                     return a->read_entry(e);
@@ -155,13 +155,13 @@ int main(int argc, char** argv) {
         for (const auto& name : profile.patch_archives)
             if (auto p = PacArchive::open(game + "/" + name + ".pac")) s_overlays.push_back(std::move(p));
         for (auto& ov : s_overlays)
-            for (const auto& e : ov->entries()) by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), std::make_pair(ov.get(), &e));
-        for (const auto& e : pac->entries()) by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), std::make_pair(pac.get(), &e));
+            for (const auto& e : ov->entries()) by_name.emplace(lower_ascii(e.file_name()), std::make_pair(ov.get(), &e));
+        for (const auto& e : pac->entries()) by_name.emplace(lower_ascii(e.file_name()), std::make_pair(pac.get(), &e));
         overlays = std::move(s_overlays);
     } else {
         for (auto& ov : overlays)
-            for (const auto& e : ov->entries()) by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), std::make_pair(ov.get(), &e));
-        for (const auto& e : pac->entries()) by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), std::make_pair(pac.get(), &e));
+            for (const auto& e : ov->entries()) by_name.emplace(lower_ascii(e.file_name()), std::make_pair(ov.get(), &e));
+        for (const auto& e : pac->entries()) by_name.emplace(lower_ascii(e.file_name()), std::make_pair(pac.get(), &e));
     }
 
     std::map<std::string, std::unique_ptr<ScriptProgram>> cache;
@@ -277,10 +277,20 @@ int main(int argc, char** argv) {
                 for (const auto& arc : profile.archive_order) {
                     if (auto p = PacArchive::open(game + "/" + arc + ".pac"))
                         for (const auto& e : p->entries())
-                            all_files->insert(lower_ascii(sjis_to_utf8(e.name)));
+                            all_files->insert(lower_ascii(e.file_name()));
                 }
             }
             return all_files->count(lower_ascii(name)) > 0;
+        };
+        vm.load_script_table = [game](const std::string& name) -> std::shared_ptr<DatTable> {
+            auto config = PacArchive::open(game + "/Config.pac");
+            if (!config) return nullptr;
+            for (const auto& e : config->entries())
+                if (lower_ascii(e.file_name()) == lower_ascii(name)) {
+                    auto data = config->read_entry(e);
+                    return DatTable::parse(data.data(), data.size());
+                }
+            return nullptr;
         };
     }
     if (!sweep) vm.trace = [](const std::string& s) { printf("   ~ %s\n", s.c_str()); };

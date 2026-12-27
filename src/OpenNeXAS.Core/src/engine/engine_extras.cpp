@@ -125,7 +125,7 @@ Json Engine::script_names() const {
         if (arc == archives_.end()) continue;
         if (arc->second.pac) {
             for (const auto& e : arc->second.pac->entries()) {
-                std::string name = sjis_to_utf8(e.name);
+                std::string name = e.file_name();
                 std::string low = lower_ascii(name);
                 if (low.size() > 4 && low.substr(low.size() - 4) == ".bin" && seen.insert(low).second)
                     out.push_back(name);

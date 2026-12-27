@@ -24,6 +24,9 @@ struct PacEntry {
     uint32_t unpacked_size;
     uint32_t size;
     bool is_packed;
+    bool utf8 = false; // the name's encoding, the same for a whole archive
+
+    std::string file_name() const; // in UTF-8
 };
 
 class PacArchive {

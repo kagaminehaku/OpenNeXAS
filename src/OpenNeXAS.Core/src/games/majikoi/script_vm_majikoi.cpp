@@ -766,6 +766,7 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         v.bg_cx = I(3); // -999999: half the background sprite's size, taken by Game (0x450340)
         v.bg_cy = I(4);
         v.bg_zoom_ms = time_ms(I(0));
+        if (v.bg_zoom_ms <= 0) v.bg_zoom_put = true, v.bg_zoom_put_x = v.bg_zoom_x, v.bg_zoom_put_y = v.bg_zoom_y;
         if (start_effect(Busy::Zoom, 0, 1, v.bg_zoom_ms, I(5) != 0, wait)) return true;
         break;
     }
@@ -801,6 +802,8 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         scene_.screen.dy = -I(2);
         scene_.screen.scroll_ms = time_ms(I(0));
         scene_.screen.scroll_easing = fade_easing(I(0));
+        if (scene_.screen.scroll_ms <= 0)
+            scene_.screen.scroll_put = true, scene_.screen.scroll_put_x = scene_.screen.dx, scene_.screen.scroll_put_y = scene_.screen.dy;
         if (start_effect(Busy::Screen, 0, 0x10, time_ms(I(0)), I(3) != 0, wait)) return true;
         break;
     case builtin::SpeedLine: {
@@ -1077,10 +1080,15 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         // a new background resets bg zoom/tint AND screen scroll/zoom/turn/roll (0x4500d0 -> 0x431810)
         scene_.screen.bg_zoom_x = scene_.screen.bg_zoom_y = 1;
         scene_.screen.bg_zoom_ms = 0;
+        scene_.screen.bg_x = scene_.screen.bg_y = 0;
+        scene_.screen.bg_move_ms = 0;
         scene_.screen.bg_blit = 0; // and drawn as it is (0x4500e1)
         scene_.screen.bg_value = 1;
         scene_.screen.bg_value_ms = 0;
         scene_.screen.dx = scene_.screen.dy = 0;
+        scene_.screen.scroll_put = scene_.screen.bg_zoom_put = true;
+        scene_.screen.scroll_put_x = scene_.screen.scroll_put_y = 0;
+        scene_.screen.bg_zoom_put_x = scene_.screen.bg_zoom_put_y = 1;
         scene_.screen.scroll_ms = scene_.screen.scroll_easing = 0;
         scene_.screen.zoom_x = scene_.screen.zoom_y = 1;
         scene_.screen.cx = ScreenSize::w / 2;

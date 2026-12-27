@@ -112,7 +112,7 @@ std::set<std::string> scripts_in_use(const PacArchive& scripts, const GameProfil
             if (!s.empty() && s.size() < 64) to.insert(lower(s));
     };
     for (const auto& entry : scripts.entries()) {
-        const std::string name = lower(sjis_to_utf8(entry.name));
+        const std::string name = lower(entry.file_name());
         auto data = scripts.read_entry(entry);
         auto& to = names[name];
         if (auto program = ScriptProgram::load(name, data.data(), data.size(), profile.generation, profile.engine_builtins)) {
@@ -182,13 +182,13 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
                 auto it = archives.find(lower(arc_name));
                 if (it == archives.end()) continue;
                 for (const auto& entry : it->second->entries())
-                    if (lower(sjis_to_utf8(entry.name)) == want) return it->second->read_entry(entry);
+                    if (lower(entry.file_name()) == want) return it->second->read_entry(entry);
             }
             return std::nullopt;
         }
         for (const auto& [_, pac] : archives)
             for (const auto& entry : pac->entries())
-                if (lower(sjis_to_utf8(entry.name)) == want) return pac->read_entry(entry);
+                if (lower(entry.file_name()) == want) return pac->read_entry(entry);
         return std::nullopt;
     };
     std::vector<std::string> names;
@@ -238,7 +238,7 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
             if (p == archives.end()) continue;
             for (const auto& entry : p->second->entries()) {
                 if (cancelled()) return Json();
-                const std::string name = lower(sjis_to_utf8(entry.name));
+                const std::string name = lower(entry.file_name());
                 if (name.size() < 4 || name.substr(name.size() - 4) != ".bin" || (!used.empty() && !used.count(name))) continue;
                 auto data = p->second->read_entry(entry);
                 if (!ScriptProgram::load(name, data.data(), data.size(), profile.generation, profile.engine_builtins)) ++unreadable;
@@ -246,7 +246,7 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
         }
         for (const auto& entry : it->second->entries()) {
             if (cancelled()) return Json();
-            std::string name = sjis_to_utf8(entry.name);
+            std::string name = entry.file_name();
             if (name.size() < 4 || lower(name.substr(name.size() - 4)) != ".bin") continue;
             if (!used.empty() && !used.count(lower(name))) continue;
             auto data = it->second->read_entry(entry);
@@ -339,7 +339,7 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
         for (const auto& [arc_name, pac] : archives)
             for (const auto& entry : pac->entries()) {
                 if (cancelled()) return Json();
-                std::string name = sjis_to_utf8(entry.name);
+                std::string name = entry.file_name();
                 std::string base = lower(name.substr(name.find_last_of('/') + 1));
                 if (base.size() < 4 || base.substr(base.size() - 4) != ".dat") continue;
                 auto shape = shapes.find(base);

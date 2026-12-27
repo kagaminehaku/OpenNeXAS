@@ -647,10 +647,15 @@ void Game::present() {
     follow_zoom(view_.cy, sv.cy, sv.zoom_ms, sv.zoom_easing);
     follow(view_.yaw, sv.yaw, sv.turn_ms);
     follow(view_.pitch, sv.pitch, sv.turn_ms);
+    if (sv.scroll_put) view_.dx.set(sv.scroll_put_x), view_.dy.set(sv.scroll_put_y);
+    if (sv.bg_zoom_put) view_.bg_zoom_x.set(sv.bg_zoom_put_x), view_.bg_zoom_y.set(sv.bg_zoom_put_y);
+    engine_.scene().screen.scroll_put = engine_.scene().screen.bg_zoom_put = false;
     follow_eased(view_.dx, sv.dx, sv.scroll_ms, sv.scroll_easing);
     follow_eased(view_.dy, sv.dy, sv.scroll_ms, sv.scroll_easing);
     follow(view_.bg_zoom_x, sv.bg_zoom_x, sv.bg_zoom_ms);
     follow(view_.bg_zoom_y, sv.bg_zoom_y, sv.bg_zoom_ms);
+    follow_eased(view_.bg_x, sv.bg_x, sv.bg_move_ms, sv.bg_move_easing);
+    follow_eased(view_.bg_y, sv.bg_y, sv.bg_move_ms, sv.bg_move_easing);
     view_.bg_cx = sv.bg_cx;
     view_.bg_cy = sv.bg_cy;
     if (sv.bg_cx == -999999 || sv.bg_cy == -999999) { // the sprite's width / 2, height / 2 (+0xb8 / +0xbc)
@@ -928,6 +933,17 @@ void Game::update_stands(bool instant) {
         }
         return false;
     };
+    for (const auto& [slot, state] : scene.stands) { // Parfait Remake 0x109
+        auto it = stand_views_.find(slot);
+        if (it == stand_views_.end()) continue;
+        LayerView& v = it->second;
+        if (state.rotate_cycle.period_ms > 0) {
+            if (!v.angle_cycle || !(v.angle_pulse == state.rotate_cycle)) start_angle_cycle(v, state.rotate_cycle);
+        } else if (v.angle_cycle) {
+            v.angle.set(v.angle_at(now_));
+            v.angle_cycle = false;
+        }
+    }
     for (const auto& [slot, rot] : scene.stand_rotations) {
         auto it = stand_views_.find(slot);
         if (it == stand_views_.end() || it->second.angle.to == rot.first) continue;

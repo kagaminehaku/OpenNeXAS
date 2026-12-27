@@ -67,6 +67,10 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
         item.aux = layer.blit == 0 ? 1 : layer.blit;
         return;
     }
+    if (!layer.text.empty()) {
+        draw_text(list, layer.text, object_text_style(layer), x, y, opacity, DrawWorld);
+        return;
+    }
     auto pieces = engine_.pieces(layer);
     size_t first = list.items.size();
     // Scale and rotation pivot: the layer's position, or for image layers its centre (0x082;
@@ -337,6 +341,23 @@ void Game::advance_wave(LayerView& v) {
         v.a_phase = (v.a_phase + (static_cast<int>(v.a_speed.at(t)) << 6)) & 0xffff;
         v.b_phase = (v.b_phase + (static_cast<int>(v.b_speed.at(t)) << 6)) & 0xffff;
     }
+}
+
+// A line of text the script shows as an object (Parfait Remake 0x140): its font's file name ends in the letters' size.
+TextStyle Game::object_text_style(const ImageLayer& layer) const {
+    TextStyle s;
+    int w = 0, h = 0;
+    const size_t at = layer.text_font.rfind('_');
+    if (at == std::string::npos || std::sscanf(layer.text_font.c_str() + at, "_%dx%d", &w, &h) != 2 || w <= 0 || h <= 0) w = h = 32;
+    s.font_size = h;
+    s.char_width = w;
+    s.row_pitch = h;
+    s.max_row_width = ScreenWidth;
+    s.top = s.bottom = 0xFF000000u | layer.fill_color;
+    s.gradient = false;
+    s.outline = 0;
+    s.bold = false;
+    return s;
 }
 
 // 0x4774a0: the cycle starts at the phase whose angle is nearest the one shown now.
@@ -829,6 +850,11 @@ void Game::draw_world(DrawList& list) {
             it.w = static_cast<float>(it.w * bzx);
             it.h = static_cast<float>(it.h * bzy);
         }
+    {
+        double x = view_.bg_x.at(now_), y = view_.bg_y.at(now_);
+        if (background_) x -= background_->origin_x, y -= background_->origin_y;
+        if (x != 0 || y != 0) shift_items(first, x, y);
+    }
     // 0x47e760: world scroll and shake apply per-object in the first pass, BEFORE zoom, 3D turn,
     // darken/white/mul/add, curtain and post-processing (0x47bf20:1747-1922).
     shift_items(first, dx + wx, dy + wy);

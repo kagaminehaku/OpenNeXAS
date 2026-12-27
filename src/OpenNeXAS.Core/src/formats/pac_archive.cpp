@@ -1,5 +1,6 @@
 #include "pac_archive.h"
 #include "compression.h"
+#include "text.h"
 #include <cstring>
 #include <algorithm>
 
@@ -75,6 +76,8 @@ void PacArchive::unmap_file() {
     size_ = 0;
 }
 
+std::string PacEntry::file_name() const { return utf8 ? name : sjis_to_utf8(name); }
+
 std::unique_ptr<PacArchive> PacArchive::open(const std::string& path) {
     auto arc = std::unique_ptr<PacArchive>(new PacArchive());
     if (!arc->map_file(path) || arc->size_ < 12) return nullptr;
@@ -86,7 +89,12 @@ std::unique_ptr<PacArchive> PacArchive::open(const std::string& path) {
     if (data[0] != 'P' || data[1] != 'A' || data[2] != 'C') return nullptr;
 
     // Try V1 format first (standard NeXAS PAC with header at offset 0)
-    if (arc->try_open_v1(data, file_size)) return arc;
+    if (arc->try_open_v1(data, file_size)) {
+        TextEncoding names;
+        for (const auto& e : arc->entries_) names.add(e.name);
+        for (auto& e : arc->entries_) e.utf8 = names.utf8();
+        return arc;
+    }
 
     // Try V0 format (older format with encrypted file names)
     arc->entries_.clear();

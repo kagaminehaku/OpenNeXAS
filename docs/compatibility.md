@@ -34,6 +34,12 @@ changes (see [Updating](#updating) at the end).
 | Maji de Watashi ni Koishinasai!! SPARK | 真剣で私に恋しなさい！番外編 ―ＳＰＡＲＫ！― | 2016 | [r48097](https://vndb.org/r48097) | MajikoiA | 🟢 Plays | 2026-12-22 |
 | Maji de Watashi ni Koishinasai! A Plus Disk | 真剣で私に恋しなさい！Ａ プラスディスク | 2016-12-22 | [v20604](https://vndb.org/v20604) | MajikoiA | 🟢 Plays | 2026-12-23 |
 | Parfait Remake | パルフェリメイク | 2021 | [r90428](https://vndb.org/r90428) | MajikoiA | 🟡 Playable; some settings do nothing yet | 2026-12-28 |
+| Oni Ama | おにあま | 2019 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
+| Keiken Zero na Classmate | 経験ゼロなクラスメイト | 2021 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
+| Tonari ni Kanojo no Iru Shiawase: summer | — | 2022 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
+| Ai Kiss FD: Nanase After | アイキスFD 七瀬アフター | 2022 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
+| Girls Frantic Clan | ガールズフランティッククラン | 2022 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
+| Aquarium | — | 2023 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
 | BALDR SKY Dive1 "Lost Memory" (2009) | BALDR SKY Dive1 “Lost Memory” | 2009-03-27 | [r2540](https://vndb.org/r2540) | Majikoi | 🟡 Story plays, battles are passed over | 2026-12-24 |
 | BALDR SKY Dive2 "RECORDARE" (2009) | BALDR SKY Dive2 “RECORDARE” | 2009-11-27 | [r3727](https://vndb.org/r3727) | Majikoi | 🟡 Story plays, battles are passed over | 2026-12-24 |
 | BALDR SKY (Steam, Dive1+Dive2) | BALDR SKY | 2019-12-20 | [v1913](https://vndb.org/v1913) | Majikoi | 🟡 Starts | 2026-12-20 |
@@ -555,6 +561,26 @@ headless; pictures and sound still need a player's eye and ear.
   and auto mode's time, the quick settings panel, the sample of the message window, the way a click or a voice goes on with the text,
   one colour for all text, panned voices, gestures, touch, the two extra mouse buttons and the pad. Suspend, minimise, changing the
   focus and TIPS do nothing on a key either.
+
+### The games around Parfait Remake
+
+Six games on Parfait Remake's engine, a little earlier or later: [engine-notes.md](engine-notes.md#the-games-around-parfait-remake-giga_gamescpp).
+Checked headless; pictures and sound still need a player's eye and ear. `support` finds 0 issues in all six and `nexas_api_test` passes.
+
+| Game | Scenes that end | The others |
+|---|---|---|
+| Oni Ama | 30 of 31 | `_test.bin`, the makers' own |
+| Keiken Zero na Classmate | 36 of 36 | |
+| Tonari ni Kanojo no Iru Shiawase, summer | 12 of 13 | `massage.bin` waits for a button the sweep does not press |
+| Ai Kiss FD: Nanase After | 12 of 12 | |
+| Girls Frantic Clan | 268 of 269 | `test.bin`, the makers' own |
+| Aquarium | 127 of 127 | |
+
+- Seen in drawn frames, for each: the title, the first scenes, the save list, all nine settings pages, the CG, music and replay lists.
+- **Girls Frantic Clan** is a role-playing game made in the scripts: the opening chapters, the town, quests that unlock one another, status,
+  shop, party, and a turn-based battle from the first move to the level-up screen were played through headless.
+- Not done: films other than MPEG-1 (`.mp4` and `.wmv`: the openings, the chapter titles and the film behind Aquarium's title) are passed over;
+  the second picture of a split screen is not shown; the settings that do nothing in Parfait Remake do nothing here either.
 
 ### Maji de Watashi ni Koishinasai! A-1 to A-5 sold alone, and SPARK!
 

@@ -312,6 +312,7 @@ Json Engine::capture(bool at_choice) {
         scr["bg_zoom_y"] = s.bg_zoom_y;
         scr["bg_cx"] = s.bg_cx;
         scr["bg_cy"] = s.bg_cy;
+        if (s.bg_x != 0 || s.bg_y != 0) scr["bg_x"] = s.bg_x, scr["bg_y"] = s.bg_y;
         scr["white"] = s.white;
         scr["darken"] = s.darken;
         scr["roll"] = s.roll;
@@ -364,6 +365,17 @@ Json Engine::capture(bool at_choice) {
         Json hidden = Json::array();
         for (int who : scene_.hidden_faces) hidden.push_back(who);
         sc["HiddenFaces"] = hidden;
+    }
+    if (scene_.plane != 0) sc["Plane"] = scene_.plane;
+    if (!scene_.script_tables.empty()) {
+        Json tables = Json::array();
+        for (const auto& [slot, name] : scene_.script_tables) {
+            Json t = Json::object();
+            t["Slot"] = slot;
+            t["File"] = name;
+            tables.push_back(t);
+        }
+        sc["ScriptTables"] = tables;
     }
     sc["FaceFile"] = scene_.face_file.empty() ? Json() : Json(scene_.face_file);
     Json choices = Json::array();
@@ -666,6 +678,8 @@ bool Engine::restore(const Json& save) {
         s.bg_zoom_y = scr["bg_zoom_y"].as_double(s.bg_zoom_y);
         s.bg_cx = scr["bg_cx"].as_double(s.bg_cx);
         s.bg_cy = scr["bg_cy"].as_double(s.bg_cy);
+        s.bg_x = scr["bg_x"].as_double();
+        s.bg_y = scr["bg_y"].as_double();
         s.white = scr["white"].as_double(s.white);
         s.darken = scr["darken"].as_double(s.darken);
         s.roll = scr["roll"].as_double(s.roll);
@@ -731,6 +745,9 @@ bool Engine::restore(const Json& save) {
     scene_.face_row = sc["FaceRow"].as_int(-1);
     scene_.hidden_faces.clear();
     for (const auto& who : sc["HiddenFaces"].items()) scene_.hidden_faces.insert(who.as_int());
+    scene_.plane = sc["Plane"].as_int();
+    scene_.script_tables.clear();
+    for (const auto& t : sc["ScriptTables"].items()) scene_.script_tables[t["Slot"].as_int()] = t["File"].as_string();
     scene_.face_file = sc["FaceFile"].as_string();
     scene_.message_was_read = true;
     for (const auto& c : sc["Choices"].items()) scene_.choices.push_back({c["Value"].as_int(), c["Text"].as_string()});

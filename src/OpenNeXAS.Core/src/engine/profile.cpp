@@ -888,12 +888,12 @@ GameProfile GameProfile::detect(const std::string& game_dir,
                         if (uses(64) && !uses(67) && !uses(68)) p.engine_builtins = 445;
                     }
                 }
-            } else if (is_parfait_remake_table(*table)) {
+            } else if (const int game = find_giga_game(*table); game >= 0) {
                 p.generation = Generation::MajikoiA;
-                p.engine_builtins = ParfaitRemakeBuiltins;
+                p.engine_builtins = ParfaitRemakeBuiltins + GigaStep * game;
                 p.rules.first_autosave_slot = kParfaitRemakeFirstAutosave;
                 p.rules.last_autosave_slot = kParfaitRemakeFirstAutosave + 23;
-                read_majikoi_a_system_dat(p, *parfait_remake_columns(*table), read);
+                read_majikoi_a_system_dat(p, *parfait_remake_table("system.dat", std::move(table), game), read);
             } else {
                 p.generation = Generation::Majikoi;
                 read_system_dat(p, *table);
@@ -972,7 +972,7 @@ static bool is_overlay_archive_stem(const std::string& low) {
 static std::optional<std::vector<uint8_t>> read_pac_file(const PacArchive& pac, const std::string& want_lower) {
     for (int pass = 0; pass < 2; ++pass) {
         for (const auto& e : pac.entries()) {
-            std::string entry = lower(sjis_to_utf8(e.name));
+            std::string entry = lower(e.file_name());
             bool hit = pass == 0 ? entry == want_lower
                                  : (entry.size() > want_lower.size() &&
                                     entry.compare(entry.size() - want_lower.size(), want_lower.size(), want_lower) == 0 &&

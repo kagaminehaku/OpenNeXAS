@@ -187,6 +187,9 @@ public:
     bool leap_year = false;
     // Generation-specific VM dispatch & parameter conventions.
     Generation generation = Generation::Majikoi;
+    // Parfait Remake's engine: a jump to another file leaves the calls as they are, so a Return there goes back to who
+    // called the file left (Girls Frantic Clan 0x63e640, 0x63e6c0: only 0x63e7c0 and 0x63eb20 touch the depth).
+    bool jumps_keep_calls = false;
     // BALDR SKY (Steam): the Steam Script.pac uses newer builtin ids than the Dive1 exe table.
     bool baldr_sky = false;
     // GameProfile::baldr_2009; Dive2 of that year: Dive1 is there too (baldr_dive1.h, find_baldr_dive1).
@@ -230,6 +233,10 @@ public:
     // Majikoi A 0x02a: 0 = the running engine's own file name, 1..4 = the game's other programs.
     std::function<std::string(int)> program_file;
     std::function<std::pair<int, int>()> background_size; // of the picture that shows
+    // Parfait Remake's engine: a slot's place on the screen, a table by its file name, an .spm's number of animations.
+    std::function<bool(int, int&, int&)> stand_place;
+    std::function<std::shared_ptr<DatTable>(const std::string&)> load_script_table;
+    std::function<int(const std::string&)> animation_count;
     // Parfait Remake: the file of a system voice (what for, character: -1 the settings', -2 any), "" for none.
     std::function<std::string(int, int)> system_voice_file;
     // Majikoi A 0x00b..0x00d: the code of the single edition's engine; null when it cannot be read.
@@ -323,9 +330,11 @@ private:
     std::map<int, int> sys_vars_;
     int last_line_ = 0;
     int64_t own_clock_ = 0;
+    std::vector<Frame> calls_after_jump() const;
     int callback_depth_ = -1; // run_callback: the call depth whose return ends it
     // (kind, target (layer / slot, 0 for the screen), effect type) → clock time it ends
     std::map<std::tuple<int, int, int>, int64_t> busy_;
+    std::map<int, std::pair<std::string, std::shared_ptr<DatTable>>> script_tables_; // SceneState::script_tables, read
     std::map<uint32_t, int> unhandled_;
     // The BGM on the clock: when the current one started (0x180 / 0x17e), and the position 0x192
     // waits for (exe BGM object +0xd8, relative waits add to it).

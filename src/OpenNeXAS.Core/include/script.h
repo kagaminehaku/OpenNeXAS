@@ -43,6 +43,7 @@ public:
     const std::vector<ScriptDialogue>& dialogues() const { return dialogues_; }
     const std::vector<ScriptFunctionDef>& function_defs() const { return function_defs_; }
     const std::vector<ScriptUserFunc>& user_functions() const { return user_functions_; }
+    bool has_header() const { return has_header_; }
 
     const std::string& get_string(uint32_t index) const;
 
@@ -62,6 +63,7 @@ private:
     std::vector<ScriptDialogue> dialogues_;
     std::vector<ScriptFunctionDef> function_defs_;
     std::vector<ScriptUserFunc> user_functions_;
+    bool has_header_ = false;
     static const std::string empty_;
 };
 

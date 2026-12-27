@@ -26,24 +26,32 @@ std::unique_ptr<DatTable> DatTable::parse(const uint8_t* data, size_t size) {
     table->columns_ = columns;
     table->types_ = types;
     size_t pos = 4 + static_cast<size_t>(columns) * 4;
+    TextEncoding text;
+    auto decoded = [&] {
+        for (auto& row : table->rows_)
+            for (auto& cell : row)
+                if (auto* s = std::get_if<std::string>(&cell)) *s = text.decode(*s);
+        return std::move(table);
+    };
     while (pos < size) {
         std::vector<Cell> row(columns);
         for (int c = 0; c < columns; ++c) {
             if (types[c] == 1) {
                 const void* nul = memchr(data + pos, 0, size - pos);
-                if (!nul) return table;
+                if (!nul) return decoded();
                 size_t len = static_cast<const uint8_t*>(nul) - (data + pos);
-                row[c] = sjis_to_utf8(std::string_view(reinterpret_cast<const char*>(data + pos), len));
+                row[c] = std::string(reinterpret_cast<const char*>(data + pos), len);
+                text.add(std::get<std::string>(row[c]));
                 pos += len + 1;
             } else {
-                if (pos + 4 > size) return table;
+                if (pos + 4 > size) return decoded();
                 row[c] = read_i32(data + pos);
                 pos += 4;
             }
         }
         table->rows_.push_back(std::move(row));
     }
-    return table;
+    return decoded();
 }
 
 void DatTable::set_int(int row, int col, int32_t value) {

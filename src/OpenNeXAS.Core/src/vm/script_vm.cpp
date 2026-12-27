@@ -49,6 +49,14 @@ bool ScriptVm::stands_still() const {
 
 ScriptVm::ScriptVm(ProgramLoader loader, SceneState& scene) : loader_(std::move(loader)), scene_(scene) {}
 
+// The calls that stay after a jump to another file; one made in a callback ends the callback.
+std::vector<ScriptVm::Frame> ScriptVm::calls_after_jump() const {
+    if (!jumps_keep_calls) return {};
+    std::vector<Frame> kept = calls_;
+    if (callback_depth_ > 0 && static_cast<int>(kept.size()) >= callback_depth_) kept.resize(callback_depth_ - 1);
+    return kept;
+}
+
 bool ScriptVm::start(const std::string& file, int function) {
     const ScriptProgram* program = loader_(file);
     if (!program) return false;

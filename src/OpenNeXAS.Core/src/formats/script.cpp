@@ -274,7 +274,7 @@ static bool parse_majikoi_s_chunk(const uint8_t* data, size_t size, size_t& pos,
         p += 4;
         if (fn_count > (size - p) / 68) return false;
         size_t end_p = p + static_cast<size_t>(fn_count) * 68;
-        if (end_p != size && (end_p + 4 > size || read_u32(data + end_p) > 255)) return false; // the next function's number
+        if (end_p != size && (end_p + 4 > size || read_u32(data + end_p) > 0x7fff)) return false; // the next function's number
         out_defs.clear();
         out_defs.reserve(fn_count);
         for (uint32_t i = 0; i < fn_count; ++i, p += 68) {
@@ -313,7 +313,10 @@ std::unique_ptr<Script> Script::parse_majikoi_s(const uint8_t* data, size_t size
     if (!data || size < 16) return nullptr;
 
     auto script = std::unique_ptr<Script>(new Script());
+    // From the end of 2022 on: "VER-1.00", a zero byte, two numbers (1, 0), then as before.
     size_t pos = 0;
+    script->has_header_ = size >= 33 && memcmp(data, "VER-1.00", 9) == 0;
+    if (script->has_header_) pos = 17;
     if (!parse_majikoi_s_chunk(data, size, pos, script->init_codes_, script->codes_,
                                script->strings_, script->function_defs_, true))
         return nullptr;

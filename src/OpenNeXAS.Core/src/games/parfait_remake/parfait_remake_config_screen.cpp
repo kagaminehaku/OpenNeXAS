@@ -111,10 +111,10 @@ public:
         const double c = counter();
         const double at = scroll();
         for (int page = 0; page < Pages; ++page) {
-            const double y = PageTop + (page - at) * H - 48 * (1 - c);
+            const double y = page_top() + (page - at) * H - 48 * (1 - c);
             if (y > -H && y < H) draw_page(list, page, y, c);
         }
-        if (list_open_) draw_colour_list(list, PageTop);
+        if (list_open_) draw_colour_list(list, page_top());
         const double y = tab_bar_y(c);
         game_.draw_frame(list, frame_of(419), 0, y, c);
         for (int k = 0; k < Tabs; ++k) {
@@ -162,8 +162,8 @@ public:
 
 private:
     static constexpr int Pages = 9, Tabs = 11, FirstTab = 96;
-    static constexpr double PageTop = 86; // the pages' pictures end at the screen's bottom, under the tabs' own
-    double tab_bar_y(double c) const { return PageTop - height(419) - 48 * (1 - c); }
+    double page_top() const { return number(420) + height(419); } // the pages stand under the tabs (0x5f7292)
+    double tab_bar_y(double c) const { return number(420) - 48 * (1 - c); }
 
     struct Control {
         int row, page;
@@ -388,7 +388,7 @@ private:
         return -1;
     }
     Control* control_at() {
-        const double py = py_ - PageTop;
+        const double py = py_ - page_top();
         if (py < 0) return nullptr;
         for (auto& c : controls_) {
             if (c.page != g_page) continue;
@@ -403,7 +403,7 @@ private:
         if (list_open_) {
             list_hover_ = -1;
             for (int k = 0; k < static_cast<int>(colours_.size()); ++k)
-                if (std::abs(px_ - button(259)["X"].as_double()) < 108 && std::abs(py_ - PageTop - list_row(k)) < 9.5) list_hover_ = k;
+                if (std::abs(px_ - button(259)["X"].as_double()) < 108 && std::abs(py_ - page_top() - list_row(k)) < 9.5) list_hover_ = k;
             return;
         }
         const int tab = tab_at();

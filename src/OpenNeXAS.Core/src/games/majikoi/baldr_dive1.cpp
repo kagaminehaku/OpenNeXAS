@@ -49,7 +49,7 @@ static bool is_dive1_folder(const std::filesystem::path& folder) {
     auto scripts = PacArchive::open((folder / "Script.pac").u8string());
     if (!scripts) return false;
     for (const auto& entry : scripts->entries()) {
-        std::string name = sjis_to_utf8(entry.name);
+        std::string name = entry.file_name();
         std::transform(name.begin(), name.end(), name.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
         if (name != "system.bin") continue;
         auto data = scripts->read_entry(entry);

@@ -87,6 +87,7 @@ public:
         AssetRef image, patch;   // patch: keyed BMP (black = transparent)
         int patch_x = 0, patch_y = 0;
         ImageEffect effect;
+        int origin_x = 0, origin_y = 0; // Parfait Remake (Visual.dat 3, 4): the point of the picture that is at the top left of the screen
         int spot_bits = 0; // Aozora 0x063 raw & 0x7c0000 (SpotB/SpotW/Cinema)
     };
     BackgroundDraw background(int row, const ImageEffect& effect);

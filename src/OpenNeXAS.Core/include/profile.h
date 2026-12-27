@@ -213,7 +213,10 @@ struct GameProfile {
     bool is_baldr_dive1() const { return generation == Generation::Majikoi && engine_builtins == BaldrDive1Builtins; }
     // Parfait Remake, read as Majikoi A (parfait_remake.h): 476.
     static constexpr int ParfaitRemakeBuiltins = 476;
-    bool is_parfait_remake() const { return generation == Generation::MajikoiA && engine_builtins == ParfaitRemakeBuiltins; }
+    static constexpr int GigaStep = 1000; // the games with Parfait Remake's engine: its number + this x the game's
+    static bool is_giga(int engine_builtins) { return engine_builtins % GigaStep == ParfaitRemakeBuiltins; }
+    bool is_parfait_remake() const { return generation == Generation::MajikoiA && is_giga(engine_builtins); }
+    int giga_game() const { return engine_builtins / GigaStep; }
     // Majikoi A in a folder of its own, not a part of the bundle.
     bool is_single_edition() const { return generation == Generation::MajikoiA && system_archive.empty() && !is_parfait_remake(); }
 

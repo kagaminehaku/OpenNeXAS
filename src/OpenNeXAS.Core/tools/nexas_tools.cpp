@@ -8,7 +8,7 @@
 //   nexas_tools datcheck <game>          every .dat and .spm parsed; System.dat by column
 //   nexas_tools opcheck <game>           every script loaded; opcodes and builtin ids the VM does not know
 //   nexas_tools exeinfo <game>           the game .exe: build date and its jump-table switches (builtin dispatcher)
-//   nexas_tools calls <game> <id hex> [n]          calls of one builtin with their arguments and the result's use
+//   nexas_tools calls <game> <id hex|all> [n]      calls of one builtin with their arguments and the result's use
 //   nexas_tools code <game> <file> <from> [count]  a stretch of one script's code
 //   nexas_tools scenes <game>            every function with message lines: file, function, lines, title (for tests\sweep.ps1)
 //   nexas_tools extract <game> <file> <out folder>   one file as stored, decompressed
@@ -124,7 +124,7 @@ struct Game {
             for (int pass = 0; pass < 2; ++pass)
                 for (const auto& [stem, arc] : bootstrap)
                     for (const auto& e : arc->entries()) {
-                        std::string entry = lower(sjis_to_utf8(e.name));
+                        std::string entry = lower(e.file_name());
                         bool hit = pass == 0 ? entry == key
                                              : entry.size() > key.size() &&
                                                    entry.compare(entry.size() - key.size(), key.size(), key) == 0 &&
@@ -172,7 +172,7 @@ struct Game {
         std::string key = lower(name);
         auto check_arc = [&](const std::string& arc_name, const PacArchive& arc, int pass) -> std::optional<std::vector<uint8_t>> {
             for (const auto& e : arc.entries()) {
-                std::string entry = lower(sjis_to_utf8(e.name));
+                std::string entry = lower(e.file_name());
                 bool hit = pass == 0 ? entry == key
                                      : entry.size() > key.size() && entry.compare(entry.size() - key.size(), key.size(), key) == 0 &&
                                            (entry[entry.size() - key.size() - 1] == '/' || entry[entry.size() - key.size() - 1] == 0x5c);
@@ -222,11 +222,11 @@ int arccheck(const Game& game) {
         for (const auto& e : arc->entries()) {
             auto data = arc->read_entry(e);
             if (data.empty() && e.unpacked_size != 0) {
-                if (bad < 5) printf("    %s/%s: empty after reading\n", name.c_str(), sjis_to_utf8(e.name).c_str());
+                if (bad < 5) printf("    %s/%s: empty after reading\n", name.c_str(), e.file_name().c_str());
                 ++bad;
             } else if (e.is_packed && data.size() != e.unpacked_size) {
                 if (bad < 5)
-                    printf("    %s/%s: %zu bytes, expected %u\n", name.c_str(), sjis_to_utf8(e.name).c_str(), data.size(), e.unpacked_size);
+                    printf("    %s/%s: %zu bytes, expected %u\n", name.c_str(), e.file_name().c_str(), data.size(), e.unpacked_size);
                 ++bad;
             }
             bytes += data.size();
@@ -256,7 +256,7 @@ int oggcheck(const Game& game) {
     for (const auto& [arc_name, arc] : game.archives) {
         std::vector<const PacEntry*> oggs;
         for (const auto& e : arc->entries()) {
-            std::string n = lower(sjis_to_utf8(e.name));
+            std::string n = lower(e.file_name());
             if (n.size() > 4 && n.compare(n.size() - 4, 4, ".ogg") == 0) oggs.push_back(&e);
         }
         if (oggs.empty()) continue;
@@ -329,7 +329,7 @@ int list(const Game& game, const std::string& part) {
     int n = 0;
     for (const auto& [name, arc] : game.archives)
         for (const auto& e : arc->entries()) {
-            std::string file = sjis_to_utf8(e.name);
+            std::string file = e.file_name();
             if (!want.empty() && lower(file).find(want) == std::string::npos) continue;
             printf("%-10s %-40s %10u\n", name.c_str(), file.c_str(), e.unpacked_size);
             ++n;
@@ -415,7 +415,7 @@ int datcheck(const Game& game) {
     int failures = 0, ignored = 0, tables = 0, sprites = 0;
     for (const auto& [arc_name, arc] : game.archives)
         for (const auto& e : arc->entries()) {
-            std::string name = sjis_to_utf8(e.name);
+            std::string name = e.file_name();
             std::string ext = name.size() > 4 ? lower(name.substr(name.size() - 4)) : "";
             if (ext != ".dat" && ext != ".spm") continue;
             auto data = arc->read_entry(e);
@@ -512,7 +512,7 @@ int opcheck(const Game& game, bool all) {
     };
     for (const PacArchive* arc : script_arcs)
     for (const auto& e : arc->entries()) {
-        std::string name = sjis_to_utf8(e.name);
+        std::string name = e.file_name();
         std::string low = lower(name);
         if (low.size() < 4 || low.substr(low.size() - 4) != ".bin" || !seen_bins.insert(low).second) continue;
         auto data = arc->read_entry(e);
@@ -638,6 +638,7 @@ int exeinfo(const Game& game) {
 // ? for a value computed at run time (a variable, an expression). Then what the script does with
 // the result: "-> var N" when the next op stores it, "-> if" when a jump tests it. For reading
 // a builtin's meaning next to its handler in the exe.
+constexpr uint32_t kEveryBuiltin = 0xFFFFFFFF; // "all": how many arguments each builtin gets
 int calls(const Game& game, uint32_t id, int max) {
     GameProfile prof = game.profile();
     const PacArchive* scripts = game.archive(prof.script_archive.c_str());
@@ -654,14 +655,22 @@ int calls(const Game& game, uint32_t id, int max) {
     std::set<std::string> seen_bins;
     int shown = 0, total = 0;
     std::map<int, int> argcs;
+    struct Use {
+        std::map<int, int> argcs;
+        std::set<int> strings; // arguments that are strings
+    };
+    std::map<uint32_t, Use> every;
     for (const PacArchive* arc : script_arcs)
     for (const auto& e : arc->entries()) {
-        std::string name = sjis_to_utf8(e.name);
+        std::string name = e.file_name();
         std::string low = lower(name);
         if (low.size() < 4 || low.substr(low.size() - 4) != ".bin" || !seen_bins.insert(low).second) continue;
         auto data = arc->read_entry(e);
-        auto p = ScriptProgram::load(name, data.data(), data.size(), prof.generation, prof.engine_builtins);
-        if (!p) continue;
+        auto program = ScriptProgram::load(name, data.data(), data.size(), prof.generation, prof.engine_builtins);
+        if (!program) continue;
+        std::vector<const ScriptProgram*> parts{program.get()}; // the script, then its own functions
+        for (const auto& [_, own] : program->user_functions) parts.push_back(own.get());
+        for (const ScriptProgram* p : parts) {
         struct Arg {
             bool known;
             int value;
@@ -681,7 +690,12 @@ int calls(const Game& game, uint32_t id, int max) {
             case op::Call: {
                 uint32_t call_id = static_cast<uint32_t>(v) & 0xffff;
                 size_t argc = std::min(static_cast<size_t>(static_cast<uint32_t>(v) >> 16), args.size());
-                if (call_id == id) {
+                if (id == kEveryBuiltin) {
+                    Use& use = every[call_id];
+                    ++use.argcs[static_cast<int>(argc)];
+                    for (size_t a = 0; a < argc; ++a)
+                        if (args[args.size() - argc + a].is_string) use.strings.insert(static_cast<int>(a));
+                } else if (call_id == id) {
                     ++total;
                     ++argcs[static_cast<int>(argc)];
                     if (shown < max) {
@@ -699,7 +713,7 @@ int calls(const Game& game, uint32_t id, int max) {
                                      next == op::JumpAbsIfZero || next == op::JumpAbsIfNonZero) use = " -> if";
                             else if (next == op::Push || next == op::Pop) use = " -> expression";
                         }
-                        printf("%s #%d @%zu: (%s)%s\n", name.c_str(), function, i, line.c_str(), use.c_str());
+                        printf("%s #%d @%zu: (%s)%s\n", p->name.c_str(), function, i, line.c_str(), use.c_str());
                         ++shown;
                     }
                 }
@@ -710,6 +724,16 @@ int calls(const Game& game, uint32_t id, int max) {
             default: known = false; break;
             }
         }
+        }
+    }
+    if (id == kEveryBuiltin) {
+        for (const auto& [builtin, use] : every) {
+            printf("0x%03x", builtin);
+            for (const auto& [argc, n] : use.argcs) printf(" %d x%d", argc, n);
+            for (int a : use.strings) printf(" s%d", a);
+            printf("\n");
+        }
+        return 0;
     }
     std::string counts;
     for (const auto& [argc, n] : argcs) counts += (counts.empty() ? "" : ", ") + std::to_string(argc) + " args x" + std::to_string(n);
@@ -719,23 +743,31 @@ int calls(const Game& game, uint32_t id, int max) {
 
 // A stretch of one script's code: index, opcode, operand, and for op 7 the builtin and argc,
 // for op 5 with a string the string.
-int code(const Game& game, const std::string& file, int from, int count) {
+// file#uN: the script's own function N.
+int code(const Game& game, const std::string& name_arg, int from, int count) {
     GameProfile prof = game.profile();
+    const size_t hash = name_arg.find("#u");
+    const std::string file = name_arg.substr(0, hash);
     std::optional<std::vector<uint8_t>> data;
     if (prof.generation == Generation::MajikoiS || prof.generation == Generation::MajikoiA) {
         std::string key = lower(file);
         for (const auto& ov : prof.patch_archives) {
             if (const PacArchive* a = game.archive(ov.c_str())) {
                 for (const auto& e : a->entries())
-                    if (lower(sjis_to_utf8(e.name)) == key) { data = a->read_entry(e); break; }
+                    if (lower(e.file_name()) == key) { data = a->read_entry(e); break; }
             }
             if (data) break;
         }
     }
     if (!data) data = game.find(file);
-    auto p = data ? ScriptProgram::load(file, data->data(), data->size(), prof.generation, prof.engine_builtins) : nullptr;
+    auto program = data ? ScriptProgram::load(file, data->data(), data->size(), prof.generation, prof.engine_builtins) : nullptr;
+    const ScriptProgram* p = program.get();
+    if (p && hash != std::string::npos) {
+        auto it = p->user_functions.find(static_cast<uint32_t>(std::stoul(name_arg.substr(hash + 2))));
+        p = it != p->user_functions.end() ? it->second.get() : nullptr;
+    }
     if (!p) {
-        printf("%s: not a script\n", file.c_str());
+        printf("%s: not a script\n", name_arg.c_str());
         return 2;
     }
     int r0 = 0;
@@ -858,7 +890,7 @@ int scenes(const Game& game) {
     script_arcs.push_back(scripts);
     for (const PacArchive* arc : script_arcs)
     for (const auto& e : arc->entries()) {
-        std::string name = sjis_to_utf8(e.name);
+        std::string name = e.file_name();
         std::string low = lower(name);
         if (low.size() < 4 || low.substr(low.size() - 4) != ".bin" || !seen_bins.insert(low).second) continue;
         auto data = arc->read_entry(e);
@@ -901,7 +933,7 @@ int nmvcheck(const Game& game, const std::vector<std::string>& args) {
     std::map<std::pair<int, int>, int> variants;
 
     for (const auto& e : eff->entries()) {
-        std::string name = sjis_to_utf8(e.name);
+        std::string name = e.file_name();
         std::string low = lower(name);
         if (low.size() < 4 || low.substr(low.size() - 4) != ".nmv") continue;
         ++files;
@@ -1038,7 +1070,7 @@ int main(int argc, char** argv) {
         fprintf(stderr, "usage: nexas_tools probe|parts|arccheck|oggcheck|datcheck|voicecheck|support|opcheck [-a]|exeinfo|scenes <game> [--part <part>]\n"
                         "       nexas_tools dat <game> <file.dat> [--part <part>]  |  nexas_tools spm <game> <file.spm> [anim]\n"
                         "       nexas_tools extract <game> <file> <out folder>\n"
-                        "       nexas_tools calls <game> <id hex> [n] [--part <part>]  |  nexas_tools code <game> <file> <from> [count] [--part <part>]\n");
+                        "       nexas_tools calls <game> <id hex|all> [n] [--part <part>]  |  nexas_tools code <game> <file> <from> [count] [--part <part>]\n");
         return 1;
     }
     const std::string& cmd = args[1];
@@ -1090,7 +1122,7 @@ int main(int argc, char** argv) {
     }
     if (cmd == "code" && args.size() > 4) return code(game, args[3], std::stoi(args[4]), args.size() > 5 ? std::stoi(args[5]) : 40);
     if (cmd == "calls" && args.size() > 3)
-        return calls(game, static_cast<uint32_t>(std::stoul(args[3], nullptr, 16)), args.size() > 4 ? std::stoi(args[4]) : 20);
+        return calls(game, args[3] == "all" ? kEveryBuiltin : static_cast<uint32_t>(std::stoul(args[3], nullptr, 16)), args.size() > 4 ? std::stoi(args[4]) : 20);
     if (cmd == "arccheck") return arccheck(game);
     if (cmd == "oggcheck") return oggcheck(game);
     if (cmd == "nmvcheck") return nmvcheck(game, args);

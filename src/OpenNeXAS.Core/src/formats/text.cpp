@@ -56,6 +56,17 @@ std::string sjis_to_utf8(std::string_view sjis) {
     return out;
 }
 
+void TextEncoding::add(std::string_view s) {
+    for (size_t i = 0; valid_ && i < s.size();) {
+        const uint8_t b = static_cast<uint8_t>(s[i++]);
+        if (b < 0x80) continue;
+        const int extra = b >= 0xC2 && b <= 0xDF ? 1 : (b & 0xF0) == 0xE0 ? 2 : b >= 0xF0 && b <= 0xF4 ? 3 : 0;
+        valid_ = extra != 0 && i + extra <= s.size();
+        for (int k = 0; valid_ && k < extra; ++k) valid_ = (static_cast<uint8_t>(s[i++]) & 0xC0) == 0x80;
+        long_ += valid_ && extra == 2;
+    }
+}
+
 std::u32string utf8_to_utf32(std::string_view s) {
     std::u32string out;
     out.reserve(s.size());

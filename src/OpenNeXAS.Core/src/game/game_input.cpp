@@ -232,7 +232,7 @@ void Game::pointer(int type, double x, double y, int button) {
                 return;
             }
             if (profile().generation != Generation::Parfait) play_system_se(1); // SystemSE_Select (0x462394 / Aozora 0x42ca10)
-            button_callback(2, id); // 0x462355
+            if (button_callback(2, id)) return; // 0x462355
             hovered_button_ = -1;
             continue_vm(id);
         }

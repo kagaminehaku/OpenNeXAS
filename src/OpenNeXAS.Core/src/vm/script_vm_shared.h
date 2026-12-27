@@ -51,4 +51,18 @@ inline void queue_sprite_action(SceneState& scene, bool is_stand, int target, bo
     scene.queued_actions.push_back(q);
 }
 
+// UTF-8 codepoint helpers: ScriptProgram converts CP932 strings to UTF-8, so 1 UTF-8 codepoint ==
+// 1 Shift-JIS character (DBCS lead+trail pair or ASCII byte), matching EXE 0x56b1c0/0x56b2e0/0x56b320.
+inline std::vector<size_t> utf8_offsets(const std::string& s) {
+    std::vector<size_t> off;
+    for (size_t i = 0; i < s.size();) {
+        off.push_back(i);
+        unsigned char c = static_cast<unsigned char>(s[i]);
+        size_t step = (c < 0x80) ? 1 : (c < 0xE0) ? 2 : (c < 0xF0) ? 3 : 4;
+        i += std::min(step, s.size() - i);
+    }
+    off.push_back(s.size());
+    return off;
+}
+
 } // namespace nexas

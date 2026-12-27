@@ -201,13 +201,27 @@ Engine::Engine() {
         r.name = name;
         return sound_length(audio_file(r));
     };
-    vm_->file_exists = [this](const std::string& name) { return find(name, {}).valid(); };
+    vm_->file_exists = [this](const std::string& name) { // in any archive
+        const std::string key = lower_ascii(name);
+        return std::any_of(archives_.begin(), archives_.end(),
+                           [&](const auto& a) { return a.second.by_name.count(key) || a.second.loose_files.count(key); });
+    };
     vm_->layer_size = [this](const ImageLayer& layer) { return layer_size(layer); };
     vm_->file_crc = [this](const std::string& name, int kind) -> uint32_t {
         if (kind == 1) return files().crc(name);
         AssetRef ref = kind == 0 ? find(name, {}) : AssetRef{}; // 2 / 3 (Save, ScreenShot folders): no script asks
         auto data = ref.valid() ? read_file(ref.archive, ref.file) : std::nullopt;
         return data ? static_cast<uint32_t>(crc32(0, data->data(), static_cast<uInt>(data->size()))) : 0;
+    };
+    vm_->stand_place = [this](int slot, int& x, int& y) { return stand_place(slot, x, y); };
+    vm_->load_script_table = [this](const std::string& name) -> std::shared_ptr<DatTable> { // as the game has it, no column moved
+        const AssetRef ref = find(name, {"Config"});
+        auto data = ref.valid() ? read_file(ref.archive, ref.file) : std::nullopt;
+        return data ? DatTable::parse(data->data(), data->size()) : nullptr;
+    };
+    vm_->animation_count = [this](const std::string& file) {
+        const SpmFile* spm = load_spm(file);
+        return spm ? static_cast<int>(spm->animations.size()) : 0;
     };
     vm_->background_size = [this]() -> std::pair<int, int> {
         int w = 0, h = 0;
@@ -276,7 +290,7 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
         Archive arc;
         arc.pac = std::move(pac);
         for (const auto& e : arc.pac->entries())
-            arc.by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), Archive::Entry{arc.pac.get(), &e});
+            arc.by_name.emplace(lower_ascii(e.file_name()), Archive::Entry{arc.pac.get(), &e});
         archives_[lower_ascii(path_utf8(p.stem()))] = std::move(arc);
     };
     // Baldr Sky Dive2 (Steam): Dive1/Visual.pac and Dive1/Voice.pac overlay the root archives.
@@ -300,7 +314,7 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
             arc.extra_pacs.push_back(std::move(pac));
             PacArchive* extra = arc.extra_pacs.back().get();
             for (const auto& e : extra->entries())
-                arc.by_name.emplace(lower_ascii(sjis_to_utf8(e.name)), Archive::Entry{extra, &e});
+                arc.by_name.emplace(lower_ascii(e.file_name()), Archive::Entry{extra, &e});
         }
     };
     fs::path dive1;
@@ -428,6 +442,7 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
         MessageText::set_size_groups(std::move(groups));
     }
     vm_->generation = profile_.generation;
+    vm_->jumps_keep_calls = profile_.is_parfait_remake();
     vm_->baldr_sky = profile_.uses_baldr_steam_builtins();
     if (profile_.is_baldr_dive1()) vm_->baldr_sky = true; // its scripts are loaded with Dive2's numbers
     vm_->baldr_2009 = profile_.baldr_2009;
@@ -743,10 +758,12 @@ std::unique_ptr<DatTable> Engine::load_table(const std::string& name) const {
     if (profile_.generation == Generation::Aozora)
         return parse_aozora_table(low, data->data(), data->size());
     auto table = DatTable::parse(data->data(), data->size());
-    return profile_.is_parfait_remake() ? parfait_remake_table(low, std::move(table)) : std::move(table);
+    return profile_.is_parfait_remake() ? parfait_remake_table(low, std::move(table), profile_.giga_game()) : std::move(table);
 }
 
-const ScriptProgram* Engine::load_program(const std::string& name) {
+const ScriptProgram* Engine::load_program(const std::string& script) {
+    // Parfait Remake's engine: a script may be named without its ending.
+    const std::string name = profile_.is_parfait_remake() && script.find('.') == std::string::npos ? script + ".bin" : script;
     std::string key = lower_ascii(name);
     auto it = programs_.find(key);
     if (it != programs_.end()) return it->second.get();

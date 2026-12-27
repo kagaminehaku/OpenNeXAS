@@ -188,6 +188,7 @@ struct StandState {
     int alpha_easing = 0; // its easing (see ImageLayer::fade_easing)
     int blit = 0x80;      // 0x13a's mode as a blit flag (see ImageLayer::blit)
     Pulse pulse;      // 0x13b
+    Pulse rotate_cycle; // Parfait Remake 0x109: as ImageLayer::rotate_cycle
     SpriteWave wave;  // 0x134
     Afterimage after; // 0x139
     // 0x121's fifth argument, % (0x120: 100), kept while the slot is filled (0x44b217): the
@@ -320,6 +321,7 @@ struct ImageLayer {
     std::string patch_file; // Aozora: keyed BMP expression patch on a stand
     int patch_x = 0, patch_y = 0;
     int fill_w = 0, fill_h = 0; // Aozora 0x031: solid rectangle layer
+    std::string text, text_font; // Parfait Remake 0x140: a line of text in a font of the game, in fill_color
     // Aozora .ani sprites run their animation (CScriptObject +0x3c ticks, wrapping at the
     // animation's length, 0x42a090): the frames since it was shown; -1 = its first frame.
     int ani_ticks = -1;
@@ -447,6 +449,13 @@ struct ScreenView {
     int bg_blit = 0;
     double bg_value = 1;
     int bg_value_ms = 0, bg_value_easing = 0;
+    // Parfait Remake 0x07e: where the background picture is put, the rest staying.
+    double bg_x = 0, bg_y = 0;
+    int bg_move_ms = 0, bg_move_easing = 0;
+    // Where a scroll / the background's zoom was put at once since the last frame: one that takes
+    // time and comes after it in the same step starts from there.
+    bool scroll_put = false, bg_zoom_put = false;
+    double scroll_put_x = 0, scroll_put_y = 0, bg_zoom_put_x = 1, bg_zoom_put_y = 1;
     // Aozora 0x06c (0x416600) & Parfait 0x02c (0x416db0): continuous brightness 0..200 (100 = normal,
     // <100 darken rgb * b/100, >100 whiten lerp(rgb, 255, (b-100)/100)) affecting BG and stands.
     double legacy_brightness = 100.0;
@@ -585,6 +594,10 @@ public:
     // wheel, layer) ([0x632274], -1 none); a right click cancels with -1 when the 3rd argument is
     // set and the menus are off (+0x118, 0x462152).
     int button_function = -1;
+    bool button_exit = false; // Parfait Remake 0x067: that function ends the wait, giving button_exit_value
+    int button_exit_value = -1;
+    int plane = 0;                            // Parfait Remake 0x1a2: the plane the script draws on
+    std::map<int, std::string> script_tables; // Parfait Remake 0x026: tables of the scripts' own
     bool button_cancel = false;
     // RunChoice's first argument (0x44ae40: [0x632460] = arg & 0xff): the cancel button takes the
     // menu with R0 = -1 (0x463fb0 state 2).

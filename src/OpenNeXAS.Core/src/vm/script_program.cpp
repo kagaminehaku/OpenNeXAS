@@ -47,7 +47,8 @@ static uint32_t renumber_call(uint32_t operand, int engine_builtins) {
     uint32_t id = operand & 0xffffu;
     if (id & 0x8000u) return operand; // a script's own function
     if (engine_builtins == GameProfile::BaldrDive1Builtins) return (operand & 0xffff0000u) | baldr_dive1_builtin(id);
-    if (engine_builtins == GameProfile::ParfaitRemakeBuiltins) return (operand & 0xffff0000u) | parfait_remake_builtin(id);
+    if (GameProfile::is_giga(engine_builtins))
+        return (operand & 0xffff0000u) | parfait_remake_builtin(giga_builtin(id, engine_builtins / GameProfile::GigaStep));
     for (const auto& a : added)
         if (engine_builtins < a.builtins && id >= a.first) id += a.count;
     return (operand & 0xffff0000u) | id;
@@ -62,7 +63,7 @@ std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, cons
         return engine_builtins != 0 && opcode == op::Call ? renumber_call(operand, engine_builtins) : operand;
     };
     // Parfait Remake's only names the two variables all scripts share, in another layout; the others' is empty.
-    if (engine_builtins == GameProfile::ParfaitRemakeBuiltins && size >= 16 && name == "__global.bin") {
+    if (GameProfile::is_giga(engine_builtins) && size >= 16 && name == "__global.bin") {
         auto program = std::make_unique<ScriptProgram>();
         program->name = name;
         return program;
@@ -90,8 +91,14 @@ std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, cons
         program->ops.push_back(normalize_opcode(c.opcode, opcodes));
         program->operands.push_back(operand_of(c.opcode, c.operand));
     }
+    TextEncoding text;
+    if (script->has_header()) {
+        for (const auto& s : script->strings()) text.add(s);
+        for (const auto& uf : script->user_functions())
+            for (const auto& s : uf.strings) text.add(s);
+    }
     program->strings.reserve(script->strings().size());
-    for (const auto& s : script->strings()) program->strings.push_back(sjis_to_utf8(s));
+    for (const auto& s : script->strings()) program->strings.push_back(text.utf8() ? s : sjis_to_utf8(s));
     for (const auto& def : script->function_defs()) {
         program->function_params[def.id] = def.param_vars;
         program->function_defaults[def.id] = def.param_defaults;
@@ -107,7 +114,7 @@ std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, cons
                 sub->operands.push_back(operand_of(c.opcode, c.operand));
             }
             sub->strings.reserve(uf.strings.size());
-            for (const auto& s : uf.strings) sub->strings.push_back(sjis_to_utf8(s));
+            for (const auto& s : uf.strings) sub->strings.push_back(text.utf8() ? s : sjis_to_utf8(s));
             program->user_functions[uf.id] = std::move(sub);
         }
     }

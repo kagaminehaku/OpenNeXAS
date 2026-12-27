@@ -62,11 +62,16 @@ void Game::hide_message_window() {
 
 // Right-click / wheel / B / C / CTRL / SHIFT, as assigned on the KEY page (rows 176-199).
 // 0x0ab's function (see SceneState::button_function), run at once; what it changes shows at once.
-void Game::button_callback(int code, int layer) {
+bool Game::button_callback(int code, int layer) {
     int function = engine_.scene().button_function;
-    if (function < 0) return;
+    if (function < 0) return false;
     engine_.vm().run_callback(function, {code, layer});
     present();
+    if (!engine_.scene().button_exit) return false;
+    engine_.scene().button_exit = false;
+    hovered_button_ = -1;
+    continue_vm(engine_.scene().button_exit_value);
+    return true;
 }
 
 // The pointer moving over the 0x0ab buttons: the one it left gets 1, the one it entered 0 (each
@@ -77,7 +82,7 @@ void Game::hover_button(int id) {
     hovered_button_ = id;
     // CSelectButtonManager (Majikoi 0x4625b7 / Aozora 0x42ca10): pointer on another button plays SystemSE_Cursor (0).
     if (id >= 0 && profile().generation != Generation::Parfait) play_system_se(0);
-    if (old >= 0) button_callback(1, old);
+    if (old >= 0 && button_callback(1, old)) return;
     if (id >= 0) button_callback(0, id);
 }
 
