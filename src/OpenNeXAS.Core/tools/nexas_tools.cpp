@@ -819,9 +819,14 @@ int movie(const Game& game, const std::string& file, int at, const std::string& 
            m->width(), m->height(), m->frame_rate(), rate, ch, audio_s,
            static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count()));
     int frames = 0;
+    int64_t late = 0; // a film the system decodes may need a moment more, or keep a picture longer
     while (true) {
-        int64_t ms = static_cast<int64_t>((frames + 0.5) * 1000 / m->frame_rate());
-        if (!m->advance(ms)) break;
+        int64_t ms = static_cast<int64_t>((frames + 0.5) * 1000 / m->frame_rate()) + late;
+        if (!m->advance(ms)) {
+            if (m->ended()) break;
+            ++late;
+            continue;
+        }
         ++frames;
         if (frames == at && !out.empty()) {
             std::error_code ec;

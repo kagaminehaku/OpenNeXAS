@@ -24,6 +24,7 @@ endif()
 add_library(nexas_codecs_obj OBJECT
     src/media/mpeg_video.cpp
     src/media/movie.cpp
+    src/media/system_video.cpp
     src/media/minimp3.cpp
     src/media/audio_mixer.cpp
     src/formats/nmv.cpp

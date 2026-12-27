@@ -25,6 +25,23 @@ void put32(std::vector<uint8_t>& out, size_t at, uint32_t v) {
     for (int i = 0; i < 4; ++i) out[at + i] = static_cast<uint8_t>(v >> (8 * i));
 }
 
+// The header of a 16-bit RIFF WAVE in the first 44 bytes of its own data.
+void wave_header(std::vector<uint8_t>& wave, int rate, int channels) {
+    const uint32_t data = static_cast<uint32_t>(wave.size() - 44);
+    std::memcpy(wave.data(), "RIFF", 4);
+    put32(wave, 4, 36 + data);
+    std::memcpy(wave.data() + 8, "WAVEfmt ", 8);
+    put32(wave, 16, 16);
+    wave[20] = 1; wave[21] = 0;                          // PCM
+    wave[22] = static_cast<uint8_t>(channels); wave[23] = 0;
+    put32(wave, 24, static_cast<uint32_t>(rate));
+    put32(wave, 28, static_cast<uint32_t>(rate * channels * 2));
+    wave[32] = static_cast<uint8_t>(channels * 2); wave[33] = 0;
+    wave[34] = 16; wave[35] = 0;
+    std::memcpy(wave.data() + 36, "data", 4);
+    put32(wave, 40, data);
+}
+
 // The MPEG audio stream as a 16-bit RIFF WAVE (its own rate and channels; the mixer resamples).
 // A first pass finds the frames (headers only), then threads decode runs of them into their place
 // in the output. Each run starts a few frames early to fill Layer III's bit reservoir; Layer II
@@ -79,19 +96,7 @@ std::vector<uint8_t> decode_audio(const Bytes& audio) {
     decode(0, frames.size() / runs);
     for (auto& t : threads) t.join();
 
-    uint32_t data = static_cast<uint32_t>(wave.size() - 44);
-    std::memcpy(wave.data(), "RIFF", 4);
-    put32(wave, 4, 36 + data);
-    std::memcpy(wave.data() + 8, "WAVEfmt ", 8);
-    put32(wave, 16, 16);
-    wave[20] = 1; wave[21] = 0;                          // PCM
-    wave[22] = static_cast<uint8_t>(channels); wave[23] = 0;
-    put32(wave, 24, static_cast<uint32_t>(rate));
-    put32(wave, 28, static_cast<uint32_t>(rate * channels * 2));
-    wave[32] = static_cast<uint8_t>(channels * 2); wave[33] = 0;
-    wave[34] = 16; wave[35] = 0;
-    std::memcpy(wave.data() + 36, "data", 4);
-    put32(wave, 40, data);
+    wave_header(wave, rate, channels);
     return wave;
 }
 
@@ -101,6 +106,19 @@ std::unique_ptr<Movie> Movie::open_memory(Bytes file, const std::string& label) 
     if (file.empty()) return nullptr;
     try {
         auto movie = std::unique_ptr<Movie>(new Movie());
+        const bool mpeg = file.size() >= 4 && file[0] == 0 && file[1] == 0 && file[2] == 1 && (file[3] == 0xBA || file[3] == 0xB3);
+        if (!mpeg && (movie->system_ = SystemVideo::open(file))) {
+            int rate = 0, channels = 0;
+            std::vector<uint8_t> pcm = movie->system_->sound(rate, channels);
+            if (!pcm.empty() && rate > 0 && channels > 0) {
+                pcm.insert(pcm.begin(), 44, 0);
+                wave_header(pcm, rate, channels);
+                movie->wave_ = std::move(pcm);
+            }
+            movie->bgra_.assign(static_cast<size_t>(movie->width()) * movie->height() * 4, 0);
+            for (size_t i = 3; i < movie->bgra_.size(); i += 4) movie->bgra_[i] = 255;
+            return movie;
+        }
         // Raw MPEG-1 Elementary Video Stream (starts with 00 00 01 B3 sequence header, no pack headers):
         // used by 3 battle clips in Majikoi S Effect.pac (EXE 0x54f45a opens archive entries via DirectShow).
         bool raw_es = file.size() >= 4 && file[0] == 0 && file[1] == 0 && file[2] == 1 && file[3] == 0xB3;
@@ -134,6 +152,11 @@ std::unique_ptr<Movie> Movie::open(const std::string& path) {
 
 bool Movie::advance(int64_t ms) {
     if (ended_) return false;
+    if (system_) {
+        if (!system_->advance(ms, bgra_, ended_)) return false;
+        ++serial_;
+        return true;
+    }
     int64_t target = static_cast<int64_t>(ms * frame_rate() / 1000) + 1; // frames that should have shown
     const MpegFrame* frame = nullptr;
     while (decoded_ < target) {

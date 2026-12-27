@@ -579,7 +579,9 @@ Checked headless; pictures and sound still need a player's eye and ear. `support
 - Seen in drawn frames, for each: the title, the first scenes, the save list, all nine settings pages, the CG, music and replay lists.
 - **Girls Frantic Clan** is a role-playing game made in the scripts: the opening chapters, the town, quests that unlock one another, status,
   shop, party, and a turn-based battle from the first move to the level-up screen were played through headless.
-- Not done: films other than MPEG-1 (`.mp4` and `.wmv`: the openings, the chapter titles and the film behind Aquarium's title) are passed over;
+- Films: `.mp4` and `.wmv` are decoded by Windows (Media Foundation) and are passed over on Linux and Android. Aquarium's chapter film
+  was played through headless: every picture in its time, the scene goes on after it.
+- Not done: films as a layer of the scene (the one behind Aquarium's title, `sky01.wmv` and the like);
   the second picture of a split screen is not shown; the settings that do nothing in Parfait Remake do nothing here either.
 
 ### Maji de Watashi ni Koishinasai! A-1 to A-5 sold alone, and SPARK!
