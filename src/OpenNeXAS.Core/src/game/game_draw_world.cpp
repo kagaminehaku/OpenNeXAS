@@ -1,5 +1,5 @@
 #include "game/game_internal.h"
-#include "games/platinum/platinum_ui.h"
+#include "ui/own_ui.h"
 #include <array>
 #include <cstdio>
 
@@ -1086,7 +1086,7 @@ void Game::draw_world(DrawList& list) {
     // darken/mul/add/white (1875-1896) all precede Stage 2-5 post-processing (blur/wave/trail).
     draw_parfait_effects(list);
     if (curtain_) fill(list, 0, 0, ScreenWidth, ScreenHeight, 0xFF000000u | curtain_color_, DrawWorld);
-    if (platinum_ && !transition_) platinum_->draw_objects(list);
+    if (own_ui_ && !transition_) own_ui_->draw_objects(list);
     if (transition_ && transition_->kind == SceneState::TransitionPlain) {
         double t = static_cast<double>(now_ - transition_->start) / transition_->ms;
         add_picture(list, transition_->id, transition_->picture, static_cast<float>(1 - t), 0, 0, 0);

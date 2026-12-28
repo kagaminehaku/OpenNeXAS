@@ -265,7 +265,7 @@ std::string Game::program_text(const std::string& japanese, int n) const {
 }
 
 void Game::info(const std::string& text, bool sticky, bool warn) {
-    if (platinum_) return; // it says nothing of the kind
+    if (own_ui_) return; // it says nothing of the kind
     int64_t frame = now_ * 60 / 1000;
     for (auto& i : infos_)
         if (i.closing < 0) i.closing = frame; // the old one closes (vt+8)

@@ -1,5 +1,5 @@
 #include "game/game_internal.h"
-#include "games/platinum/platinum_ui.h"
+#include "ui/own_ui.h"
 #include <array>
 
 namespace nexas {
@@ -57,7 +57,7 @@ void Game::start_typing() {
         int spd = read_at_once ? 32 : settings_.text_speed;
         bool punc = !read_at_once && settings_.option(Settings::PunctuationWaitRow) == 0;
         char_times_ = m.schedule(spd, punc, read_at_once);
-        if (platinum_) platinum_->schedule_typing(m, char_times_);
+        if (own_ui_) own_ui_->schedule_typing(m, char_times_);
         if (read_at_once && m.holds.empty()) {
             shown_chars_ = static_cast<int>(m.text.size());
             typing_forced_done_ = true;
@@ -449,7 +449,7 @@ void Game::step(int dt_ms) {
     if (confirm_frame_ < 0) confirm_frame_ = now_ * 60 / 1000;
     for (int64_t frame = now_ * 60 / 1000; confirm_frame_ < frame; ++confirm_frame_) {
         step_confirm();
-        if (platinum_) platinum_->step();
+        if (own_ui_) own_ui_->step();
     }
     if (bgm_toast_frame_ < 0) bgm_toast_frame_ = now_ * 60 / 1000;
     for (int64_t frame = now_ * 60 / 1000; bgm_toast_frame_ < frame; ++bgm_toast_frame_) {

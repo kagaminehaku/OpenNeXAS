@@ -1,7 +1,7 @@
 // Shared UI widgets, help-chip, legacy config fallback, and screen factories.
 #include "game.h"
 #include "ui/ui_shared.h"
-#include "games/platinum/platinum_ui.h"
+#include "ui/own_ui.h"
 #include "opcodes.h"
 #include "text.h"
 
@@ -303,7 +303,7 @@ std::unique_ptr<GameScreen> make_classic_save_screen(Game& game, bool save); // 
 std::unique_ptr<GameScreen> make_classic_save_dock(Game& game);
 
 std::unique_ptr<GameScreen> make_save_screen(Game& game, bool save) {
-    if (PlatinumUi* ui = game.platinum()) return make_platinum_saves(*ui, save, [&game] { game.close_screen(); });
+    if (OwnUi* ui = game.own_ui()) return ui->saves(save);
     if (!game.profile().is_majikoi_family()) return make_classic_save_screen(game, save); // and Parfait's (same design)
     if (game.profile().is_parfait_remake()) return make_parfait_remake_save_screen(game, save);
     return make_majikoi_save_screen(game, save);
@@ -651,7 +651,7 @@ std::unique_ptr<GameScreen> make_aozora_config_screen(Game& game); // game_ui_ao
 std::unique_ptr<GameScreen> make_parfait_config_screen(Game& game); // game_ui_aozora.cpp
 
 std::unique_ptr<GameScreen> make_config_screen(Game& game) {
-    if (PlatinumUi* ui = game.platinum()) return make_platinum_settings(*ui, [&game] { game.close_screen(); });
+    if (OwnUi* ui = game.own_ui()) return ui->settings();
     if (game.profile().generation == Generation::Aozora) return make_aozora_config_screen(game);
     if (game.profile().generation == Generation::Parfait) return make_parfait_config_screen(game);
     if (game.profile().is_parfait_remake()) return make_parfait_remake_config_screen(game);
@@ -663,7 +663,7 @@ std::unique_ptr<GameScreen> make_config_screen(Game& game) {
 std::unique_ptr<GameScreen> make_classic_extras_screen(Game& game, int mode, std::function<void(int, int)> play);
 
 std::unique_ptr<GameScreen> make_extras_screen(Game& game, int mode, int allowed, std::function<void(int, int)> play) {
-    if (PlatinumUi* ui = game.platinum()) return make_platinum_extras(*ui, std::min(mode, 2));
+    if (OwnUi* ui = game.own_ui()) return ui->extras(mode);
     if (!game.profile().is_majikoi_family()) return make_classic_extras_screen(game, mode, std::move(play));
     return make_majikoi_extras_screen(game, mode, allowed, std::move(play));
 }

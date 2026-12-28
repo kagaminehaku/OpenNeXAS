@@ -2313,3 +2313,26 @@ a `ScriptInfo.dat`. The core reads it as `Generation::Parfait` with parts of its
 - **Windows** (`WindowChip.bmp`): eight frames; magenta is the player's colour with the player's opacity, black is clear. Letters and
   windows are pictures of the archive `@platinum`, made as they are asked for (`Engine::platinum_picture`).
 - **Pictures**: black is clear in every `.ani`. A stand has its place in its own picture; slot 1 is 160 px to the left, 2 to the right.
+
+## BALDR FORCE EXE (`BaldrForce.exe`, 2003)
+
+211 builtins (switch at `0x465482`). Known by `Table.pac` with `ChapterFlowInfo.dat` and `FlowInfo.dat`. Read as `Generation::Parfait` with
+parts of its own in `src/games/force/`; the parser of the scripts is Platinum's (`parse_platinum_script`), with `0x07` jump if not zero,
+`0x0d` a local, `0x0f` assign, `0x10` / `0x11` / `0x14` subtract, multiply, divide.
+
+- **Archives**: a file is looked for in `Exe.pac` first, then in `Update.pac`, then in its own archive.
+- **The game around the story** is in `Title.bin`: #1 shows the title (`0x02`) and goes by its answer in flag 63, #2 the scenes, #4 a
+  game that is over, #5 the credits. `0x05` opens `ReplayNN.bin`, `0x06` ends it. `0x18` is a question, `0x19` offers to save between
+  chapters; such a save goes on behind the call.
+- **Windows**: `0x4d`-`0x50` boxes by number (a frame and a ground, a ground, nothing, nothing with centred rows), `0x53` a message in one
+  of them, `0x57` the name of a speaker, `0x58`-`0x5b` a choice, `0x51` / `0x5d` / `0x52` the box for things found.
+- **Texts**: `@r` letters with others over them, `@s` size, `@m` speed (4, 2, 1, 1/2 frames a letter, at once), `@v` voice, `@f` the face:
+  its first digit and its last two name the picture beside the text, all of it the stand's `.ani`.
+- **Pictures**: `0x2c` a row of `VisualInfo.dat`, `0x2e`-`0x3a` fades (black, white, half dark, curtain, lozenges, hexagons), `0x3c`
+  cross fade, `0x3d`-`0x3f` shakes, `0x47`-`0x4c` stands, `0x40`-`0x46` heartbeat, into the net, out of it, thrown out, a chapter's name, its
+  end, a download, `0x79`-`0x82` pictures of the credits.
+- **The army's database** (`0x470a60`): `0x0f` opens the terminal, `0x15`-`0x17` ask for the key, `0x14` the level (how many of a row's
+  pages may be read; 5 opens the sixth entry, 6 and more show another's pictures), `0x10` the list (100 is the way out), `0x11` waits for
+  a choice and shows its pages, `0x13` gives it. `DatabaseInfo.dat` has rows of 4116 bytes: face, name, four pages of 1024.
+- **The net** (`0x83` and up): fields and fights. They do nothing here; `0xd0`, how a fight ended, is 2 (0, 1, 5 and 6 are defeats).
+- **Fonts and letters** are Platinum's: `g0612` (letters over others), `g0816`, `g1224`, `g1632`.

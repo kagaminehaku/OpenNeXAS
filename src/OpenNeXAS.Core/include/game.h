@@ -60,7 +60,9 @@ uint32_t ui_colour(const GameProfile& p, int i);
 uint32_t glow_colour(const GameProfile& p, int on, int pulse);
 
 class Game;
+class OwnUi; // ui/own_ui.h
 class PlatinumUi; // games/platinum/platinum_ui.h
+class ForceUi;    // games/force/force_ui.h
 
 // メニューの演出速度 ([0x632ac8], config row 95, 0-32, 16 at start, 0x4080c6): the system objects'
 // counters run over 32 - it frames or a share of that (bars, backlog, backdrop, save list, config,
@@ -175,7 +177,7 @@ public:
     // answered yes and gone; at once when that confirmation is switched off in the config.
     void confirm(int type, std::function<void()> yes, std::function<void()> no = nullptr, bool in_list = true);
     bool confirming() const;
-    PlatinumUi* platinum() const { return platinum_.get(); }
+    OwnUi* own_ui() const { return own_ui_.get(); }
     // A system sound (0x409590): 0 SystemSE_Cursor, 1 Select, 2 Cancel, 3 Fail, 4 Menu, 5 Save,
     // 6 Start, 7 Mascot.
     void play_system_se(int k);
@@ -1003,10 +1005,11 @@ private:
     std::vector<Json> events_;
     DrawList list_;
 
-    std::unique_ptr<PlatinumUi> platinum_; // null in another game
+    std::unique_ptr<OwnUi> own_ui_; // Platinum, BALDR FORCE; null in another game
 
     friend class GameScreen;
     friend class PlatinumUi;
+    friend class ForceUi;
 };
 
 // An engine screen drawn over the game (save/load, config, extras lists, CG gallery).

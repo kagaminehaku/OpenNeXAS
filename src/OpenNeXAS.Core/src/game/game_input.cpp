@@ -1,6 +1,6 @@
 #include "game/game_internal.h"
 #include "baldr_mode_bar.h"
-#include "games/platinum/platinum_ui.h"
+#include "ui/own_ui.h"
 #include <array>
 
 namespace nexas {
@@ -47,13 +47,13 @@ void Game::pointer(int type, double x, double y, int button) {
                          // 0x687dd0); the middle byte [0x76faba] (VK 4) does not end it.
         return;
     }
-    if (platinum_ && platinum_->question_pointer(type, x, y, button)) return;
+    if (own_ui_ && own_ui_->question_pointer(type, x, y, button)) return;
     if (screen_) {
         screen_->pointer(type, x, y, button);
         return;
     }
-    if (platinum_) {
-        platinum_->pointer(type, x, y, button);
+    if (own_ui_) {
+        own_ui_->pointer(type, x, y, button);
         return;
     }
     if (backlog_open_) {
@@ -255,13 +255,13 @@ void Game::wheel(double dy) {
     mouse_used_ = true, mouse_idle_ = 0;
     if (!engine_.is_open() || confirm_ || panic_mode_ || window_hidden_) return; // Aozora 0x410f90:915 blocks wheel when hidden
     if (profile().has_aozora_scene() && engine_.scene().skip_jump && !screen_) return;
-    if (platinum_ && platinum_->asking()) return;
+    if (own_ui_ && own_ui_->asking()) return;
     if (screen_) {
         screen_->wheel(dy);
         return;
     }
-    if (platinum_) {
-        platinum_->wheel(dy);
+    if (own_ui_) {
+        own_ui_->wheel(dy);
         return;
     }
     if (profile().is_baldr_sky() && backlog_shown_ && !backlog_open_) return; // BALDR closing fade: input gated (0x5b65f0 predicate)
@@ -393,7 +393,7 @@ void Game::key(const std::string& name, bool down) {
         if (backlog_shown_ && !backlog_open_) fade_suppressed_keys_.insert(name);
         if (fade_suppressed_keys_.count(name)) return;
     }
-    if (platinum_ && down && !edit_done_ && platinum_->key(name)) return;
+    if (own_ui_ && down && !edit_done_ && own_ui_->key(name)) return;
     if (down && waiting_ == WaitKind::Choice && choices_ready() && !screen_ && !confirm_) {
         // 0x42dc80 / 0x463fb0: up / down move (nothing hovered yet: the current slot), A picks the
         // hovered item, B cancels when RunChoice allows it (R0 = -1, SystemSE_Cancel).
@@ -595,7 +595,7 @@ void Game::key(const std::string& name, bool down) {
         continue_vm(id);
         return;
     }
-    if (platinum_ && !ctrl && name != "F3" && name != "F4") return;
+    if (own_ui_ && !ctrl && name != "F3" && name != "F4") return;
     if (handle_bound_key(name)) return;
     if (ctrl) {
         if (in_story() && !held_["ctrl"]) {

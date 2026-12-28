@@ -1,4 +1,5 @@
 #include "scene.h"
+#include "force.h"
 #include "text.h"
 
 #include <algorithm>
@@ -48,6 +49,7 @@ void MessageText::set_exe_codes(bool on) { dialect_state() = on ? Dialect::Majik
 bool MessageText::exe_codes() { return dialect_state() == Dialect::Majikoi || dialect_state() == Dialect::Baldr; }
 
 MessageText MessageText::parse(const std::string& utf8, const std::map<int, int>* vars) {
+    if (dialect() == ForceDialect) return parse_force_text(utf8);
     MessageText m;
     const bool is_majikoi_s = dialect() == Dialect::MajikoiS;
     const bool is_baldr = dialect() == Dialect::Baldr;
@@ -461,6 +463,11 @@ void SceneState::reset() {
     buttons.clear();
     button_meta.clear();
     pending_audio.clear();
+    text_windows.clear();
+    text_window = 0;
+    effect_files.clear();
+    question.clear();
+    database = Database{};
     transition_ms = 0;
     transition_rule = transition_kind = transition_dir = transition_easing = 0;
     transition_closes = false;

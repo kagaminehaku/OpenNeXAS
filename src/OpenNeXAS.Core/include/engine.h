@@ -263,6 +263,8 @@ private:
     // Platinum (engine_platinum.cpp).
     std::vector<std::string> archive_files(const std::string& archive) const;
     std::optional<std::vector<uint8_t>> platinum_picture(const std::string& name) const;
+    AssetRef find_force(const std::string& name, std::initializer_list<const char*> archives) const; // engine_force.cpp
+    void apply_force_face(const std::string& code, int fade_ms);
     void name_platinum_rows();
     mutable std::map<std::string, std::unique_ptr<PlatinumFont>> platinum_fonts_;
     Json background_json(int row, const ImageEffect& effect);

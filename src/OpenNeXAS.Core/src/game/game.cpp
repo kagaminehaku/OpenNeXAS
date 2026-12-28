@@ -1,6 +1,7 @@
 #include "game/game_internal.h"
 #include "sakahari.h"
 #include "support_check.h"
+#include "games/force/force_ui.h"
 #include "games/platinum/platinum_ui.h"
 #include <array>
 #include <cctype>
@@ -206,11 +207,20 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
         return false;
     }
     settings_.set_profile_defaults(profile);
-    platinum_.reset();
+    own_ui_.reset();
     if (profile.is_platinum()) {
-        platinum_ = std::make_unique<PlatinumUi>(*this);
+        own_ui_ = std::make_unique<PlatinumUi>(*this);
         settings_.set_default(Settings::SkipModeRow, 1);
         settings_.set_default(Settings::PunctuationWaitRow, 1);
+    }
+    if (profile.is_force()) {
+        own_ui_ = std::make_unique<ForceUi>(*this);
+        settings_.set_default(Settings::SkipModeRow, 1);
+        settings_.set_default(Settings::PunctuationWaitRow, 1);
+        engine_.vm().force_voice_off = [this](int speaker) {
+            const auto it = settings_.options.find(force::FirstVoice + speaker);
+            return it != settings_.options.end() && it->second != 0;
+        };
     }
     if (profile.is_parfait_remake()) {
         const auto commands = engine_.int_table("KeyCommand.dat");
@@ -497,7 +507,7 @@ void Game::toggle_panic_mode() {
 
 // CBGMName (0x458450 / 0x458750): top-right BGM track title toast with bouncing '♪' for 160 frames.
 void Game::show_bgm_toast(const std::string& title) {
-    if (platinum_ || title.empty() || fast() || settings_.option(Settings::BgmTitleRow) != 0) return;
+    if (own_ui_ || title.empty() || fast() || settings_.option(Settings::BgmTitleRow) != 0) return;
     BgmToast t;
     t.title = title;
     t.frame = 0;

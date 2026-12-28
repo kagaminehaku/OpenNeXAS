@@ -2,6 +2,7 @@
 
 #include "baldr_battle.h"
 #include "baldr_dive1.h"
+#include "force.h"
 #include "formats.h"
 #include "fossette.h"
 #include "opcodes.h"
@@ -250,6 +251,9 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
         known_2009 = vm_cases(Generation::Aozora);
         known_2009.insert({0x852, 0x853, 0x854, 0x879, 0x8a8, 0x8b7, 0x8ca, 0x8cb, 0x8e0, 0x8e1}); // script_vm_fossette.cpp
     }
+    if (profile.is_force()) known_2009.insert({force::LocalGet, force::LocalSet});
+    if (profile.is_force()) // script_vm_force.cpp
+        for (uint32_t id = 0; id < GameProfile::ForceBuiltins; ++id) known_2009.insert(id);
     if (profile.is_platinum()) // script_vm_platinum.cpp: all its engine has
         for (uint32_t id = 0; id < GameProfile::PlatinumBuiltins; ++id) known_2009.insert(id);
     const auto& known_builtins = known_2009.empty() ? cases : known_2009;
@@ -316,6 +320,10 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
                     else if (approximate_note(profile.generation, c)) approximate_codes[c].add(name);
                     // As in MessageText::parse, both delimiters belong to @r<base>@<reading>@.
                     // Dive1 0x5e408e: scan to '@' at 0x5e4108 and 0x5e41dd, advance at 0x5e4245.
+                    if (c == 'r' && profile.is_force()) {
+                        const auto mid = s.find('@', k + 2), end = mid == std::string::npos ? mid : s.find('@', mid + 1);
+                        if (end != std::string::npos) k = end;
+                    }
                     if (c == 'r' && profile.generation != Generation::Parfait) {
                         const auto mid = s.find('@', k + 2);
                         if (mid != std::string::npos) {

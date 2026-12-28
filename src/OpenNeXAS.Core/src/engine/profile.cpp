@@ -955,6 +955,26 @@ GameProfile GameProfile::detect(const std::string& game_dir,
         } else {
             p.notes.push_back("System.dat is neither a column table nor 0x80-byte cells");
         }
+    } else if (has_archive("table") && read("ChapterFlowInfo.dat") && read("FlowInfo.dat")) {
+        p.id = "BALDRFORCE";
+        p.generation = Generation::Parfait;
+        p.engine_builtins = ForceBuiltins;
+        p.width = 640;
+        p.height = 480;
+        p.boot_script = "Title.bin";
+        p.boot_function = 0;
+        p.title = "BALDR FORCE EXE";
+        p.save_comment_bytes = 40;
+        GameProfile::Layout& l = p.layout; // 0x4d(0, 0, 38, 362, 602, 470), what nearly all scripts give
+        l.window_x = 38;
+        l.window_y = 362;
+        l.text_x = 2;
+        l.text_y = 16;
+        l.text_width = 562;
+        l.font_width = 18;
+        l.font_height = 17;
+        l.line_gap = 16;
+        l.kinsoku = true;
     } else if (has_archive("table") && read("VisualInfo.dat")) {
         p.generation = Generation::Parfait;
         p.width = 800;
@@ -1023,6 +1043,11 @@ GameProfile GameProfile::detect(const std::string& game_dir,
     if (p.is_platinum()) {
         p.rules.history_limit = 100; // 0x404570
         p.rules.stand_y_offset = 0;
+    }
+    if (p.is_force()) {
+        p.rules.history_limit = 256;
+        p.rules.stand_y_offset = 0;
+        p.rules.face_fade_ms = 133; // 0x49b6c0: 64 of 256 a frame
     }
     if (p.exe.empty() && !exes.empty()) p.exe = exes.front();
     if (!p.exe.empty() && std::none_of(exes.begin(), exes.end(), [&](const std::string& e) { return lower(e) == lower(p.exe); }))

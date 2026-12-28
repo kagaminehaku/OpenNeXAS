@@ -412,6 +412,11 @@ void PlatinumUi::pick(int line) {
     game_.continue_vm(line);
 }
 
+std::unique_ptr<GameScreen> PlatinumUi::title() { return make_platinum_title(*this); }
+std::unique_ptr<GameScreen> PlatinumUi::saves(bool save) { return make_platinum_saves(*this, save, [this] { game_.close_screen(); }); }
+std::unique_ptr<GameScreen> PlatinumUi::settings() { return make_platinum_settings(*this, [this] { game_.close_screen(); }); }
+std::unique_ptr<GameScreen> PlatinumUi::extras(int mode) { return make_platinum_extras(*this, std::min(mode, 2)); }
+
 void PlatinumUi::show(std::unique_ptr<GameScreen> screen) {
     game_.closing_screens_.clear();
     game_.screen_ = std::move(screen);

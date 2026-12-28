@@ -1,6 +1,7 @@
 #include "baldr_battle.h"
 #include "game/game_internal.h"
-#include "games/platinum/platinum_ui.h"
+#include "force.h"
+#include "ui/own_ui.h"
 #include <array>
 #include <cstdio>
 
@@ -174,6 +175,10 @@ void Game::continue_vm(std::optional<int> result) {
 
     engine_.vm().replay = playing_extra_ && (profile().generation != Generation::Aozora || extra_mode_ == 2);
     engine_.vm().event_mode = playing_extra_ && extra_mode_ == 3;
+    if (engine_.vm().force) {
+        const auto speed = settings_.options.find(force::FadeSpeed);
+        engine_.vm().force_fade_speed = speed == settings_.options.end() ? force::option_default(force::FadeSpeed) : speed->second;
+    }
     engine_.vm().screen_effect_speed = settings_.effect_speed(Settings::ScreenEffectRow);
     engine_.vm().stand_effect_speed = settings_.effect_speed(Settings::StandEffectRow);
     engine_.vm().window_effect_speed = settings_.effect_speed(Settings::WindowEffectRow);
@@ -198,9 +203,9 @@ void Game::continue_vm(std::optional<int> result) {
         int prev_mode = extra_mode_;
         playing_extra_ = false;
         extra_mode_ = 0;
-        if (platinum_) {
+        if (own_ui_) {
             open_parfait_title();
-            screen_ = make_platinum_extras(*platinum_, 1);
+            screen_ = own_ui_->extras(1);
             return;
         }
         if (profile().generation == Generation::Aozora && (prev_mode == 2 || prev_mode == 3)) {
@@ -432,6 +437,7 @@ void Game::start_extra(int mode, int entry) {
 
 void Game::open_system_menu(int id) {
     auto resume = [this] { continue_vm(); };
+    if (own_ui_ && own_ui_->open(id)) return;
     switch (static_cast<uint32_t>(id)) {
     case builtin::ParfaitTitle:
         open_parfait_title(true);

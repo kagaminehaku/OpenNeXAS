@@ -45,7 +45,7 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
                 // Parfait.exe CStand (0x461d80 / 0x461d9c): 7 stand slots (0..6).
                 static const int kParfaitX[7] = {0, -200, 200, -300, 300, -100, 100};
                 int idx = ((s.slot % 7) + 7) % 7;
-                x = ScreenWidth / 2 + kParfaitX[idx];
+                x = ScreenWidth / 2 + (profile_.is_force() ? 0 : kParfaitX[idx]);
             }
             const SpmFile* ani = !spm.empty() ? load_spm(spm) : nullptr;
             int frame_h = (ani && !ani->frames.empty()) ? (ani->frames[0].bottom - ani->frames[0].top) : 0;
@@ -451,6 +451,7 @@ AssetRef Engine::face() {
 }
 
 void Engine::apply_stand_suffix(const std::string& suffix, int fade_ms) {
+    if (profile_.is_force()) return apply_force_face(suffix, fade_ms);
     if (suffix.empty() || !vm_ || !vm_->stand_by_suffix) return;
     // Parfait.exe 0x427080:584: @h only applies when a Face portrait (DAT_00e9b6a8) is active.
     if (profile_.generation == Generation::Parfait && scene_.face_row < 0) return;

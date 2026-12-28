@@ -1,6 +1,6 @@
 #include "baldr_battle.h"
 #include "game/game_internal.h"
-#include "games/platinum/platinum_ui.h"
+#include "ui/own_ui.h"
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -151,13 +151,13 @@ const DrawList& Game::draw() {
         return list_;
     }
     draw_world(list_);
-    if (platinum_) {
+    if (own_ui_) {
         const size_t first = list_.items.size();
-        platinum_->draw(list_);
+        own_ui_->draw(list_);
         for (size_t i = first; i < list_.items.size(); ++i)
             list_.items[i].x += static_cast<float>(exe_shake_.win_x), list_.items[i].y += static_cast<float>(exe_shake_.win_y);
         if (screen_) screen_->draw(list_);
-        platinum_->draw_question(list_);
+        own_ui_->draw_question(list_);
         if (exiting_) fill(list_, 0, 0, ScreenWidth, ScreenHeight, 0xFF000000);
         else draw_cursor(list_);
         return list_;

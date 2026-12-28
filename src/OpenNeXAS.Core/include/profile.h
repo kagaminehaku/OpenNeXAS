@@ -228,6 +228,8 @@ struct GameProfile {
     static constexpr int FossetteColourGroups = 11; // its settings rows 200..243; the voices follow
     static constexpr int FossetteBuiltins = 231; // fossette.h
     static constexpr int PlatinumBuiltins = 56; // platinum.h
+    static constexpr int ForceBuiltins = 211; // force.h
+    bool is_force() const { return generation == Generation::Parfait && engine_builtins == ForceBuiltins; }
     bool is_platinum() const { return generation == Generation::Parfait && engine_builtins == PlatinumBuiltins; }
     bool is_fossette() const { return generation == Generation::Majikoi && engine_builtins == FossetteBuiltins; }
     // The scripts and the scene are Aozora's; Fossette has Majikoi's interface around them.

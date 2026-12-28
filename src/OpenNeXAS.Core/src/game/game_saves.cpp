@@ -204,7 +204,7 @@ void Game::show_restored(bool at_choice) {
         return;
     }
     script_save_ = false;
-    if (profile().baldr_2009 && engine_.vm().stopped_at(0x002)) { // saved from the script's own save menu: go on after it
+    if (engine_.vm().stopped_at(profile().is_force() ? 0x19 : profile().baldr_2009 ? 0x002 : -1)) { // saved from the script's own save menu: go on after it
         waiting_ = WaitKind::SystemMenu;
         present();
         continue_vm();

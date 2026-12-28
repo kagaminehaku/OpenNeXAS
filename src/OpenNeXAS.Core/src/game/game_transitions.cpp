@@ -366,6 +366,38 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
         }
         break;
     }
+    case SceneState::TransitionCells: {
+        // BALDR FORCE. dir 0 (0x476950): lozenges 20 px apart, one column more each frame and every other row two later, each
+        // over 16 frames; 50 in all. dir 1 (0x476fe0): hexagons of 80 px, each after up to 7 frames, over 8; 16 in all.
+        const bool lozenges = dir == 0, closing = mode >= 2;
+        const int frame = cut * (lozenges ? 50 : 16) >> 8;
+        std::vector<int> value(static_cast<size_t>(n), 0); // how much of the picture shows
+        auto cell = [&](int left, int top, int delay) {
+            const int gone = std::clamp((frame - delay) * (lozenges ? 16 : 32), 0, 256), v = closing ? 256 - gone : gone;
+            const int rows = lozenges ? 20 : 80;
+            for (int k = 0; k < rows; ++k) {
+                const int from_edge = std::min(k, rows - 1 - k);
+                const int from = lozenges ? 10 - from_edge : 40 - 2 * std::min(from_edge, 20), to = lozenges ? 21 + from_edge : 80 - from;
+                if (top + k < 0 || top + k >= h) continue;
+                for (int x = std::max(0, left + from); x < std::min(w, left + to); ++x) value[static_cast<size_t>(top + k) * w + x] = v;
+            }
+        };
+        uint32_t seed = 20030328;
+        if (lozenges)
+            for (int column = 0; column < 33; ++column)
+                for (int row = 0; row < 25; ++row) cell(column * 20 - 10, row * 20 - (column & 1 ? 0 : 10), column + 2 * (row & 1));
+        else
+            for (int column = 0; column < 9; ++column)
+                for (int row = 0; row < 9; ++row) {
+                    seed = seed * 214013u + 2531011u;
+                    cell((2 * column - (row & 1)) * 40, 60 * row - 60, static_cast<int>(seed >> 16 & 7));
+                }
+        for (int i = 0; i < n; ++i) {
+            const uint8_t* s = pic + static_cast<size_t>(i) * 4;
+            put(i, blit_black(s[0], value[i]), blit_black(s[1], value[i]), blit_black(s[2], value[i]));
+        }
+        break;
+    }
     case SceneState::TransitionWave:
         wave_blend(mode, cut, dir, (aux >> 8) & 0xf, pic, dst, n);
         break;

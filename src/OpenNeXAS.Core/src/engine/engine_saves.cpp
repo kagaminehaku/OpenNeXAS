@@ -512,6 +512,34 @@ Json Engine::capture(bool at_choice) {
     sc["DateWeekday"] = scene_.date_weekday;
     sc["DayWindowVisible"] = scene_.day_window_visible; // Parfait CMain_ReadSaveSlot 0x41dbd0:390
     sc["InSelectMap"] = scene_.in_select_map;
+    if (!scene_.text_windows.empty()) {
+        Json windows = Json::array();
+        for (const auto& [number, w] : scene_.text_windows) {
+            Json j = Json::object();
+            j["Number"] = number;
+            j["Kind"] = w.kind;
+            Json box = Json::array();
+            for (int v : w.box) box.push_back(v);
+            j["Box"] = std::move(box);
+            j["Speaker"] = w.speaker;
+            j["Name"] = w.name;
+            j["Source"] = w.source;
+            windows.push_back(std::move(j));
+        }
+        sc["TextWindows"] = std::move(windows);
+        sc["TextWindow"] = scene_.text_window;
+    }
+    if (const auto& db = scene_.database; db.open) {
+        Json j = Json::object(), entries = Json::array();
+        for (int e : db.entries) entries.push_back(e);
+        j["Entries"] = std::move(entries);
+        j["Level"] = db.level;
+        j["Chosen"] = db.chosen;
+        j["Page"] = db.page;
+        j["Picture"] = db.picture;
+        j["Prompt"] = db.prompt;
+        sc["Database"] = std::move(j);
+    }
     sc["MenuArg"] = scene_.menu_arg;
     if (!scene_.parfait_map_slots.empty()) {
         Json slots = Json::array();
@@ -905,6 +933,31 @@ bool Engine::restore(const Json& save) {
     scene_.date_weekday = sc["DateWeekday"].as_int();
     scene_.day_window_visible = sc["DayWindowVisible"].as_bool();
     scene_.in_select_map = sc["InSelectMap"].as_bool();
+    scene_.text_windows.clear();
+    scene_.text_window = sc["TextWindow"].as_int();
+    if (sc["TextWindows"].is_array())
+        for (const auto& j : sc["TextWindows"].items()) {
+            SceneState::TextWindow w;
+            w.kind = j["Kind"].as_int();
+            if (j["Box"].is_array())
+                for (size_t i = 0; i < 4 && i < j["Box"].size(); ++i) w.box[i] = j["Box"].items()[i].as_int();
+            w.speaker = j["Speaker"].as_int();
+            w.name = j["Name"].as_string();
+            w.source = j["Source"].as_string();
+            scene_.text_windows[j["Number"].as_int()] = std::move(w);
+        }
+    scene_.database = {};
+    if (const Json& j = sc["Database"]; j.is_object()) {
+        auto& db = scene_.database;
+        db.open = true;
+        if (j["Entries"].is_array())
+            for (const auto& e : j["Entries"].items()) db.entries.push_back(e.as_int());
+        db.level = j["Level"].as_int();
+        db.chosen = j["Chosen"].as_int(-1);
+        db.page = j["Page"].as_int(-1);
+        db.picture = j["Picture"].as_int(-1);
+        db.prompt = j["Prompt"].as_int();
+    }
     scene_.menu_arg = sc["MenuArg"].as_int();
     scene_.parfait_map_slots.clear();
     if (const Json& slots = sc["ParfaitMapSlots"]; slots.is_array()) {

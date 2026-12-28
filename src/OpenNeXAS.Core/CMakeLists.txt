@@ -153,6 +153,12 @@ add_library(nexas_core_obj OBJECT
     src/games/aozora/game_aozora.cpp
     src/games/aozora/aozora_config_screen.cpp
     src/games/aozora/aozora_event_chart.cpp
+    src/games/force/engine_force.cpp
+    src/games/force/force.cpp
+    src/games/force/force_database.cpp
+    src/games/force/force_screens.cpp
+    src/games/force/force_ui.cpp
+    src/games/force/script_vm_force.cpp
     src/games/platinum/engine_platinum.cpp
     src/games/platinum/platinum.cpp
     src/games/platinum/platinum_screens.cpp

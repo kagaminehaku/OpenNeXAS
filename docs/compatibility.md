@@ -42,6 +42,7 @@ changes (see [Updating](#updating) at the end).
 | Aquarium | — | 2023 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
 | Amaekata wa Kanojo Nari ni | — | 2016 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
 | Platinum | プラチナ | 2001 | — | Parfait (its own scripts and screens) | 🟢 Plays | 2026-12-28 |
+| BALDR FORCE EXE | バルドフォース エグゼ | 2003 | — | Parfait (its own scripts and screens) | 🟡 Story plays, battles are passed over | 2026-12-28 |
 | Fossette -Café au Le Ciel Bleu- | フォセット | 2006 | — | Aozora / Majikoi | 🟢 Plays | 2026-12-28 |
 | Sakaagari Hurricane | さかあがりハリケーン | 2008 | — | Majikoi | 🟢 Plays | 2026-12-28 |
 | BALDR SKY ZERO EXTREME | BALDR SKY ZERO EXTREME | 2013 | — | Majikoi S | 🟢 Plays | 2026-12-28 |
@@ -704,6 +705,22 @@ were drawn without a window and looked at; the program itself, with its sound, h
 - The hero's names are typed into a text box; the game's own table of letters is not there.
 - The six ways for a message to appear (表示方法) can be chosen, but the letters always come one after the other.
 - The title's snow and the way the entries of the sound mode come in are not measured from the game.
+
+## BALDR FORCE EXE (2003)
+
+Between Platinum and Parfait: 640 x 480, Platinum's format of scripts with 211 builtins, and screens that are in the machine code of
+`BaldrForce.exe`. Frames were drawn without a window and looked at; the program itself, with its sound, has not been run with this
+game yet.
+
+- All 301 scripts run to their end, and eight games played from New Game with choices made at random came to an ending, its
+  credits and the save that is offered after it. Title, story, choices, chapter titles, the army's database, the menu at the side,
+  saves, backlog, settings, CG mode, scene mode and sound mode work.
+- **Not there:** the fights, and the scenes in the net that the engine of the fights draws (maps, machines walking and
+  shooting): their texts come over a black picture. Every fight counts as won. The preparation for a fight, survival mode and hell
+  mode, which are nothing but fights, are not there either.
+- The scenario map is missing from the menu at the side.
+- Going into the net and out of it, the heartbeat and the end of a chapter are simpler than the game's own.
+- The settings have four of the game's seven pages; the other three are for the fights, the keys and the gamepad.
 
 ## Fossette (2006)
 

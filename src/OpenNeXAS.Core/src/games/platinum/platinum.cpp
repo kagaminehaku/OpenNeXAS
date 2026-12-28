@@ -1,5 +1,6 @@
 // Platinum's files: scripts, tables, fonts and the chips its windows are made of (platinum.h).
 #include "platinum.h"
+#include "force.h"
 
 #include "fnt_font.h"
 #include "opcodes.h"
@@ -56,7 +57,8 @@ std::vector<std::string> sorted(std::vector<std::string> names, const char* endi
 
 // The instructions: a 16-bit opcode and a 32-bit value; a text's value is its length and its bytes follow.
 enum : uint16_t {
-    Return = 0x02, Jump = 0x05, JumpIfFalse = 0x06, Drop = 0x08, Text = 0x0b, Number = 0x0c, Add = 0x15,
+    Return = 0x02, Jump = 0x05, JumpIfFalse = 0x06, JumpIfTrue = 0x07, Drop = 0x08, Text = 0x0b, Number = 0x0c, Add = 0x15,
+    Local = 0x0d, Assign = 0x0f, Subtract = 0x10, Multiply = 0x11, Divide = 0x14, // BALDR FORCE
     Less = 0x1b, LessEqual = 0x1c, Greater = 0x1d, GreaterEqual = 0x1e, // 0x41c642
     Equal = 0x1f, NotEqual = 0x20, And = 0x21, Or = 0x24, Builtin = 0x400
 };
@@ -74,11 +76,12 @@ struct Code {
 struct Value {
     Code code;
     bool text = false, acts = false; // acts: a builtin is called on the way
+    int local = 0, at = 0;           // the variable it is; where in the file
 };
 
 } // namespace
 
-std::unique_ptr<ScriptProgram> parse_platinum_script(const std::string& name, const uint8_t* data, size_t size) {
+std::unique_ptr<ScriptProgram> parse_platinum_script(const std::string& name, const uint8_t* data, size_t size, bool force) {
     // DATA: 0, 0, the functions, the bytes of code; where each function starts in the code (-1: none); the code.
     if (size < 16) return nullptr;
     const int32_t count = le32(data + 8), length = le32(data + 12);
@@ -95,7 +98,7 @@ std::unique_ptr<ScriptProgram> parse_platinum_script(const std::string& name, co
         const uint16_t op = static_cast<uint16_t>(code[at] | code[at + 1] << 8);
         const int32_t v = le32(code + at + 2);
         if (op == Text && (v < 0 || v > length - at - 6)) return nullptr;
-        if (op == Jump || op == JumpIfFalse) targets.insert(v);
+        if (op == Jump || op == JumpIfFalse || (force && op == JumpIfTrue)) targets.insert(v);
         at += 6 + (op == Text ? v : 0);
     }
 
@@ -111,9 +114,29 @@ std::unique_ptr<ScriptProgram> parse_platinum_script(const std::string& name, co
         else v.code.add(op::LoadImm, 0);
         return v;
     };
+    // The end of a statement: what BALDR FORCE's compiler leaves on the stack was called all the same.
+    auto statement = [&] {
+        if (!force) return;
+        for (const Value& v : stack)
+            if (v.acts) out.add(op::Line, static_cast<uint32_t>(v.at)), out.add(v.code);
+        stack.clear();
+    };
+    auto call = [](Value& value, const Code& first, const Code* second, uint32_t id) { // a builtin with one or two numbers
+        value.acts = true;
+        value.code = first;
+        value.code.add(op::PushArg, 0);
+        if (second) value.code.add(*second), value.code.add(op::PushArg, 0);
+        value.code.add(op::Call, (second ? 2u : 1u) << 16 | id);
+    };
+    auto constant = [](int v) {
+        Code c;
+        c.add(op::LoadImm, static_cast<uint32_t>(v));
+        return c;
+    };
     for (int at = 0; at + 6 <= length;) {
         const uint16_t op = static_cast<uint16_t>(code[at] | code[at + 1] << 8);
         const int32_t v = le32(code + at + 2);
+        if (functions.count(at) || targets.count(at)) statement();
         if (auto f = functions.find(at); f != functions.end())
             for (int number : f->second) {
                 program->functions.emplace(number, static_cast<int>(out.ops.size()));
@@ -139,27 +162,62 @@ std::unique_ptr<ScriptProgram> parse_platinum_script(const std::string& name, co
         }
         case Drop:
             if (Value value = pop(); value.acts) {
+                statement();
                 out.add(op::Line, static_cast<uint32_t>(here)); // the place in the file tells which lines were read
                 out.add(value.code);
             }
             break;
-        case Jump: out.add(op::Jump41, static_cast<uint32_t>(v)); break;
-        case JumpIfFalse:
-            out.add(pop().code);
+        case Jump:
+            statement();
+            out.add(op::Jump41, static_cast<uint32_t>(v));
+            break;
+        case JumpIfTrue: case JumpIfFalse: {
+            if (op == JumpIfTrue && !force) return nullptr;
+            const Value value = pop();
+            statement();
+            out.add(value.code);
+            if (op == JumpIfTrue) out.add(op::LogicNot, 0);
             out.add(op::JumpFwdIfZero, static_cast<uint32_t>(v)); // DATA: they all go forward
             break;
-        case Return: out.add(op::Return, 0); break;
+        }
+        case Return:
+            statement();
+            out.add(op::Return, 0);
+            break;
+        case Local: {
+            if (!force) return nullptr;
+            Value value;
+            call(value, constant(v), nullptr, force::LocalGet);
+            value.acts = false;
+            value.local = v;
+            stack.push_back(std::move(value));
+            break;
+        }
+        case Assign: {
+            if (!force) return nullptr;
+            const Value what = pop(), where = pop();
+            const Code place = constant(where.local);
+            Value value;
+            call(value, what.code, &place, force::LocalSet);
+            value.at = here;
+            stack.push_back(std::move(value));
+            break;
+        }
+        case Subtract: case Multiply: case Divide:
+            if (!force) return nullptr;
+            [[fallthrough]];
         case Add: case Less: case LessEqual: case Greater: case GreaterEqual: case Equal: case NotEqual:
         case And: case Or: {
             const Value b = pop(), a = pop();
             Value value;
             value.acts = a.acts || b.acts;
+            value.at = here;
             value.code = a.code;
             value.code.add(op::Push, 0);
             value.code.add(b.code);
             value.code.add(op::Pop, 1);
             // R1 is the left side here.
-            value.code.add(op == Add ? op::Add : op == Less ? op::CmpGt : op == LessEqual ? op::CmpGe : op == Greater ? op::CmpLt
+            value.code.add(op == Add ? op::Add : op == Subtract ? op::Sub : op == Multiply ? op::Mul : op == Divide ? op::Div : op == Less ? op::CmpGt : op == LessEqual ? op::CmpGe : op == Greater ? op::CmpLt
                            : op == GreaterEqual ? op::CmpLe : op == Equal ? op::CmpEq : op == NotEqual ? op::CmpNe : op == And ? op::LogicAnd : op::LogicOr, 0);
             stack.push_back(std::move(value));
             break;
@@ -170,12 +228,25 @@ std::unique_ptr<ScriptProgram> parse_platinum_script(const std::string& name, co
             for (int i = v - 1; i >= 0; --i) args[i] = pop();
             Value value;
             value.acts = true;
+            value.at = here;
             for (const Value& a : args) {
                 value.code.add(a.code);
                 value.code.add(op::PushArg, a.text ? 1 : 0);
             }
             value.code.add(op::Call, static_cast<uint32_t>(v) << 16 | (op - Builtin));
-            if (op == Builtin + 0x2c && !args.empty()) { // a choice: its line goes into the flag of the first argument
+            // BALDR FORCE: a choice's line goes into the flag of the first argument, the answer of the title and its kind
+            // into force::Result.
+            const int id = op - Builtin;
+            const bool chosen = id == 0x58 || id == 0x5b, answered = id == 0x02 || id == 0x04 || id == 0x18;
+            if (force && ((chosen && !args.empty()) || answered)) {
+                value.code.add(op::Push, 0);
+                value.code.add(chosen ? args[0].code : constant(force::Result));
+                value.code.add(op::PushArg, 0);
+                value.code.add(op::Pop, 0);
+                value.code.add(op::PushArg, 0);
+                value.code.add(op::Call, 2u << 16 | 0x61);
+            }
+            if (!force && op == Builtin + 0x2c && !args.empty()) { // a choice: its line goes into the flag of the first argument
                 value.code.add(op::Push, 0);
                 value.code.add(args[0].code);
                 value.code.add(op::PushArg, 0);

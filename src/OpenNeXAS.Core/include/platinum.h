@@ -45,7 +45,8 @@ enum Option {
 int option_default(int option);
 } // namespace platinum
 
-std::unique_ptr<ScriptProgram> parse_platinum_script(const std::string& name, const uint8_t* data, size_t size);
+// force: BALDR FORCE's, which have variables and more to calculate (force.h).
+std::unique_ptr<ScriptProgram> parse_platinum_script(const std::string& name, const uint8_t* data, size_t size, bool force = false);
 // "System.bin": 0 = the logo, the opening and the title, 1 = the title.
 std::unique_ptr<ScriptProgram> platinum_front_script();
 

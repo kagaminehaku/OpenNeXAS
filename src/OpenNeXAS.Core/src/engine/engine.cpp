@@ -4,6 +4,7 @@
 #include "baldr_kin.h"
 #include "fossette.h"
 #include "platinum.h"
+#include "force.h"
 #include "parfait_remake.h"
 #include "material_brave.h"
 #include "sakahari.h"
@@ -459,6 +460,25 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
     vm_->generation = profile_.has_aozora_scene() ? Generation::Aozora : profile_.generation;
     vm_->fossette = profile_.is_fossette();
     vm_->platinum = profile_.is_platinum();
+    if ((vm_->force = profile_.is_force())) {
+        MessageText::set_dialect(MessageText::ForceDialect);
+        vm_->item_name = [this](int item) { // DATA: rows of 292 bytes, the name at 4
+            const auto table = read_any("ItemInfo.dat");
+            std::string name;
+            for (size_t i = static_cast<size_t>(item) * 292 + 4; item >= 0 && table && i < table->size() && (*table)[i]; ++i) name += static_cast<char>((*table)[i]);
+            return sjis_to_utf8(name);
+        };
+        vm_->chapter_name = [this](int chapter) { // rows of 156 bytes: what the chapter is called at 36, its title at 68
+            const auto table = read_any("ChapterFlowInfo.dat");
+            auto cell = [&](size_t at, size_t size) {
+                std::string s;
+                for (size_t i = at; table && i < std::min(table->size(), at + size) && (*table)[i]; ++i) s += static_cast<char>((*table)[i]);
+                return sjis_to_utf8(s);
+            };
+            const size_t row = static_cast<size_t>(std::max(0, chapter)) * 156;
+            return cell(row + 36, 16) + "　" + cell(row + 68, 32);
+        };
+    }
     if (vm_->platinum) vm_->name_hero(platinum::Surname, platinum::GivenName);
     vm_->jumps_keep_calls = profile_.is_parfait_remake();
     vm_->baldr_sky = profile_.uses_baldr_steam_builtins();
@@ -560,6 +580,10 @@ std::optional<std::vector<uint8_t>> Engine::read_file(const std::string& archive
         return font->draw(name.substr(b + 1), static_cast<uint32_t>(std::strtoul(name.c_str() + a + 1, nullptr, 16)));
     }
     if (archive == "@platinum") return platinum_picture(name);
+    if (archive == "@force") { // "visual|row"
+        auto data = force_visual(std::atoi(name.c_str() + std::min<size_t>(7, name.size())), [this](const std::string& n) { return read_any(n); });
+        return data.empty() ? std::nullopt : std::make_optional(std::move(data));
+    }
     if (archive == "@nmv") {
         size_t hash = name.rfind('#');
         if (hash == std::string::npos || hash == 0 || hash + 1 >= name.size()) return std::nullopt;
@@ -615,6 +639,8 @@ std::optional<std::vector<uint8_t>> Engine::read_any(const std::string& name) co
     } else {
         // Parfait.exe 0x418820: Update -> Classic -> Reorder -> Reorder2; Aozora 0x418830: Update5..Update.
         static const char* const kParfaitOverlays[] = {"update", "classic", "reorder", "reorder2"};
+        if (profile_.is_force())
+            if (const AssetRef ref = find_force(name, {}); ref.valid()) return read_file(ref.archive, ref.file);
         static const char* const kDefaultOverlays[] = {"update5", "update4", "update3", "update2", "update", "classic", "reorder", "reorder2"};
         const bool pf = profile_.generation == Generation::Parfait || archives_.count("table") > 0;
         const char* const* list = pf ? kParfaitOverlays : kDefaultOverlays;
@@ -646,6 +672,7 @@ std::optional<std::vector<uint8_t>> Engine::read_any(const std::string& name) co
 
 AssetRef Engine::find(const std::string& name, std::initializer_list<const char*> archives) const {
     if (name.empty()) return {};
+    if (profile_.is_force()) return find_force(name, archives);
     std::string key = lower_ascii(name);
     auto has_key = [&](const Archive& a) { return a.by_name.count(key) || a.loose_files.count(key); };
     if (profile_.generation == Generation::MajikoiS || profile_.generation == Generation::MajikoiA) {
@@ -796,6 +823,7 @@ std::unique_ptr<DatTable> Engine::load_table(const std::string& name) const {
         auto data = profile_.is_platinum() ? std::make_optional(platinum_table(
                                                  mapped, [this](const std::string& a) { return archive_files(a); },
                                                  [this](const std::string& n) { return read_any(n); }))
+                    : profile_.is_force() ? std::make_optional(force_table(mapped, [this](const std::string& n) { return read_any(n); }))
                     : ref.valid() ? read_file(ref.archive, ref.file) : std::nullopt;
         if (!data) return nullptr;
         return parse_parfait_table(low, data->data(), data->size());

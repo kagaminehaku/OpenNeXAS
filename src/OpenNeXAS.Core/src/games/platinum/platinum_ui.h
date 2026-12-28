@@ -3,31 +3,35 @@
 
 #include "ui/ui_shared.h"
 #include "platinum.h"
+#include "ui/own_ui.h"
 
 namespace nexas {
 
-class PlatinumUi {
+class PlatinumUi : public OwnUi {
 public:
     explicit PlatinumUi(Game& game) : game_(game) {}
 
-    void step(); // a frame, 60 a second
-    void draw_objects(DrawList& list) const;  // the scripts' objects and the snow
-    void draw(DrawList& list);                // the windows of the story
-    void draw_question(DrawList& list) const; // over everything
-    // True: they had it.
-    bool pointer(int type, double x, double y, int button);
-    bool question_pointer(int type, double x, double y, int button);
-    bool wheel(double dy);
-    bool key(const std::string& name);
-    void reset();
+    void step() override;
+    void draw_objects(DrawList& list) const override; // the scripts' objects and the snow
+    void draw(DrawList& list) override;
+    void draw_question(DrawList& list) const override;
+    bool pointer(int type, double x, double y, int button) override;
+    bool question_pointer(int type, double x, double y, int button) override;
+    bool wheel(double dy) override;
+    bool key(const std::string& name) override;
+    void reset() override;
+    std::unique_ptr<GameScreen> title() override;
+    std::unique_ptr<GameScreen> saves(bool save) override;
+    std::unique_ptr<GameScreen> settings() override;
+    std::unique_ptr<GameScreen> extras(int mode) override;
 
-    void ask(const std::string& question, std::function<void()> yes, std::function<void()> no = nullptr);
-    bool asking() const { return static_cast<bool>(question_); }
+    void ask(const std::string& question, std::function<void()> yes, std::function<void()> no = nullptr) override;
+    bool asking() const override { return static_cast<bool>(question_); }
     // Run at the start of the next frame, when no screen is in the middle of something.
     void later(std::function<void()> f) { later_ = std::move(f); }
     void show(std::unique_ptr<GameScreen> screen);
     void sound(const char* file) const;
-    void schedule_typing(const MessageText& message, std::vector<int>& times) const;
+    void schedule_typing(const MessageText& message, std::vector<int>& times) const override;
 
     int option(int which) const;
     void set_option(int which, int value);

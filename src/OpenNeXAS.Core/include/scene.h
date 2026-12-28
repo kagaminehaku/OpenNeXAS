@@ -51,6 +51,7 @@ class MessageText {
 public:
     static MessageText parse(const std::string& utf8, const std::map<int, int>* vars = nullptr);
     enum class Dialect { Aozora, Majikoi, Parfait, MajikoiS, Baldr };
+    static constexpr Dialect ForceDialect = static_cast<Dialect>(5); // BALDR FORCE
     static void set_size_groups(std::vector<CharSize> groups);
     static void set_dialect(Dialect d);
     static Dialect dialect();
@@ -649,7 +650,8 @@ public:
         TransitionPlain = 0, TransitionRule = 1, TransitionScroll = 2, TransitionCurtain = 3,
         TransitionFade = 4, TransitionCross = 5, TransitionWave = 6, TransitionScrollCross = 7,
         TransitionMosaic = 8, TransitionTurn = 9, TransitionRuleCross = 10,
-        TransitionTiles = 12 // Platinum 0x22 / 0x23 (10 and 11 are the blends of game.h)
+        TransitionTiles = 12, // Platinum 0x22 / 0x23 (10 and 11 are the blends of game.h)
+        TransitionCells = 13  // BALDR FORCE 0x36 - 0x39: transition_dir 0 lozenges from the left, 1 hexagons in any order
     };
     // transition_dir is also CWaveFade's first argument / CScrollCrossFade's direction of the new
     // picture, transition_arg2 the second / the direction of the old one.
@@ -748,6 +750,29 @@ public:
     std::map<int, ParfaitEffect> parfait_effects;
     int parfait_effect_serial = 0;
     bool snowing = false; // Platinum 0x01 / 0x02
+
+    // BALDR FORCE 0x4d ...: the boxes texts stand in; the one written last has `message`, the others keep theirs.
+    struct TextWindow {
+        int kind = 0; // 0 a frame and a ground, 1 a ground, 2 / 3 nothing (3: the rows are centred)
+        int box[4] = {}; // left, top, right, bottom
+        int speaker = -1;
+        std::string name, source;
+    };
+    std::map<int, TextWindow> text_windows;
+    int text_window = 0;
+    std::map<int, std::string> effect_files; // of parfait_effects
+    std::string question;                    // BALDR FORCE 0x18
+
+    // BALDR FORCE 0x0f ... 0x17: the terminal of the army's database (DatabaseInfo.dat).
+    struct Database {
+        bool open = false;
+        std::vector<int> entries; // rows of the table; 100 is the way out
+        int level = 0;            // how many of a row's pages may be read
+        int chosen = -1, page = -1;
+        int picture = -1;         // over all of it
+        int prompt = 0;           // the key: 1 asked for, 2 it is right, 3 it is wrong
+        int serial = 0;           // of what changed last
+    } database;
 
     // Parfait (2005) 0x00c CSelectMap (0x4239f0 / 0x41eec0): 4 diamond map slots (day events or route choice).
     struct ParfaitMapSlot {

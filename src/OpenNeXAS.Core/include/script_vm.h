@@ -244,6 +244,12 @@ public:
     // Platinum: generation is Parfait, its own builtins (platinum.h). The hero's names are the player's: two of its
     // variables, and what a new story starts with.
     bool platinum = false;
+    // BALDR FORCE EXE: the same with its own builtins (force.h).
+    bool force = false;
+    int force_fade_speed = 1;                       // force::FadeSpeed
+    std::function<std::string(int)> item_name;      // ItemInfo.dat
+    std::function<std::string(int)> chapter_name;   // ChapterFlowInfo.dat
+    std::function<bool(int)> force_voice_off;       // force::FirstVoice + the speaker
     static constexpr int HeroName = 1000;
     std::string hero_names[2];
     std::string hero_name(int part) const;
@@ -329,6 +335,7 @@ private:
     bool call_builtin_fossette(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_platinum(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
+    bool call_builtin_force(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     void reset_scene_for_title();
     bool call_builtin_majikoi_s(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     // The builtins of the same engine that only BALDR SKY ZERO EXTREME's and Material Brave's scripts call.
@@ -384,6 +391,7 @@ private:
     std::unordered_map<int, std::string>* str_vars_ = &no_program_str_vars_;
     std::unordered_map<int, int> global_int_vars_;
     std::unordered_map<int, std::string> global_str_vars_;
+    std::map<int, std::string> choice_lines_; // BALDR FORCE 0x59-0x5b
     std::vector<std::string> dyn_strings_;
     std::vector<UserFrame> user_calls_;
     std::unordered_set<const ScriptProgram*> initialized_programs_;

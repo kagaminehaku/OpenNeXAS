@@ -194,6 +194,7 @@ int main(int argc, char** argv) {
         vm.picture_row = vm.stand_row = [](const std::string&) { return 0; };
         vm.name_hero(platinum::Surname, platinum::GivenName);
     }
+    if ((vm.force = profile.is_force())) MessageText::set_dialect(MessageText::ForceDialect);
     vm.baldr_2009 = profile.baldr_2009;
     vm.sakahari = profile.is_sakahari() || profile.is_baldr_divex() || profile.is_core_defender();
     vm.baldr_dive1_installed = profile.baldr_2009 && !profile.is_baldr_dive1() && !find_baldr_dive1(std::filesystem::u8path(game)).empty();
@@ -426,6 +427,10 @@ int main(int argc, char** argv) {
             break;
         case WaitKind::SystemMenu:
             if (!sweep) printf("[%d] SYSTEM MENU 0x%03x\n", n, w.ms);
+            if (auto& db = scene.database; w.ms == 0x11 && !db.entries.empty()) { // each of its entries in turn
+                static size_t turn = 0;
+                db.chosen = db.entries[turn++ % db.entries.size()];
+            }
             vm.resume();
             break;
         case WaitKind::Ended:
