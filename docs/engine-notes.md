@@ -1919,6 +1919,25 @@ in `baldr_dive1.cpp`, `baldr_dive1_notice.cpp` and `script_vm_baldr_2009.cpp`.
 - **`0x1dd`** (`0x414410`): 1 when Dive1 is installed (`DIRECTORY` of `HKCU\Software\GIGA\BALDRSKY`; here `find_baldr_dive1`). System.bin #0
   keeps it in flag 23, which the scripts of the first half ask for. **`0x1de`** (`0x414800`): Dive1's saves to take over, 0 / 1 / 2.
 
+### The battle (`baldr_battle.h`, `baldr_waz.h`; addresses of Dive1's `BaldrSky.exe` of 2009-03-12)
+
+- Builtins 0x1e0..0x285. 0x1e0 begins a battle (`0x585d20`), 0x1f3 loads the arena (a row of `MapGroup.grp`), 0x211 puts a
+  mech there, 0x214..0x232 set and ask, 0x234..0x274 add a step to what a mech is to do, 0x233 starts everybody's, 0x275 waits
+  until all of them are done.
+- Files: `.waz` (attacks: blocks of 67 slots of events in frames), `.mek` (a mech: numbers, the attacks of its 28 motions, its
+  weapons), `.grp` (lists of files). Everything that moves is an object with a running block: a mech (kind 0), a shot, an effect.
+- Positions and speeds are px x 1024, angles degrees x 1024 with 0 down the screen: x = -sin, y = cos. What moves an object is the
+  sum of six vectors, each with its rate in percent (slots 23..31): its attack's, its way, the search dash, the knock back, up and
+  the push (`0x519730`).
+- What an attack leaves behind (rates, speed, turning, counters) goes back to its first value when a motion or a weapon starts
+  (`0x525e40`..`0x525f90`), not when the attack changes its block.
+- A mech is hit at the boxes 10 to 12 of its picture, or at its body: box 13 of the first picture of its first animation
+  (`0x537da0`). Its own attack is in the boxes 0 to 9, whose first number says how high they are (`0x55e5b0`); a shot's is in 0 to 3
+  and as high as box 4.
+- A hit (`CEventHit`) names the side it is for, how often, the damage as a term, the pause of both and one of four reactions
+  (`CEventNokezori`: on the ground, in the air, from the air, lying), which knock the mech back, throw it or leave it lying.
+- With no fight going on (`[0x7a909c]` = 0) nothing stops anybody: no walls, and the mechs go through each other (`0x52c7a0`).
+
 ### DiveX and Core Defender (`baldr_kin.cpp`)
 
 - `BaldrSkyDX.exe` dispatches at `0x78047c` (706 cases, table `0x7836f4`), the battles' half at `0x449d87` (table `0x44bea4`, from

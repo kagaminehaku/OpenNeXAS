@@ -723,6 +723,8 @@ private:
     uint32_t particle_rng_ = 1; // CRT rand() (the exe's 0x44ffb7)
     int particle_rand(int lo, int hi);
     void step_particles();
+    void step_battle(); // src/games/baldr/game_baldr_battle.cpp
+    void draw_battle(DrawList& list);
     bool step_emitter(const SceneState::ParticleSet& set, Emitter& e); // false: a sprite left the set's rectangle
     void draw_particles(DrawList& list, int id);
     // Aozora's CMessageBox (0x015): the text it shows, open or closing, and its fade (6 frames

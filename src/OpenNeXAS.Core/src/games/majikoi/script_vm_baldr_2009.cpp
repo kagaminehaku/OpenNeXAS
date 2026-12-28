@@ -7,6 +7,17 @@ namespace nexas {
 // Dive2's (2009-11-10) where nothing else is said.
 std::optional<bool> ScriptVm::call_builtin_baldr_2009(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args,
                                                       VmWait& wait) {
+    if (battle_command) {
+        std::vector<int> numbers;
+        for (const Arg& a : args) numbers.push_back(a.value);
+        if (const auto result = battle_command(id, numbers)) {
+            r_[0] = *result;
+            if (id != 0x275 || !battle_acts || !battle_acts()) return false;
+            --pc_; // 0x587df0: until everybody has done what they were told; asked again every frame
+            wait = {WaitKind::Time, 16};
+            return true;
+        }
+    }
     switch (id) {
     case 0x002: { // 0x606440 (Dive1 0x5ec720): OpenSaveMenu(variable)
         // The variable is 0 here and 1 in what is saved (Dive1 0x5b8625 / 0x5b8656): a save made after a route ends goes on

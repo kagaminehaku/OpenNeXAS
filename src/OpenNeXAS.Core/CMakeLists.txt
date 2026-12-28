@@ -69,6 +69,7 @@ add_library(nexas_core_obj OBJECT
     src/formats/pac_archive.cpp
     src/formats/baldr_arena.cpp
     src/formats/baldr_unit.cpp
+    src/formats/baldr_waz.cpp
     src/formats/grp_image.cpp
     src/formats/compression.cpp
     src/formats/zstd.cpp
@@ -86,6 +87,10 @@ add_library(nexas_core_obj OBJECT
     src/engine/program_text.cpp
     src/engine/game_files.cpp
     src/games/majikoi/baldr_dive1.cpp
+    src/games/baldr/baldr_battle_act.cpp
+    src/games/baldr/baldr_battle_hit.cpp
+    src/games/baldr/baldr_battle_object.cpp
+    src/games/baldr/game_baldr_battle.cpp
     src/games/majikoi/baldr_kin.cpp
     src/games/aozora/fossette.cpp
     src/games/aozora/script_vm_fossette.cpp

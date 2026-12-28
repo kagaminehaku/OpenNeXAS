@@ -57,11 +57,16 @@ struct SpmPart {
     int flag = 0, alpha = 256;
 };
 
+struct SpmBox { // one of a frame's up to 32 boxes: what can be hit, how tall it is, where shots leave
+    int number, kind, left, top, right, bottom, low, tall; // low: above the ground
+};
+
 struct SpmFrame {
     int left, top, right, bottom;
     bool has_hit = false;
     int hit_left = 0, hit_top = 0, hit_right = 0, hit_bottom = 0;
     std::vector<SpmPart> parts;
+    std::vector<SpmBox> boxes;
 };
 
 // A named frame sequence from an SPM's animation table. The exe steps one a frame (60 a second,
@@ -71,6 +76,9 @@ struct SpmAnimation {
     struct Step { int duration, frame; };
     std::string name; // UTF-8
     std::vector<Step> steps;
+    // How many directions a step has pictures for (index into 1, 2, 4, 8, 16, 24, 40, and 7: any, turned), and which of them
+    // are others mirrored: 0 none, 1 left and right, 2 up and down too (BALDR SKY Dive1 0x6d5530).
+    int directions = 0, mirror = 0;
 
     int total_frames() const;
     // The frame shown `ticks` frames in, or -1 for an empty animation.

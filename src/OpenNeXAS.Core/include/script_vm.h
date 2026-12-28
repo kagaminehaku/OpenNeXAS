@@ -205,6 +205,9 @@ public:
     bool jumps_keep_calls = false;
     // BALDR SKY (Steam): the Steam Script.pac uses newer builtin ids than the Dive1 exe table.
     bool baldr_sky = false;
+    // The battles of Dive1 (baldr_battle.h): a command of theirs (nullopt: not one), and whether something acted goes on.
+    std::function<std::optional<int>(uint32_t, const std::vector<int>&)> battle_command;
+    std::function<bool()> battle_acts;
     // GameProfile::baldr_2009; Dive2 of that year: Dive1 is there too (baldr_dive1.h, find_baldr_dive1).
     bool baldr_2009 = false;
     bool baldr_dive1_installed = false;

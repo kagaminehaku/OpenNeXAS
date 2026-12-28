@@ -862,6 +862,12 @@ void Game::draw_world(DrawList& list) {
     // darken/white/mul/add, curtain and post-processing (0x47bf20:1747-1922).
     shift_items(first, dx + px + wx, dy + py + wy);
 
+    if (!background_ || !background_->image.valid()) {
+        const size_t ground = list.items.size();
+        draw_battle(list);
+        shift_items(ground, dx + px + wx, dy + py + wy);
+    }
+
     // Stands, the fading ghosts of replaced / removed stands and image layers in the exe's draw
     // order; equal orders keep this order (a ghost over the stand that replaced it).
     struct Entry {

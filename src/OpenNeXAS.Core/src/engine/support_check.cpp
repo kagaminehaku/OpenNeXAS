@@ -1,5 +1,6 @@
 #include "support_check.h"
 
+#include "baldr_battle.h"
 #include "baldr_dive1.h"
 #include "formats.h"
 #include "fossette.h"
@@ -239,6 +240,8 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
         known_2009.insert(baldr_cases.begin(), baldr_cases.end());
         known_2009.insert(std::begin(kBaldr2009Builtins), std::end(kBaldr2009Builtins));
     }
+    if (profile.is_baldr_dive1())
+        known_2009.insert(std::begin(kBaldrBattleBuiltins), std::end(kBaldrBattleBuiltins));
     if (profile.is_sakahari()) known_2009 = cases;
     if (profile.is_sakahari() || profile.is_read_as_dive2()) {
         known_2009.insert(std::begin(GameProfile::SakahariOnly), std::end(GameProfile::SakahariOnly));

@@ -1,3 +1,4 @@
+#include "baldr_battle.h"
 #include "engine/engine_internal.h"
 #include "baldr_dive1.h"
 #include "baldr_kin.h"
@@ -501,12 +502,16 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
     // Immediate persistence for changed 0x160/0x162/0x164/0x166/0x168 values with a nonzero
     // third argument (exe 0x58e880); cleared in close() so no callback outlives the open engine.
     vm_->on_global_save = [this] { save_global(); };
+    make_battle();
     return true;
 }
 
 void Engine::close() {
     if (!archives_.empty()) save_global();
     vm_->on_global_save = nullptr;
+    vm_->battle_command = nullptr;
+    vm_->battle_acts = nullptr;
+    battle_.reset();
     vm_->battle_difficulty_get = nullptr;
     vm_->battle_difficulty_set = nullptr;
     vm_->battle_difficulty = 2;
@@ -818,6 +823,7 @@ const SpmFile* Engine::load_spm(const std::string& name) {
     auto load = [this](const std::string& file) {
         std::unique_ptr<SpmFile> spm;
         AssetRef ref = find(file, {"System", "Stand"});
+        if (!ref.valid() && battle_) ref = find_anywhere(file);
         if (ref.valid())
             if (auto data = read_file(ref.archive, ref.file))
                 spm = SpmFile::parse(data->data(), data->size());
@@ -828,6 +834,13 @@ const SpmFile* Engine::load_spm(const std::string& name) {
     };
     const bool whole = profile_.is_parfait_remake() && key == "interface.spm";
     return (spms_[key] = whole ? parfait_remake_interface(load, giga_one_interface(profile_.giga_game())) : load(name)).get();
+}
+
+AssetRef Engine::find_anywhere(const std::string& name) const {
+    const std::string key = lower_ascii(name);
+    for (const auto& [archive, a] : archives_)
+        if (a.by_name.count(key) || a.loose_files.count(key)) return {archive, name};
+    return {};
 }
 
 const SpmAnimation* Engine::spm_animation(const std::string& file, int id) {

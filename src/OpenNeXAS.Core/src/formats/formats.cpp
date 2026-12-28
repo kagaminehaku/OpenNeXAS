@@ -230,7 +230,8 @@ static void read_animations(SpmFile& spm, const uint8_t* data, size_t size, size
         anim.name = sjis_to_utf8(std::string_view(reinterpret_cast<const char*>(data + pos), len));
         pos += len + 1;
         int steps = I();
-        I(); I();
+        anim.directions = I();
+        anim.mirror = I();
         if (overrun || steps < 0 || steps > 100000) { ok = false; break; }
         anim.steps.resize(steps);
         for (auto& s : anim.steps) {
@@ -290,6 +291,10 @@ std::unique_ptr<SpmFile> SpmFile::parse(const uint8_t* data, size_t size) {
         if (overrun) return nullptr;
         for (int bit = 0; bit < 32; ++bit) {
             if (!(hit_mask & (1u << bit))) continue;
+            if (pos + 28 <= size)
+                frame.boxes.push_back({bit, read_i32(data + pos), read_i32(data + pos + 4), read_i32(data + pos + 8),
+                                       read_i32(data + pos + 12), read_i32(data + pos + 16), read_i32(data + pos + 20),
+                                       read_i32(data + pos + 24)});
             int htype = I();
             int hl = I(), ht = I(), hr = I(), hb = I();
             I(); I(); // z0, z1

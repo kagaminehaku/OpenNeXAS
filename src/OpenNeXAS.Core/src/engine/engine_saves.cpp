@@ -1,3 +1,4 @@
+#include "baldr_battle.h"
 #include "engine/engine_internal.h"
 #include <algorithm>
 #include <cmath>
@@ -251,6 +252,15 @@ Json Engine::capture(bool at_choice) {
             ucalls.push_back(std::move(uj));
         }
         vm["UserCalls"] = std::move(ucalls);
+    }
+    if (battle_ && !battle_->commands().empty()) { // what the scene was made with
+        Json lines = Json::array();
+        for (const auto& line : battle_->commands()) {
+            Json one = Json::array();
+            for (int value : line) one.push_back(value);
+            lines.push_back(std::move(one));
+        }
+        vm["Battle"] = std::move(lines);
     }
     if (!s.objects.empty()) {
         Json objects = Json::array();
@@ -683,6 +693,15 @@ bool Engine::restore(const Json& save) {
     s.last_line = v["LastLine"].as_int();
     s.parfait_choice = v["ParfaitChoice"].as_int();
     if (!vm_->restore(s)) return false;
+    if (battle_) {
+        std::vector<std::vector<int>> lines;
+        if (v.has("Battle"))
+            for (const auto& one : v["Battle"].items()) {
+                lines.emplace_back();
+                for (const auto& value : one.items()) lines.back().push_back(value.as_int());
+            }
+        battle_->replay(lines);
+    }
 
     stop_all_audio_ = true;
     bgm_row_ = -1;

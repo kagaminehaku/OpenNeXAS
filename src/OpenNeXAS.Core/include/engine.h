@@ -32,6 +32,8 @@ struct AssetRef {
 // Owns a game's archives and Config tables, runs the script VM, and turns scene state
 // (table rows, file names) into asset references and screen positions for the UI.
 // The UI only decodes images, draws, and plays the audio commands it is handed.
+class BaldrBattle;
+
 class Engine {
 public:
     static inline const int& ScreenWidth = ScreenSize::width;
@@ -69,6 +71,7 @@ public:
     void resume(int value);
     ScriptVm& vm() { return *vm_; }
     SceneState& scene() { return scene_; }
+    BaldrBattle* battle() const { return battle_.get(); } // null in a game without one
     const SceneState& scene() const { return scene_; }
 
     // --- Asset resolution (used by the game layer) ---
@@ -218,6 +221,7 @@ public:
     const SpmAnimation* spm_animation(const std::string& file, int id);
     // Load an .spm or .ani file by name (cached), or null.
     const SpmFile* load_spm(const std::string& name);
+    AssetRef find_anywhere(const std::string& name) const; // in whatever archive has it
     // Load a Majikoi S .nmv overlay animation by name (LRU cached), or null.
     const NmvFile* load_nmv(const std::string& name) const;
     // Pixel width/height of an ImageLayer (image, SPM, .nmv, or #visual:<row>).
@@ -228,6 +232,9 @@ public:
     bool piece_opaque(const Piece& p, double lx, double ly);
 
 private:
+    void make_battle(); // src/games/baldr/game_baldr_battle.cpp
+    std::unique_ptr<BaldrBattle> battle_;
+
     struct Archive {
         struct Entry {
             PacArchive* pac = nullptr;

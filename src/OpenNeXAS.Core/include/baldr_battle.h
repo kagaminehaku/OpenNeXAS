@@ -1,0 +1,285 @@
+#pragma once
+
+#include "baldr_arena.h"
+#include "baldr_waz.h"
+#include "formats.h"
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace nexas {
+
+// The battles of BALDR SKY Dive1 (2009): the arena, the mechs and what their attacks throw, 60 steps a second, and the
+// commands a script acts a scene with. Addresses are that exe's. Places and speeds are pixels × 1024, angles degrees × 1024
+// (0 down, 90 left, 180 up, 270 right), as there.
+// The builtins that BaldrBattle::command answers (Dive1 2009's numbers).
+inline constexpr uint32_t kBaldrBattleBuiltins[] = {
+    0x1e0, 0x1e3, 0x1eb, 0x1f3, 0x1f5, 0x211, 0x212, 0x214, 0x215, 0x216, 0x217, 0x218, 0x21a, 0x21b, 0x21c, 0x223,
+    0x224, 0x22e, 0x22f, 0x230, 0x231, 0x232, 0x233, 0x234, 0x235, 0x236, 0x237, 0x238, 0x239, 0x23a, 0x23b, 0x23c,
+    0x23d, 0x23e, 0x23f, 0x240, 0x241, 0x242, 0x243, 0x244, 0x247, 0x260, 0x262, 0x263, 0x264, 0x265, 0x266, 0x267,
+    0x268, 0x269, 0x26a, 0x26b, 0x26c, 0x26d, 0x26e, 0x26f, 0x270, 0x271, 0x272, 0x275};
+
+class BaldrBattle {
+public:
+    struct Files {
+        std::function<std::optional<std::vector<uint8_t>>(const std::string&)> read;
+        std::function<const SpmFile*(const std::string&)> sprite;
+    };
+    explicit BaldrBattle(Files files);
+    ~BaldrBattle();
+
+    // One command of the script (Dive2's numbers), with its result; nullopt when it is not one of these.
+    std::optional<int> command(uint32_t id, const std::vector<int>& args);
+    // 0x275: whether something acted still goes on.
+    bool acting() const;
+    void finish_acting(); // all of it at once
+    void step();          // a sixtieth of a second
+
+    // What the scene was made from, to make it again from a save.
+    const std::vector<std::vector<int>>& commands() const { return commands_; }
+    void replay(const std::vector<std::vector<int>>& commands);
+
+    bool shown() const { return arena_ != nullptr; }
+    // Steps are only made for a player who watches; else 0x275 finishes everything.
+    bool live = false;
+
+    struct Tile { // of the ground: a rectangle of tile_file at a place of the arena
+        int sx, sy, x, y, w, h;
+    };
+    const std::vector<Tile>& tiles() const { return tiles_; }
+    const std::string& tile_file() const { return arena_->trailer_g; }
+    int width() const { return arena_->width * 16; }
+    int height() const { return arena_->height * 16; }
+
+    struct Sprite {
+        const std::string* file; // the .spm
+        int frame;
+        double x, y;
+        double zoom_x, zoom_y; // 1 as drawn
+        bool flip_x, flip_y;
+        double angle;          // degrees
+        int blit;              // 0: each part's own
+        double value;          // the blit's, 0 to 1
+        uint32_t color;        // of blits that have one
+        bool shadow;
+    };
+    // Everything on the ground, back to front.
+    std::vector<Sprite> sprites() const;
+
+    struct Sound {
+        std::string name; // empty: the one of this channel stops
+        int channel = -1; // of one that goes on until its attack is over
+    };
+    std::vector<Sound> sounds; // since they were last taken
+
+    // Where the camera is when it goes with somebody (0x1f5): the arena's place at the top left of the screen.
+    bool camera(int& x, int& y) const;
+    void leave_camera() { camera_ = Camera{}; }
+    void see_from(int x, int y) { camera_.x = x, camera_.y = y; }
+
+private:
+    struct Value { // an event's number that goes from one to another (0x5061a0)
+        double from[4] = {}, to[4] = {}, now[4] = {};
+    };
+    struct Slot {
+        int frame = 0;
+        std::vector<char> started;
+        std::vector<int> loops;
+        std::vector<Value> values;
+    };
+    struct Vector { // 0x519fd0
+        int angle = 0, speed = 0, slow = 0;
+        double x() const, y() const;
+    };
+    enum class Aim { Point, Angle, Object, ObjectOnce, Moving, Own }; // 0x534fd0
+    struct Pointer {
+        Aim mode = Aim::Angle;
+        int x = 0, y = 0;  // px
+        int object = -1;   // its serial
+        int angle = 0;     // × 1024
+        int distance = 0;  // px
+    };
+    struct Step { // one acted thing
+        int kind = 0;
+        std::vector<int> args;
+        int frames = 0, count = 0;
+        int from[3] = {}, to[3] = {};
+    };
+    enum class Look { Plain, Appear = 2, Vanish = 3, Faint = 4, Flash = 5, Hot = 6 };
+    struct Object {
+        int serial = 0, id = -1;
+        int side = 0;        // 0 with the player, 1 against
+        int kind = 0;        // 0 a mech, 1.. what an attack throws (0x588a10)
+        bool player = false; // 0x211 with -1
+        const BaldrMech* mech = nullptr;
+        const std::string* sprite = nullptr; // file
+        int sprite_group = -1, anim = 0, anim_step = 0;
+        int frame = -1;
+        bool flip_x = false, flip_y = false;
+        int x = 0, y = 0, z = 0;
+        int zoom_x = 256, zoom_y = 256, zoom_y_slow = 100, base_x = 100, base_y = 100;
+        int blit = 0, value = 256;
+        uint32_t color = 0xFFFFFF;
+        int angle = 0, want = 0, want_add = 0, turn = -1024, turn_kept = -1024;
+        int shadow = 64, depth = 0, floor = 0;
+        int hp = 1000, hp_max = 1000;
+        Vector attack, move, search, knock, push;
+        int rise = 0, gravity = 0;
+        int rates[9] = {100, 100, 100, 100, 100, 100, 100, 100, 100}; // slots 23..31
+        int vector_angle = 0, vector_want = 0, vector_add = 0, vector_turn = -1024, vector_turn_kept = -1024, vector_speed = 0;
+        int inertia = 0;
+        double glide_x = 0, glide_y = 0;
+        Pointer goes, faces;
+        int motion = 0, walk_side = 0;
+        int next_motion = -1;
+        int weapon = -1, weapon_button = 0;        // what it attacks with
+        int going_x = 0, going_y = 0, going_z = 0; // this frame
+        int key_way = -1;                          // the player's or the thought of the computer: degrees
+        unsigned held = 0, pressed = 0;            // 1 2 4 attack, 8 dash
+        int heat = 0, heat_max = 10000;
+        int attacks = -1, attack_no = -1, block = -1; // 0xfa8, 0xfac: where it is in WazaGroup.grp; block: the entry of its order
+        std::vector<std::array<int, 3>> loops; // {entry it ends at, where it goes back to, how often}
+        std::vector<Slot> slots;
+        const WazBlock* running = nullptr;
+        int pending = 0, pending_a = 0, pending_b = 0, pending_c = 0; // 0xf88
+        int ticks = 1, tick = 0; // a frame's, and how many are left of it
+        std::vector<Step> queue;
+        int queue_at = -1;
+        Look look = Look::Plain;
+        int look_frames = 0, look_at = 0, look_phase = 0;
+        bool gone = false, hidden = false;
+        int age = 0;
+
+        int flash = 0;
+        int sound = -1; // the channel of the one that goes on
+        bool immortal = false, dying = false;
+        int parent = -1, owner = -1;           // serials: what threw it, and the mech behind that
+        int target = -1;
+        int counter = 0, damage_rate = 0;      // 0x11a0, 0x11a4
+        bool invincible = false;
+        bool grounded = true;                  // 0x1010
+        int stop = 0;                          // frames it stands still after a hit (0x1008)
+        int hurt = 0, stun = 0, landed_stun = 0; // 0x12f4: 1 staggers, 2 thrown, 3 lies; 0x12f0, 0x1278
+        int bounces = 0, bounce = 0;
+        bool from_front = false;               // 0x12fc
+        int motion_frames = 0, motion_step = 0;
+        struct Hits { int count = 0, wait = 0; };
+        std::map<int, Hits> hits;              // by whom it hit
+        int hits_left[2] = {0, 0}, hits_made = 0; // of its events against mechs, against shots; 0x10c.c4
+        int last_hit = -1;                     // who (0xef0)
+        std::map<int, int> weaker;             // percent less from somebody who has hit it before (0x10c.3c)
+        unsigned touched = 0, overlaps = 0;    // 1 a mech, 2 4 8 walls, 16 the edge
+        std::array<int, 14> stops{};           // what each of those does to it (0x1104)
+        int before[3] = {-1, -1, -1};          // group, attack, block a step ago
+        int parent_before[3] = {-1, -1, -1};
+        int vector_place = -1, place_point = 0; // whom it keeps to (slot 11)
+        int place[3] = {};
+    };
+    struct Box { // px, on the ground, and how high
+        int left, top, right, bottom, low, high;
+    };
+    struct Camera {
+        int object = -1;
+        int dx = 0, dy = 0; // × 1024: how far it still is from them
+        int x = 0, y = 0;
+    };
+
+    bool load_groups();
+    const WazFile* attacks(int group);
+    const BaldrMech* mech(int row);
+    const std::string* sprite_of(int group) const;
+    void load_arena(int row);
+    Object* find(int id);
+    const Object* by_serial(int serial) const;
+    Object& make(Object o);
+
+    // baldr_battle_act.cpp: the acted scenes
+    std::optional<int> act(uint32_t id, const std::vector<int>& args);
+    void run_queue(Object& o);
+    int start_step(Object& o, int index); // < 0: there is none, 0 it goes on, 1 done at once
+    bool step_done(Object& o, Step& s);
+    void aim(Object& o, Pointer& p);
+    void put(Object& o, int x, int y, int z);
+    void reset_attack(Object& o);
+    void start_weapon(Object& o, int weapon, int variant);
+    void set_motion(Object& o, int motion, int phase = 0); // phase: a dash starts, goes on, stops
+    int own_speed(const Object& o, int motion) const;
+    void step_look(Object& o);
+    void throw_attack(const std::vector<int>& args); // 0x247
+
+    // baldr_battle_object.cpp: what the attacks do to an object
+    void want_attack(Object& o, int group, int attack, int block);
+    bool begin_attack(Object& o, int group, int attack, int block);
+    bool begin_block(Object& o, int entry);
+    void clear_attack(Object& o);
+    int next_block(Object& o);
+    bool change(Object& o); // what is pending; false: the object ends
+    void next_frame(Object& o);
+    void run_block(Object& o);
+    void move(Object& o);
+    void pick_frame(Object& o);
+    const WazEvent* event_of(Object& o, int slot, Value*& value);
+    std::optional<double> number(Object& o, int slot, double now);
+    std::optional<int> angle_of(const Object& o, const WazTerm& term);
+    bool holds(const Object& o, const WazTerm& term);
+    const Object* object_of(const Object& o, int which) const;
+    Object* by_serial(int serial);
+    void run_changes(Object& o);
+    void run_sounds(Object& o);
+    std::string sound_of(const WazEvent& e, bool& goes_on);
+    void stop_sound(Object& o);
+    void sweep();
+    void place_by_event(Object& o);
+    bool place_of(const Object& o, const WazTerm& term, bool second, int out[3], const Object** whom = nullptr) const;
+    void point_of(const Object& o, int point, int out[3]) const;
+
+    // baldr_battle_hit.cpp: what they throw, and whom it hits
+    std::optional<Box> box_of(const Object& o, int number, int frame = -1) const;
+    std::optional<Box> body_of(const Object& o) const;
+    void run_throws(Object& o);
+    void throw_one(Object& o, const WazEvent& e, int add); // add: degrees
+    void run_hits(Object& o);
+    void hit(Object& by, const WazEvent& e, Object& whom, const int at[3]);
+    void knock(Object& o, const Object& by, const WazEvent& e, bool dead);
+    void hurt_motion(Object& o);
+    void step_motion(Object& o);
+    void walls(Object& o, int from_x, int from_y);
+    unsigned wall_at(int x, int y) const;
+    bool blocked(const Object& o, int x, int y, unsigned& what) const;
+    bool lies(const Object& o) const { return o.motion == 10; }
+    bool helpless(const Object& o) const;
+    void step_object(Object& o);
+    void step_speed();
+    int random(int n);
+
+    Files files_;
+    std::vector<std::vector<std::string>> sound_files_;
+    bool started_ = false, groups_ = false;
+    BaldrGroup waz_files_, mech_files_, sprite_files_;
+    std::unique_ptr<ArenaIndex> arenas_;
+    std::unique_ptr<ArenaFile> arena_;
+    std::vector<Tile> tiles_;
+    std::map<int, std::unique_ptr<WazFile>> waz_;
+    std::map<int, std::unique_ptr<BaldrMech>> mechs_;
+    std::vector<std::unique_ptr<Object>> objects_;
+    std::vector<std::unique_ptr<Object>> born_;
+    int serial_ = 0;
+    bool fighting_ = false; // between 0x1e5 and its end: they can be hurt and walls stop them
+    Camera camera_;
+    // How slow it goes (0x1eb): percent over, from one to another; at 2000 a frame takes 21 steps.
+    double slow_from_ = 0, slow_to_ = 0;
+    int slow_time_ = 1, slow_at_ = 1;
+    int ramp_ = 0, ramp_at_ = 0;
+    int frame_ticks_ = 1;
+    std::vector<std::vector<int>> commands_;
+    uint32_t seed_ = 1;
+    int clock_ = 0;
+};
+
+} // namespace nexas

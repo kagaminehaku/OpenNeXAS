@@ -45,7 +45,7 @@ changes (see [Updating](#updating) at the end).
 | Sakaagari Hurricane | さかあがりハリケーン | 2008 | — | Majikoi | 🟢 Plays | 2026-12-28 |
 | BALDR SKY ZERO EXTREME | BALDR SKY ZERO EXTREME | 2013 | — | Majikoi S | 🟢 Plays | 2026-12-28 |
 | Material Brave | マテリアルブレイブ | 2012 | — | Majikoi S | 🟡 Story plays, exploring and battles are passed over | 2026-12-28 |
-| BALDR SKY Dive1 "Lost Memory" (2009) | BALDR SKY Dive1 “Lost Memory” | 2009-03-27 | [r2540](https://vndb.org/r2540) | Majikoi | 🟡 Story plays, battles are passed over | 2026-12-24 |
+| BALDR SKY Dive1 "Lost Memory" (2009) | BALDR SKY Dive1 “Lost Memory” | 2009-03-27 | [r2540](https://vndb.org/r2540) | Majikoi | 🟡 Story plays with its battle scenes, the fights themselves are passed over | 2026-12-28 |
 | BALDR SKY Dive2 "RECORDARE" (2009) | BALDR SKY Dive2 “RECORDARE” | 2009-11-27 | [r3727](https://vndb.org/r3727) | Majikoi | 🟡 Story plays, battles are passed over | 2026-12-24 |
 | BALDR SKY DiveX "DREAM WORLD" | BALDR SKY DiveX “DREAM WORLD” | 2010 | — | Majikoi | 🟡 Story plays, battles are passed over | 2026-12-28 |
 | BALDR SKY Core Defender | バルドスカイ コアディフェンダー | 2010 | — | Majikoi | 🟡 Story plays, the stages are passed over | 2026-12-28 |
@@ -162,9 +162,11 @@ human player is the only step left before promoting to ✅ Plays through.
 Checked with both games as sold in 2009 (`BaldrSky.exe` of 2009-03-12 and 2009-11-10), Dive1 in a folder inside Dive2's. The
 Steam release is the next section; nothing here changes it. Checked headless: pictures and sound need a player's eye and ear.
 
-- **There is no battle engine**: a battle is passed over and the story goes on.
+- Dive1 shows the battle scenes of its story (the arena, the mechs that walk, shoot, hit and fall, the camera that goes with
+  them). **The fights that are played are passed over** and the story goes on. Dive2 still has neither.
+- The 36 scenes of Dive1 with a battle in them were run to their end or their next choice without a stop.
 - Dive1: all 143 scenes run (54,355 lines, 14 choices); Dive2: all 198 (84,017 lines, 22 choices). Neither has an unknown
-  opcode or text code. `nexas_tools support` still lists 200 / 248 builtins without a case, most of them the battles'.
+  opcode or text code. `nexas_tools support` still lists 145 / 248 builtins without a case, most of them the battles'.
 - Played from the boot script on the player core with skip on, in both: the first route to its end, the clear data saved from the
   menu the script opens, loaded, and on into the second route.
 - Title, config (all pages), save list and confirmation window of Dive1 use its own pictures and rows.
