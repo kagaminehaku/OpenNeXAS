@@ -57,6 +57,11 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
                 layer.file = spm;
                 layer.frame = 0;
             }
+            if (profile_.is_platinum() && ani && !ani->frames.empty() && !ani->frames[0].parts.empty()) {
+                // 0x413300: where it is in its own picture, as large as the screen; the sides are 160 px off.
+                x = ani->frames[0].parts[0].src_left + (s.slot == 1 ? -160 : s.slot == 2 ? 160 : 0);
+                y = ani->frames[0].parts[0].src_top;
+            }
             layer.mask_file = stand_->get_str(s.row, 1);
             if (ani && ani->version_1) { // Fossette: a frame for every face, laid out around the feet
                 y = ScreenHeight;
@@ -653,7 +658,7 @@ const std::vector<uint8_t>& Engine::curtain_tile() {
     if (curtain_tile_) return *curtain_tile_;
     std::vector<uint8_t> tile;
     // A 24-bit 20x20 BMP (bottom-up unless the height is negative).
-    AssetRef cref = find("CurtainFade.bmp", {"System"});
+    AssetRef cref = find(profile_.is_platinum() ? "BoxFade.bmp" : "CurtainFade.bmp", {"System"});
     if (auto data = cref.valid() ? read_file(cref.archive, cref.file) : std::nullopt) {
         const auto& d = *data;
         auto u32 = [&](size_t o) { return d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (static_cast<uint32_t>(d[o + 3]) << 24); };

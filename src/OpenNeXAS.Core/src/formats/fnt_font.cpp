@@ -136,6 +136,8 @@ FntFont::Box FntFont::box(const std::string& text) const {
     return b;
 }
 
+std::vector<uint8_t> rgba_png(const std::vector<uint8_t>& rgba, int w, int h) { return png(rgba, w, h); }
+
 std::vector<uint8_t> FntFont::draw(const std::string& text, uint32_t rgb) const {
     Box box;
     const std::vector<Placed> placed = place(text, box);

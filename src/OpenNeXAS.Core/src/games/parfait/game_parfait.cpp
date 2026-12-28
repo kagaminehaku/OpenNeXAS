@@ -3,6 +3,7 @@
 #include "opcodes.h"
 #include "support_check.h"
 #include "text.h"
+#include "games/platinum/platinum_ui.h"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -445,6 +446,11 @@ void Game::open_parfait_title(bool stop_all_audio) {
     ghosts_.clear();
     choices_.clear();
     closing_choices_.clear();
+    if (platinum_) {
+        platinum_->reset();
+        screen_ = make_platinum_title(*platinum_);
+        return;
+    }
     screen_ = make_parfait_title_screen(*this);
 }
 

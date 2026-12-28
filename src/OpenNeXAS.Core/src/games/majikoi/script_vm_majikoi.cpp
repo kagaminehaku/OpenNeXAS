@@ -38,6 +38,7 @@ const ImageLayer& shown_layer(const ImageLayer& layer) { return layer.live ? *la
 bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait) {
     if (generation == Generation::Aozora && fossette) return call_builtin_fossette(prog, id, argc, wait);
     if (generation == Generation::Aozora) return call_builtin_aozora(prog, id, argc, wait);
+    if (generation == Generation::Parfait && platinum) return call_builtin_platinum(prog, id, argc, wait);
     if (generation == Generation::Parfait) return call_builtin_parfait(prog, id, argc, wait);
     if (generation == Generation::MajikoiS) return call_builtin_majikoi_s(prog, id, argc, wait);
     if (generation == Generation::MajikoiA) return call_builtin_majikoi_a(prog, id, argc, wait);

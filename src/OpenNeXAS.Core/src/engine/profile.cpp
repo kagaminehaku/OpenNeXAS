@@ -994,16 +994,40 @@ GameProfile GameProfile::detect(const std::string& game_dir,
         l.scroll_bar_width = 30; // Parfait CSaveBar / CScrollBar (0x403af0: 0x1e = 30 px)
         p.result_sys_var = 22; // CSelectMenuManager vt[2] @ 0x424468 -> [0xe7bd50] = sys_vars[22]
         p.default_save_font_color = 0xb; // Parfait.exe 0x41d730:60-113: white when message window is closed
+    } else if (has_archive("table") && read("ScriptInfo.dat")) {
+        p.id = "PLATINUM";
+        p.generation = Generation::Parfait;
+        p.engine_builtins = PlatinumBuiltins;
+        p.width = 640;
+        p.height = 480;
+        p.boot_script = "System.bin"; // platinum_front_script
+        p.boot_function = 0;
+        p.title = "プラチナ";
+        p.save_comment_bytes = 22;
+        GameProfile::Layout& l = p.layout; // 0x40fb70
+        l.window_x = 16;
+        l.window_y = 336;
+        l.text_x = 20;
+        l.text_y = 20;
+        l.text_width = 560;
+        l.font_width = 20;
+        l.font_height = 24;
+        l.line_gap = 2;
+        l.kinsoku = true;
     } else {
         p.notes.push_back("no System.dat and no Table.pac: unknown NeXAS generation");
     }
 
     p.rules = GameProfile::rules_for(p.is_fossette() ? Generation::Aozora : p.generation);
 
+    if (p.is_platinum()) {
+        p.rules.history_limit = 100; // 0x404570
+        p.rules.stand_y_offset = 0;
+    }
     if (p.exe.empty() && !exes.empty()) p.exe = exes.front();
     if (!p.exe.empty() && std::none_of(exes.begin(), exes.end(), [&](const std::string& e) { return lower(e) == lower(p.exe); }))
         p.notes.push_back("the .exe System.dat names (" + p.exe + ") is not in the folder");
-    if (p.playable() && !p.boot_script.empty() && !read(p.boot_script))
+    if (p.playable() && !p.is_platinum() && !p.boot_script.empty() && !read(p.boot_script))
         p.notes.push_back("the boot script " + p.boot_script + " is not in the archives");
     return p;
 }

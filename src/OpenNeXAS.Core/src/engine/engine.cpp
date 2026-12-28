@@ -3,6 +3,7 @@
 #include "baldr_dive1.h"
 #include "baldr_kin.h"
 #include "fossette.h"
+#include "platinum.h"
 #include "parfait_remake.h"
 #include "material_brave.h"
 #include "sakahari.h"
@@ -457,6 +458,8 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
     }
     vm_->generation = profile_.has_aozora_scene() ? Generation::Aozora : profile_.generation;
     vm_->fossette = profile_.is_fossette();
+    vm_->platinum = profile_.is_platinum();
+    if (vm_->platinum) vm_->name_hero(platinum::Surname, platinum::GivenName);
     vm_->jumps_keep_calls = profile_.is_parfait_remake();
     vm_->baldr_sky = profile_.uses_baldr_steam_builtins();
     if (profile_.is_read_as_dive2()) vm_->baldr_sky = true; // its scripts are loaded with Dive2's numbers
@@ -477,6 +480,7 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
 
     visual_ = load_table("Visual.dat");
     stand_ = load_table("Stand.dat");
+    if (profile_.is_platinum()) name_platinum_rows();
     stand_pos_ = load_table("StandPos.dat");
     bgm_ = load_table("Bgm.dat");
     buttons_ = load_table("Button.dat");
@@ -543,6 +547,7 @@ void Engine::close() {
     speaker_ranges_built_ = false;
     speaker_ranges_.clear();
     fonts_.clear();
+    platinum_fonts_.clear();
     game_dir_.clear();
 }
 
@@ -554,6 +559,7 @@ std::optional<std::vector<uint8_t>> Engine::read_file(const std::string& archive
         if (!font) return std::nullopt;
         return font->draw(name.substr(b + 1), static_cast<uint32_t>(std::strtoul(name.c_str() + a + 1, nullptr, 16)));
     }
+    if (archive == "@platinum") return platinum_picture(name);
     if (archive == "@nmv") {
         size_t hash = name.rfind('#');
         if (hash == std::string::npos || hash == 0 || hash + 1 >= name.size()) return std::nullopt;
@@ -787,7 +793,10 @@ std::unique_ptr<DatTable> Engine::load_table(const std::string& name) const {
         else if (low == "replaymode.dat") mapped = "SceneInfo.dat";
         if (!mapped) return nullptr;
         AssetRef ref = find(mapped, {"Table"});
-        auto data = ref.valid() ? read_file(ref.archive, ref.file) : std::nullopt;
+        auto data = profile_.is_platinum() ? std::make_optional(platinum_table(
+                                                 mapped, [this](const std::string& a) { return archive_files(a); },
+                                                 [this](const std::string& n) { return read_any(n); }))
+                    : ref.valid() ? read_file(ref.archive, ref.file) : std::nullopt;
         if (!data) return nullptr;
         return parse_parfait_table(low, data->data(), data->size());
     }
@@ -809,6 +818,7 @@ const ScriptProgram* Engine::load_program(const std::string& script) {
     auto it = programs_.find(key);
     if (it != programs_.end()) return it->second.get();
     std::unique_ptr<ScriptProgram> program;
+    if (profile_.is_platinum() && key == "system.bin") return (programs_[key] = platinum_front_script()).get();
     AssetRef ref = find(name, {profile_.script_archive.c_str(), "Script"});
     if (ref.valid())
         if (auto data = read_file(ref.archive, ref.file))

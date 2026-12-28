@@ -1,6 +1,7 @@
 #include "game/game_internal.h"
 #include "sakahari.h"
 #include "support_check.h"
+#include "games/platinum/platinum_ui.h"
 #include <array>
 #include <cctype>
 #include <chrono>
@@ -205,6 +206,12 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
         return false;
     }
     settings_.set_profile_defaults(profile);
+    platinum_.reset();
+    if (profile.is_platinum()) {
+        platinum_ = std::make_unique<PlatinumUi>(*this);
+        settings_.set_default(Settings::SkipModeRow, 1);
+        settings_.set_default(Settings::PunctuationWaitRow, 1);
+    }
     if (profile.is_parfait_remake()) {
         const auto commands = engine_.int_table("KeyCommand.dat");
         for (int i = 0; !commands.empty() && i < std::min<int>(kParfaitRemakeKeys, static_cast<int>(commands[0].size())); ++i)
@@ -264,6 +271,7 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     for (const auto& n : names.items()) {
         if (lower_ascii(n.as_string()) == lower_ascii(profile.boot_script)) { first = n.as_string(); break; }
     }
+    if (profile.is_platinum()) first = profile.boot_script; // in its machine code: platinum_front_script
     if (!first.empty()) {
         start_front_script(first, profile.boot_function);
         return true;
@@ -489,7 +497,7 @@ void Game::toggle_panic_mode() {
 
 // CBGMName (0x458450 / 0x458750): top-right BGM track title toast with bouncing '♪' for 160 frames.
 void Game::show_bgm_toast(const std::string& title) {
-    if (title.empty() || fast() || settings_.option(Settings::BgmTitleRow) != 0) return;
+    if (platinum_ || title.empty() || fast() || settings_.option(Settings::BgmTitleRow) != 0) return;
     BgmToast t;
     t.title = title;
     t.frame = 0;

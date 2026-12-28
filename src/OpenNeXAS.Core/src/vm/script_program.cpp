@@ -4,6 +4,7 @@
 #include "fossette.h"
 #include "opcodes.h"
 #include "parfait_remake.h"
+#include "platinum.h"
 #include "profile.h"
 #include "script.h"
 #include "text.h"
@@ -67,6 +68,8 @@ static uint32_t renumber_call(uint32_t operand, int engine_builtins) {
 
 std::unique_ptr<ScriptProgram> ScriptProgram::load(const std::string& name, const uint8_t* data, size_t size,
                                                    Generation generation, int engine_builtins) {
+    if (generation == Generation::Parfait && engine_builtins == GameProfile::PlatinumBuiltins)
+        return parse_platinum_script(name, data, size);
     // Up to A-3 the opcodes are Majikoi S's (67 cases): no unsigned shifts yet.
     const Generation opcodes =
         engine_builtins == GameProfile::FossetteBuiltins ? Generation::Aozora :

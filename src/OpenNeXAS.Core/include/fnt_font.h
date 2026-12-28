@@ -10,6 +10,9 @@
 
 namespace nexas {
 
+// A .png of w x h pixels, red, green, blue and alpha.
+std::vector<uint8_t> rgba_png(const std::vector<uint8_t>& rgba, int w, int h);
+
 class FntFont {
 public:
     static std::unique_ptr<FntFont> parse(std::vector<uint8_t> data); // null when it is none

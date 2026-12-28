@@ -1,5 +1,6 @@
 #include "baldr_battle.h"
 #include "game/game_internal.h"
+#include "games/platinum/platinum_ui.h"
 #include <array>
 #include <cstdio>
 
@@ -197,6 +198,11 @@ void Game::continue_vm(std::optional<int> result) {
         int prev_mode = extra_mode_;
         playing_extra_ = false;
         extra_mode_ = 0;
+        if (platinum_) {
+            open_parfait_title();
+            screen_ = make_platinum_extras(*platinum_, 1);
+            return;
+        }
         if (profile().generation == Generation::Aozora && (prev_mode == 2 || prev_mode == 3)) {
             screen_ = make_extras_screen(*this, prev_mode, 0xf, [this](int m, int entry) { extra_pick_ = {m, entry}; });
             if (screen_) {
@@ -403,6 +409,13 @@ void Game::start_extra(int mode, int entry) {
     playing_extra_ = true;
     extra_mode_ = mode;
     last_extra_entry_ = entry;
+    if (p.is_platinum()) {
+        char file[24];
+        std::snprintf(file, sizeof file, "Scene_%02d.bin", entry + 1);
+        screen_.reset();
+        start_script(file, 0);
+        return;
+    }
     if (mode == 2 && !p.is_majikoi_family()) {
         start_script(p.generation == Generation::Parfait ? "Replay.bin" : "ReplayMode.bin", entry);
         return;

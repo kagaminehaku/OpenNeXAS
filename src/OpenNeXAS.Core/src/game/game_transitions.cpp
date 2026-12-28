@@ -342,6 +342,30 @@ void Game::transition_blend(int aux, int cut, const uint8_t* pic, const uint8_t*
         }
         break;
     }
+    case SceneState::TransitionTiles: {
+        // Platinum 0x40c570: 8 x 6 tiles in any order, one more every other frame; each turns about its upright middle in 32
+        // frames, faster at first, out of the dark (0x40c3a0). 128 frames in all.
+        int order[48];
+        for (int k = 0; k < 48; ++k) order[k] = k;
+        uint32_t seed = 20011114;
+        for (int k = 47; k > 0; --k) {
+            seed = seed * 214013u + 2531011u;
+            std::swap(order[k], order[(seed >> 16 & 0x7fff) % static_cast<uint32_t>(k + 1)]);
+        }
+        int open[48];
+        for (int k = 0; k < 48; ++k) {
+            const int t = std::clamp(cut / 2 - 2 * order[k], 0, 32), v = (t * 32 - t * (t - 1) / 2) * 256 / 528;
+            open[k] = mode == 0 ? v : 256 - v;
+        }
+        for (int i = 0; i < n; ++i) {
+            const int x = i % w, y = i / w, tile = std::min(y / 80, 5) * 8 + std::min(x / 80, 7), v = open[tile];
+            const int dx = x % 80 - 40, from = v > 0 ? dx * 256 / v : 99;
+            if (from < -40 || from >= 40) { put(i, 0, 0, 0); continue; }
+            const uint8_t* s = pic + static_cast<size_t>(i + from - dx) * 4;
+            put(i, blit_black(s[0], v), blit_black(s[1], v), blit_black(s[2], v));
+        }
+        break;
+    }
     case SceneState::TransitionWave:
         wave_blend(mode, cut, dir, (aux >> 8) & 0xf, pic, dst, n);
         break;

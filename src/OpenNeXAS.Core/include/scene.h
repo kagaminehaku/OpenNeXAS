@@ -648,7 +648,8 @@ public:
     enum {
         TransitionPlain = 0, TransitionRule = 1, TransitionScroll = 2, TransitionCurtain = 3,
         TransitionFade = 4, TransitionCross = 5, TransitionWave = 6, TransitionScrollCross = 7,
-        TransitionMosaic = 8, TransitionTurn = 9, TransitionRuleCross = 10
+        TransitionMosaic = 8, TransitionTurn = 9, TransitionRuleCross = 10,
+        TransitionTiles = 12 // Platinum 0x22 / 0x23 (10 and 11 are the blends of game.h)
     };
     // transition_dir is also CWaveFade's first argument / CScrollCrossFade's direction of the new
     // picture, transition_arg2 the second / the direction of the old one.
@@ -746,6 +747,7 @@ public:
     };
     std::map<int, ParfaitEffect> parfait_effects;
     int parfait_effect_serial = 0;
+    bool snowing = false; // Platinum 0x01 / 0x02
 
     // Parfait (2005) 0x00c CSelectMap (0x4239f0 / 0x41eec0): 4 diamond map slots (day events or route choice).
     struct ParfaitMapSlot {

@@ -2288,3 +2288,28 @@ Every one of the **23** `out of waits` scenes is a standalone tutorial replay lo
 - **A translation beside the game**: its exe is the game's with other archive names written over the old ones (`School` for
   `Config`, `PileUp` for `Update`; Fossette's has `FARMER` for `Update`). `GameProfile::copy_archives` compares the two exes at the
   places where those names stand.
+
+## Platinum (`Platinum.exe`, 2001)
+
+Before Parfait: 56 builtins (`0x40eb6e`, table `0x40f7c8`), and no `System.dat`, `Config.dat` or `Button.dat`. Known by `Table.pac` with
+a `ScriptInfo.dat`. The core reads it as `Generation::Parfait` with parts of its own in `src/games/platinum/`.
+
+- **Scripts** (`parse_platinum_script`): 16 bytes (0, 0, number of functions, bytes of code), where each function starts in the code
+  (-1: none), the code. An instruction is a 16-bit opcode and a 32-bit value; a text (`0x0b`) has its length there and its bytes
+  behind it, a number is `0x0c`. It is a machine with a stack: `0x05` jump, `0x06` jump if zero, `0x15` add, `0x1c`-`0x20` compare,
+  `0x21` and, `0x24` or, `0x400` + n the builtin n with so many arguments. The parser turns them into the other games' opcodes.
+  `platinum_front_script` stands for what the exe does before the title: the maker's name and `Opening.mpg`.
+- **Builtins**: `0x00` date, `0x01` / `0x02` snow, `0x08` / `0x0a` an object of an `.ani` with a movement, `0x0f` / `0x10` flags, `0x11`
+  opens a replay, `0x12` background by file, `0x14`-`0x1b` fades (even ones open, odd ones close; 8 or 2 of 256 a frame), `0x1c` /
+  `0x1d` light and half dark, `0x1e` / `0x1f` cross fade, `0x20` / `0x21` the curtain with `BoxFade.bmp`, `0x22` / `0x23` 48 tiles
+  (`0x40c570`), `0x24` shake, `0x25`-`0x27` stands, `0x28` / `0x29` window, `0x2a` message, `0x2b` a speaker's name, `0x2c` choice of
+  two, `0x2e` / `0x2f` go to a script or a function for good, `0x30`-`0x33` sound, `0x34`-`0x37` music. Flag 237 shows the date, 236
+  lets the snow start lower.
+- **Tables** (`platinum_table`): the game names pictures by file, so `Visual.dat` and `Stand.dat` are made from the archives' lists;
+  `CGInfo.dat`, `BGMInfo.dat` and `SceneInfo.dat` have cells of fixed size.
+- **Fonts** (`Font.pac`, `0x41a870`): width of a one-byte letter at 36, height at 40, from 48 on the glyphs' places: 256 for one byte,
+  8192 for the first bytes `0x80`-`0x9f`, 8192 for `0xe0`-`0xff`; then the glyphs, 2 bits a pixel, lowest bits and lowest row first:
+  3 is the letter, 1 and 2 its edge, 2 its shadow too.
+- **Windows** (`WindowChip.bmp`): eight frames; magenta is the player's colour with the player's opacity, black is clear. Letters and
+  windows are pictures of the archive `@platinum`, made as they are asked for (`Engine::platinum_picture`).
+- **Pictures**: black is clear in every `.ani`. A stand has its place in its own picture; slot 1 is 160 px to the left, 2 to the right.

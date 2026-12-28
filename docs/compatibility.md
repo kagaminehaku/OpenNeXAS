@@ -41,6 +41,7 @@ changes (see [Updating](#updating) at the end).
 | Girls Frantic Clan | ガールズフランティッククラン | 2022 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
 | Aquarium | — | 2023 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
 | Amaekata wa Kanojo Nari ni | — | 2016 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
+| Platinum | プラチナ | 2001 | — | Parfait (its own scripts and screens) | 🟢 Plays | 2026-12-28 |
 | Fossette -Café au Le Ciel Bleu- | フォセット | 2006 | — | Aozora / Majikoi | 🟢 Plays | 2026-12-28 |
 | Sakaagari Hurricane | さかあがりハリケーン | 2008 | — | Majikoi | 🟢 Plays | 2026-12-28 |
 | BALDR SKY ZERO EXTREME | BALDR SKY ZERO EXTREME | 2013 | — | Majikoi S | 🟢 Plays | 2026-12-28 |
@@ -692,6 +693,17 @@ program itself, with its sound, has not been run with these games yet.
   every battle won, and each day's free time ends at once, so the routes that hang on the heroines are not reached.
 - The start-up check lists the builtins of Material Brave's battles as not supported.
 - The row for the window's size in Material Brave's settings is empty, and the button for the gamepad's START cannot be set.
+
+## Platinum (2001)
+
+The oldest game here: 640 x 480, scripts of another format, and screens that are in the machine code of `Platinum.exe`. Frames
+were drawn without a window and looked at; the program itself, with its sound, has not been run with this game yet.
+
+- All 141 scripts run to their end, and six games played from the first script with choices made at random ended at the title.
+  The opening movie, title, story, choices, date, menu, save list, settings, credits, CG mode, replay mode and sound mode work.
+- The hero's names are typed into a text box; the game's own table of letters is not there.
+- The six ways for a message to appear (表示方法) can be chosen, but the letters always come one after the other.
+- The title's snow and the way the entries of the sound mode come in are not measured from the game.
 
 ## Fossette (2006)
 

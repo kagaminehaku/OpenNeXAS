@@ -6,6 +6,7 @@
 #include "nmv.h"
 #include "game_files.h"
 #include "pac_archive.h"
+#include "platinum.h"
 #include "profile.h"
 #include "program_text.h"
 #include "scene.h"
@@ -259,6 +260,11 @@ private:
     };
 
     const ScriptProgram* load_program(const std::string& name);
+    // Platinum (engine_platinum.cpp).
+    std::vector<std::string> archive_files(const std::string& archive) const;
+    std::optional<std::vector<uint8_t>> platinum_picture(const std::string& name) const;
+    void name_platinum_rows();
+    mutable std::map<std::string, std::unique_ptr<PlatinumFont>> platinum_fonts_;
     Json background_json(int row, const ImageEffect& effect);
     void load_global();
     std::string slot_path(int slot) const;

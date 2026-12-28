@@ -250,6 +250,8 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
         known_2009 = vm_cases(Generation::Aozora);
         known_2009.insert({0x852, 0x853, 0x854, 0x879, 0x8a8, 0x8b7, 0x8ca, 0x8cb, 0x8e0, 0x8e1}); // script_vm_fossette.cpp
     }
+    if (profile.is_platinum()) // script_vm_platinum.cpp: all its engine has
+        for (uint32_t id = 0; id < GameProfile::PlatinumBuiltins; ++id) known_2009.insert(id);
     const auto& known_builtins = known_2009.empty() ? cases : known_2009;
     const std::string known = KnownTextCodes;
     if (auto it = archives.find(lower(profile.script_archive)); it != archives.end()) {

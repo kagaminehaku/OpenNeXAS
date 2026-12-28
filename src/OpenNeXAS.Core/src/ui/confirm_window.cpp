@@ -2,6 +2,7 @@
 #include "game.h"
 #include "parfait_remake.h"
 #include "ui/ui_shared.h"
+#include "games/platinum/platinum_ui.h"
 #include "text.h"
 
 #include <algorithm>
@@ -411,7 +412,14 @@ void ConfirmWindowDeleter::operator()(ConfirmWindow* w) const { delete w; }
 // A confirmation (types: 0 save, 1 load, 2 move a save, 3 delete one, 4 the defaults, 5 / 6 the
 // previous / next choice, 7 to the title, 8 quit). With its setting off the action runs at once
 // (0x459df4: the window goes before showing, answering yes).
+bool Game::confirming() const { return confirm_ || (platinum_ && platinum_->asking()); }
+
 void Game::confirm(int type, std::function<void()> yes, std::function<void()> no, bool in_list) {
+    if (platinum_) {
+        platinum_->ask(type == 0 ? "セーブしますか？" : type == 1 ? "ロードしますか？" : type == 7 ? "タイトルへ戻りますか？"
+                       : type == 8 ? "終了しますか？" : "よろしいですか？", std::move(yes), std::move(no));
+        return;
+    }
     if (!ConfirmWindow::asks(*this, type, in_list)) {
         if (yes) yes();
         return;

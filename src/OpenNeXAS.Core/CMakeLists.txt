@@ -153,6 +153,11 @@ add_library(nexas_core_obj OBJECT
     src/games/aozora/game_aozora.cpp
     src/games/aozora/aozora_config_screen.cpp
     src/games/aozora/aozora_event_chart.cpp
+    src/games/platinum/engine_platinum.cpp
+    src/games/platinum/platinum.cpp
+    src/games/platinum/platinum_screens.cpp
+    src/games/platinum/platinum_ui.cpp
+    src/games/platinum/script_vm_platinum.cpp
     src/games/parfait/script_vm_parfait.cpp
     src/games/parfait/game_parfait.cpp
     src/games/parfait/game_ui_parfait.cpp

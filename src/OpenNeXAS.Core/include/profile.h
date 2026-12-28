@@ -227,6 +227,8 @@ struct GameProfile {
     bool is_baldr_divex() const { return generation == Generation::Majikoi && engine_builtins == BaldrDiveXBuiltins; }
     static constexpr int FossetteColourGroups = 11; // its settings rows 200..243; the voices follow
     static constexpr int FossetteBuiltins = 231; // fossette.h
+    static constexpr int PlatinumBuiltins = 56; // platinum.h
+    bool is_platinum() const { return generation == Generation::Parfait && engine_builtins == PlatinumBuiltins; }
     bool is_fossette() const { return generation == Generation::Majikoi && engine_builtins == FossetteBuiltins; }
     // The scripts and the scene are Aozora's; Fossette has Majikoi's interface around them.
     bool has_aozora_scene() const { return generation == Generation::Aozora || is_fossette(); }

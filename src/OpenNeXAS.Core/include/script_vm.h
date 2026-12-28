@@ -241,6 +241,14 @@ public:
     // Majikoi S 0x167 / 0x168 (GetLayerWidth / GetLayerHeight): pixel dimensions of an ImageLayer.
     std::function<std::pair<int, int>(const ImageLayer&)> layer_size;
     std::function<int(int)> stand_char_id;
+    // Platinum: generation is Parfait, its own builtins (platinum.h). The hero's names are the player's: two of its
+    // variables, and what a new story starts with.
+    bool platinum = false;
+    static constexpr int HeroName = 1000;
+    std::string hero_names[2];
+    std::string hero_name(int part) const;
+    void name_hero(const std::string& surname, const std::string& given);
+    std::function<int(const std::string&)> picture_row, stand_row; // the row of a file
     // マジこい！ 0x423030: the Char.dat row (speaker) a Stand.dat row belongs to, -1 if none.
     std::function<int(int)> stand_row_speaker;
     std::function<bool(int)> stand_exit_slot; // StandPos.dat column 2 (マジこい！)
@@ -320,6 +328,8 @@ private:
     bool call_builtin_aozora(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_fossette(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     bool call_builtin_parfait(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
+    bool call_builtin_platinum(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
+    void reset_scene_for_title();
     bool call_builtin_majikoi_s(const ScriptProgram& prog, uint32_t id, int argc, VmWait& wait);
     // The builtins of the same engine that only BALDR SKY ZERO EXTREME's and Material Brave's scripts call.
     std::optional<bool> call_builtin_material_brave(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args,

@@ -16,6 +16,7 @@
 #include "formats.h"
 #include "pac_archive.h"
 #include "profile.h"
+#include "platinum.h"
 #include "script_program.h"
 #include "script_vm.h"
 #include "text.h"
@@ -189,6 +190,10 @@ int main(int argc, char** argv) {
     vm.baldr_sky = profile.uses_baldr_steam_builtins();
     if (profile.is_read_as_dive2()) vm.baldr_sky = true;
     vm.string_scripts = profile.is_baldr_divex();
+    if ((vm.platinum = profile.is_platinum())) { // it names pictures by their files: any row will do here
+        vm.picture_row = vm.stand_row = [](const std::string&) { return 0; };
+        vm.name_hero(platinum::Surname, platinum::GivenName);
+    }
     vm.baldr_2009 = profile.baldr_2009;
     vm.sakahari = profile.is_sakahari() || profile.is_baldr_divex() || profile.is_core_defender();
     vm.baldr_dive1_installed = profile.baldr_2009 && !profile.is_baldr_dive1() && !find_baldr_dive1(std::filesystem::u8path(game)).empty();
