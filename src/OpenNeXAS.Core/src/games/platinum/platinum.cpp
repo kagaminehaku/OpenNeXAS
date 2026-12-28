@@ -57,7 +57,8 @@ std::vector<std::string> sorted(std::vector<std::string> names, const char* endi
 // The instructions: a 16-bit opcode and a 32-bit value; a text's value is its length and its bytes follow.
 enum : uint16_t {
     Return = 0x02, Jump = 0x05, JumpIfFalse = 0x06, Drop = 0x08, Text = 0x0b, Number = 0x0c, Add = 0x15,
-    Less = 0x1c, LessEqual = 0x1d, GreaterEqual = 0x1e, Equal = 0x1f, NotEqual = 0x20, And = 0x21, Or = 0x24, Builtin = 0x400
+    Less = 0x1b, LessEqual = 0x1c, Greater = 0x1d, GreaterEqual = 0x1e, // 0x41c642
+    Equal = 0x1f, NotEqual = 0x20, And = 0x21, Or = 0x24, Builtin = 0x400
 };
 
 struct Code {
@@ -148,7 +149,8 @@ std::unique_ptr<ScriptProgram> parse_platinum_script(const std::string& name, co
             out.add(op::JumpFwdIfZero, static_cast<uint32_t>(v)); // DATA: they all go forward
             break;
         case Return: out.add(op::Return, 0); break;
-        case Add: case Less: case LessEqual: case GreaterEqual: case Equal: case NotEqual: case And: case Or: {
+        case Add: case Less: case LessEqual: case Greater: case GreaterEqual: case Equal: case NotEqual:
+        case And: case Or: {
             const Value b = pop(), a = pop();
             Value value;
             value.acts = a.acts || b.acts;
@@ -157,8 +159,8 @@ std::unique_ptr<ScriptProgram> parse_platinum_script(const std::string& name, co
             value.code.add(b.code);
             value.code.add(op::Pop, 1);
             // R1 is the left side here.
-            value.code.add(op == Add ? op::Add : op == Less ? op::CmpGt : op == LessEqual ? op::CmpGe : op == GreaterEqual ? op::CmpLe
-                           : op == Equal ? op::CmpEq : op == NotEqual ? op::CmpNe : op == And ? op::LogicAnd : op::LogicOr, 0);
+            value.code.add(op == Add ? op::Add : op == Less ? op::CmpGt : op == LessEqual ? op::CmpGe : op == Greater ? op::CmpLt
+                           : op == GreaterEqual ? op::CmpLe : op == Equal ? op::CmpEq : op == NotEqual ? op::CmpNe : op == And ? op::LogicAnd : op::LogicOr, 0);
             stack.push_back(std::move(value));
             break;
         }

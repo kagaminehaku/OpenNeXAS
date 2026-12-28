@@ -2296,7 +2296,7 @@ a `ScriptInfo.dat`. The core reads it as `Generation::Parfait` with parts of its
 
 - **Scripts** (`parse_platinum_script`): 16 bytes (0, 0, number of functions, bytes of code), where each function starts in the code
   (-1: none), the code. An instruction is a 16-bit opcode and a 32-bit value; a text (`0x0b`) has its length there and its bytes
-  behind it, a number is `0x0c`. It is a machine with a stack: `0x05` jump, `0x06` jump if zero, `0x15` add, `0x1c`-`0x20` compare,
+  behind it, a number is `0x0c`. It is a machine with a stack: `0x05` jump, `0x06` jump if zero, `0x15` add, `0x1b`-`0x20` compare (<, <=, >, >=, ==, !=),
   `0x21` and, `0x24` or, `0x400` + n the builtin n with so many arguments. The parser turns them into the other games' opcodes.
   `platinum_front_script` stands for what the exe does before the title: the maker's name and `Opening.mpg`.
 - **Builtins**: `0x00` date, `0x01` / `0x02` snow, `0x08` / `0x0a` an object of an `.ani` with a movement, `0x0f` / `0x10` flags, `0x11`
