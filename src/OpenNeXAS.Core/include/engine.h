@@ -71,6 +71,8 @@ public:
     void resume(int value);
     ScriptVm& vm() { return *vm_; }
     SceneState& scene() { return scene_; }
+    bool can_fight_again() const { return fight_start_ != nullptr; }
+    bool fight_again(); // the last fight, from its start
     BaldrBattle* battle() const { return battle_.get(); } // null in a game without one
     const SceneState& scene() const { return scene_; }
 
@@ -233,6 +235,12 @@ public:
 
 private:
     void make_battle(); // src/games/baldr/game_baldr_battle.cpp
+    struct FightStart { // where another try begins
+        VmSnapshot vm;
+        std::vector<std::vector<int>> commands;
+        int bgm = -1, volume = 100;
+    };
+    std::unique_ptr<FightStart> fight_start_;
     std::unique_ptr<BaldrBattle> battle_;
 
     struct Archive {

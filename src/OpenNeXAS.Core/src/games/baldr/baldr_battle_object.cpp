@@ -56,6 +56,7 @@ void BaldrBattle::clear_attack(Object& o) {
     o.slots.clear();
     o.loops.clear();
     o.tick = 0;
+    see_parent(o);
 }
 
 bool BaldrBattle::begin_attack(Object& o, int group, int attack, int block) { // 0x52bb90, 0x52a620
@@ -88,7 +89,12 @@ bool BaldrBattle::begin_block(Object& o, int entry) { // 0x529a90, 0x529260
         for (const WazLoop& l : def.loops) o.slots[k].loops.push_back(l.count - 1);
     }
     o.tick = 0;
+    see_parent(o);
     return true;
+}
+
+void BaldrBattle::see_parent(Object& o) { // 0x5292c9: what its parent does as this begins
+    if (const Object* p = by_serial(o.parent)) o.parent_before[0] = p->attacks, o.parent_before[1] = p->attack_no, o.parent_before[2] = p->block;
 }
 
 int BaldrBattle::next_block(Object& o) { // 0x528720
@@ -130,9 +136,15 @@ bool BaldrBattle::change(Object& o) { // 0x52c2c0
         if (done) continue;
         if (o.kind != 0) return false; // it has nothing left to do
         clear_attack(o);
+        if (fighting_ && o.weapon >= 0) {
+            weapon_over(o);
+            set_motion(o, o.key_way >= 0 ? 2 : 0);
+            continue;
+        }
         o.weapon = -1;
         if (o.motion == 1) set_motion(o, 1); // the other foot (0x547b20)
-        else if (o.motion >= 2 && o.motion <= 4 && o.motion_step < 2) set_motion(o, o.motion, 1);
+        else if (o.motion >= 2 && o.motion <= 4 && o.motion_step < (fighting_ ? 2 : 4)) set_motion(o, o.motion, 1);
+        else if (o.motion >= 2 && o.motion <= 4 && o.motion_step < 4) set_motion(o, o.motion, 2); // 0x543890, 0x544830, 0x545660
         else set_motion(o, 0); // 0x5472d0
     }
     return true;
@@ -420,28 +432,34 @@ bool BaldrBattle::holds(const Object& self, const WazTerm& t) {
 }
 
 void BaldrBattle::run_changes(Object& o) { // slot 66: 0x55c3c0, 0x57d0b0, 0x57cb60
-    Value* v = nullptr;
-    const WazEvent* e = event_of(o, kWazChange, v);
-    if (!e || e->type != 31 || o.tick != 0 || e->terms.empty()) return;
-    const size_t n = e->terms.size() - 1;
-    const bool any = !e->values.empty() && e->values[0] == 1;
-    bool go = !any;
-    for (size_t i = 0; i < n; ++i) {
-        const bool yes = holds(o, e->terms[i]);
-        if (any && yes) go = true;
-        if (!any && !yes) go = false;
+    if (!o.running || o.tick != 0) return;
+    const int frame = o.slots[kWazChange].frame;
+    const WazEvent* found = nullptr; // the first of this frame's whose conditions hold
+    for (const WazEvent& e : o.running->slots[kWazChange].events) {
+        if (frame < e.start || frame > e.end || e.type != 31 || e.terms.empty()) continue;
+        const size_t n = e.terms.size() - 1;
+        const bool any = !e.values.empty() && e.values[0] == 1;
+        bool go = !any;
+        for (size_t i = 0; i < n; ++i) {
+            const bool yes = holds(o, e.terms[i]);
+            if (any && yes) go = true;
+            if (!any && !yes) go = false;
+        }
+        if (!go) continue;
+        found = &e;
+        break;
     }
-    if (!go) return;
-    const WazTerm& t = e->terms.back();
+    if (!found) return;
+    const WazTerm& t = found->terms.back();
     o.pending_b = o.pending_c = 0;
-    switch (t.v[6]) {
+    switch (t.kind()) {
     case 0:
         o.pending = 1;
-        o.pending_a = t.v[7] == 0 ? next_block(o) : t.v[7] == 1 ? t.v[11] : -1;
+        o.pending_a = t.v[2] == 0 ? next_block(o) : t.v[2] == 1 ? t.v[6] : -1;
         break;
-    case 1: o.pending = 2, o.pending_a = t.v[11], o.pending_b = t.v[12]; break;
-    case 2: o.pending = 3, o.pending_a = t.v[11], o.pending_b = t.v[12]; break;
-    case 3: o.pending = 4, o.pending_a = t.v[11]; break;
+    case 1: o.pending = 2, o.pending_a = t.v[6], o.pending_b = t.v[7]; break;
+    case 2: o.pending = 3, o.pending_a = t.v[6], o.pending_b = t.v[7]; break;
+    case 3: o.pending = 4, o.pending_a = t.v[6]; break;
     case 4: o.pending = 5; break;
     default: break;
     }
@@ -624,8 +642,10 @@ void BaldrBattle::step_object(Object& o) {
             else if (o.rates[3] > 100) --o.rates[3];
         }
         if (!helpless(o)) o.weaker.clear();
-        run_queue(o);
+        if (fighting_) control(o);
+        else run_queue(o);
     }
+    o.before[0] = o.attacks, o.before[1] = o.attack_no, o.before[2] = o.block;
     if (o.next_motion >= 0) {
         set_motion(o, o.next_motion);
         o.next_motion = -1;
@@ -636,20 +656,21 @@ void BaldrBattle::step_object(Object& o) {
         next_frame(o);
     }
     if (o.gone) return;
-    run_block(o);
-    step_motion(o);
-    move(o);
-    pick_frame(o);
-    run_throws(o);
-    run_hits(o);
-    run_sounds(o);
-    run_changes(o);
-    const Object* from = by_serial(o.parent);
-    o.before[0] = o.attacks, o.before[1] = o.attack_no, o.before[2] = o.block;
-    if (from) o.parent_before[0] = from->attacks, o.parent_before[1] = from->attack_no, o.parent_before[2] = from->block;
-    if (o.pending != 0 && !change(o)) {
-        o.gone = true;
-        return;
+    for (int blocks = 0; blocks < 16; ++blocks) { // a block that begins now is on its first frame at once (0x52bc10, 0x52c690)
+        run_block(o);
+        if (fighting_) run_costs(o);
+        if (blocks == 0) step_motion(o);
+        move(o);
+        pick_frame(o);
+        run_throws(o);
+        run_hits(o);
+        run_sounds(o);
+        run_changes(o);
+        if (o.pending == 0) break;
+        if (!change(o)) {
+            o.gone = true;
+            return;
+        }
     }
     if (o.kind != 0 && o.age > 60 * 60) o.gone = true;
     step_look(o);

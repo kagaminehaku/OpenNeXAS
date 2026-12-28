@@ -1,3 +1,4 @@
+#include "baldr_battle.h"
 #include "game/game_internal.h"
 #include <array>
 #include <cstdio>
@@ -291,6 +292,10 @@ void Game::continue_vm(std::optional<int> result) {
 // Choice (-1), an unread line (-2), or builtin 0x022 stop_next_choice (-3).
 void Game::run_next_choice_jump() {
     if (!engine_.is_open()) return;
+    if (BaldrBattle* battle = engine_.battle()) { // nobody plays the fights on the way
+        battle->played = false;
+        battle->win();
+    }
     skip_ = false;
     skip_all_ = false;
     auto_ = false;
@@ -440,6 +445,13 @@ void Game::open_system_menu(int id) {
             };
             return;
         }
+        break;
+    case builtin::GameOver:
+    case builtin::GameOver + 1:
+        engine_.scene().pending_audio.push_back({AudioKind::Se, -1, true, "MVGameOver", 100, false, 0});
+        engine_.scene().pending_audio.push_back({AudioKind::Bgm, 0, false, "", 0, false, 800});
+        if (id == builtin::GameOver) return open_game_over();
+        screen_ = make_game_over_screen(*this, false, false);
         break;
     case builtin::AskToSave:
         confirm(0, [this] { continue_vm(1); }, [this] { continue_vm(0); });

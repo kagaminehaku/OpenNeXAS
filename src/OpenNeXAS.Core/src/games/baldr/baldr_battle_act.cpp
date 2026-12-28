@@ -11,7 +11,7 @@ namespace {
 constexpr int kOne = 1024;
 constexpr int kKeep = -998;  // an argument left as it is
 constexpr int kOwn = -999;   // the mech's own speed
-enum Motion { kStand = 0, kWalk = 1, kDash = 2, kBoost = 3, kSearch = 4, kJump = 5, kWakeUp = 11, kPose = 12 }; // 0x1250
+enum Motion { kStand = 0, kWalk = 1, kDash = 2, kSearch = 3, kBoost = 4, kJump = 5, kWakeUp = 11, kPose = 12 }; // 0x1250
 
 int px(int v) { return (v + kOne / 2) >> 10; }
 
@@ -138,8 +138,8 @@ int BaldrBattle::own_speed(const Object& o, int motion) const { // 0x536fb0
     switch (motion) {
     case kWalk: return n[15];
     case kDash: case kJump: case 6: return n[16];
-    case kBoost: return n[17];
-    case kSearch: return n[18];
+    case kSearch: return n[17];
+    case kBoost: return n[18];
     default: return 0;
     }
 }
@@ -188,13 +188,9 @@ void BaldrBattle::set_motion(Object& o, int motion, int phase) {
         break;
     case kDash: case kSearch: case kBoost: { // 0x543130, 0x544d30, 0x543d80: those it has of the three
         const int first = motion == kDash ? 4 : motion == kSearch ? 7 : 10;
-        while (phase < 3 && o.mech->motions[first + phase][1] < 0) ++phase;
-        if (phase >= 3) {
-            set_motion(o, kStand);
-            return;
-        }
-        o.motion_step = phase;
+        o.motion_step = phase * 2 + 1;
         entry = first + phase;
+        if (o.mech->motions[entry][1] < 0) --o.motion_step; // no attack of its own: pictures (step_motion)
         break;
     }
     case kWakeUp: entry = o.from_front ? 23 : 22; break;
@@ -256,7 +252,7 @@ int BaldrBattle::start_step(Object& o, int index) { // 0x529910, 0x787a98
         o.goes.x = arg(0) == kKeep ? x : by ? x + arg(0) : arg(0);
         o.goes.y = arg(1) == kKeep ? y : by ? y + arg(1) : arg(1);
         if (arg(4) == 1) o.faces.mode = Aim::Moving;
-        static constexpr int kMotions[6] = {kStand, kWalk, kDash, kSearch, kBoost, kPose};
+        static constexpr int kMotions[6] = {kStand, kWalk, kDash, kSearch, kBoost, kPose}; // 0x1250
         if (arg(2) >= 0 && arg(2) < 6 && o.motion != kMotions[arg(2)]) set_motion(o, kMotions[arg(2)]);
         const int speed = arg(3) == kOwn ? own_speed(o, -1) : arg(3);
         o.move.speed = speed * kOne;
@@ -457,11 +453,12 @@ void BaldrBattle::throw_attack(const std::vector<int>& args) {
 }
 
 std::optional<int> BaldrBattle::command(uint32_t id, const std::vector<int>& args) {
-    if (id < 0x1e0 || id > 0x285) return std::nullopt;
+    if (id < 0x1b3 || id > 0x285) return std::nullopt;
     if (id == 0x1e0) commands_.clear();
-    const auto result = act(id, args);
+    auto result = fight(id, args);
+    if (!result) result = act(id, args);
     if (!result || !started_) return result;
-    const bool asks = id == 0x22e || id == 0x22f || (id >= 0x230 && id <= 0x232);
+    const bool asks = id < 0x1e0 || id == 0x1e2 || id == 0x1e7 || id == 0x284 || id == 0x285 || id == 0x22e || id == 0x22f || (id >= 0x230 && id <= 0x232);
     if (!asks) {
         std::vector<int> line{static_cast<int>(id)};
         line.insert(line.end(), args.begin(), args.end());
@@ -471,10 +468,19 @@ std::optional<int> BaldrBattle::command(uint32_t id, const std::vector<int>& arg
 }
 
 void BaldrBattle::replay(const std::vector<std::vector<int>>& commands) {
-    act(0x1e3, {});
     commands_.clear();
+    objects_.clear();
+    arena_.reset();
+    tiles_.clear();
+    camera_ = Camera{};
+    started_ = fighting_ = false;
     for (const auto& line : commands) {
         if (line.empty()) continue;
+        if (line[0] == 0x1e2) { // a fight that is over: who is left, and where
+            restore_fight(line);
+            commands_.push_back(line);
+            continue;
+        }
         command(static_cast<uint32_t>(line[0]), {line.begin() + 1, line.end()});
         if (line[0] == 0x275) finish_acting();
     }
@@ -483,7 +489,7 @@ void BaldrBattle::replay(const std::vector<std::vector<int>>& commands) {
 std::optional<int> BaldrBattle::act(uint32_t id, const std::vector<int>& args) {
     auto I = [&](size_t i) { return i < args.size() ? args[i] : 0; };
     auto whole_turn = [](int speed) { return speed < 0 ? -kOne : speed * 10 * kOne; };
-    if (id == 0x1e0 || id == 0x1e3) { // 0x585d20, 0x586740: a battle begins; it is over
+    if (id == 0x1e0) { // 0x585d20: a battle begins
         objects_.clear();
         arena_.reset();
         tiles_.clear();
@@ -492,10 +498,29 @@ std::optional<int> BaldrBattle::act(uint32_t id, const std::vector<int>& args) {
         slow_time_ = slow_at_ = 1;
         ramp_ = ramp_at_ = 0;
         frame_ticks_ = 1;
-        started_ = id == 0x1e0 && load_groups();
+        fighting_ = false;
+        goals_.clear();
+        waves_.clear();
+        goal_ = goal_end_ = ending_ = -1;
+        intro_ = 0;
+        started_ = load_groups();
         return 0;
     }
     if (!started_) return std::nullopt;
+    if (id == 0x1e3) { // 0x586740: the fight is over; who is left stands still, for the scene to go on
+        camera_ = Camera{};
+        for (const auto& p : objects_) {
+            Object& o = *p;
+            if (o.kind != 0) continue;
+            o.queue.clear();
+            o.queue_at = -1;
+            o.move.speed = 0;
+            o.goes = o.faces = Pointer{};
+            o.faces.angle = o.want = o.angle;
+            if (o.motion != kStand) set_motion(o, kStand);
+        }
+        return 0;
+    }
     if (id == 0x1f3) { // 0x585ee0 (row of MapGroup.grp)
         load_arena(I(0));
         return 0;
@@ -521,15 +546,15 @@ std::optional<int> BaldrBattle::act(uint32_t id, const std::vector<int>& args) {
         Object o;
         o.id = I(0);
         o.mech = m;
+        o.mech_row = I(1);
         o.player = I(2) == -1;
         o.side = I(2) == -3 ? 1 : 0;
-        o.hp_max = m->numbers[4];
-        o.hp = o.hp_max * I(8) / 100;
         o.angle = o.want = I(6) * kOne;
         o.faces.angle = o.angle;
         o.gravity = 51200;
         o.sprite = sprite_of(m->sprite());
         Object& made = make(std::move(o));
+        arm(made, 4, I(8));
         put(made, I(3), I(4), I(5));
         set_motion(made, kStand);
         change(made);
@@ -604,7 +629,7 @@ std::optional<int> BaldrBattle::act(uint32_t id, const std::vector<int>& args) {
         o->look_frames = I(1);
         return 0;
     case 0x22e: return o->hp_max > 0 ? static_cast<int>(static_cast<int64_t>(o->hp) * 100 / o->hp_max) : 0;
-    case 0x22f: return 0; // no heat yet
+    case 0x22f: return o->heat * 100 / std::max(1, o->heat_max); // 0x586b60
     case 0x230: return px(o->x);
     case 0x231: return px(o->y);
     case 0x232: return px(o->z);
@@ -666,6 +691,7 @@ void BaldrBattle::step() {
     if (!started_) return;
     ++clock_;
     step_speed();
+    if (fighting_) step_fight();
     for (size_t i = 0; i < objects_.size(); ++i) step_object(*objects_[i]);
     for (auto& o : born_) { // what they threw
         run_block(*o);

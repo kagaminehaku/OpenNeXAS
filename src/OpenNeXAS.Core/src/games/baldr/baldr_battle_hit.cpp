@@ -378,8 +378,10 @@ void BaldrBattle::hit(Object& by, const WazEvent& e, Object& whom, const int at[
     if (whom.kind != 0) { // 0x542a50: a shot
         whom.hp -= damage;
     } else if (fighting_) {
-        whom.hp = std::max(0, whom.hp - damage);
-        if (whom.immortal) whom.hp = std::max(1, whom.hp);
+        const Object* mech = by.kind == 0 ? &by : by_serial(by.owner);
+        if (mech && mech->side == 1) damage = damage * rate(*mech, 3) / 100;
+        damage = damage * (100 + whom.heat / 160) / 100;
+        after_hit(by, whom, damage, intro_ == 0);
     }
     if (whom.kind == 0) {
         whom.flash = n[kHitFlash];
@@ -407,6 +409,8 @@ void BaldrBattle::hit(Object& by, const WazEvent& e, Object& whom, const int at[
     }
 }
 
+constexpr int kBounceStun = 9999; // while it bounces (0x545d86)
+
 void BaldrBattle::knock(Object& o, const Object& by, const WazEvent& e, bool dead) { // 0x5384b0
     const bool ground = o.grounded && o.motion != 8;
     const Object* mech = by.kind == 0 ? &by : by_serial(by.owner);
@@ -418,6 +422,7 @@ void BaldrBattle::knock(Object& o, const Object& by, const WazEvent& e, bool dea
         if (const WazEvent* p = k->parts[5].get(); p && !p->terms.empty())
             if (auto a = angle_of(by, p->terms[0])) way = *a;
         o.stop = std::max(o.stop, n[kKnockStop]);
+        if (o.stun > kBounceStun / 2) o.stun = 0;
         o.stun = std::max(o.stun, n[helpless(o) ? kKnockStunMore : kKnockStun]);
         if (o.stun > 0) {
             for (Vector* v : {&o.attack, &o.move, &o.search, &o.push}) v->speed = 0;
@@ -447,13 +452,42 @@ void BaldrBattle::knock(Object& o, const Object& by, const WazEvent& e, bool dea
 
 void BaldrBattle::hurt_motion(Object& o) {
     if (o.hurt == 0) return;
+    if (fighting_) weapon_over(o);
     set_motion(o, o.hurt == 1 ? 7 : o.hurt == 2 ? 8 : 10);
     o.hurt = 0;
 }
 
+// A dash without attacks of its own: it starts, goes on and stops in pictures, by which way it goes from where it looks
+// (0x542dc0, 0x543780, 0x5441e0, 0x545390).
+void BaldrBattle::step_dash(Object& o) {
+    const int frames = o.motion_frames;
+    if (o.tick == 0) ++o.motion_frames;
+    if (o.running || o.pending != 0) return;
+    const int state = o.motion_step / 2;
+    if (frames % 10 == 0) {
+        const int way = ((px(o.move.angle) % 360) + 360) % 360, look = ((px(o.angle) % 360) + 360) % 360, d = std::abs(way - look);
+        if (d < 46 || d > 314) o.dash_way = 0;
+        else if (d <= 135) o.dash_way = way > look ? 2 : 1;
+        else if (d <= 225) o.dash_way = 3;
+        else o.dash_way = way > look ? 1 : 2;
+    }
+    o.anim = (o.grounded ? 5 : 17) + state + o.dash_way * 3;
+    const SpmFile* spm = o.sprite ? files_.sprite(*o.sprite) : nullptr;
+    const int steps = spm && o.anim < static_cast<int>(spm->animations.size()) ? static_cast<int>(spm->animations[o.anim].steps.size()) : 0;
+    if (steps == 0) o.anim = 0, o.anim_step = 0;
+    else o.anim_step = std::min(frames / 3, steps - 1);
+    if (state == 0 && frames > (o.motion == 4 ? 8 : 10)) set_motion(o, o.motion, 1);
+    else if (state == 2 && frames > (o.motion == 2 ? 10 : 20)) o.next_motion = 0;
+}
+
 // The motions that are no attack but pictures of the mech in turn (their V11: 0x546f80, 0x546360, 0x5457b0, 0x546780).
 void BaldrBattle::step_motion(Object& o) {
-    if (o.kind != 0 || o.motion < 5 || o.motion > 10 || o.running) return;
+    if (o.kind != 0) return;
+    if (o.motion >= 2 && o.motion <= 4 && o.weapon < 0) {
+        step_dash(o);
+        return;
+    }
+    if (o.motion < 5 || o.motion > 10 || o.running) return;
     const int frames = o.motion_frames;
     if (o.tick == 0) ++o.motion_frames;
     auto show = [&](int anim, int step) { o.anim = anim, o.anim_step = step; };
@@ -497,11 +531,11 @@ void BaldrBattle::step_motion(Object& o) {
                 o.knock.speed = o.bounce * kOne, o.knock.slow = 51;
                 o.rise = o.bounces * kOne;
                 o.gravity = 25600, o.rates[3] = 100;
-                o.stun = 9999, o.bounces = 0;
+                o.stun = kBounceStun, o.bounces = 0;
                 o.hurt = 2;
                 break;
             }
-            o.stun = fighting_ ? std::max(o.stun == 9999 ? 0 : o.stun, o.landed_stun) : 0;
+            o.stun = fighting_ ? std::max(o.stun > kBounceStun / 2 ? 0 : o.stun, o.landed_stun) : 0; // the bounce's own is over
             o.motion_step = 1;
         }
         show((o.from_front ? 44 : 41) + (o.knock.speed > 0 ? 1 : 0), 0);

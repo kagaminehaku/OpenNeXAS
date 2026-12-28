@@ -580,6 +580,10 @@ VmWait ScriptVm::run() {
         return {WaitKind::SystemMenu, m};
     }
     if (ended_ || !program_) return {WaitKind::Ended, 0};
+    if (battle_waits_ && callback_depth_ < 0) { // not one of its own functions while it goes on
+        if (battle_fights && battle_fights()) return {WaitKind::Time, 16};
+        battle_waits_ = false;
+    }
 
     for (int steps = 0; steps < StepsPerSlice; ++steps) {
         const bool in_user = !user_calls_.empty();

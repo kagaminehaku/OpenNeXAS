@@ -511,6 +511,10 @@ void Engine::close() {
     vm_->on_global_save = nullptr;
     vm_->battle_command = nullptr;
     vm_->battle_acts = nullptr;
+    vm_->battle_fights = vm_->battle_lost = nullptr;
+    vm_->battle_begins = nullptr;
+    vm_->battle_says = nullptr;
+    fight_start_.reset();
     battle_.reset();
     vm_->battle_difficulty_get = nullptr;
     vm_->battle_difficulty_set = nullptr;

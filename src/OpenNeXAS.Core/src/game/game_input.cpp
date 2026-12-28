@@ -422,6 +422,7 @@ void Game::key(const std::string& name, bool down) {
         keys_down_.erase(name);
         if (profile().is_baldr_sky()) fade_suppressed_keys_.erase(name);
     } else if (!arrow && !keys_down_.insert(name).second) return;
+    if (battle_key(name, down)) return;
     if (!engine_.is_open() || edit_done_) return;
     if (confirm_) {
         if (down) confirm_key(name); // Parfait 0x406f00 / Aozora CheckWindow keyboard nav

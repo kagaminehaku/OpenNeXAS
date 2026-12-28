@@ -1937,6 +1937,28 @@ in `baldr_dive1.cpp`, `baldr_dive1_notice.cpp` and `script_vm_baldr_2009.cpp`.
 - A hit (`CEventHit`) names the side it is for, how often, the damage as a term, the pause of both and one of four reactions
   (`CEventNokezori`: on the ground, in the air, from the air, lying), which knock the mech back, throw it or leave it lying.
 - With no fight going on (`[0x7a909c]` = 0) nothing stops anybody: no walls, and the mechs go through each other (`0x52c7a0`).
+- When the change slot (66) of a frame names another block, that block's first frame runs in the same step, move and all
+  (`0x52c690` puts the object at the end of the list again, `0x52bc10` skips the advance). Of several changes on one frame the first
+  whose conditions hold is taken. The change is a term: v[1] what (0 block, 1 attack, 2 a motion's attack, 3 weapon, 4 gone), v[2]
+  which block (0 the next, 1 the one in v[6], 2 none: the attack ends).
+
+### The fights (`baldr_battle_fight.cpp`, `baldr_battle_mind.cpp`)
+
+- A script clears the waves (0x27e) and the goals (0x280), adds them and starts with 0x1e2, which waits until a goal ends the fight.
+  0x27d is a wave: (delay, how many, side, mech, level, hp %, z, id). 0x27f is a goal: (result, priority, event, a, b, linked).
+  Events: 0 the time, 2 hp under a percent, 3 hp gone, 4 knocked down, 5 destroyed, 6 all enemies gone, 7 how many are left, 9 woke
+  up, 10 the combo is over, 13 a weapon used, 14 the length of a combo, 18 struck, 19 struck by. linked < 0: only noted, the script's
+  own function (0x09e, every frame) sees it with 0x284; 0: ends the fight (after 100 frames for the hero's end, 200 for the last
+  enemy's); > 0: after so many frames. Of the goals that are met the one with the highest priority wins.
+- 0x284 is the result of the goal that ended it. After a won fight 0x1e7 shows how it went; after a lost one 0x1cc(0) is GAME OVER
+  with a menu (`CGameOver`, `0x4f26a0`) that never goes on in the story; 0x1cc(1) only shows the words.
+- Levels: an enemy's own + 2 x the difficulty (0 to 4), the hero's and the allies' + 4 (table `0x7871a0`).
+- Motions: 0 stand, 1 walk, 2 run, 3 search dash, 4 boost dash, 5 jump, 6 land, 7 stagger, 8 thrown, 9 slammed, 10 down, 11 wake up,
+  12 pose. A dash has three parts (starts, goes on, stops), each an attack of its own or a picture for each way.
+- Heat goes to 8000: over it the mech cannot attack until it is cool again. A weapon can follow another once the running one has
+  hit or says so (slot 47); a weapon already used in the combo is not taken again.
+- The computer's mechs have thoughts in the `.mek` (section 3): one list to move, one to attack, each thought with its condition, a chance
+  by difficulty, limits (distance, height, facing, hp, heat) and what ends it.
 
 ### DiveX and Core Defender (`baldr_kin.cpp`)
 

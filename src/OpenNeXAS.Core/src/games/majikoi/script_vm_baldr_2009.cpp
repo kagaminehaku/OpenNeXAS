@@ -8,10 +8,42 @@ namespace nexas {
 std::optional<bool> ScriptVm::call_builtin_baldr_2009(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args,
                                                       VmWait& wait) {
     if (battle_command) {
+        auto I = [&](size_t i) { return i < args.size() ? args[i].value : 0; };
+        if (id == 0x09e) { // 0x5f7b20 (slot, file, function every frame, function now, function at the end, arguments: 99999 none)
+            const ScriptProgram* program = args.size() > 1 && args[1].is_string ? loader_(prog.str(args[1].value)) : nullptr;
+            if (!program) return false;
+            delete_script_object(I(0));
+            script_objects_[I(0)] = ScriptObject{program, I(2), I(4), ++script_object_serial_, {}};
+            std::vector<int> values;
+            for (size_t i = 5; i < args.size() && args[i].value != 99999; ++i) values.push_back(args[i].value);
+            run_script_object(I(0), I(3), values);
+            return false;
+        }
+        if (id == 0x09f) {
+            delete_script_object(I(0));
+            return false;
+        }
+        if (id == 0x1b3) { // 0x586240 (side, ?, face, name, text)
+            auto text = [&](size_t i) { return i < args.size() && args[i].is_string ? prog.str(args[i].value) : std::string(); };
+            if (battle_says) battle_says(I(0), I(2), text(3), text(4));
+            return false;
+        }
+        if (id == 0x1e7) return false; // 0x585db0: the window with how it went, after a won fight
+        if (id == 0x1cc) { // 0x415a00: after a lost one
+            if (!battle_lost || !battle_lost()) return false;
+            wait = {WaitKind::SystemMenu, static_cast<int>(builtin::GameOver) + (I(0) == 0 ? 0 : 1)};
+            return true;
+        }
         std::vector<int> numbers;
         for (const Arg& a : args) numbers.push_back(a.value);
         if (const auto result = battle_command(id, numbers)) {
             r_[0] = *result;
+            if (id == 0x1e2 && battle_fights && battle_fights()) {
+                if (battle_begins) battle_begins();
+                battle_waits_ = true;
+                wait = {WaitKind::Time, 16};
+                return true;
+            }
             if (id != 0x275 || !battle_acts || !battle_acts()) return false;
             --pc_; // 0x587df0: until everybody has done what they were told; asked again every frame
             wait = {WaitKind::Time, 16};
@@ -26,6 +58,12 @@ std::optional<bool> ScriptVm::call_builtin_baldr_2009(const ScriptProgram& prog,
         if (scene_.menu_arg >= 0) sys_vars_[scene_.menu_arg] = 0;
         wait = {WaitKind::SystemMenu, static_cast<int>(builtin::OpenSaveMenu)};
         return true;
+    }
+    case 0x19f: { // 0x4193f0: a dive opens the black screen (CDiveEffect 0x4aed70). TODO: its tunnel; it only gets light here.
+        if (!battle_command) return std::nullopt;
+        scene_.pending_audio.push_back({AudioKind::Se, -1, true, "Dive", 100, false, 0});
+        scene_.pending_audio.push_back({AudioKind::Se, -1, true, "MVDive", 100, false, 0});
+        return call_builtin_majikoi(prog, builtin::Transition0ba, {{200, false}, {0, false}}, wait);
     }
     case 0x1a3: // 0x41c377: the setting 章終了時にセーブメニューを開くか確認する ([0x842840])
         r_[0] = !baldr_ask_to_save || baldr_ask_to_save() ? 1 : 0;

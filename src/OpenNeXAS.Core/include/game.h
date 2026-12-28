@@ -199,6 +199,8 @@ public:
     void open_parfait_title(bool stop_all_audio = true);
     void start_parfait_scenario(const std::string& bin_file);
     void open_sub_screen(int menu_id, std::function<void()> on_done);
+    void open_game_over(); // BALDR SKY, after a lost battle
+    void fight_again();
     int baldr_title_bar(int type);
     int virtual_frame_for(const std::string& file, int frame = -1, const std::string& mask_file = "", bool keyed = false);
     Json button_def(int row) { return engine_.button(profile().ui_button_row(row)); }
@@ -725,6 +727,9 @@ private:
     void step_particles();
     void step_battle(); // src/games/baldr/game_baldr_battle.cpp
     void draw_battle(DrawList& list);
+    void draw_fight(DrawList& list); // the gauges over it
+    bool battle_key(const std::string& name, bool down); // true: the fight has it
+    void step_battle_talk();
     bool step_emitter(const SceneState::ParticleSet& set, Emitter& e); // false: a sprite left the set's rectangle
     void draw_particles(DrawList& list, int id);
     // Aozora's CMessageBox (0x015): the text it shows, open or closing, and its fade (6 frames
@@ -1087,6 +1092,7 @@ private:
 std::unique_ptr<GameScreen> make_save_screen(Game& game, bool save);
 std::unique_ptr<GameScreen> make_save_dock(Game& game);
 std::unique_ptr<GameScreen> make_config_screen(Game& game);
+std::unique_ptr<GameScreen> make_game_over_screen(Game& game, bool menu, bool again); // baldr_game_over.cpp
 // The extras (CExtraMode): mode 0 CG, 1 music, 2 回想, 3 event; allowed: bit k for mode k; play(mode,
 // entry): a 回想 or event picked, to run once the screen has closed.
 std::unique_ptr<GameScreen> make_extras_screen(Game& game, int mode, int allowed, std::function<void(int, int)> play);

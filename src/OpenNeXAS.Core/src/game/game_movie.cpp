@@ -1,3 +1,4 @@
+#include "baldr_battle.h"
 #include "game/game_internal.h"
 #include <cstdio>
 #include <filesystem>
@@ -150,6 +151,7 @@ const DrawList& Game::draw() {
     }
     draw_world(list_);
     draw_second_pass(list_, false);
+    draw_fight(list_);
     draw_message(list_);
     draw_second_pass(list_, true);
     draw_notice_box(list_);
@@ -455,6 +457,7 @@ Json Game::call(const Json& r) {
         j["Menu"] = touch_menu_ || system_bar_; // the touch bar's Menu lit
         j["SystemBar"] = system_bar_;
         j["ControlBar"] = control_bar_;
+        if (const BaldrBattle* battle = engine_.battle(); battle && battle->fighting()) j["Fighting"] = true;
         return j;
     }
     if (op == "SupportReport") { // the support check's result; {"Pending": true} while it runs

@@ -76,6 +76,21 @@ struct BaldrMech {
         std::array<int32_t, 19> numbers{};
     };
     std::vector<Weapon> weapons;
+    // What the computer may do with it (0x573d50, 0x574ac0): the numbers in the file's order, kNoLimit for none.
+    struct Thought {
+        int kind = 0;                     // 1 moves, 2 attacks
+        WazTerm when;
+        std::array<int32_t, 5> chance{};  // priority (the least first), from which level, of 10000 each frame, as an answer, % when it is nobody's target
+        std::array<int32_t, 21> limits{}; // from / to: distance, height, facing, hp %, heat %, heat left; frames at most; ends: far, near, height, angle; states
+        int sees = 0, ends_sees = 0, answers = 0;
+        std::array<int32_t, 2> ends{};    // states of its own and of the target's
+        std::array<int32_t, 12> what{};   // a move; an attack: the weapon
+    };
+    struct Mind {
+        std::string name;
+        std::vector<Thought> thoughts;
+    };
+    std::vector<Mind> minds;
     static std::unique_ptr<BaldrMech> parse(const uint8_t* data, size_t size);
 };
 

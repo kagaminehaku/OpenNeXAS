@@ -208,6 +208,12 @@ public:
     // The battles of Dive1 (baldr_battle.h): a command of theirs (nullopt: not one), and whether something acted goes on.
     std::function<std::optional<int>(uint32_t, const std::vector<int>&)> battle_command;
     std::function<bool()> battle_acts;
+    // Whether a fight goes on: the script waits for its end (0x1e2). begins: at the start of that wait, the place to come
+    // back to for another try; lost: whether the last one was; says: somebody talks while it goes on (side, face, name, text).
+    std::function<bool()> battle_fights, battle_lost;
+    std::function<void()> battle_begins;
+    std::function<void(int, int, const std::string&, const std::string&)> battle_says;
+    void wait_for_battle() { battle_waits_ = true; }
     // GameProfile::baldr_2009; Dive2 of that year: Dive1 is there too (baldr_dive1.h, find_baldr_dive1).
     bool baldr_2009 = false;
     bool baldr_dive1_installed = false;
@@ -357,6 +363,7 @@ private:
         std::unordered_map<const ScriptProgram*, std::unordered_map<int, int>> vars;
     };
     std::map<int, ScriptObject> script_objects_;
+    bool battle_waits_ = false;
     int script_object_serial_ = 0;
     std::unordered_map<int, int> no_program_vars_;
     std::unordered_map<int, int>* vars_ = &no_program_vars_;

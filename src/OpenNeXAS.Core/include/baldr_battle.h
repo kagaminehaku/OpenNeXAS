@@ -23,7 +23,9 @@ inline constexpr uint32_t kBaldrBattleBuiltins[] = {
     0x1e0, 0x1e3, 0x1eb, 0x1f3, 0x1f5, 0x211, 0x212, 0x214, 0x215, 0x216, 0x217, 0x218, 0x21a, 0x21b, 0x21c, 0x223,
     0x224, 0x22e, 0x22f, 0x230, 0x231, 0x232, 0x233, 0x234, 0x235, 0x236, 0x237, 0x238, 0x239, 0x23a, 0x23b, 0x23c,
     0x23d, 0x23e, 0x23f, 0x240, 0x241, 0x242, 0x243, 0x244, 0x247, 0x260, 0x262, 0x263, 0x264, 0x265, 0x266, 0x267,
-    0x268, 0x269, 0x26a, 0x26b, 0x26c, 0x26d, 0x26e, 0x26f, 0x270, 0x271, 0x272, 0x275};
+    0x268, 0x269, 0x26a, 0x26b, 0x26c, 0x26d, 0x26e, 0x26f, 0x270, 0x271, 0x272, 0x275,
+    0x1b3, 0x1b5, 0x1cc, 0x1e2, 0x1e5, 0x1e7, 0x1ea, 0x1ed, 0x20f, 0x210, 0x226, 0x228, 0x22b, 0x27d, 0x27e, 0x27f,
+    0x280, 0x284, 0x285};
 
 class BaldrBattle {
 public:
@@ -40,6 +42,37 @@ public:
     bool acting() const;
     void finish_acting(); // all of it at once
     void step();          // a sixtieth of a second
+
+    // A fight (0x1e5 .. 0x1e2): the player's keys, until one of the script's goals comes true.
+    enum Key : unsigned { kKeyA = 1, kKeyB = 2, kKeyC = 4, kKeyD = 8, kKeyUp = 16, kKeyDown = 32, kKeyLeft = 64, kKeyRight = 128 };
+    bool fighting() const { return fighting_; }
+    void key(unsigned which, bool down);
+    void let_keys_go() { keys_ = keys_new_ = 0; }
+    void win(); // nobody plays it: as if the first goal had come true
+    bool played = false; // there is somebody to play it
+    std::function<int()> difficulty; // 0 .. 4
+    struct Fighter { // for the gauges
+        const BaldrMech* mech;
+        double x, y; // in the arena, the middle of its body
+        int hp, hp_max, heat, heat_max, boosters, boosters_max, force;
+        bool player, enemy, target, overheated, cooling;
+    };
+    std::vector<Fighter> fighters() const;
+    struct Hand { // the player's weapons for where it is now, by button
+        const BaldrMech::Weapon* weapon;
+        bool used;
+    };
+    std::array<Hand, 3> hand() const;
+    int combo() const;
+    bool lost() const; // the player is gone
+    struct Talk { // what is said during a fight, one after another (0x1b3)
+        int side = 0, face = -1; // 0 left, 1 right
+        std::string name, text;
+        int frames = 0; // it has been there
+    };
+    std::vector<Talk> talk;
+    int intro() const { return intro_; } // frames of "OPEN COMBAT" left
+    static constexpr int kIntro = 100;
 
     // What the scene was made from, to make it again from a save.
     const std::vector<std::vector<int>>& commands() const { return commands_; }
@@ -171,6 +204,28 @@ private:
         int motion_frames = 0, motion_step = 0;
         struct Hits { int count = 0, wait = 0; };
         std::map<int, Hits> hits;              // by whom it hit
+        // The fight.
+        int level = 4;
+        int dash_way = 0;                      // the picture of a dash: which way it goes from where it looks (0x542dc0)
+        int boosters = 0, boosters_max = 0;
+        int mech_row = -1;
+        int gait = 0;                          // the computer walks (1) or runs (2)
+        int hot = 0;                           // 0x12ec: 1 too hot, 2 a force crash, 3 it cools down
+        int heat_add = 0, heat_wait = 0, heat_seen = 0, hp_seen = 0;
+        int cancel = 1;                        // 0x1304: 0 not yet, 1 the next weapon may come
+        bool landed = false;                   // a blow of this weapon
+        int combo_time = 0, combo = 0;         // 0x10c.60, .64
+        unsigned used = 0;                     // the slots of the equipment this combo has had
+        int slot = -1;                         // the one it uses
+        int hover = 0;                         // 0x12d4: frames it does not fall
+        int force = 0;                         // of 10000
+        int dying_in = 0;                      // 0x130c
+        bool seen_down = false;
+        struct Thinking {
+            const BaldrMech::Thought* now = nullptr;
+            int frames = 0, sign = 1, look_sign = 1, way = 0, look = 0;
+        };
+        Thinking move_mind, attack_mind;
         int hits_left[2] = {0, 0}, hits_made = 0; // of its events against mechs, against shots; 0x10c.c4
         int last_hit = -1;                     // who (0xef0)
         std::map<int, int> weaker;             // percent less from somebody who has hit it before (0x10c.3c)
@@ -219,6 +274,7 @@ private:
     bool begin_block(Object& o, int entry);
     void clear_attack(Object& o);
     int next_block(Object& o);
+    void see_parent(Object& o);
     bool change(Object& o); // what is pending; false: the object ends
     void next_frame(Object& o);
     void run_block(Object& o);
@@ -249,6 +305,7 @@ private:
     void knock(Object& o, const Object& by, const WazEvent& e, bool dead);
     void hurt_motion(Object& o);
     void step_motion(Object& o);
+    void step_dash(Object& o);
     void walls(Object& o, int from_x, int from_y);
     unsigned wall_at(int x, int y) const;
     bool blocked(const Object& o, int x, int y, unsigned& what) const;
@@ -256,6 +313,51 @@ private:
     bool helpless(const Object& o) const;
     void step_object(Object& o);
     void step_speed();
+
+    // baldr_battle_fight.cpp
+    struct Goal {
+        int result, priority, event, a, b, linked;
+        bool done = false;
+    };
+    struct Wave {
+        int delay, most, side, mech, level, hp, z, id;
+    };
+    std::optional<int> fight(uint32_t id, const std::vector<int>& args);
+    void begin_fight();
+    void end_fight();
+    void restore_fight(const std::vector<int>& line);
+    void step_fight();
+    void step_waves();
+    void happened(int event, int a = -999, int b = -999);
+    Object* player();
+    const Object* player() const;
+    int enemies_left() const;
+    void arm(Object& o, int level, int hp);
+    int rate(const Object& o, int which) const;   // of its level, percent (0x7871a0)
+    void control(Object& o);
+    void step_combo(Object& o);
+    void end_combo(Object& o);
+    void steer(Object& o);
+    void dash(Object& o, int motion);
+    void pick_weapon(Object& o);
+    void fire(Object& o, int weapon, int slot);
+    int slot_for(const Object& o, int button) const; // -1 none, -2 all used
+    int stance(const Object& o) const;
+    void weapon_over(Object& o);
+    void run_costs(Object& o);
+    void after_hit(Object& by, Object& whom, int damage, bool real);
+    void explode(Object& o);
+    void read_keys(Object& o);
+
+    // baldr_battle_mind.cpp: the computer's side (0x5725e0 .. 0x576150)
+    void think(Object& o);
+    bool may(const Object& o, const BaldrMech::Thought& t, bool answer);
+    bool over(const Object& o, const Object::Thinking& t) const;
+    const BaldrMech::Thought* pick(const Object& o, int kind, bool answer);
+    void start_move(Object& o, const BaldrMech::Thought& t);
+    void run_move(Object& o);
+    unsigned state_of(const Object& o) const;
+    bool sees(const Object& o, const Object& other) const;
     int random(int n);
 
     Files files_;
@@ -271,6 +373,16 @@ private:
     std::vector<std::unique_ptr<Object>> born_;
     int serial_ = 0;
     bool fighting_ = false; // between 0x1e5 and its end: they can be hurt and walls stop them
+    std::vector<Goal> goals_;
+    std::vector<Wave> waves_;
+    int goal_ = -1;          // the first in rank that has come true
+    int goal_end_ = -1;      // of those that end the fight
+    int wave_ids_ = 0;
+    int ending_ = -1;        // frames until it is over
+    int wave_clock_ = 0, fight_clock_ = 0, intro_ = 0;
+    unsigned keys_ = 0, keys_new_ = 0;
+    int key_age_[3] = {99, 99, 99}; // frames since each attack button went down
+    std::array<int, 14> hand_{0, 3, 7, -1, -1, -1, -1, -1, -1, 36, 43, 60, -1, -1}; // 0x423e40: near, dashing, far, moving; force
     Camera camera_;
     // How slow it goes (0x1eb): percent over, from one to another; at 2000 a frame takes 21 steps.
     double slow_from_ = 0, slow_to_ = 0;

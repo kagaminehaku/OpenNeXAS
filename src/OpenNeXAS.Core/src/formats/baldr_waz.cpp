@@ -202,6 +202,34 @@ std::unique_ptr<BaldrMech> BaldrMech::parse(const uint8_t* data, size_t size) {
         for (int32_t& v : w.numbers)
             if (!r.i32(v)) return nullptr;
     }
+    auto small = [&](int& v) {
+        const uint8_t* p = nullptr;
+        if (!r.bytes(2, p)) return false;
+        v = static_cast<int16_t>(p[0] | (p[1] << 8));
+        return true;
+    };
+    r.pos = at[3];
+    if (!r.count(4, n)) return nullptr;
+    m->minds.resize(n);
+    for (Mind& mind : m->minds) {
+        std::string other;
+        if (!text(mind.name) || !text(other) || !r.count(4, n)) return nullptr;
+        mind.thoughts.resize(n);
+        for (Thought& t : mind.thoughts) {
+            int kind = 0;
+            if (!small(kind)) return nullptr;
+            for (int32_t& v : t.when.v)
+                if (!r.i32(v)) return nullptr;
+            if (!small(t.kind)) return nullptr;
+            for (int32_t& v : t.chance)
+                if (!r.i32(v)) return nullptr;
+            for (int32_t& v : t.limits)
+                if (!r.i32(v)) return nullptr;
+            if (!small(t.sees) || !r.i32(t.ends[0]) || !r.i32(t.ends[1]) || !small(t.ends_sees) || !small(t.answers)) return nullptr;
+            for (int i = 0; i < (kind == 1 ? 12 : 1); ++i)
+                if (!r.i32(t.what[i])) return nullptr;
+        }
+    }
     return m;
 }
 
