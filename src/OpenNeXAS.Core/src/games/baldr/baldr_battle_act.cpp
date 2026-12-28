@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 
 namespace nexas {
 
@@ -26,12 +27,13 @@ enum StepKind {
     kRepeat = 0, kGo = 1, kGoBy = 2, kSlide = 3, kSlideBy = 4, kLeap = 5, kFacePoint = 6, kFaceAngle = 7, kFaceObject = 8,
     kFaceWay = 9, kZoom = 10, kFloor = 11, kColour = 12, kFlash = 13, kShade = 14, kSlowness = 15, kWeapon = 16, kAttack = 17,
     kGetUp = 18, kBlown = 19, kAnimation = 20, kAppear = 21, kVanish = 22, kDestroy = 23, kBlink = 24, kKeys = 25, kCool = 26,
-    kWait = 27, kWaitStill = 28, kWaitCool = 29, kWaitJump = 30, kWaitDown = 31, kWaitHits = 32, kWaitHurt = 33
+    kWait = 27, kWaitStill = 28, kWaitCool = 29, kWaitJump = 30, kWaitDown = 31, kWaitHits = 32, kWaitHurt = 33,
+    kSpring = 100 // DiveX 0x624f50
 };
 
 } // namespace
 
-BaldrBattle::BaldrBattle(Files files) : files_(std::move(files)) {}
+BaldrBattle::BaldrBattle(Files files, BaldrFormat format) : files_(std::move(files)), format_(format) {}
 BaldrBattle::~BaldrBattle() = default;
 
 bool BaldrBattle::load_groups() {
@@ -54,7 +56,7 @@ const WazFile* BaldrBattle::attacks(int group) {
     auto it = waz_.find(group);
     if (it == waz_.end()) {
         const auto data = files_.read((*waz_files_[group])[2] + ".waz");
-        it = waz_.emplace(group, data ? WazFile::parse(data->data(), data->size()) : nullptr).first;
+        it = waz_.emplace(group, data ? WazFile::parse(data->data(), data->size(), format_) : nullptr).first;
     }
     return it->second.get();
 }
@@ -64,7 +66,7 @@ const BaldrMech* BaldrBattle::mech(int row) {
     auto it = mechs_.find(row);
     if (it == mechs_.end()) {
         const auto data = files_.read((*mech_files_[row])[0] + ".mek");
-        it = mechs_.emplace(row, data ? BaldrMech::parse(data->data(), data->size()) : nullptr).first;
+        it = mechs_.emplace(row, data ? BaldrMech::parse(data->data(), data->size(), format_) : nullptr).first;
     }
     return it->second.get();
 }
@@ -77,6 +79,10 @@ const std::string* BaldrBattle::sprite_of(int group) const {
 void BaldrBattle::load_arena(int row) {
     arena_.reset();
     tiles_.clear();
+    alive_.clear();
+    solids_.clear();
+    for (const auto& o : objects_)
+        if (o->kind == kThing) o->gone = true;
     if (!arenas_ || row < 0 || row >= static_cast<int>(arenas_->rows.size()) || !arenas_->rows[row].flag) return;
     std::string file = arenas_->rows[row].texts[2];
     if (file.size() < 4 || file.compare(file.size() - 4, 4, ".map") != 0) file += ".map";
@@ -107,12 +113,55 @@ void BaldrBattle::load_arena(int row) {
         }
         above = std::move(here);
     }
+    // Some of its pictures are things: a door, a box, a pillar (Dive2 0x57f960).
+    int id = 0;
+    for (size_t i = 0; i < arena_->sections_f[0].size(); ++i) {
+        const auto& v = arena_->sections_f[0][i].values;
+        for (const auto& record : arenas_->rows[row].records) {
+            int32_t n[4]; // picture, group and attack
+            std::memcpy(n, record.bytes.data(), sizeof n);
+            if (n[0] != v[0]) continue;
+            if (add_thing(id++, n[1], n[2], v[1], v[2], 0)) alive_.insert(i);
+            break;
+        }
+    }
+}
+
+bool BaldrBattle::add_thing(int id, int group, int attack, int x, int y, int z) { // Dive2 0x57f7d0
+    Object o;
+    o.id = id;
+    o.kind = kThing;
+    o.side = -1;
+    o.hp = 0, o.hp_max = 0; // its attack says how much
+    o.stops.fill(1);
+    if (!begin_attack(o, group, attack, 0)) return false;
+    Object& t = make(std::move(o));
+    put(t, x, y, z);
+    run_block(t);
+    run_costs(t);
+    pick_frame(t);
+    return true;
 }
 
 BaldrBattle::Object* BaldrBattle::find(int id) {
     for (const auto& o : objects_)
-        if (o->id == id && !o->gone && id >= 0) return o.get();
+        if (o->id == id && !o->gone && id >= 0 && o->kind != kThing) return o.get();
     return nullptr;
+}
+
+BaldrBattle::Object* BaldrBattle::thing(int id) {
+    for (const auto& o : objects_)
+        if (o->id == id && !o->gone && o->kind == kThing) return o.get();
+    return nullptr;
+}
+
+void BaldrBattle::see_things() {
+    solids_.clear();
+    for (const auto& o : objects_) {
+        if (o->kind != kThing || o->gone) continue;
+        if (const auto box = box_of(*o, 0)) solids_.push_back({*box, o->like_mech});
+        if (const auto tall = box_of(*o, 4); tall && !solids_.empty()) solids_.back().box.high = px(o->z) + px(o->y) - tall->top;
+    }
 }
 
 const BaldrBattle::Object* BaldrBattle::by_serial(int serial) const {
@@ -136,10 +185,10 @@ int BaldrBattle::own_speed(const Object& o, int motion) const { // 0x536fb0
     if (motion < 0) motion = o.motion;
     const auto& n = o.mech->numbers;
     switch (motion) {
-    case kWalk: return n[15];
-    case kDash: case kJump: case 6: return n[16];
-    case kSearch: return n[17];
-    case kBoost: return n[18];
+    case kWalk: return n[15] * o.bonus[kWalks] / 100;
+    case kDash: case kJump: case 6: return n[16] * o.bonus[kDashes] / 100;
+    case kSearch: return n[17] * o.bonus[kSearches] / 100;
+    case kBoost: return n[18] * o.bonus[kBoosts] / 100;
     default: return 0;
     }
 }
@@ -154,6 +203,8 @@ void BaldrBattle::reset_attack(Object& o) {
     o.vector_speed = o.vector_add = o.want_add = 0;
     o.turn = o.turn_kept = 100 * kOne;
     o.vector_turn = o.vector_turn_kept = 3600 * kOne;
+    o.floor = 0;
+    o.armour_seen = 0;
 }
 
 void BaldrBattle::start_weapon(Object& o, int weapon, int variant) { // 0x538a10
@@ -163,6 +214,8 @@ void BaldrBattle::start_weapon(Object& o, int weapon, int variant) { // 0x538a10
     reset_attack(o);
     o.gravity = std::max(o.gravity, 51200);
     o.weapon = weapon;
+    o.arms = &o.mech->weapons[weapon];
+    o.guard_wait = 150;
     o.pending = 3, o.pending_a = n[0], o.pending_b = n[1] + variant, o.pending_c = 0;
 }
 
@@ -177,8 +230,12 @@ void BaldrBattle::set_motion(Object& o, int motion, int phase) {
     o.stops = {2, 3, 0, 0, 3, 3, 0, 0, 3};
     if (motion >= 7 && motion <= 10) o.stops = {1, 1, 0, 0, 1, 1, 0, 0, 1};
     o.vector_speed = 0;
+    if (!fighting_ && (motion == kStand || motion == 6) && // a leap ends where it comes down
+        (o.queue_at < 0 || (o.queue[o.queue_at].kind != kGo && o.queue[o.queue_at].kind != kGoBy)))
+        o.move.speed = 0;
     o.gravity = std::max(o.gravity, 51200);
-    if (motion == 10) o.rise = 0, o.knock.slow = std::max(o.knock.slow, 102); // 0x545730: it slides to a stop
+    if (motion == 10) o.rise = 0;
+    if (motion != 7 && motion != 8 && std::abs(o.knock.slow) < kOne / 2) o.knock.slow = 102; // 0x539ea6, 0x545730, 0x5469db: it slides to a stop
     int entry = -1;
     switch (motion) {
     case kStand: entry = 0; break;
@@ -320,6 +377,10 @@ int BaldrBattle::start_step(Object& o, int index) { // 0x529910, 0x787a98
     case kWeapon:
         start_weapon(o, arg(0), arg(1));
         return 0;
+    case kSpring: // {up: tenths, gravity}
+        if (arg(0) != kKeep) o.rise = arg(0) * kOne / 10;
+        if (arg(1) != kKeep) o.gravity = arg(1) == kOwn ? 51200 : arg(1) * kOne;
+        return 1;
     case kAttack:
         want_attack(o, arg(0), arg(1), arg(2));
         return 0;
@@ -424,7 +485,12 @@ void BaldrBattle::step_look(Object& o) { // 0x5325f0, 0x532830
     if (o.look != Look::Appear && o.look != Look::Vanish) return;
     const int phases = o.look == Look::Appear ? o.look_frames / 5 + o.look_frames : o.look_frames / 2 + o.look_frames;
     if (++o.look_at < phases) return;
-    if (o.look == Look::Vanish) o.hidden = true;
+    if (o.look == Look::Vanish) {
+        o.hidden = o.left = true;
+        happened(6, kKeep); // are they all?
+    } else {
+        o.left = false;
+    }
     o.look = Look::Plain;
 }
 
@@ -453,12 +519,12 @@ void BaldrBattle::throw_attack(const std::vector<int>& args) {
 }
 
 std::optional<int> BaldrBattle::command(uint32_t id, const std::vector<int>& args) {
-    if (id < 0x1b3 || id > 0x285) return std::nullopt;
+    if ((id < 0x1b3 || id > 0x285) && (format_ != BaldrFormat::DiveX || id < 0x9f4 || id > 0xa9d)) return std::nullopt;
     if (id == 0x1e0) commands_.clear();
     auto result = fight(id, args);
     if (!result) result = act(id, args);
     if (!result || !started_) return result;
-    const bool asks = id < 0x1e0 || id == 0x1e2 || id == 0x1e7 || id == 0x284 || id == 0x285 || id == 0x22e || id == 0x22f || (id >= 0x230 && id <= 0x232);
+    const bool asks = (id < 0x1e0 && id != 0x1d3 && id != 0x1d4) || id == 0x1e2 || id == 0x1e7 || id == 0x284 || id == 0x285 || id == 0x22e || id == 0x22f || (id >= 0x230 && id <= 0x232);
     if (!asks) {
         std::vector<int> line{static_cast<int>(id)};
         line.insert(line.end(), args.begin(), args.end());
@@ -472,8 +538,10 @@ void BaldrBattle::replay(const std::vector<std::vector<int>>& commands) {
     objects_.clear();
     arena_.reset();
     tiles_.clear();
+    alive_.clear();
+    solids_.clear();
     camera_ = Camera{};
-    started_ = fighting_ = false;
+    started_ = fighting_ = opened_ = false;
     for (const auto& line : commands) {
         if (line.empty()) continue;
         if (line[0] == 0x1e2) { // a fight that is over: who is left, and where
@@ -484,6 +552,32 @@ void BaldrBattle::replay(const std::vector<std::vector<int>>& commands) {
         command(static_cast<uint32_t>(line[0]), {line.begin() + 1, line.end()});
         if (line[0] == 0x275) finish_acting();
     }
+}
+
+void BaldrBattle::create(int id, int side, int row, int level, int hp, bool player) { // 0x586080
+    const BaldrMech* m = mech(row);
+    if (!m || find(id)) return;
+    Object o;
+    o.id = id;
+    o.mech = m;
+    o.mech_row = row;
+    o.player = player;
+    o.side = side;
+    o.gravity = 51200;
+    o.sprite = sprite_of(m->sprite());
+    Object& made = make(std::move(o));
+    arm(made, level_of(side, level), hp);
+    set_motion(made, kStand);
+    change(made);
+    run_block(made);
+    pick_frame(made);
+}
+
+void BaldrBattle::take_control(Object& o, bool player) {
+    if (player)
+        for (const auto& p : objects_) p->player = false;
+    o.player = player;
+    o.move_mind = o.attack_mind = Object::Thinking{};
 }
 
 std::optional<int> BaldrBattle::act(uint32_t id, const std::vector<int>& args) {
@@ -534,42 +628,61 @@ std::optional<int> BaldrBattle::act(uint32_t id, const std::vector<int>& args) {
         if (I(3) != kKeep) ramp_ = I(3), ramp_at_ = 0;
         return 0;
     }
+    if (id == 0x1fc) return !thing(I(0)) && add_thing(I(0), I(1), I(2), I(3), I(4), I(5)) ? 1 : 0; // Dive2 0x59d3e0
+    if (id == 0x1fd || (id >= 0x1fe && id <= 0x203)) { // things of the arena (Dive2 0x59eea0 .. 0x59e460, 0x59c340 .. 0x59c390)
+        if (id == 0x1ff || id == 0x1fe) { // Dive2's 0x1ff takes them away, the other only forgets them
+            for (const auto& o : objects_)
+                if (o->kind == kThing && o->named && (o->id == I(0) || I(0) == -999)) o->named = false, o->gone = o->gone || id == 0x1ff;
+            sweep();
+            return 1;
+        }
+        Object* o = thing(I(0));
+        if (!o) return 0;
+        switch (id) {
+        case 0x1fd: o->named = true; return 1;
+        case 0x200: if (I(1) == 0 || I(1) == 1) o->wanted[I(1)] = true; return 0; // and how much
+        case 0x201: o->safe = I(1) == 0; return 0;
+        case 0x202: o->like_mech = I(1) != 0; return 0;
+        default: return o->hp_max > 0 ? o->hp * 100 / o->hp_max : 0;
+        }
+    }
     if (id == 0x1f5) { // 0x586ea0: the camera goes with somebody
         const Object* o = find(I(0));
         camera_.object = o ? o->serial : -1;
         camera_.dx = camera_.dy = INT32_MAX; // from where it is now
         return 0;
     }
-    if (id == 0x211) { // 0x587680 (id, mech, -1 the player -2 with them -3 against, x, y, z, angle, height, hp %)
-        const BaldrMech* m = mech(I(1));
-        if (!m || find(I(0))) return 0;
-        Object o;
-        o.id = I(0);
-        o.mech = m;
-        o.mech_row = I(1);
-        o.player = I(2) == -1;
-        o.side = I(2) == -3 ? 1 : 0;
-        o.angle = o.want = I(6) * kOne;
-        o.faces.angle = o.angle;
-        o.gravity = 51200;
-        o.sprite = sprite_of(m->sprite());
-        Object& made = make(std::move(o));
-        arm(made, 4, I(8));
-        put(made, I(3), I(4), I(5));
-        set_motion(made, kStand);
-        change(made);
-        run_block(made);
-        pick_frame(made);
+    if ((id == 0x211 && format_ == BaldrFormat::DiveX) || id == 0xa12) { // DiveX 0x672310 (id, 1 with the player 2 against, mech, level, x, y, z, angle)
+        const size_t before = objects_.size();
+        create(I(0), I(1) == 2 ? 1 : 0, std::max(I(2), 0), I(3), 100, false);
+        if (objects_.size() == before) return 0;
+        Object& o = *objects_.back();
+        if (id == 0xa12) o.hidden = true; // until it is put somewhere
+        else put(o, I(4), I(5), I(6)), o.angle = o.want = o.faces.angle = I(7) * kOne, pick_frame(o);
         return 1;
     }
-    if (id == 0x212) { // 0x587780 (id, or -1 the player, -2 theirs, -3 the others, -999 everybody)
+    if (id == 0x211) { // 0x587680 (id, mech, -1 the player -2 with them -3 against, x, y, z, angle, level, hp %)
+        const size_t before = objects_.size();
+        create(I(0), I(2) == -3 ? 1 : 0, I(1), I(7), I(8), I(2) == -1);
+        if (objects_.size() == before) return 0;
+        Object& o = *objects_.back();
+        put(o, I(3), I(4), I(5));
+        o.angle = o.want = o.faces.angle = I(6) * kOne;
+        pick_frame(o);
+        return 1;
+    }
+    if (id == 0x212 || id == 0xa13) { // 0x587780 (id, or -1 the player, -2 theirs, -3 the others, -999 everybody); DiveX: -3 theirs, -4 the others
+        const int theirs = id == 0xa13 ? -3 : -2;
         for (const auto& o : objects_)
-            if (o->id == I(0) || I(0) == -999 || (o->kind == 0 && ((I(0) == -1 && o->player) || (I(0) == -2 && o->side == 0 && !o->player) ||
-                                                                   (I(0) == -3 && o->side == 1))))
+            if (o->kind != kThing && (o->id == I(0) || I(0) == -999 || (o->kind == 0 && ((I(0) == -1 && o->player) || (I(0) == theirs && o->side == 0 && !o->player) ||
+                                                                   (I(0) == theirs - 1 && o->side == 1)))))
                 o->gone = true;
         sweep();
         return 1;
     }
+    if (id == 0x213) return find(I(0)) ? 1 : 0; // Dive2 0x59dbe0
+    // Files read or let go before their time; what a script waits for of the introductions of a fight (0x5a0040 .. 0x5a01e0).
+    if (id == 0x9f4 || id == 0xa1d || id == 0xa1e || (id >= 0x276 && id <= 0x278)) return 0;
     if (id == 0x233 || id == 0x234) { // 0x586d60: everybody starts what they are to do; 0x586e20: one of them
         for (const auto& o : objects_)
             if (!o->queue.empty() && o->queue_at < 0 && (id == 0x233 || o->id == I(0))) {
@@ -586,7 +699,7 @@ std::optional<int> BaldrBattle::act(uint32_t id, const std::vector<int>& args) {
     }
     if (id == 0x275) return 0;
 
-    const bool of_object = (id >= 0x214 && id <= 0x232) || (id >= 0x235 && id <= 0x244) || (id >= 0x260 && id <= 0x274);
+    const bool of_object = (id >= 0xa14 && id <= 0xa59) || (id >= 0x214 && id <= 0x232) || (id >= 0x235 && id <= 0x244) || (id >= 0x260 && id <= 0x274);
     if (!of_object) return std::nullopt;
     Object* o = find(I(0));
     if (!o) return 0;
@@ -622,7 +735,55 @@ std::optional<int> BaldrBattle::act(uint32_t id, const std::vector<int>& args) {
         set_motion(*o, kPose);
         pick_frame(*o);
         return 0;
-    case 0x21c: o->floor = I(1); return 0; // 0x585250
+    case 0x21c: // 0x585250: its strength in tens, whatever the most is
+        o->hp = I(1) * 10;
+        return 0;
+    case 0x21d: // Dive2 0x5a26c0: the most of it; DiveX 0x6749c0: what it has
+        if (format_ == BaldrFormat::DiveX) {
+            o->hp = I(1) * 10;
+            return 0;
+        }
+        o->hp_max = std::max(1, I(1) * 10);
+        if (const int hard = difficulty ? difficulty() : 2; o->side != 1 && hard >= 3) o->hp_max += (hard - 2) * 1000;
+        o->hp = std::min(o->hp, o->hp_max);
+        return 0;
+    case 0xa37: o->hp = I(1) * 10; return 0;
+    case 0x21e: case 0xa38: // 0x585280: so much more
+        o->hp = std::min(o->hp + I(1), std::max(o->hp_max, o->hp));
+        return 0;
+    case 0x21f: o->force = I(1) * 100; return 0; // 0x58afd0
+    case 0x220: // 0x58b000: which of its minds
+        o->mind = I(1);
+        o->move_mind = o->attack_mind = Object::Thinking{};
+        return 0;
+    case 0x221: { // Dive2 0x5a27d0: its level
+        const int force = o->force;
+        arm(*o, level_of(o->side, I(1)), 100);
+        o->force = std::max(force, o->force);
+        return 0;
+    }
+    case 0x22c: case 0x22d: { // Dive2 0x5a2870 (which, percent), DiveX 0x674ad0 (which + 3, how much more)
+        const bool x = format_ == BaldrFormat::DiveX;
+        const int which = I(1) - (x ? 3 : 0);
+        if (which < 0 || which >= kBonuses) return 0;
+        int& now = o->bonus[which];
+        if (id == 0x22d) now += I(2);
+        else now = I(2) + (x && which != kDesperate ? 100 : 0);
+        now = std::max(now, 0);
+        return 0;
+    }
+    case 0x219: // 0x585120 (angle, speed, slow: tenths, up: tenths, gravity %): it is pushed
+        o->search.angle = I(1) * kOne, o->search.speed = I(2) * kOne / 10, o->search.slow = I(3) * kOne / 10;
+        if (I(4) != 0) o->rise = I(4) * kOne / 10, o->gravity = 51200, o->rates[3] = I(5), o->rates[4] = 100;
+        return 0;
+    case 0xa14: // DiveX 0x671690 (x, y, z, angle)
+        put(*o, I(1), I(2), I(3));
+        o->angle = o->want = o->faces.angle = I(4) * kOne;
+        o->hidden = false;
+        pick_frame(*o);
+        return 0;
+    case 0xa15: take_control(*o, I(1) >= 0); return 0; // DiveX 0x629120
+    case 0xa59: return queue(kSpring);
     case 0x223: o->hidden = I(1) == 0; return 0; // 0x585290
     case 0x224: // 0x5852b0 (percent, ?)
         o->look = I(1) > 0 ? Look::Faint : Look::Plain;
@@ -650,6 +811,10 @@ std::optional<int> BaldrBattle::act(uint32_t id, const std::vector<int>& args) {
     case 0x243: return queue(kShade);
     case 0x244: return queue(kSlowness);
     case 0x260: return queue(kWeapon);
+    case 0x261: { // Dive2 0x59c6d0: without a variant
+        o->queue.push_back({kWeapon, {I(1), 0}, 0, 0, {}, {}});
+        return 0;
+    }
     case 0x262: return queue(kAttack);
     case 0x263: return queue(kGetUp);
     case 0x264: return queue(kBlown);
@@ -691,6 +856,7 @@ void BaldrBattle::step() {
     if (!started_) return;
     ++clock_;
     step_speed();
+    see_things();
     if (fighting_) step_fight();
     for (size_t i = 0; i < objects_.size(); ++i) step_object(*objects_[i]);
     for (auto& o : born_) { // what they threw
@@ -727,9 +893,9 @@ std::vector<BaldrBattle::Sprite> BaldrBattle::sprites() const {
     if (arena_) {
         static const std::string none;
         const SpmFile* spm = arena_->trailer_h.empty() ? nullptr : files_.sprite(arena_->trailer_h);
-        for (const auto& record : arena_->sections_f[0]) {
-            const auto& v = record.values; // animation, x, y
-            if (!spm || v[0] < 0 || v[0] >= static_cast<int>(spm->animations.size())) continue;
+        for (size_t i = 0; i < arena_->sections_f[0].size(); ++i) {
+            const auto& v = arena_->sections_f[0][i].values; // animation, x, y
+            if (alive_.count(i) || !spm || v[0] < 0 || v[0] >= static_cast<int>(spm->animations.size())) continue;
             const int frame = spm->animations[v[0]].frame_at(clock_, true);
             if (frame < 0) continue;
             rows.push_back({static_cast<double>(v[2]),

@@ -1947,18 +1947,36 @@ in `baldr_dive1.cpp`, `baldr_dive1_notice.cpp` and `script_vm_baldr_2009.cpp`.
 - A script clears the waves (0x27e) and the goals (0x280), adds them and starts with 0x1e2, which waits until a goal ends the fight.
   0x27d is a wave: (delay, how many, side, mech, level, hp %, z, id). 0x27f is a goal: (result, priority, event, a, b, linked).
   Events: 0 the time, 2 hp under a percent, 3 hp gone, 4 knocked down, 5 destroyed, 6 all enemies gone, 7 how many are left, 9 woke
-  up, 10 the combo is over, 13 a weapon used, 14 the length of a combo, 18 struck, 19 struck by. linked < 0: only noted, the script's
+  up, 10 the combo is over, 11 / 12 nearer / farther than so many px, 13 a weapon used, 14 the length of a combo, 17 a thing of the
+  arena under a percent, 18 a thing broken, 19 a thing broken by a mech, 20 how many are broken, 21 how many of SILPHA's bombs hit;
+  1 is the countdown. linked < 0: only noted, the script's
   own function (0x09e, every frame) sees it with 0x284; 0: ends the fight (after 100 frames for the hero's end, 200 for the last
   enemy's); > 0: after so many frames. Of the goals that are met the one with the highest priority wins.
 - 0x284 is the result of the goal that ended it. After a won fight 0x1e7 shows how it went; after a lost one 0x1cc(0) is GAME OVER
   with a menu (`CGameOver`, `0x4f26a0`) that never goes on in the story; 0x1cc(1) only shows the words.
+- 0x283 (Dive2 `0x520040`) is a goal that is met when up to six others are. A goal of kind 2 or 6 is asked at once when it is added
+  (`0x51ffdf`). 0x1e5 only opens the fight; it begins at 0x1e2, and a scene may be acted between the two.
+- **Things of the arena** (Dive2's `CMapObject2`, `0x57f960`): a row of `MapGroup.grp` has records (picture, group, attack); every
+  picture of the arena that is named there is a live object with that attack (`MapObj.waz`), numbered from 0. Slot 33 is what it
+  stands. It is in the way of mechs and shots with box 0, as high as box 4, and is hit by what has bit 4 in what it hits. 0x1fc adds
+  one, 0x1fd names it, 0x1fe lets it go, 0x1ff takes it away, 0x200 makes a side aim at it, 0x201 says whether it can be hit, 0x203
+  asks for its hp percent.
+- 0x228: a mech that is beaten but not destroyed, it lies there. 0x229: ... and is aimed at all the same (Dive2 `0x560d30`). One that
+  went away (0x267) is no enemy any more.
+- 0x1d3 / 0x1d4 / 0x1d5 (Dive2 only): the clock at the right, in frames; red for the last half minute.
 - Levels: an enemy's own + 2 x the difficulty (0 to 4), the hero's and the allies' + 4 (table `0x7871a0`).
 - Motions: 0 stand, 1 walk, 2 run, 3 search dash, 4 boost dash, 5 jump, 6 land, 7 stagger, 8 thrown, 9 slammed, 10 down, 11 wake up,
   12 pose. A dash has three parts (starts, goes on, stops), each an attack of its own or a picture for each way.
 - Heat goes to 8000: over it the mech cannot attack until it is cool again. A weapon can follow another once the running one has
-  hit or says so (slot 47); a weapon already used in the combo is not taken again.
+  hit or says so (slot 44); a weapon already used in the combo is not taken again.
 - The computer's mechs have thoughts in the `.mek` (section 3): one list to move, one to attack, each thought with its condition, a chance
   by difficulty, limits (distance, height, facing, hp, heat) and what ends it.
+- **Dive2 and DiveX** have the same files with more in them: Dive2's `.waz` has 69 slots and DiveX's 72 where Dive1's has 67 (`BaldrFormat`, read into one
+  order), the `.mek` more numbers. New are mechs that hover (Dive2 `0x557d8f`; they walk in the air) and the guard, which takes the
+  blows first and comes back after a while (Dive2 `0x55287c`).
+- Slot 35 is the armour of an attack, slot 47 a charge: it uses up the heat its weapon has made and makes the blow stronger (Dive1
+  `0x52aebb`).
+- The edge of the arena stops who goes out, never who comes back (Dive2 `0x548a43`): an attack may go through walls.
 
 ### DiveX and Core Defender (`baldr_kin.cpp`)
 

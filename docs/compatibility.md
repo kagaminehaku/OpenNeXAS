@@ -48,8 +48,8 @@ changes (see [Updating](#updating) at the end).
 | BALDR SKY ZERO EXTREME | BALDR SKY ZERO EXTREME | 2013 | — | Majikoi S | 🟢 Plays | 2026-12-28 |
 | Material Brave | マテリアルブレイブ | 2012 | — | Majikoi S | 🟡 Story plays, exploring and battles are passed over | 2026-12-28 |
 | BALDR SKY Dive1 "Lost Memory" (2009) | BALDR SKY Dive1 “Lost Memory” | 2009-03-27 | [r2540](https://vndb.org/r2540) | Majikoi | 🟡 Story plays with its battle scenes and its fights; no equipment menu, survival or training yet | 2026-12-28 |
-| BALDR SKY Dive2 "RECORDARE" (2009) | BALDR SKY Dive2 “RECORDARE” | 2009-11-27 | [r3727](https://vndb.org/r3727) | Majikoi | 🟡 Story plays, battles are passed over | 2026-12-24 |
-| BALDR SKY DiveX "DREAM WORLD" | BALDR SKY DiveX “DREAM WORLD” | 2010 | — | Majikoi | 🟡 Story plays, battles are passed over | 2026-12-28 |
+| BALDR SKY Dive2 "RECORDARE" (2009) | BALDR SKY Dive2 “RECORDARE” | 2009-11-27 | [r3727](https://vndb.org/r3727) | Majikoi | 🟡 Story plays with its battle scenes and its fights; no equipment menu, survival or training yet | 2026-12-29 |
+| BALDR SKY DiveX "DREAM WORLD" | BALDR SKY DiveX “DREAM WORLD” | 2010 | — | Majikoi | 🟡 Story plays with its battle scenes and its fights; no equipment menu or Hell mode yet | 2026-12-29 |
 | BALDR SKY Core Defender | バルドスカイ コアディフェンダー | 2010 | — | Majikoi | 🟡 Story plays, the stages are passed over | 2026-12-28 |
 | BALDR SKY (Steam, Dive1+Dive2) | BALDR SKY | 2019-12-20 | [v1913](https://vndb.org/v1913) | Majikoi | 🟡 Starts | 2026-12-20 |
 | Maji de Watashi ni Koishinasai! A-1 (Package Edition) | 真剣で私に恋しなさい！Ａ－１ | 2016-12-22 | [v20598](https://vndb.org/v20598) | MajikoiA | 🟢 Plays | 2026-12-18 |
@@ -170,7 +170,10 @@ Steam release is the next section; nothing here changes it. Checked headless: pi
   How it feels under the hands, and the sound, need a player.
 - Not there yet: the equipment menu (every fight is fought with the weapons the hero begins with, which makes the later ones hard),
   what a fight earns, the result window, the survival and training modes. The dive into the net only gets light, without its tunnel.
-- Dive2 still has neither the battle scenes nor the fights.
+- **Dive2 has its battle scenes and its fights too**, on the same code. The doors, boxes and cores of an arena stand in the way and can
+  be broken in both games, some fights have a clock, and the bombs, the goals and the enemies that flee are there. A script that
+  presses keys played every scene of Dive2 with a fight, with the hero's hits made stronger: most chapters go on into the next one;
+  where it did not finish, it did not find its way round a building or was too weak.
 - The 36 scenes of Dive1 with a battle in them were run to their end or their next choice without a stop.
 - Dive1: all 143 scenes run (54,355 lines, 14 choices); Dive2: all 198 (84,017 lines, 22 choices). Neither has an unknown
   opcode or text code. `nexas_tools support` still lists 145 / 248 builtins without a case, most of them the battles'.
@@ -742,8 +745,9 @@ Dive2's as they are read. Frames were drawn without a window and looked at; the 
 with these games yet.
 
 - **DiveX**: all 204 scenes run and a walk through each of the three parts tried goes on for more than 21,000 lines. Title,
-  settings, story and save list are right. The battles, the survival mode and the tutorial's fights are passed over; about 200
-  builtins, nearly all of the battles, have no case yet.
+  settings, story and save list are right. **The fights of its story are played** (as in Dive1 and Dive2, with the guard that
+  only DiveX has); the eight scenes with one were played by a script that presses keys, without a stop. Hell mode, the survival
+  mode and what a mech's state changes (burning, stunned and the like) are not there.
 - **Core Defender**: all 14 scenes run, one leading to the next. The stages (its tower defence) are not there: each counts as
   won. The settings page is not right yet: Core Defender has fewer rows, and controls it has not are drawn at wrong places.
 - The bars with the menu's name and the tabs at the bottom of the settings are now drawn for all BALDR SKY games of 2009 and

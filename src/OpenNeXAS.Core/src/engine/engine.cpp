@@ -880,8 +880,12 @@ const SpmFile* Engine::load_spm(const std::string& name) {
 
 AssetRef Engine::find_anywhere(const std::string& name) const {
     const std::string key = lower_ascii(name);
+    const auto has = [&](const Archive& a) { return a.by_name.count(key) || a.loose_files.count(key); };
+    for (int n = 9; n >= 1; --n) // the last update first
+        if (const auto it = archives_.find(n == 1 ? "update" : "update" + std::to_string(n)); it != archives_.end() && has(it->second))
+            return {it->first, name};
     for (const auto& [archive, a] : archives_)
-        if (a.by_name.count(key) || a.loose_files.count(key)) return {archive, name};
+        if (has(a)) return {archive, name};
     return {};
 }
 

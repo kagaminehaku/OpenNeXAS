@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 
 namespace nexas {
 
@@ -20,6 +21,9 @@ enum HitNumber {
     kHitSides = 0, kHitWhat = 1, kHitAgain = 2, kHitSlow = 4, kHitTimes = 5, kHitEvery = 6, kHitWeaker = 7, kHitLeast = 10,
     kHitArmour = 12, kHitPercent = 13, kHitOwnStop = 14, kHitFlash = 22
 };
+constexpr int kKnockAdds = 11; // Dive2 and DiveX: 1 and 2 with the attacker's own speed and rise, 4 and 8 what follows is the most
+enum KnockPart { kKnockWay = 5, kKnockHowFast = 12, kKnockHowHigh = 13 };
+enum WeaponNumber { kWeaponFar = 8 };
 enum HitPart { kHitDamage = 7, kHitEffect = 17, kHitGround = 18, kHitAir = 19, kHitFromAir = 20, kHitDown = 21, kHitSound = 30 };
 enum KnockNumber { // 0x555e30
     kKnockKind = 0, kKnockStop = 1, kKnockStun = 2, kKnockStunMore = 3, kKnockDown = 4, kKnockSpeed = 5, kKnockSlow = 6,
@@ -229,6 +233,7 @@ void BaldrBattle::throw_one(Object& o, const WazEvent& e, int add) {
     s.parent = o.serial;
     s.owner = o.kind == 0 ? o.serial : o.owner;
     s.target = o.target;
+    s.arms = o.arms;
     s.shadow = static_cast<int>(number(kThrowShadow, 0));
     s.x = at[0], s.y = at[1], s.z = std::max(at[2], 0);
     double turned = number(kThrowTurned, 0) + add;
@@ -271,6 +276,7 @@ void BaldrBattle::throw_one(Object& o, const WazEvent& e, int add) {
             s.vector_place = there->serial, s.place_point = p->terms[0].v[9];
     }
     if (!begin_attack(s, what->values[0], what->values[1], 0)) return;
+    o.last_shot = s.serial;
     born_.push_back(std::move(made));
 }
 
@@ -320,19 +326,25 @@ void BaldrBattle::run_hits(Object& o) {
         for (size_t i = 0; i < objects_.size() && !(o.gone || o.hits_left[k] == 0); ++i) {
             Object& t = *objects_[i];
             if (&t == &o || t.gone || t.invincible || t.serial == o.owner) continue;
-            if (k == 0 ? t.kind != 0 : (t.kind != 1 && t.kind != 3)) continue;
-            if (t.side != o.side ? !(n[kHitSides] & 1) : !(n[kHitSides] & 2)) continue;
-            if (!(n[kHitWhat] & (k == 0 ? 1 : 2))) continue;
+            if (t.kind == kThing) { // Dive2 0x57be50
+                if (k != 0 || t.safe || !(n[kHitWhat] & 4)) continue;
+            } else {
+                if (k == 0 ? t.kind != 0 : (t.kind != 1 && t.kind != 3)) continue;
+                if (t.side != o.side ? !(n[kHitSides] & 1) : !(n[kHitSides] & 2)) continue;
+                if (!(n[kHitWhat] & (k == 0 ? 1 : 2))) continue;
+            }
             const auto seen = o.hits.find(t.serial);
             if (seen != o.hits.end() && ((n[kHitTimes] > 0 && seen->second.count >= n[kHitTimes]) || seen->second.wait > 0)) continue;
             int at[3] = {};
             bool touch = false;
+            const auto tall = t.kind == kThing ? box_of(t, 4) : std::nullopt;
             const bool own = t.kind == 0 && (box_of(t, 10) || box_of(t, 11) || box_of(t, 12)); // or else its body
             for (int b = t.kind == 0 ? 10 : 0; b <= (t.kind == 0 ? 13 : 3) && !touch; ++b) {
                 if (b == 13 && own) continue;
                 auto box = b == 13 ? body_of(t) : box_of(t, b);
                 if (!box) continue;
-                if (t.kind != 0) box->low = px(t.z) - 16, box->high = px(t.z) + 16;
+                if (t.kind == kThing) box->low = px(t.z), box->high = px(t.z) + (tall ? px(t.y) - tall->top : 64);
+                else if (t.kind != 0) box->low = px(t.z) - 16, box->high = px(t.z) + 16;
                 for (const Box& mine : boxes) {
                     if (!overlap(mine.left, mine.right, box->left, box->right) || !overlap(mine.top, mine.bottom, box->top, box->bottom) ||
                         mine.low > box->high || mine.high < box->low)
@@ -375,22 +387,39 @@ void BaldrBattle::hit(Object& by, const WazEvent& e, Object& whom, const int at[
         damage = std::max(damage, n[kHitLeast]);
         whom.weaker[from] += n[kHitWeaker];
     }
-    if (whom.kind != 0) { // 0x542a50: a shot
+    whom.attacker = by.serial;
+    whom.struck = true;
+    bool held = false;
+    if (whom.kind != 0 && whom.kind != kThing) { // 0x542a50: a shot
         whom.hp -= damage;
     } else if (fighting_) {
         const Object* mech = by.kind == 0 ? &by : by_serial(by.owner);
         if (mech && mech->side == 1) damage = damage * rate(*mech, 3) / 100;
+        if (by.arms && damage > 0) { // Dive2 0x55818c
+            const bool far = by.arms->numbers[kWeaponFar] != 0;
+            if (mech) damage = damage * mech->bonus[far ? kHitsFar : kHitsNear] / 100;
+            damage = damage * whom.bonus[far ? kHurtFar : kHurtNear] / 100;
+        }
         damage = damage * (100 + whom.heat / 160) / 100;
+        if (const int left = whom.hp * 100 / std::max(1, whom.hp_max); left < 50 && whom.bonus[kDesperate] != 0)
+            damage += damage * ((50 - left) * 2 * whom.bonus[kDesperate] / 100) / 100;
+        if (damage > 0 && whom.guard + whom.armour > 0) {
+            damage = guard_against(whom, e, damage);
+            held = whom.guarded;
+        }
+        if (damage <= 0 && n[kHitLeast] > 0) damage = 1;
         after_hit(by, whom, damage, intro_ == 0);
     }
-    if (whom.kind == 0) {
+    if (whom.kind == kThing) {
         whom.flash = n[kHitFlash];
-        int diff = std::abs(px(whom.angle) - px(by.angle)) % 360;
+    } else if (whom.kind == 0) {
+        whom.flash = n[kHitFlash];
+        int diff = std::abs(px(whom.angle) - px(by.angle) - by.hit_way) % 360;
         if (diff > 180) diff = 360 - diff;
         const bool high = at[2] - px(whom.z) - 16 > 24;
         whom.from_front = diff <= 90 ? high : !high;
     }
-    if (whom.kind == 0) knock(whom, by, e, whom.hp <= 0);
+    if (whom.kind == 0 && (!held || whom.hp <= 0)) knock(whom, by, e, whom.hp <= 0);
     bool goes_on = false;
     if (const WazEvent* p = e.parts[kHitSound].get()) sounds.push_back({sound_of(*p, goes_on)});
     if (const WazEvent* p = e.parts[kHitEffect].get(); p && p->values.size() >= 2) { // 0x55fca0
@@ -409,6 +438,22 @@ void BaldrBattle::hit(Object& by, const WazEvent& e, Object& whom, const int at[
     }
 }
 
+// Dive2 0x55838a: while there is enough of it, a tenth goes through and nobody is thrown.
+int BaldrBattle::guard_against(Object& o, const WazEvent& e, int damage) {
+    int cost = std::max(1, damage * e.values[kHitArmour] / 100); // 0x53d1dc
+    const int had = o.armour + o.guard;
+    for (int* pool : {&o.armour, &o.guard}) {
+        const int now = std::min(*pool, cost);
+        *pool -= now;
+        cost -= now;
+    }
+    if (cost == 0) {
+        o.guarded = true;
+        return damage / 10;
+    }
+    return std::max(0, damage - had);
+}
+
 constexpr int kBounceStun = 9999; // while it bounces (0x545d86)
 
 void BaldrBattle::knock(Object& o, const Object& by, const WazEvent& e, bool dead) { // 0x5384b0
@@ -419,7 +464,22 @@ void BaldrBattle::knock(Object& o, const Object& by, const WazEvent& e, bool dea
     if (k && k->type == 30 && k->values[kKnockKind] != 5) {
         const auto& n = k->values;
         int way = by.angle;
-        if (const WazEvent* p = k->parts[5].get(); p && !p->terms.empty())
+        // How fast and how high may depend on where the two are (Dive2 0x552db0).
+        const int adds = n.size() > kKnockAdds ? n[kKnockAdds] : 0;
+        const auto how = [&](int part) {
+            const WazEvent* p = k->parts[part].get();
+            if (!p || p->terms.empty()) return 0;
+            const WazTerm& t = p->terms[0];
+            if (t.kind() == 0) return t.v[6] * kOne;
+            if (t.kind() != 1) return 0;
+            const auto who = [&](int whom) { return whom == kWhomLastHit ? &o : object_of(by, whom); };
+            const Object* a = who(t.v[8]);
+            const Object* b = who(t.v[10]);
+            if (!a || !b) return 0;
+            const double far = std::hypot(px(a->x - b->x), px(a->y - b->y)), up = px(a->z - b->z);
+            return static_cast<int>((t.v[2] == 0 ? far : t.v[2] == 1 ? std::hypot(far, up) : t.v[2] == 5 || t.v[2] == 6 ? up : 0) * kOne);
+        };
+        if (const WazEvent* p = k->parts[kKnockWay].get(); p && !p->terms.empty())
             if (auto a = angle_of(by, p->terms[0])) way = *a;
         o.stop = std::max(o.stop, n[kKnockStop]);
         if (o.stun > kBounceStun / 2) o.stun = 0;
@@ -429,10 +489,19 @@ void BaldrBattle::knock(Object& o, const Object& by, const WazEvent& e, bool dea
             o.vector_speed = 0;
             o.inertia = 0;
         }
-        if (n[kKnockSpeed] != kNone) o.knock.angle = way, o.knock.speed = n[kKnockSpeed] * kOne;
+        if (n[kKnockSpeed] != kNone) {
+            const int most = n[kKnockSpeed] * kOne, own = how(kKnockHowFast);
+            o.knock.angle = way;
+            o.knock.speed = adds & 4 ? std::clamp(own, -most, most) : own + most;
+            if (adds & 1) o.knock.speed += by.vector_speed;
+        }
         if (n[kKnockSlow] != kNone) o.knock.slow = n[kKnockSlow] * kOne / 100;
         if (o.stun > 0 || o.attack_no < 0) {
-            if (n[kKnockRise] != kNone) o.rise = n[kKnockRise] * kOne / 10;
+            if (n[kKnockRise] != kNone) {
+                const int own = how(kKnockHowHigh), most = std::abs(n[kKnockRise]) * kOne;
+                o.rise = adds & 8 ? std::clamp(own, -most, most) : own + n[kKnockRise] * kOne / 10;
+                if (adds & 2) o.rise += by.rise;
+            }
             o.gravity = 51200;
             if (n[kKnockGravity] != kNone) o.rates[3] = n[kKnockGravity];
             o.rates[4] = 100;
@@ -542,7 +611,7 @@ void BaldrBattle::step_motion(Object& o) {
         if (o.motion_step == 1 && o.stun <= 0 && o.knock.speed <= 0) o.motion_step = 11; // it lies still
         if (o.motion_step == 11 && fighting_) {
             if (o.hp > 0) o.next_motion = 11;
-            else if (frames > 40) o.dying = true;
+           
         }
         break;
     default: break;
@@ -570,6 +639,14 @@ bool BaldrBattle::blocked(const Object& o, int x, int y, unsigned& what) const {
     }
     what = 0;
     bool stops = false;
+    const int low = px(o.z), high = body ? body->high : low + 16;
+    for (const Solid& s : solids_) { // Dive2 0x540502
+        const int how = o.stops[s.like_mech ? 0 : 4];
+        if (how == 0 || x + r <= s.box.left || x + l >= s.box.right || y + b <= s.box.top || y + t >= s.box.bottom || low > s.box.high || high < s.box.low)
+            continue;
+        what |= 32;
+        stops = stops || how == 1 || how == 3;
+    }
     static constexpr std::pair<unsigned, int> kKinds[] = {{2, 5}, {4, 6}, {8, 7}, {16, 8}};
     for (const auto& [bit, slot] : kKinds)
         if ((all & bit) && o.stops[slot] != 0) {
@@ -583,10 +660,21 @@ bool BaldrBattle::blocked(const Object& o, int x, int y, unsigned& what) const {
 void BaldrBattle::walls(Object& o, int from_x, int from_y) {
     o.touched &= 1;
     if (!arena_ || !fighting_) return;
-    if (o.stops[5] == 0 && o.stops[6] == 0 && o.stops[7] == 0 && o.stops[8] == 0) return;
+    if (o.kind == kThing) return;
+    if (o.stops[0] == 0 && o.stops[4] == 0 && o.stops[5] == 0 && o.stops[6] == 0 && o.stops[7] == 0 && o.stops[8] == 0) return;
     const int to_x = o.x, to_y = o.y;
     unsigned what = 0;
-    if (blocked(o, px(from_x), px(from_y), what)) return; // it was in it already
+    if (blocked(o, px(from_x), px(from_y), what)) { // it was in it already: free but for the edge, that lets it back only (Dive2 0x548a43)
+        if (!(what & 16) || (o.stops[8] != 1 && o.stops[8] != 3)) return;
+        const auto& e = arena_->section_b[0].bytes;
+        int32_t edge[4];
+        std::memcpy(edge, e.data(), sizeof edge);
+        const auto body = body_of(o);
+        const int l = body ? body->left - px(to_x) : -12, t = body ? body->top - px(to_y) : -8, r = body ? body->right - px(to_x) : 12, b = body ? body->bottom - px(to_y) : 8;
+        if ((to_x < from_x && px(to_x) + l < edge[0]) || (to_x > from_x && px(to_x) + r > edge[2])) o.x = from_x;
+        if ((to_y < from_y && px(to_y) + t < edge[1]) || (to_y > from_y && px(to_y) + b > edge[3])) o.y = from_y;
+        return;
+    }
     const int n = std::max({1, std::abs(to_x - from_x) / (6 * kOne) + 1, std::abs(to_y - from_y) / (6 * kOne) + 1});
     int x = from_x, y = from_y;
     bool go_x = true, go_y = true;

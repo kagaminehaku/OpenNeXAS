@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <utility>
 
 namespace nexas {
 
@@ -15,8 +16,9 @@ enum Motion { kStand = 0, kWalk = 1, kDash = 2, kSearch = 3, kBoost = 4, kJump =
               kDown = 10, kWakeUp = 11, kPose = 12 }; // 0x1250
 enum Hot { kNormal = 0, kOverheated = 1, kSpecial = 2, kCooling = 3 }; // 0x12ec
 enum Event {
-    kTime = 0, kHpPercent = 2, kHpGone = 3, kDowned = 4, kDestroyed = 5, kAllGone = 6, kLeft = 7, kWokeUp = 9, kComboOver = 10,
-    kWeaponUsed = 13, kComboLength = 14, kStruck = 18, kStruckBy = 19
+    kTime = 0, kCountdown = 1, kHpPercent = 2, kHpGone = 3, kDowned = 4, kDestroyed = 5, kAllGone = 6, kLeft = 7, kWokeUp = 9, kComboOver = 10,
+    kNear = 11, kFar = 12, kWeaponUsed = 13, kComboLength = 14, kThingHp = 17, kBroken = 18, kBrokenBy = 19,
+    kBrokenAll = 20, kCounted = 21, kTogether = 100
 };
 enum Slots { kHpCost = 33, kHeatCost = 38 };
 
@@ -26,7 +28,18 @@ constexpr int kRates[11][8] = {
     {88, 110, 45, 100, 0, 0, 0, 50},     {100, 100, 50, 100, 0, 0, 0, 60},   {125, 90, 65, 100, 25, 0, 10, 70},
     {150, 80, 80, 105, 50, 0, 25, 80},   {175, 70, 100, 110, 70, 0, 50, 90}, {200, 60, 110, 120, 80, 0, 75, 100},
     {225, 50, 120, 130, 90, 0, 90, 100}, {250, 40, 130, 140, 100, 0, 100, 100}};
-enum Rate { kRateHp = 0, kRateHeat = 1, kRateCooling = 2, kRateAttack = 3 };
+enum Rate { kRateHp = 0, kRateHeat = 1, kRateCooling = 2, kRateAttack = 3, kRateAnswers = 4, kRateForce = 5, kRateBusy = 7 };
+// The same of Dive2 (0x7632b8) and DiveX (0x85ea40): hp, the player's heat, cooling, attack, answers, the force it starts with, ?, busy.
+constexpr int kRatesDive2[11][8] = {
+    {50, 125, 30, 50, 0, 0, 0, 20},      {63, 120, 35, 75, 0, 0, 0, 30},      {75, 115, 40, 80, 0, 0, 0, 40},
+    {88, 110, 45, 90, 0, 0, 0, 50},      {100, 100, 50, 100, 0, 0, 0, 60},    {110, 90, 65, 100, 15, 15, 10, 70},
+    {120, 80, 80, 100, 30, 30, 20, 80},  {130, 70, 90, 100, 45, 40, 40, 90},  {140, 60, 100, 100, 60, 50, 60, 100},
+    {150, 50, 110, 100, 70, 60, 70, 100}, {160, 40, 120, 100, 80, 70, 80, 100}};
+constexpr int kRatesDiveX[11][8] = {
+    {60, 200, 20, 40, 0, 0, 0, 0},       {70, 180, 30, 55, 0, 0, 0, 10},      {80, 150, 40, 70, 0, 0, 0, 20},
+    {90, 120, 55, 85, 0, 0, 0, 30},      {100, 100, 70, 100, 0, 0, 0, 40},    {105, 90, 85, 100, 15, 15, 10, 50},
+    {110, 80, 100, 100, 30, 30, 20, 60}, {115, 70, 125, 100, 45, 40, 40, 70}, {120, 60, 150, 100, 60, 50, 60, 80},
+    {125, 50, 175, 100, 70, 60, 70, 90}, {130, 40, 200, 100, 80, 70, 80, 100}};
 
 int px(int v) { return (v + kOne / 2) >> 10; }
 
@@ -44,7 +57,20 @@ int turned(int now, int want, int most) { // × 1024
 
 } // namespace
 
-int BaldrBattle::rate(const Object& o, int which) const { return kRates[std::clamp(o.level, 0, 10)][which]; }
+int BaldrBattle::rate(const Object& o, int which) const {
+    const int level = std::clamp(o.level, 0, 10);
+    if (format_ == BaldrFormat::Dive1) return which == kRateForce ? 0 : kRates[level][which];
+    if (format_ == BaldrFormat::DiveX) return kRatesDiveX[level][which];
+    // Dive2 0x4a1cd0: who is with the player gets more the harder it is set.
+    if (which == kRateHp && o.side != 1) return std::max(100, kRatesDive2[10 - level][which]);
+    return kRatesDive2[level][which];
+}
+
+int BaldrBattle::level_of(int side, int level) const {
+    const int set = difficulty ? difficulty() : 2;
+    if (format_ == BaldrFormat::DiveX) return std::clamp(level <= 10 ? level : set * 2 + level - 16, 0, 10); // 0x6289d0
+    return std::clamp(level + (side == 1 ? set * 2 : 4), 0, 10);
+}
 
 const BaldrBattle::Object* BaldrBattle::player() const {
     for (const auto& o : objects_)
@@ -55,19 +81,22 @@ BaldrBattle::Object* BaldrBattle::player() { return const_cast<Object*>(std::as_
 
 void BaldrBattle::arm(Object& o, int level, int hp) { // 0x53ad80, 0x5370e0
     o.level = std::clamp(level, 0, 10);
-    o.hp_max = std::max(1, o.mech->numbers[5] * 10 * rate(o, kRateHp) / 100);
-    o.hp = o.hp_max * std::clamp(hp, 0, 100) / 100;
+    o.hp_max = std::max(1, o.mech->numbers[5] * 10 * (format_ == BaldrFormat::DiveX && o.side != 1 ? 100 : rate(o, kRateHp)) / 100);
+    o.hp = o.hp_max * std::max(hp, 0) / 100;
     o.heat = 0;
     o.heat_max = 8000;
     const int first = o.mech->numbers[8], each = std::max(1, o.mech->numbers[9]);
     o.boosters_max = o.level < first ? 0 : std::min(4, 1 + (o.level - first) / each);
     o.boosters = o.boosters_max;
+    o.force = o.side == 1 && o.mech->numbers[6] >= 0 && o.level >= o.mech->numbers[6] ? kForce * rate(o, kRateForce) / 100 : 0;
+    o.guard = o.guard_max = format_ == BaldrFormat::Dive1 ? 0 : o.mech->numbers[20] * 100 + (format_ == BaldrFormat::DiveX ? 200 : 0);
+    o.hovers = std::max(0, o.mech->numbers[19]);
 }
 
 int BaldrBattle::enemies_left() const {
     int n = 0;
     for (const auto& o : objects_)
-        if (o->kind == 0 && o->side == 1 && !o->gone && o->hp > 0 && !o->immortal) ++n;
+        if (o->kind == 0 && o->side == 1 && !o->gone && !o->left && (o->hp > 0 || (o->immortal && !o->seen_down))) ++n;
     return n;
 }
 
@@ -80,24 +109,51 @@ std::optional<int> BaldrBattle::fight(uint32_t id, const std::vector<int>& args)
     case 0x210: hand_.fill(-1); return 0;
     case 0x1ea: case 0x1ed: return 0;
     case 0x1b5: return talk.empty() ? 0 : 1; // 0x481500
-    case 0x1e2: return 0; // the fight itself: step() until it is over
+    case 0x1e2: // the fight itself: step() until it is over
+        if (opened_) begin_fight();
+        return 0;
+    case 0x1d3: countdown_ = I(0); return 0; // Dive2 0x41c698: frames, shown while there are any
+    case 0x1d4: countdown_ = -1; return 0;
+    case 0x1d5: return countdown_;
     default: break;
     }
     if (!started_) return std::nullopt;
     switch (id) {
-    case 0x1e5: begin_fight(); return 0;
+    case 0x1e5: opened_ = true; return 0; // a scene may still be acted before the fight (Dive2's 06：空編12)
     case 0x226: case 0x22b: return 0;
     case 0x228: // 0x585330: it can be beaten but not destroyed
         if (Object* o = find(I(0))) o->immortal = I(1) != 0;
         return 0;
+    case 0x229: // Dive2 0x5a28f0
+        if (Object* o = find(I(0))) o->still_wanted = I(1) == 1;
+        return 0;
     case 0x27d: // 0x587f10
-        waves_.push_back({I(0), I(1), I(2), I(3), I(4), I(5), I(6), I(7)});
+        if (format_ == BaldrFormat::DiveX) waves_.push_back({I(1), I(0), I(2) == 2 ? 1 : 0, I(3), I(4), I(5), I(7), -1, I(6)}); // 0x5eb7a0
+        else waves_.push_back({I(0), I(1), I(2), I(3), I(4), I(5), I(6), I(7)});
+        return 0;
+    case 0xa9d: // 0x5eb830: somebody who is there already
+        waves_.push_back({I(1), I(0), 1, -1, 0, 100, I(4), I(2), I(3), I(2)});
         return 0;
     case 0x27e:
         waves_.clear();
         wave_clock_ = 0;
         return 0;
-    case 0x27f: goals_.push_back({I(0), I(1), I(2), I(3), I(4), I(5)}); return 0;
+    case 0x27f:
+        goals_.push_back({I(0), I(1), I(2), I(3), I(4), I(5)});
+        if (I(2) == kAllGone) happened(kAllGone, kNone); // 0x51ffdf: it may be so already
+        if (const Object* o = I(2) == kHpPercent ? find(I(3)) : nullptr; o && o->hp_max > 0) happened(kHpPercent, o->id, o->hp * 100 / o->hp_max);
+        return 0;
+    case 0x281: // Dive2 0x51f6b0: no longer asked for
+        for (Goal& g : goals_)
+            if (g.result == I(0) && !g.done) g.event = kNone, g.done = true, g.result = kNone;
+        return 0;
+    case 0x283: { // Dive2 0x520040: several goals together
+        Goal g{I(0), I(1), kTogether, kNone, kNone, I(2)};
+        for (int i = 3; i < 9; ++i)
+            if (I(i) >= 0) g.all.push_back(I(i));
+        goals_.push_back(std::move(g));
+        return 0;
+    }
     case 0x280:
         goals_.clear();
         goal_ = goal_end_ = ending_ = -1;
@@ -116,8 +172,9 @@ std::optional<int> BaldrBattle::fight(uint32_t id, const std::vector<int>& args)
 
 void BaldrBattle::begin_fight() { // 0x51a850, 0x51ab90
     fighting_ = true;
+    opened_ = false;
     intro_ = kIntro;
-    fight_clock_ = 0;
+    fight_clock_ = counted_ = broken_ = 0;
     slow_from_ = slow_to_ = 0; // 0x514070
     slow_time_ = slow_at_ = 1;
     ramp_ = ramp_at_ = 0;
@@ -135,7 +192,7 @@ void BaldrBattle::begin_fight() { // 0x51a850, 0x51ab90
         o.faces = Pointer{};
         o.faces.angle = o.angle;
         o.boosters = o.boosters_max;
-        o.heat = o.hot = o.combo = o.combo_time = o.force = o.dying_in = 0;
+        o.heat = o.spent = o.armour = o.hot = o.combo = o.combo_time = o.dying_in = 0;
         o.used = 0;
         o.cancel = 1;
         o.hidden = false;
@@ -164,10 +221,12 @@ void BaldrBattle::end_fight() {
             if (o.owner >= 0) o.gone = true;
             continue;
         }
-        if (o.hp <= 0) {
+        if (o.hp <= 0 && !o.immortal) {
             o.gone = true;
             continue;
         }
+        o.hp = std::max(o.hp, 1);
+        o.seen_down = false;
         o.key_way = -1;
         o.held = o.pressed = 0;
         o.target = -1;
@@ -181,7 +240,7 @@ void BaldrBattle::end_fight() {
         if (o.z > o.floor * kOne) o.z = o.floor * kOne;
         set_motion(o, kStand);
         line.insert(line.end(), {o.id, o.mech_row, o.player ? -1 : o.side == 0 ? -2 : -3, px(o.x), px(o.y), px(o.z), o.angle / kOne, o.hp, o.hp_max,
-                                 o.level, o.immortal ? 1 : 0});
+                                 o.level, (o.immortal ? 1 : 0) | (o.still_wanted ? 2 : 0)});
     }
     sweep();
     commands_.push_back(std::move(line));
@@ -199,7 +258,7 @@ void BaldrBattle::restore_fight(const std::vector<int>& line) {
     for (size_t at = 2; at + kEach <= line.size(); at += kEach) {
         const int* v = &line[at];
         left.insert(v[0]);
-        if (!find(v[0])) act(0x211, {v[0], v[1], v[2], v[3], v[4], v[5], v[6], 100, 100});
+        if (!find(v[0])) create(v[0], v[2] == -3 ? 1 : 0, v[1], 0, 100, v[2] == -1);
         Object* o = find(v[0]);
         if (!o) continue;
         put(*o, v[3], v[4], v[5]);
@@ -207,11 +266,11 @@ void BaldrBattle::restore_fight(const std::vector<int>& line) {
         o->faces.mode = Aim::Angle;
         o->hp = v[7], o->hp_max = std::max(1, v[8]);
         o->level = v[9];
-        o->immortal = v[10] != 0;
+        o->immortal = (v[10] & 1) != 0, o->still_wanted = (v[10] & 2) != 0;
         set_motion(*o, kStand);
     }
     for (const auto& o : objects_)
-        if (o->kind != 0 || !left.count(o->id)) o->gone = true;
+        if (o->kind != kThing && (o->kind != 0 || !left.count(o->id))) o->gone = true;
     sweep();
 }
 
@@ -234,10 +293,11 @@ void BaldrBattle::happened(int event, int a, int b) { // 0x5085b0, 0x7873e8
         bool holds = false;
         switch (event) {
         case kTime: holds = a >= g.a; break;
-        case kHpPercent: holds = a == g.a && b <= g.b; break;
+        case kHpPercent: case kThingHp: case kNear: holds = a == g.a && b <= g.b; break;
+        case kFar: holds = a == g.a && b >= g.b; break;
         case kAllGone: holds = enemies_left() == 0 && waves_.empty(); break;
         case kLeft: holds = a <= g.a; break;
-        case kWeaponUsed: case kStruckBy: holds = a == g.a && (g.b == kNone || b == g.b); break;
+        case kWeaponUsed: case kBrokenBy: holds = a == g.a && (g.b == kNone || b == g.b); break;
         case kComboLength: holds = a == g.a && b >= g.b; break;
         default: holds = a == g.a; break;
         }
@@ -248,6 +308,17 @@ void BaldrBattle::happened(int event, int a, int b) { // 0x5085b0, 0x7873e8
         if (g.linked < 0 || (goal_end_ >= 0 && g.priority <= goals_[goal_end_].priority)) continue;
         goal_end_ = at; // 0x51a760
         ending_ = g.linked > 0 ? g.linked : event == kDestroyed && g.a == 0 ? 100 : event == kAllGone ? 200 : 0;
+    }
+    for (size_t i = 0; i < goals_.size(); ++i) { // Dive2 0x51f5e0
+        Goal& g = goals_[i];
+        if (g.done || g.event != kTogether) continue;
+        if (!std::all_of(g.all.begin(), g.all.end(), [&](int id) {
+                return std::any_of(goals_.begin(), goals_.end(), [&](const Goal& o) { return o.result == id && o.done; });
+            }))
+            continue;
+        g.done = true;
+        goal_ = static_cast<int>(i);
+        if (g.linked >= 0) goal_end_ = goal_, ending_ = g.linked;
     }
 }
 
@@ -270,16 +341,24 @@ void BaldrBattle::step_waves() { // 0x511f60, 0x511ce0
         waves_.erase(waves_.begin() + static_cast<std::ptrdiff_t>(i));
         int x = width() / 2, y = height() / 2;
         if (!arena_->section_c.empty()) {
-            const auto& at = arena_->section_c[static_cast<size_t>(random(static_cast<int>(arena_->section_c.size())))].values;
+            const int n = static_cast<int>(arena_->section_c.size()), any = random(n);
+            const auto& at = arena_->section_c[static_cast<size_t>(w.place >= 0 && w.place < n ? w.place : any)].values;
             x = at[0], y = at[1];
+        }
+        if (Object* o = w.there >= 0 ? find(w.there) : nullptr) {
+            put(*o, x, y, std::max(w.z, 0));
+            o->hidden = false;
+            if (o->side == 1) ++here;
+            continue;
         }
         const size_t before = objects_.size();
         int id = w.id;
         if (id < 0) id = 1000 + ++wave_ids_;
-        act(0x211, {id, w.mech, w.side == 0 ? -2 : -3, x, y, std::max(w.z, 0), random(360), 100, 100});
+        create(id, w.side == 0 ? 0 : 1, w.mech, w.level, w.hp, false);
         if (objects_.size() == before) continue;
         Object& o = *objects_.back();
-        arm(o, w.level + (w.side == 0 ? 4 : (difficulty ? difficulty() : 2) * 2), w.hp);
+        put(o, x, y, std::max(w.z, 0));
+        o.angle = o.want = o.faces.angle = random(360) * kOne;
         o.look = Look::Appear;
         o.look_frames = 30, o.look_at = 0;
         if (w.side != 0) ++here;
@@ -293,6 +372,7 @@ void BaldrBattle::step_fight() {
         return;
     }
     ++fight_clock_;
+    if (countdown_ > 0) happened(kCountdown, --countdown_);
     happened(kTime, fight_clock_);
     step_waves();
     for (size_t i = 0; i < objects_.size(); ++i) {
@@ -343,8 +423,14 @@ void BaldrBattle::control(Object& o) {
         if (o.hover > 0 && --o.hover == 0 && o.weapon < 0) o.rates[3] = 100;
         const int now = o.hp * 100 / o.hp_max;
         happened(kHpPercent, o.id, now);
-        if (o.motion == kDown && !o.seen_down) happened(kDowned, o.id);
-        o.seen_down = o.motion == kDown;
+        if (const Object* me = player(); me && me != &o) { // Dive2 0x51f0b0
+            const int away = px(static_cast<int>(std::hypot(o.x - me->x, o.y - me->y)));
+            happened(kNear, o.id, away);
+            happened(kFar, o.id, away);
+        }
+        const bool down = o.motion == kDown && o.hp <= 0; // for good (0x545a93)
+        if (down && !o.seen_down) happened(kDowned, o.id);
+        o.seen_down = down;
     }
     if (intro_ > 0 || o.hp <= 0) {
         o.key_way = -1;
@@ -357,7 +443,9 @@ void BaldrBattle::control(Object& o) {
         const Object* best = nullptr;
         double far = 1e18;
         for (const auto& p : objects_) {
-            if (p->kind != 0 || p->gone || p->hp <= 0 || p->side == o.side || p->hidden) continue;
+            if (p->kind == kThing ? !p->wanted[o.side] || p->hp <= 0 : p->kind != 0 || p->side == o.side) continue;
+            if (p->hp <= 0 && !(p->immortal && (p->still_wanted || !p->seen_down))) continue; // Dive2 0x560d30
+            if (p->gone || p->hidden) continue;
             const double d = std::hypot(p->x - o.x, p->y - o.y);
             if (d < far) far = d, best = p.get();
         }
@@ -516,6 +604,7 @@ void BaldrBattle::fire(Object& o, int weapon, int slot) { // 0x538a10
     o.slot = slot;
     if (slot >= 0) o.used |= 1u << slot;
     o.cancel = 0;
+    o.armour = 0;
     o.landed = false;
     o.heat_seen = o.hp_seen = 0;
     o.combo_time = std::max(o.combo_time, 20);
@@ -533,6 +622,7 @@ void BaldrBattle::weapon_over(Object& o) { // 0x5383c0
     o.weapon = -1;
     o.slot = -1;
     o.cancel = 1;
+    o.armour = 0;
     if (o.hot != kCooling) o.combo_time = 30;
     if (!o.grounded && o.rise > 0) o.rise = 0;
 }
@@ -565,31 +655,66 @@ void BaldrBattle::step_combo(Object& o) { // 0x524420, 0x5375b0
     default: break; // 0 while it is thrown about
     }
     if (o.side == 1 && less > 0) less = std::max(1, less * rate(o, kRateCooling) / 100 - (o.mech->numbers[2] & 4 ? 25 : 0));
+    less = less * o.bonus[kCools] / 100;
     o.heat = std::max(0, o.heat - less);
-    if (o.heat > 0 || !o.grounded) return;
+    o.spent = std::min(o.spent, o.heat);
+    if (o.heat > 0) return;
     o.hot = kNormal;
     o.combo_time = 0;
+    if (!o.grounded && o.hovers <= 0) return; // Dive2 0x552190: cooled in the air, the boosters wait for the ground
     if (o.motion != kSearch && o.motion != kBoost) o.boosters = o.boosters_max;
     else o.combo_time = 50;
 }
 
 // What an attack costs who made it, and when the next may follow (0x526d80: slots 33, 38, 44).
 void BaldrBattle::run_costs(Object& o) {
-    Object* mech = o.kind == 0 ? &o : by_serial(o.owner);
-    if (!mech || mech->kind != 0) return;
     auto cost = [&](int slot, int& seen) {
         const auto v = number(o, slot, 0);
         const int now = v ? static_cast<int>(*v) : 0, more = v ? now - seen : 0;
         seen = now;
         return more;
     };
+    if (o.kind == kThing) { // what it stands
+        o.hp += cost(kHpCost, o.hp_seen);
+        o.hp_max = std::max(o.hp_max, o.hp);
+        return;
+    }
+    Object* mech = o.kind == 0 ? &o : by_serial(o.owner);
+    if (!mech || mech->kind != 0) return;
     if (const int more = cost(kHeatCost, o.heat_seen)) mech->heat = std::clamp(mech->heat + more, 0, mech->heat_max * (mech->hot == kSpecial ? 3 : 1));
-    if (const int more = cost(kHpCost, o.hp_seen); more && mech->hp > 0) mech->hp = std::clamp(mech->hp + more, 1, mech->hp_max);
+    if (const int more = cost(kHpCost, o.hp_seen); more && o.hp > 0) o.hp = o.kind == 0 ? std::clamp(o.hp + more, 1, o.hp_max) : o.hp + more;
+    run_charge(o, *mech);
+    if (o.kind == 0 && o.weapon >= 0) // 0x536ec0
+        if (const auto v = number(o, kWazArmour, 0)) {
+            const int now = static_cast<int>(*v) * 100;
+            o.armour = std::max(0, o.armour + now - o.armour_seen);
+            o.armour_seen = now;
+        }
     if (o.kind != 0 || o.weapon < 0) return;
     if (const auto v = number(o, kWazCancel, o.cancel)) {
         if (*v == 2) o.cancel = o.landed ? 1 : 0;
         else if (*v != 3) o.cancel = static_cast<int>(*v);
     }
+}
+
+// Slot 47 (0x52aebb): a charge uses up the heat its weapon has made, and the blow gets stronger by it.
+void BaldrBattle::run_charge(Object& o, Object& mech) {
+    Value* v = nullptr;
+    const WazEvent* e = event_of(o, kWazCharge, v);
+    if (!e || e->parts.size() < 2 || !e->parts[0] || !e->parts[1]) return;
+    const int length = e->end - e->start, at = o.slots[kWazCharge].frame - e->start;
+    const auto now = [&](int k, double was) {
+        const auto& n = e->parts[k]->values;
+        const int to = e->parts[k]->type >= 2 ? 3 : 2;
+        if (v->now[3] != 0) {
+            v->from[k] = n[1] + (n[0] == 1 ? was : 0);
+            v->to[k] = n[to + 1] + (n[to] == 1 ? was : n[to] == 2 ? v->from[k] : 0);
+        }
+        return static_cast<int>(at < length ? v->from[k] + (v->to[k] - v->from[k]) * at / length : v->to[k]);
+    };
+    const int more = now(0, 0);
+    if (o.tick == 0 && mech.spent + more <= mech.heat) mech.spent = std::max(0, mech.spent + more); // 0x536d80
+    o.damage_rate = now(1, o.damage_rate);
 }
 
 void BaldrBattle::after_hit(Object& by, Object& whom, int damage, bool real) { // 0x53cd10
@@ -600,9 +725,11 @@ void BaldrBattle::after_hit(Object& by, Object& whom, int damage, bool real) { /
         ++m->combo;
         m->combo_time = std::max(m->combo_time, m->hot == kCooling ? 0 : 100);
         happened(kComboLength, m->id, m->combo);
-        happened(kStruckBy, whom.id, m->id);
     }
-    happened(kStruck, whom.id);
+    if (whom.kind == kThing) {
+        if (real) hit_thing(by, whom, damage);
+        return;
+    }
     if (!real) return;
     auto gain = [&](Object& o, int more) { // 0x536dc0
         const int first = o.mech->numbers[6];
@@ -612,13 +739,34 @@ void BaldrBattle::after_hit(Object& by, Object& whom, int damage, bool real) { /
     gain(whom, damage / 3);
     if (m) gain(*m, damage / 2 * std::min(m->combo, 10));
     whom.hp = std::max(0, whom.hp - damage);
+    // Dive2 0x5591d8: the bombs SILPHA plants, for the one stage that counts it.
+    if (m && m->mech_row == 66 && by.arms && !m->mech->weapons.empty() && by.arms - m->mech->weapons.data() == 5)
+        happened(kCounted, ++counted_);
     if (whom.hp > 0) return;
-    if (whom.immortal) {
-        whom.hp = 1;
-        happened(kHpGone, whom.id);
-    } else if (whom.dying_in == 0) {
-        whom.dying_in = whom.mech->numbers[2] & 4 ? 30 : 1;
+    happened(kHpGone, whom.id);
+    if (!whom.immortal && whom.dying_in == 0) whom.dying_in = whom.mech->numbers[2] & 4 ? 30 : 1; // else it stays where it falls
+}
+
+void BaldrBattle::hit_thing(Object& by, Object& whom, int damage) { // Dive2 0x550af0
+    if (damage <= 0) return;
+    const bool stood = whom.hp > 0;
+    whom.hp -= damage;
+    if (stood && whom.hp <= 0) { // 0x5501a0
+        const Object* m = by.kind == 0 ? &by : by_serial(by.owner);
+        happened(kBroken, whom.id);
+        happened(kBrokenBy, whom.id, m ? m->id : -1);
+        happened(kBrokenAll, ++broken_);
     }
+    happened(kThingHp, whom.id, whom.hp_max > 0 ? whom.hp * 100 / whom.hp_max : 0);
+}
+
+bool BaldrBattle::aims_at(double& x, double& y) const {
+    const Object* me = player();
+    const Object* o = me ? by_serial(me->target) : nullptr;
+    if (!o || o->kind != kThing) return false;
+    const auto tall = box_of(*o, 4);
+    x = px(o->x), y = tall ? (tall->top + tall->bottom) / 2.0 : px(o->y - o->z) - 24.0;
+    return true;
 }
 
 std::vector<BaldrBattle::Fighter> BaldrBattle::fighters() const {

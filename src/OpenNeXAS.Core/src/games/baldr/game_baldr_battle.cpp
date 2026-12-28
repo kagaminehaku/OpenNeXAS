@@ -12,14 +12,16 @@ namespace nexas {
 
 void Engine::make_battle() {
     battle_.reset();
-    if (!profile_.is_baldr_dive1()) return;
+    if (!profile_.has_baldr_battle()) return;
     BaldrBattle::Files files;
     files.read = [this](const std::string& name) -> std::optional<std::vector<uint8_t>> {
         const AssetRef ref = find_anywhere(name);
         return ref.valid() ? read_file(ref.archive, ref.file) : std::nullopt;
     };
     files.sprite = [this](const std::string& name) { return load_spm(name); };
-    battle_ = std::make_unique<BaldrBattle>(std::move(files));
+    battle_ = std::make_unique<BaldrBattle>(std::move(files), profile_.is_baldr_dive1()  ? BaldrFormat::Dive1
+                                                              : profile_.is_baldr_divex() ? BaldrFormat::DiveX
+                                                                                          : BaldrFormat::Dive2);
     vm_->battle_command = [this](uint32_t id, const std::vector<int>& args) -> std::optional<int> {
         int x = 0, y = 0;
         switch (id) {
@@ -65,6 +67,7 @@ void Engine::make_battle() {
 bool Engine::fight_again() {
     if (!battle_ || !fight_start_ || !vm_->restore(fight_start_->vm)) return false;
     battle_->replay(fight_start_->commands);
+    battle_->command(0x1e2, {});
     vm_->wait_for_battle();
     if (fight_start_->bgm >= 0)
         scene_.pending_audio.push_back({AudioKind::Bgm, fight_start_->bgm, true, "", fight_start_->volume, false, 0});
@@ -277,6 +280,8 @@ void Game::draw_fight(DrawList& list) {
         draw_spm(list, kGauge, frame_of(kGauge, 12, 0), gx, gy);
         bar(frame_of(kGauge, 13, f.enemy ? 0 : 1), gx, gy, static_cast<double>(f.hp) / f.hp_max, false);
     }
+    if (double x = 0, y = 0; battle->aims_at(x, y))
+        for (int i = 0; i < 6; ++i) draw_spm(list, "LockCursor.spm", frame_of("LockCursor.spm", 1, i), x + screen.dx, y + screen.dy);
     const auto panel = [&](const BaldrBattle::Fighter& f, bool right) {
         const double x = right ? ScreenWidth : 0, side = right ? -1 : 1;
         const int m = right ? 1 : 0;
@@ -339,6 +344,17 @@ void Game::draw_fight(DrawList& list) {
             for (int half = 0; half < 2; ++half) draw_spm(list, kGauge, frame_of(kGauge, 19, (c - '0') * 2 + half), x, 130);
             x += 24;
         }
+    }
+    if (const int left = battle->countdown(); left >= 0) { // Dive2 0x4903d0, 0x490e10, the places 0x762240
+        TextStyle s = small;
+        s.font_size = s.char_width = 32, s.row_pitch = 40;
+        s.top = s.bottom = left > 1800 ? 0xFF00E0FFu : 0xFFFF0000u;
+        const int parts[3] = {left / 3600 % 100, left / 60 % 60, left % 60 * 5 / 3};
+        static constexpr int kAt[6] = {684, 700, 722, 738, 760, 776};
+        for (int i = 0; i < 6; ++i)
+            draw_text(list, std::string(1, static_cast<char>('0' + (i % 2 ? parts[i / 2] % 10 : parts[i / 2] / 10))), s, kAt[i], 80);
+        draw_text(list, std::string(":"), s, 715, 78);
+        draw_text(list, std::string("."), s, 753, 80);
     }
     if (const int left = battle->intro(); left > 0) {
         const double a = std::min({1.0, (BaldrBattle::kIntro - left) / 15.0, left / 15.0});

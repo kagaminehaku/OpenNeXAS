@@ -233,21 +233,25 @@ const BaldrBattle::Object* BaldrBattle::object_of(const Object& o, int which) co
         return best;
     };
     switch (which) {
-    case 0: return &o;
-    case 1: { // the target
+    case kWhomSelf: return &o;
+    case kWhomTarget: {
         if (const Object* t = by_serial(o.target)) return t;
         return nullptr;
     }
-    case 2: return by_serial(o.parent);
-    case 3: return o.kind == 0 ? &o : by_serial(o.owner);
-    case 4: return nearest(o.side, false, false);
-    case 5: return nearest(o.side, true, false);
-    case 6: return nearest(o.side, false, true);
-    case 8: return by_serial(o.last_hit);
-    case 10: {
+    case kWhomParent: return by_serial(o.parent);
+    case kWhomMech: return o.kind == 0 ? &o : by_serial(o.owner);
+    case kWhomFriend: return nearest(o.side, false, false);
+    case kWhomFriendSame: return nearest(o.side, true, false);
+    case kWhomFriendOther: return nearest(o.side, false, true);
+    case kWhomEnemy: return nearest(o.side == 1 ? 0 : 1, false, false);
+    case kWhomLastHit: return by_serial(o.last_hit);
+    case kWhomAttacker: return by_serial(o.attacker);
+    case kWhomParentTarget: {
         const Object* p = by_serial(o.parent);
         return p ? by_serial(p->target) : nullptr;
     }
+    case kWhomLastShot: return by_serial(o.last_shot);
+    case kWhomKeptTo: return by_serial(o.vector_place);
     default: return nullptr;
     }
 }
@@ -269,9 +273,15 @@ std::optional<int> BaldrBattle::angle_of(const Object& o, const WazTerm& t) { //
     case 3: { // one that somebody has (0x57c350)
         const Object* a = object_of(o, t.v[8]);
         if (!a) return std::nullopt;
-        if (t.v[2] == 3) return a->faces.angle;
-        if (t.v[2] == 1 || t.v[2] == 2) return a->going_x == 0 && a->going_y == 0 ? a->want : angle_to(a->going_x, a->going_y);
-        return a->angle;
+        int add = 0;
+        if (format_ != BaldrFormat::Dive1) { // and so much more: the other way round when it looks to the other side
+            add = (a->flip_x ? -t.v[6] : t.v[6]) * kOne;
+            if (t.v[7] > 0) add += (random(t.v[7]) - t.v[7] / 2) * kOne;
+        }
+        if (t.v[2] == 3) return (format_ == BaldrFormat::Dive1 ? a->faces.angle : a->angle) + add;
+        if (t.v[2] == 1 || t.v[2] == 2) return (a->going_x == 0 && a->going_y == 0 ? a->want : angle_to(a->going_x, a->going_y)) + add;
+        if (t.v[2] == 4 && a->key_way >= 0) return a->key_way * kOne + add;
+        return a->angle + add;
     }
     case 4: return t.v[6] * kOne;
     default: return std::nullopt;
@@ -343,6 +353,9 @@ bool BaldrBattle::holds(const Object& self, const WazTerm& t) {
             case 11: return o.kind == 0 && o.motion == 11;
             case 12: return o.kind == 0 && o.weapon >= 0;
             case 13: return o.kind == 0 && o.attacks == t.v[6] && o.attack_no == t.v[7];
+            case 15: return o.kind == 0 && o.player; // DiveX's: the player's, one with them, one against
+            case 16: return o.kind == 0 && o.side == 0 && !o.player;
+            case 17: return o.kind == 0 && o.side == 1;
             default: return false;
             }
         case 3: {
@@ -359,7 +372,11 @@ bool BaldrBattle::holds(const Object& self, const WazTerm& t) {
             case 8: return q && compare(4, std::abs(towards(o.angle, angle_to(q->x - o.x, q->y - o.y))) / kOne, 0);
             case 9: return q && compare(4, std::abs(towards(o.vector_angle, angle_to(q->x - o.x, q->y - o.y))) / kOne, 0);
             case 10: return compare(4, o.zoom_x * o.base_x / 100, 0);
-            case 11: return compare(4, px(static_cast<int>(std::hypot(o.going_x, o.going_y))), 0);
+            case 11: case 12:
+                if (format_ == BaldrFormat::DiveX) return compare(4, (row == 11 ? o.zoom_x : o.zoom_y) * 100 / 256, 0);
+                if (row == 12) return false;
+                [[fallthrough]];
+            case 13: return compare(4, px(static_cast<int>(std::hypot(o.going_x, o.going_y))), 0);
             default: return false;
             }
         }
@@ -384,7 +401,9 @@ bool BaldrBattle::holds(const Object& self, const WazTerm& t) {
             if (row == 0) return compare(4, o.hp, o.hp_max);
             if (!m) return false;
             if (row == 1) return compare(4, m->heat, m->heat_max);
-            if (row == 2) return compare(4, (m->heat_max - m->heat) / 100, m->heat_max / 100.0);
+            if (row == 2) return compare(4, m->heat_max * (m->hot == 2 ? 3 : 1) - m->heat, m->heat_max);
+            if (row == 3) return compare(4, (m->heat - m->spent) / 100, (m->heat + 99) / 100);
+            if (row == 5) return &o != m && m->hot == 3; // Dive2 0x59598f
             return false;
         }
         case 6: {
@@ -393,6 +412,8 @@ bool BaldrBattle::holds(const Object& self, const WazTerm& t) {
                 const WazEvent* e = event_of(const_cast<Object&>(o), kWazHitMelee + row, v);
                 return !e || compare(4, o.hits_left[row] < 0 ? 9999 : o.hits_left[row], e->values[5]);
             }
+            if (row == 5) return o.struck;
+            if (row == 6) return o.guarded;
             return row == 2 ? o.last_hit >= 0 : row == 3 || row == 4 ? o.last_hit >= 0 && o.weapon >= 0 : false;
         }
         case 7: {
@@ -402,6 +423,7 @@ bool BaldrBattle::holds(const Object& self, const WazTerm& t) {
             switch (row) {
             case 0: case 8: return o.touched != 0;
             case 1: case 9: return (o.touched & 1) != 0;
+            case 5: case 13: return (o.touched & 32) != 0;
             case 6: case 7: case 14: case 15: return (o.touched & walls) != 0;
             case 16: return o.grounded;
             case 17: return o.grounded && o.z <= 0;
@@ -524,18 +546,47 @@ void BaldrBattle::run_block(Object& o) {
     else o.vector_turn = o.vector_turn_kept;
     if (o.ticks > 1 && o.vector_turn >= 0) o.vector_turn /= o.ticks;
     whole(kWazCounter, o.counter);
-    whole(kWazDamageRate, o.damage_rate);
     if (o.kind != 0 || o.weapon >= 0) o.invincible = event_of(o, kWazInvincible, v) != nullptr;
     if (const WazEvent* e = event_of(o, kWazTouch, v))
         for (int i = 0; i < 14; ++i) o.stops[i] = e->values[i];
-    fixed(kWazSpeed, o.vector_speed);
+    if (auto s = number(o, kWazSpeed, o.vector_speed / static_cast<double>(kOne))) {
+        o.vector_speed = static_cast<int>(*s * kOne);
+        const Object* m = o.kind == 0 ? &o : by_serial(o.owner);
+        if (m && o.kind <= 1) o.vector_speed = static_cast<int>(static_cast<int64_t>(o.vector_speed) * m->bonus[o.kind == 0 ? kAttackMoves : kShotsMove] / 100);
+    }
+    if (const WazEvent* e = event_of(o, kWazHitDirection, v)) o.hit_way = e->values[1];
     if (auto r = number(o, kWazRise, o.rise / static_cast<double>(kOne))) o.rise = static_cast<int>(*r * kOne);
     if (auto g = number(o, kWazGravityAdd, o.gravity / kOne)) o.gravity = static_cast<int>(*g) * kOne;
+    run_height(o);
     whole(kWazFloor, o.floor);
     whole(kWazInertia, o.inertia);
     for (int i = 0; i < 9; ++i) whole(kWazMoveRate + i, o.rates[i]);
     whole(kWazShadow, o.shadow);
     whole(kWazDepth, o.depth);
+}
+
+// Slot 67 of Dive2 and DiveX (Dive2 0x545612): it comes to the height of its target, or of what threw it.
+void BaldrBattle::run_height(Object& o) {
+    Value* v = nullptr;
+    const WazEvent* e = event_of(o, kWazHeight, v);
+    if (!e || e->type != 32) return;
+    const Object* to = by_serial(e->values[0] == 1 ? o.parent : o.target);
+    if (!to) return;
+    const auto part = [&](size_t k, int none) { return k < e->parts.size() && e->parts[k] ? e->parts[k]->values[1] : none; };
+    const auto middle = [&](const Object& p) {
+        const auto body = p.kind == 0 ? body_of(p) : std::nullopt;
+        return body ? (body->low + body->high) / 2 : px(p.z);
+    };
+    const int up = middle(*to) + part(2, 0) - middle(o);
+    const int far = static_cast<int>(std::hypot(px(to->x - o.x), px(to->y - o.y)));
+    int rise = up * kOne;
+    if (far > 0 && o.vector_speed != 0) rise = static_cast<int>(static_cast<int64_t>(o.vector_speed) * up / far);
+    if (e->parts.size() > 1 && e->parts[1]) {
+        const int most = part(1, 0) * kOne / 100;
+        rise = std::clamp(rise, o.rise - most, o.rise + most);
+    }
+    const int limit = std::abs(up) * kOne;
+    o.rise = std::clamp(rise, -limit, limit);
 }
 
 // 0x526130, 0x5262e0: it turns, and what moves it turns; 0x519730: and it goes there.
@@ -551,6 +602,12 @@ void BaldrBattle::move(Object& o) {
     o.attack.speed = o.vector_speed;
     auto part = [](const Vector& v, int rate) { return std::pair<double, double>{v.x() * rate / 100, v.y() * rate / 100}; };
     double dx = 0, dy = 0;
+    if (o.hovers > 0 && o.weapon < 0 && !helpless(o)) { // Dive2 0x557d8f
+        const int high = o.hovers * o.base_x / 100, z = px(o.z);
+        if (z < high) o.rise = kOne, o.rates[3] = -100;
+        else if (z > high + 10) o.rates[3] = 100;
+        else o.rise = 0;
+    }
     const std::pair<const Vector*, int> all[] = {
         {&o.attack, o.rates[1]}, {&o.move, o.rates[0]}, {&o.search, o.rates[6]}, {&o.knock, o.rates[2]}, {&o.push, o.rates[8]}};
     for (const auto& [v, rate] : all) {
@@ -640,6 +697,8 @@ void BaldrBattle::step_object(Object& o) {
             if (o.flash > 0) --o.flash;
             if (o.rates[3] < 100) ++o.rates[3];
             else if (o.rates[3] > 100) --o.rates[3];
+            if (o.guard_wait > 0 && !helpless(o)) --o.guard_wait; // Dive2 0x55287c
+            else if (o.guard < o.guard_max && !helpless(o)) ++o.guard;
         }
         if (!helpless(o)) o.weaker.clear();
         if (fighting_) control(o);
@@ -658,7 +717,7 @@ void BaldrBattle::step_object(Object& o) {
     if (o.gone) return;
     for (int blocks = 0; blocks < 16; ++blocks) { // a block that begins now is on its first frame at once (0x52bc10, 0x52c690)
         run_block(o);
-        if (fighting_) run_costs(o);
+        if (fighting_ || o.kind == kThing) run_costs(o);
         if (blocks == 0) step_motion(o);
         move(o);
         pick_frame(o);
@@ -666,13 +725,15 @@ void BaldrBattle::step_object(Object& o) {
         run_hits(o);
         run_sounds(o);
         run_changes(o);
+        if (o.tick == 0) o.struck = o.guarded = false;
         if (o.pending == 0) break;
         if (!change(o)) {
             o.gone = true;
             return;
         }
     }
-    if (o.kind != 0 && o.age > 60 * 60) o.gone = true;
+    if (o.kind == kThing && o.tick == 0 && o.flash > 0) --o.flash;
+    if (o.kind != 0 && o.kind != kThing && o.age > 60 * 60) o.gone = true;
     step_look(o);
     pick_frame(o);
 }

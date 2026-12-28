@@ -41,13 +41,13 @@ public:
         for (size_t i = 0; i < lines_.size(); ++i) {
             const double y = line_y(i);
             if (static_cast<int>(i) == at_) {
-                game_.draw_spm(list, kSheet, 31, 400, y, in);
+                game_.draw_spm(list, kSheet, frame(5, 0), 400, y, in);
                 for (int side : {-1, 1}) {
                     game_.draw_spm(list, kSheet, 18, 400, y + side * 10, in);
                     game_.draw_spm(list, kSheet, side < 0 ? 19 : 20, 400 + side * 160, y, in);
                 }
             }
-            game_.draw_spm(list, kSheet, frame(4, lines_[i]), 400, y, static_cast<int>(i) == at_ ? in : in * 0.6);
+            game_.draw_spm(list, kSheet, picture(lines_[i]), 400, y, static_cast<int>(i) == at_ ? in : in * 0.6);
         }
     }
 
@@ -78,8 +78,15 @@ public:
     }
 
 private:
-    // The pictures of animation 4; the others belong to the equipment, the training and the survival.
-    enum Line { Retry = 0, Load = 6, Config = 7, Title = 8, Exit = 9 };
+    enum Line { Retry, Load, Config, Title, Exit };
+
+    // The pictures of animation 4: the first one and the last four; the others, more in every later game, belong to the
+    // equipment, the training and the survival.
+    int picture(int line) const {
+        const SpmFile* sheet = game_.engine().load_spm(kSheet);
+        const int n = sheet && sheet->animations.size() > 4 ? static_cast<int>(sheet->animations[4].steps.size()) : 0;
+        return line == Retry ? frame(4, 0) : frame(4, std::max(0, n - 5 + line));
+    }
 
     double line_y(size_t i) const { return 480 - 10.0 * lines_.size() + 20 * i; }
 

@@ -83,7 +83,7 @@ bool BaldrBattle::may(const Object& o, const BaldrMech::Thought& t, bool answer)
         if (gait == 3 || gait == 4) {
             if (o.boosters <= 0 || (o.weapon >= 0 && (o.cancel != 1 || (o.side == 1 && o.level < 6)))) return false;
         }
-        if (!o.grounded && gait == 1) return false;
+        if (!o.grounded && o.hovers <= 0 && gait == 1) return false; // Dive2 0x58c3ff: one that hovers walks in the air
     }
     if (t.chance[1] > o.level) return false;
     int chance = answer ? t.chance[3] * rate(o, 4) / 100 : t.chance[2];
@@ -113,7 +113,8 @@ bool BaldrBattle::may(const Object& o, const BaldrMech::Thought& t, bool answer)
 const BaldrMech::Thought* BaldrBattle::pick(const Object& o, int kind, bool answer) { // 0x5727a0
     if (!o.mech || o.mech->minds.empty()) return nullptr;
     std::vector<const BaldrMech::Thought*> best;
-    for (const auto& t : o.mech->minds[0].thoughts) {
+    const size_t mind = o.mind >= 0 && o.mind < static_cast<int>(o.mech->minds.size()) ? static_cast<size_t>(o.mind) : 0;
+    for (const auto& t : o.mech->minds[mind].thoughts) {
         if (t.kind != kind || (answer && !(t.answers & 1)) || (!best.empty() && t.chance[0] > best[0]->chance[0])) continue;
         if (!may(o, t, answer)) continue;
         if (!best.empty() && t.chance[0] < best[0]->chance[0]) best.clear();

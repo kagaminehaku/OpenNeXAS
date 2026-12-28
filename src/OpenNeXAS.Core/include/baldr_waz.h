@@ -9,7 +9,11 @@
 
 namespace nexas {
 
-// The attacks of BALDR SKY's battles (.waz, laid out as Dive1 of 2009 reads it). An attack is a list of blocks, a block has
+// Whose battle files they are. Dive2 (2009) and DiveX (2010) put things in between; what is read is always in Dive1's order,
+// with what is new behind it.
+enum class BaldrFormat { Dive1, Dive2, DiveX };
+
+// The attacks of BALDR SKY's battles (.waz; addresses are Dive1's of 2009). An attack is a list of blocks, a block has
 // 67 slots (names at 0x786d00: the picture, the zoom, the direction ... the hits, the bullets, the sounds, the jump to
 // another block), and a slot is a list of events, each with the frames it lasts.
 enum WazSlotNumber {
@@ -19,7 +23,16 @@ enum WazSlotNumber {
     kWazFloor = 21, kWazInertia = 22, kWazMoveRate = 23, kWazAttackRate = 24, kWazKnockRate = 25, kWazGravityRate = 26,
     kWazRiseRate = 27, kWazFloatRate = 28, kWazSearchRate = 29, kWazFrictionRate = 30, kWazPushRate = 31, kWazHitMelee = 39,
     kWazHitBullet = 40, kWazCancel = 44, kWazEffect = 45, kWazSound = 49, kWazVoice = 50, kWazShadow = 51, kWazDepth = 52,
-    kWazCounter = 34, kWazDamageRate = 35, kWazInvincible = 36, kWazTouch = 48, kWazSlow = 64, kWazSlowRate = 65, kWazChange = 66, kWazSlots = 67
+    kWazCounter = 34, kWazArmour = 35, kWazInvincible = 36, kWazCharge = 47, kWazTouch = 48, kWazSlow = 64, kWazSlowRate = 65, kWazChange = 66,
+    // Dive2 (0x762df0) and DiveX (0x85e558).
+    kWazHeight = 67, kWazHitDirection = 68, kWazArmourStop = 69, kWazStatus = 70, kWazRadial = 71, kWazSlots = 72
+};
+
+// Whom a direction, a place or a condition is about (the rows OBJECTPOS of Dive2's Term.grp, and one more).
+enum BaldrWhom {
+    kWhomSelf = 0, kWhomTarget = 1, kWhomParent = 2, kWhomMech = 3, kWhomFriend = 4, kWhomFriendSame = 5, kWhomFriendOther = 6,
+    kWhomEnemy = 7, kWhomScript = 8, kWhomLastHit = 9, kWhomAttacker = 10, kWhomTouched = 11, kWhomParentTarget = 12, kWhomFired = 13,
+    kWhomView = 14, kWhomGoal = 15, kWhomBeam = 16, kWhomBeamFirst = 17, kWhomBeamLast = 18, kWhomLastShot = 19, kWhomKeptTo = 22
 };
 
 // What a direction, a place or a condition is measured from (0x57ba40 .. 0x57d0b0): value [i] is the exe's object + 4 + 4 i.
@@ -60,13 +73,13 @@ struct WazAttack {
 
 struct WazFile {
     std::vector<WazAttack> attacks;
-    static std::unique_ptr<WazFile> parse(const uint8_t* data, size_t size); // null when anything does not fit
+    static std::unique_ptr<WazFile> parse(const uint8_t* data, size_t size, BaldrFormat format = BaldrFormat::Dive1); // null when anything does not fit
 };
 
 // A mech (.mek): its names and numbers, the attacks of its motions, its weapons.
 struct BaldrMech {
     std::array<std::string, 5> texts; // UTF-8: the mech, its English name, the pilot, theirs, a description
-    std::array<int32_t, 20> numbers{};
+    std::array<int32_t, 22> numbers{}; // 19: how high it hovers, 20: its guard (Dive2 and DiveX), 21 is not known
     int attacks() const { return numbers[0]; } // row in WazaGroup.grp
     int sprite() const { return numbers[1]; }  // row in SpriteGroup.grp
     std::array<std::array<int32_t, 2>, 28> motions{}; // {row in MekaGroup.grp or -1, attack or -1}
@@ -91,7 +104,7 @@ struct BaldrMech {
         std::vector<Thought> thoughts;
     };
     std::vector<Mind> minds;
-    static std::unique_ptr<BaldrMech> parse(const uint8_t* data, size_t size);
+    static std::unique_ptr<BaldrMech> parse(const uint8_t* data, size_t size, BaldrFormat format = BaldrFormat::Dive1);
 };
 
 // A list of the battle's files (WazaGroup.grp, MekaGroup.grp, SpriteGroup.grp): rows of `strings` texts and `numbers`

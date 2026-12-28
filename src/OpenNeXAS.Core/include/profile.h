@@ -225,6 +225,8 @@ struct GameProfile {
     bool is_sakahari() const { return generation == Generation::Majikoi && engine_builtins == SakahariBuiltins; }
     bool is_baldr_dive1() const { return generation == Generation::Majikoi && engine_builtins == BaldrDive1Builtins; }
     bool is_baldr_divex() const { return generation == Generation::Majikoi && engine_builtins == BaldrDiveXBuiltins; }
+    // The fights of Dive1, Dive2 (2009) and DiveX (baldr_battle.h).
+    bool has_baldr_battle() const { return baldr_2009 && is_baldr_sky() && !is_core_defender(); }
     static constexpr int FossetteColourGroups = 11; // its settings rows 200..243; the voices follow
     static constexpr int FossetteBuiltins = 231; // fossette.h
     static constexpr int PlatinumBuiltins = 56; // platinum.h

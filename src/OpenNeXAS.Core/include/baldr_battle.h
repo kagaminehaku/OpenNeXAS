@@ -15,17 +15,21 @@
 
 namespace nexas {
 
-// The battles of BALDR SKY Dive1 (2009): the arena, the mechs and what their attacks throw, 60 steps a second, and the
-// commands a script acts a scene with. Addresses are that exe's. Places and speeds are pixels × 1024, angles degrees × 1024
-// (0 down, 90 left, 180 up, 270 right), as there.
-// The builtins that BaldrBattle::command answers (Dive1 2009's numbers).
+// The battles of BALDR SKY Dive1, Dive2 (2009) and DiveX (2010): the arena, the mechs and what their attacks throw, 60 steps a
+// second, and the commands a script acts a scene with. Addresses are Dive1's where nothing else is said. Places and speeds are
+// pixels × 1024, angles degrees × 1024 (0 down, 90 left, 180 up, 270 right), as there.
+// The builtins that BaldrBattle::command answers (Dive2's numbers).
 inline constexpr uint32_t kBaldrBattleBuiltins[] = {
     0x1e0, 0x1e3, 0x1eb, 0x1f3, 0x1f5, 0x211, 0x212, 0x214, 0x215, 0x216, 0x217, 0x218, 0x21a, 0x21b, 0x21c, 0x223,
     0x224, 0x22e, 0x22f, 0x230, 0x231, 0x232, 0x233, 0x234, 0x235, 0x236, 0x237, 0x238, 0x239, 0x23a, 0x23b, 0x23c,
     0x23d, 0x23e, 0x23f, 0x240, 0x241, 0x242, 0x243, 0x244, 0x247, 0x260, 0x262, 0x263, 0x264, 0x265, 0x266, 0x267,
     0x268, 0x269, 0x26a, 0x26b, 0x26c, 0x26d, 0x26e, 0x26f, 0x270, 0x271, 0x272, 0x275,
-    0x1b3, 0x1b5, 0x1cc, 0x1e2, 0x1e5, 0x1e7, 0x1ea, 0x1ed, 0x20f, 0x210, 0x226, 0x228, 0x22b, 0x27d, 0x27e, 0x27f,
-    0x280, 0x284, 0x285};
+    0x1b3, 0x1b5, 0x1cc, 0x1d3, 0x1d4, 0x1d5, 0x1fd, 0x1fe, 0x200, 0x201, 0x1e2, 0x1e5, 0x1e7, 0x1ea, 0x1ed, 0x20f, 0x210, 0x226, 0x228, 0x22b, 0x27d, 0x27e, 0x27f,
+    0x280, 0x284, 0x285,
+    0x21f, 0x220, 0x219, 0x21e};
+// Those only Dive2 and DiveX use, and DiveX's own (0x800 + its number).
+inline constexpr uint32_t kBaldrBattleBuiltins2[] = {0x1fc, 0x1ff, 0x202, 0x203, 0x229, 0x281, 0x283, 0x213, 0x21d, 0x221, 0x22c, 0x22d, 0x261, 0x276, 0x277, 0x278,
+                                                     0x9f4, 0xa12, 0xa13, 0xa14, 0xa15, 0xa1d, 0xa1e, 0xa37, 0xa38, 0xa45, 0xa59, 0xa9d};
 
 class BaldrBattle {
 public:
@@ -33,7 +37,7 @@ public:
         std::function<std::optional<std::vector<uint8_t>>(const std::string&)> read;
         std::function<const SpmFile*(const std::string&)> sprite;
     };
-    explicit BaldrBattle(Files files);
+    BaldrBattle(Files files, BaldrFormat format);
     ~BaldrBattle();
 
     // One command of the script (Dive2's numbers), with its result; nullopt when it is not one of these.
@@ -64,6 +68,7 @@ public:
     };
     std::array<Hand, 3> hand() const;
     int combo() const;
+    bool aims_at(double& x, double& y) const; // a thing of the arena is the player's target: where it is
     bool lost() const; // the player is gone
     struct Talk { // what is said during a fight, one after another (0x1b3)
         int side = 0, face = -1; // 0 left, 1 right
@@ -72,6 +77,7 @@ public:
     };
     std::vector<Talk> talk;
     int intro() const { return intro_; } // frames of "OPEN COMBAT" left
+    int countdown() const { return countdown_; } // frames; -1 none
     static constexpr int kIntro = 100;
 
     // What the scene was made from, to make it again from a save.
@@ -144,11 +150,15 @@ private:
         int frames = 0, count = 0;
         int from[3] = {}, to[3] = {};
     };
+    enum Bonus { // percent of what it is (Dive2 0x1820, DiveX's 3 .. 14): 0x22c
+        kHitsNear = 0, kHitsFar = 1, kHurtNear = 2, kHurtFar = 3, kWalks = 4, kDashes = 5, kBoosts = 6, kSearches = 7, kAttackMoves = 8,
+        kShotsMove = 9, kCools = 10, kDesperate = 11, kBonuses = 12
+    };
     enum class Look { Plain, Appear = 2, Vanish = 3, Faint = 4, Flash = 5, Hot = 6 };
     struct Object {
         int serial = 0, id = -1;
         int side = 0;        // 0 with the player, 1 against
-        int kind = 0;        // 0 a mech, 1.. what an attack throws (0x588a10)
+        int kind = 0;        // 0 a mech, 1.. what an attack throws (0x588a10), kThing
         bool player = false; // 0x211 with -1
         const BaldrMech* mech = nullptr;
         const std::string* sprite = nullptr; // file
@@ -191,7 +201,9 @@ private:
 
         int flash = 0;
         int sound = -1; // the channel of the one that goes on
-        bool immortal = false, dying = false;
+        bool immortal = false;
+        bool left = false;                     // it went away (0x267): nobody to beat any more
+        bool still_wanted = false;             // 0x229: ... and is aimed at while it lies there
         int parent = -1, owner = -1;           // serials: what threw it, and the mech behind that
         int target = -1;
         int counter = 0, damage_rate = 0;      // 0x11a0, 0x11a4
@@ -209,10 +221,13 @@ private:
         int dash_way = 0;                      // the picture of a dash: which way it goes from where it looks (0x542dc0)
         int boosters = 0, boosters_max = 0;
         int mech_row = -1;
+        int mind = 0;                          // of its mech's
         int gait = 0;                          // the computer walks (1) or runs (2)
         int hot = 0;                           // 0x12ec: 1 too hot, 2 a force crash, 3 it cools down
         int heat_add = 0, heat_wait = 0, heat_seen = 0, hp_seen = 0;
         int cancel = 1;                        // 0x1304: 0 not yet, 1 the next weapon may come
+        int spent = 0;                         // 0x1330: the heat its weapon has used up again as a charge
+        int armour = 0, armour_seen = 0;       // 0x134c, 0x11b0: takes the blows while it attacks
         bool landed = false;                   // a blow of this weapon
         int combo_time = 0, combo = 0;         // 0x10c.60, .64
         unsigned used = 0;                     // the slots of the equipment this combo has had
@@ -231,11 +246,25 @@ private:
         std::map<int, int> weaker;             // percent less from somebody who has hit it before (0x10c.3c)
         unsigned touched = 0, overlaps = 0;    // 1 a mech, 2 4 8 walls, 16 the edge
         std::array<int, 14> stops{};           // what each of those does to it (0x1104)
+        // Dive2 and DiveX.
+        const BaldrMech::Weapon* arms = nullptr; // what an attack was made with
+        std::array<int, kBonuses> bonus{100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 0};
+        int guard = 0, guard_max = 0, guard_wait = 0; // takes the blows instead of it; comes back while it does nothing
+        int hovers = 0;                        // px over the ground
+        int hit_way = 0;                       // slot 68: degrees between where it looks and where its blow comes from
+        int attacker = -1, last_shot = -1;     // serials
+        bool struck = false, guarded = false;     // since it was last asked: a blow, and one its guard took
         int before[3] = {-1, -1, -1};          // group, attack, block a step ago
         int parent_before[3] = {-1, -1, -1};
         int vector_place = -1, place_point = 0; // whom it keeps to (slot 11)
         int place[3] = {};
+        // A thing of the arena.
+        bool named = false;       // 0x1fd: a script has to do with it
+        bool safe = false;        // 0x201: nothing hits it
+        bool like_mech = false;   // 0x202: what a mech does to another decides whether it is in the way
+        bool wanted[2] = {};      // 0x200: the player's side, the others aim at it
     };
+    static constexpr int kThing = 6; // a door, a box, a pillar of the arena (Dive2's CMapObject2)
     struct Box { // px, on the ground, and how high
         int left, top, right, bottom, low, high;
     };
@@ -251,6 +280,10 @@ private:
     const std::string* sprite_of(int group) const;
     void load_arena(int row);
     Object* find(int id);
+    Object* thing(int id);
+    bool add_thing(int id, int group, int attack, int x, int y, int z);
+    void see_things();
+    void hit_thing(Object& by, Object& whom, int damage);
     const Object* by_serial(int serial) const;
     Object& make(Object o);
 
@@ -318,9 +351,12 @@ private:
     struct Goal {
         int result, priority, event, a, b, linked;
         bool done = false;
+        std::vector<int> all; // kTogether: when all of these are done
     };
     struct Wave {
         int delay, most, side, mech, level, hp, z, id;
+        int place = -1; // of the arena's
+        int there = -1; // somebody who has only to come (0xa12)
     };
     std::optional<int> fight(uint32_t id, const std::vector<int>& args);
     void begin_fight();
@@ -334,6 +370,11 @@ private:
     int enemies_left() const;
     void arm(Object& o, int level, int hp);
     int rate(const Object& o, int which) const;   // of its level, percent (0x7871a0)
+    int level_of(int side, int level) const;      // with the difficulty (0x5370e0)
+    void create(int id, int side, int mech, int level, int hp, bool player); // side 0 with the player, 1 against
+    void take_control(Object& o, bool player);
+    void run_height(Object& o);
+    int guard_against(Object& o, const WazEvent& e, int damage); // what is left of it
     void control(Object& o);
     void step_combo(Object& o);
     void end_combo(Object& o);
@@ -345,6 +386,7 @@ private:
     int stance(const Object& o) const;
     void weapon_over(Object& o);
     void run_costs(Object& o);
+    void run_charge(Object& o, Object& mech);
     void after_hit(Object& by, Object& whom, int damage, bool real);
     void explode(Object& o);
     void read_keys(Object& o);
@@ -361,6 +403,7 @@ private:
     int random(int n);
 
     Files files_;
+    BaldrFormat format_;
     std::vector<std::vector<std::string>> sound_files_;
     bool started_ = false, groups_ = false;
     BaldrGroup waz_files_, mech_files_, sprite_files_;
@@ -372,7 +415,11 @@ private:
     std::vector<std::unique_ptr<Object>> objects_;
     std::vector<std::unique_ptr<Object>> born_;
     int serial_ = 0;
-    bool fighting_ = false; // between 0x1e5 and its end: they can be hurt and walls stop them
+    struct Solid { Box box; bool like_mech; };
+    std::vector<Solid> solids_;  // the things that are in the way, this frame
+    std::set<size_t> alive_;     // the pictures of the arena that are things
+    bool opened_ = false;   // 0x1e5, and 0x1e2 is still to come
+    bool fighting_ = false; // between 0x1e2 and its end: they can be hurt and walls stop them
     std::vector<Goal> goals_;
     std::vector<Wave> waves_;
     int goal_ = -1;          // the first in rank that has come true
@@ -380,6 +427,7 @@ private:
     int wave_ids_ = 0;
     int ending_ = -1;        // frames until it is over
     int wave_clock_ = 0, fight_clock_ = 0, intro_ = 0;
+    int countdown_ = -1, counted_ = 0, broken_ = 0;
     unsigned keys_ = 0, keys_new_ = 0;
     int key_age_[3] = {99, 99, 99}; // frames since each attack button went down
     std::array<int, 14> hand_{0, 3, 7, -1, -1, -1, -1, -1, -1, 36, 43, 60, -1, -1}; // 0x423e40: near, dashing, far, moving; force
