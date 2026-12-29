@@ -11,6 +11,7 @@
 
 #include "text_layout.h"
 
+#include <utility>
 #include <zlib.h>
 
 #include <random>
@@ -844,8 +845,8 @@ std::unique_ptr<DatTable> Engine::load_table(const std::string& name) const {
 }
 
 const ScriptProgram* Engine::load_program(const std::string& script) {
-    // Parfait Remake's engine: a script may be named without its ending.
-    const std::string name = profile_.is_parfait_remake() && script.find('.') == std::string::npos ? script + ".bin" : script;
+    // Parfait Remake's engine, the training and the hell mode of BALDR SKY: a script may be named without its ending.
+    const std::string name = (profile_.is_parfait_remake() || profile_.baldr_2009) && script.find('.') == std::string::npos ? script + ".bin" : script;
     std::string key = lower_ascii(name);
     auto it = programs_.find(key);
     if (it != programs_.end()) return it->second.get();
@@ -983,7 +984,9 @@ bool Engine::start(const std::string& file, int function) {
     voice_request_volume_ = 1;
     scene_.reset();
     vm_->reset_state();
-    return vm_->start(file, function);
+    const bool started = vm_->start(file, function);
+    for (const auto& [id, value] : std::exchange(first_sys_vars, {})) vm_->write_sys_var(id, value);
+    return started;
 }
 
 bool Engine::start(const std::string& file, int function, const std::vector<int>& args) {

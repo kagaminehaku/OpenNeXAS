@@ -141,6 +141,7 @@ bool BaldrBattle::change(Object& o) { // 0x52c2c0
             set_motion(o, o.key_way >= 0 ? 2 : 0);
             continue;
         }
+        if (counts_) weapon_over(o);
         o.weapon = -1;
         if (o.motion == 1) set_motion(o, 1); // the other foot (0x547b20)
         else if (o.motion >= 2 && o.motion <= 4 && o.motion_step < (fighting_ ? 2 : 4)) set_motion(o, o.motion, 1);
@@ -552,7 +553,7 @@ void BaldrBattle::run_block(Object& o) {
     if (auto s = number(o, kWazSpeed, o.vector_speed / static_cast<double>(kOne))) {
         o.vector_speed = static_cast<int>(*s * kOne);
         const Object* m = o.kind == 0 ? &o : by_serial(o.owner);
-        if (m && o.kind <= 1) o.vector_speed = static_cast<int>(static_cast<int64_t>(o.vector_speed) * m->bonus[o.kind == 0 ? kAttackMoves : kShotsMove] / 100);
+        if (m && o.kind <= 1) o.vector_speed = static_cast<int>(static_cast<int64_t>(o.vector_speed) * m->now(o.kind == 0 ? kAttackMoves : kShotsMove) / 100);
     }
     if (const WazEvent* e = event_of(o, kWazHitDirection, v)) o.hit_way = e->values[1];
     if (auto r = number(o, kWazRise, o.rise / static_cast<double>(kOne))) o.rise = static_cast<int>(*r * kOne);
@@ -701,8 +702,13 @@ void BaldrBattle::step_object(Object& o) {
             else if (o.guard < o.guard_max && !helpless(o)) ++o.guard;
         }
         if (!helpless(o)) o.weaker.clear();
-        if (fighting_) control(o);
-        else run_queue(o);
+        if (fighting_) {
+            control(o);
+        } else {
+            if (counts_ && o.tick == 0) step_combo(o);
+            if (o.dying_in > 0 && --o.dying_in == 0) explode(o);
+            run_queue(o);
+        }
     }
     o.before[0] = o.attacks, o.before[1] = o.attack_no, o.before[2] = o.block;
     if (o.next_motion >= 0) {
@@ -717,7 +723,7 @@ void BaldrBattle::step_object(Object& o) {
     if (o.gone) return;
     for (int blocks = 0; blocks < 16; ++blocks) { // a block that begins now is on its first frame at once (0x52bc10, 0x52c690)
         run_block(o);
-        if (fighting_ || o.kind == kThing) run_costs(o);
+        if (fighting_ || counts_ || o.kind == kThing) run_costs(o);
         if (blocks == 0) step_motion(o);
         move(o);
         pick_frame(o);

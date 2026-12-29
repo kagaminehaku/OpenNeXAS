@@ -215,6 +215,7 @@ public:
     std::function<void(int, int, const std::string&, const std::string&)> battle_says;
     // What the player of those battles has (baldr_gear.h): its commands, and a new game.
     std::function<std::optional<int>(uint32_t, const std::vector<int>&)> gear_command;
+    std::function<void(int, int, const std::string&)> training_says; // 0x1b6
     std::function<void()> gear_reset;
     // The windows between the battles (WaitKind::SystemMenu, builtin::BaldrMenu + kind): whether there is one to wait for.
     std::function<bool(int)> gear_window;

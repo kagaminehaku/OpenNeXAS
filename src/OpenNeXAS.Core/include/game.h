@@ -631,6 +631,9 @@ private:
     int extra_mode_ = 0; // 2 = ReplayMode, 3 = EventMode (Aozora 0x02b vs 0x02c)
     int last_extra_entry_ = -1; // Aozora 0x40d682: restore cursor in ExtraMode on return
     std::pair<int, int> extra_pick_{-1, -1};
+    int lesson_seen_ = 0;
+    double lesson_from_ = 0;
+    std::string gear_for_; // the load screen only gives its equipment to this script (BALDR SKY's survival mode)
     bool script_save_ = false; // the save screen a BALDR SKY script opened is there
     std::function<void(bool, const std::string&)> edit_done_;
     std::vector<std::string> fonts_;
@@ -735,6 +738,9 @@ private:
     void step_battle(); // src/games/baldr/game_baldr_battle.cpp
     void draw_battle(DrawList& list);
     void draw_fight(DrawList& list); // the gauges over it
+    void draw_training(DrawList& list); // what a chapter of the training shows over them
+    void open_baldr_menu(int kind);     // builtin::BaldrMenu + kind
+    void open_training();
     bool battle_key(const std::string& name, bool down); // true: the fight has it
     void step_battle_talk();
     bool step_emitter(const SceneState::ParticleSet& set, Emitter& e); // false: a sprite left the set's rectangle
@@ -1108,6 +1114,11 @@ std::unique_ptr<GameScreen> make_battle_pause_screen(Game& game, bool again);
 std::unique_ptr<GameScreen> make_baldr_setup_screen(Game& game);  // baldr_setup.cpp: before a battle
 std::unique_ptr<GameScreen> make_baldr_finds_screen(Game& game);  // baldr_result.cpp: what was found
 std::unique_ptr<GameScreen> make_baldr_result_screen(Game& game); // ... and how a battle went
+std::unique_ptr<GameScreen> make_baldr_survived_screen(Game& game); // ... or the survival mode
+// baldr_modes.cpp: the training's chapters; DiveX's modes or stories (-1: back); the stages of its hell or survival mode.
+std::unique_ptr<GameScreen> make_baldr_training_screen(Game& game, std::function<void(int)> pick, std::function<void()> leave);
+std::unique_ptr<GameScreen> make_baldr_plate_screen(Game& game, bool stories, std::function<void(int)> pick);
+std::unique_ptr<GameScreen> make_baldr_stage_screen(Game& game, bool hell, std::function<void(int)> pick);
 // The extras (CExtraMode): mode 0 CG, 1 music, 2 回想, 3 event; allowed: bit k for mode k; play(mode,
 // entry): a 回想 or event picked, to run once the screen has closed.
 std::unique_ptr<GameScreen> make_extras_screen(Game& game, int mode, int allowed, std::function<void(int, int)> play);

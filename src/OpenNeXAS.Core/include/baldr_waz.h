@@ -28,6 +28,10 @@ enum WazSlotNumber {
     kWazHeight = 67, kWazHitDirection = 68, kWazArmourStop = 69, kWazStatus = 70, kWazRadial = 71, kWazSlots = 72
 };
 
+// Where the numbers of an event of slot 70, or of the last part of a hit, are: 15 numbers of a mech (DiveX 0x6412a0), then these.
+enum WazStateNumber { kStateWhom = 15, kStateAgain = 16, kStateEnds = 17, kStateFrames = 18, kStateHow = 19, kStateThere = 24 };
+inline constexpr size_t kHitState = 36;
+
 // Whom a direction, a place or a condition is about (the rows OBJECTPOS of Dive2's Term.grp, and one more).
 enum BaldrWhom {
     kWhomSelf = 0, kWhomTarget = 1, kWhomParent = 2, kWhomMech = 3, kWhomFriend = 4, kWhomFriendSame = 5, kWhomFriendOther = 6,

@@ -28,12 +28,21 @@ std::optional<bool> ScriptVm::call_builtin_baldr_2009(const ScriptProgram& prog,
             if (battle_says) battle_says(I(0), I(2), text(3), text(4));
             return false;
         }
+        if (id == 0x1b6) { // 0x485190 (0 a chapter's name 2 done 3 not done, number, name): over the picture for a while
+            if (training_says) training_says(I(0), I(1), args.size() > 2 && args[2].is_string ? prog.str(args[2].value) : std::string());
+            return false;
+        }
         if (gear_command) {
             std::vector<int> numbers;
             for (const Arg& a : args) numbers.push_back(a.value);
             if (const auto result = gear_command(id, numbers)) {
                 r_[0] = *result;
-                const int window = id == 0x1c0 || id == 0x1c3 ? 0 : id == 0x1b0 || id == 0x1b2 ? 1 : id == 0x1e7 ? 2 : -1;
+                if (id == 0x1c3 && I(0) == 0) sys_vars_[2] = 0; // the survival mode begins with its first stage
+                static const std::map<uint32_t, int> kWindows = { // DiveX's own are 0x800 + their number
+                    {0x1c0, 0}, {0x1c3, 0}, {0xab3, 0}, {0x1b0, 1}, {0x1b2, 1}, {0x1e7, 2}, {0x1c1, 3}, {0x1c4, 4},
+                    {0x1bc, 5}, {0x1bb, 5}, {0xabe, 6}, {0xabd, 7}, {0xabb, 8}, {0xab4, 9}};
+                const auto one = kWindows.find(id);
+                const int window = one == kWindows.end() ? -1 : one->second;
                 if (window < 0 || !gear_window || !gear_window(window)) return false;
                 wait = {WaitKind::SystemMenu, static_cast<int>(builtin::BaldrMenu) + window};
                 return true;

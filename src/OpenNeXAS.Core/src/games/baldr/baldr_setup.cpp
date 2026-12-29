@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace nexas {
 
@@ -36,6 +37,10 @@ public:
         right(list, "フォース " + std::to_string(gear_.points), 650, 6, 14, 0xA0E8FF);
         box(list, 672, 3, 120, 22, start_at_ ? 0xD06020 : 0x903810, 0.95);
         centred(list, "戦闘開始", 732, 6, 14);
+        if (leaves()) {
+            box(list, 400, 3, 110, 22, leave_at_ ? 0x2A4C66 : 0x203040, 0.95);
+            centred(list, "タイトルへ", 455, 6, 14);
+        }
         if (tab_ == Equip) draw_equip(list);
         else if (tab_ == Develop) draw_develop(list);
         else draw_plugs(list);
@@ -58,6 +63,8 @@ public:
         for (size_t i = 0; i < tabs_.size(); ++i)
             if (y < 28 && x >= 8 + i * 124.0 && x < 126 + i * 124.0) tab_at_ = static_cast<int>(i);
         start_at_ = y < 28 && x >= 672 && x < 792;
+        const bool leave_before = std::exchange(leave_at_, leaves() && y < 28 && x >= 400 && x < 510);
+        if (leave_at_ && !leave_before) game_.play_system_se(0);
         if ((at_.kind && (at_.kind != before.kind || at_.row != before.row)) || (tab_at_ >= 0 && tab_at_ != tab_before) || (start_at_ && !start_before))
             game_.play_system_se(0);
         if (type != 1) return;
@@ -68,6 +75,7 @@ public:
             close();
             return;
         }
+        if (leave_at_) return game_.confirm(7, [g = &game_] { g->return_to_title(); });
         if (tab_at_ >= 0) {
             show(tabs_[tab_at_]);
             return;
@@ -412,7 +420,8 @@ private:
     int tall_ = 0, scroll_ = 0;
     Spot at_, picked_;
     int tab_at_ = -1;
-    bool start_at_ = false;
+    bool start_at_ = false, leave_at_ = false;
+    bool leaves() const { return game_.engine().baldr_mode != Engine::BaldrMode::Story; } // there is no story to go on with
     std::string said_;
     double said_at_ = 0;
 };

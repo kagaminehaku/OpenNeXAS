@@ -177,6 +177,7 @@ void Game::pointer(int type, double x, double y, int button) {
         open_battle_pause();
         return;
     }
+    if (button == 1 && engine_.baldr_mode == Engine::BaldrMode::Training && battle_key("Escape", true)) return; // its menu
     if (button == 1) {
         if (waiting_ == WaitKind::Choice && engine_.scene().choice_cancel && choices_ready()) { // 0x463fb0: R0 = -1
             timer_at_ = -1;

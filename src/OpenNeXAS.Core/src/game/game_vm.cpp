@@ -67,6 +67,7 @@ bool Game::start_script(const std::string& file, int function, const std::vector
 }
 
 void Game::return_to_title() {
+    engine_.leave_baldr_mode();
     // Tear down any open overlay screen, bars, backlog and scene state before starting the title
     // script (Aozora 0x4117e5 / 0x411867: close Config/Save/SystemBar, CMain_00418350/00419fe0/004227c0).
     screen_.reset();
@@ -438,6 +439,7 @@ void Game::start_extra(int mode, int entry) {
 void Game::open_system_menu(int id) {
     auto resume = [this] { continue_vm(); };
     if (own_ui_ && own_ui_->open(id)) return;
+    if (id >= static_cast<int>(builtin::BaldrMenu) && id < static_cast<int>(builtin::BaldrMenu) + 10) return open_baldr_menu(id - static_cast<int>(builtin::BaldrMenu));
     switch (static_cast<uint32_t>(id)) {
     case builtin::ParfaitTitle:
         open_parfait_title(true);
@@ -472,9 +474,6 @@ void Game::open_system_menu(int id) {
         if (id == builtin::GameOver) return open_game_over();
         screen_ = make_game_over_screen(*this, false, false);
         break;
-    case builtin::BaldrMenu: screen_ = make_baldr_setup_screen(*this); break;
-    case builtin::BaldrMenu + 1: screen_ = make_baldr_finds_screen(*this); break;
-    case builtin::BaldrMenu + 2: screen_ = make_baldr_result_screen(*this); break;
     case builtin::AskToSave:
         confirm(0, [this] { continue_vm(1); }, [this] { continue_vm(0); });
         return;

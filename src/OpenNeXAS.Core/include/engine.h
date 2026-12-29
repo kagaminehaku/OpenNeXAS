@@ -84,6 +84,25 @@ public:
     std::vector<Find> finds;
     std::vector<BaldrGear::Grown> grown; // by slot, after a won fight
     BaldrBattle::Record result;          // ... and the fight itself
+    // BALDR SKY's other ways to play, by the kind 0x1e2 has for them.
+    enum class BaldrMode { Story, Survival = 3, Training = 4, Hell = 6 };
+    BaldrMode baldr_mode = BaldrMode::Story;
+    void leave_baldr_mode() { baldr_mode = BaldrMode::Story, lesson = {}; }
+    int survival_stage_shown = 0;   // from 1
+    BaldrBattle::Record survived;   // all its stages
+    bool load_gear(int slot);       // only what the player has in that save
+    // What is counted over all games.
+    enum class BaldrCount { Trained, Survived, HellTried, HellWon };
+    int baldr_count(BaldrCount what, int row) const;
+    void set_baldr_count(BaldrCount what, int row, int value);
+    struct Lesson { // the training's words over the picture (0x1b6) and the frame around a part of it (0x1b8)
+        int kind = -1, number = 0; // 0 a chapter's name, 2 done, 3 not done
+        std::string title;
+        int serial = 0;
+        bool framed = false;
+        int left = 0, top = 0, right = 0, bottom = 0;
+    } lesson;
+    std::map<int, int> first_sys_vars; // for the next script that starts
     const SceneState& scene() const { return scene_; }
 
     // --- Asset resolution (used by the game layer) ---
@@ -246,6 +265,8 @@ public:
 private:
     void make_battle(); // src/games/baldr/game_baldr_battle.cpp
     std::optional<int> gear_command(uint32_t id, const std::vector<int>& args);
+    void begin_survival(int stage);
+    void restore_gear(const Json& vm);
     bool finding_ = false; // between 0x1af and 0x1b0
     struct FightStart { // where another try begins
         VmSnapshot vm;

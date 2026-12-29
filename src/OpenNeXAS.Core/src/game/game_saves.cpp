@@ -147,6 +147,13 @@ void Game::delete_slot(int slot) {
 
 bool Game::load_slot(int slot) {
     if (!engine_.is_open()) return false;
+    if (!gear_for_.empty()) {
+        const std::string script = std::exchange(gear_for_, std::string());
+        if (engine_.load_gear(slot)) return start_script(script, 0);
+        status("Slot " + std::to_string(slot) + " is empty or unreadable");
+        return_to_title();
+        return false;
+    }
     if (!engine_.load_from(slot, profile().generation == Generation::Aozora ? &choice_points_ : nullptr)) {
         status(slot == 0 ? "No quick save" : "Slot " + std::to_string(slot) + " is empty or unreadable");
         return false;

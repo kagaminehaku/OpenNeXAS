@@ -164,6 +164,7 @@ const DrawList& Game::draw() {
     }
     draw_second_pass(list_, false);
     draw_fight(list_);
+    draw_training(list_);
     draw_message(list_);
     draw_second_pass(list_, true);
     draw_notice_box(list_);

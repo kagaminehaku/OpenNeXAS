@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
+#include <utility>
 
 namespace nexas {
 
@@ -208,8 +210,68 @@ private:
     int choice_ = 0;
 };
 
+// The three best of the survival mode (CSurvivalResult, Dive2 0x4d3180): how long, how many points, the longest combo.
+class SurvivedScreen : public BaldrScreen {
+public:
+    explicit SurvivedScreen(Game& game) : BaldrScreen(game) {
+        const auto& r = game.engine().survived;
+        const int values[kLists] = {r.frames, r.points, r.combo};
+        auto& kept = game.engine().vm().global().lists[kList];
+        const std::time_t now = std::time(nullptr);
+        const std::tm* day = std::localtime(&now);
+        const int today = day ? (day->tm_year + 1900) * 10000 + (day->tm_mon + 1) * 100 + day->tm_mday : 0;
+        for (int k = 0; k < kLists; ++k) {
+            for (int i = 0; i < kRows; ++i) best_[k][i] = {kept[(k * kRows + i) * 2], kept[(k * kRows + i) * 2 + 1]};
+            int at = 0;
+            while (at < kRows && best_[k][at].first >= values[k]) ++at;
+            if (at < kRows && values[k] > 0) {
+                std::move_backward(best_[k] + at, best_[k] + kRows - 1, best_[k] + kRows);
+                best_[k][at] = {values[k], today};
+                new_[k] = at;
+            }
+            for (int i = 0; i < kRows; ++i) kept[(k * kRows + i) * 2] = best_[k][i].first, kept[(k * kRows + i) * 2 + 1] = best_[k][i].second;
+        }
+        game.engine().save_global();
+    }
+
+    void draw(DrawList& list) override {
+        static const std::string kSheet = "SurvivalResult.spm";
+        const double in = std::clamp((game_.now() - start_) / 270.0, 0.0, 1.0), x = 279 - (1 - in) * 520, y = 170;
+        box(list, 0, 0, 800, 600, 0x000000, 0.35 * in);
+        centred(list, "STAGE " + std::to_string(game_.engine().survival_stage_shown), x + 121, y - 34, 24, 0xFFFFFF, in);
+        picture(list, kSheet, 0, 0, x, y);
+        for (int k = 0; k < kLists; ++k)
+            for (int i = 0; i < kRows; ++i) {
+                const auto [value, day] = best_[k][i];
+                if (value <= 0) continue;
+                const double row = y + 30 + k * 80 + i * 20;
+                if (new_[k] == i) picture(list, kSheet, 1, 0, x + 46, row, 0.25 + 0.15 * std::cos(game_.now() * 0.006));
+                char words[32];
+                if (k == 0) std::snprintf(words, sizeof words, "%d:%02d:%02d", value / 3600, value / 60 % 60, value % 60 * 100 / 60);
+                else std::snprintf(words, sizeof words, "%d", value);
+                right(list, words, x + 117, row, 12);
+                std::snprintf(words, sizeof words, "%d/%02d/%02d", day / 10000, day / 100 % 100, day % 100);
+                right(list, words, x + 215, row, 12, 0x101820);
+            }
+    }
+
+    void pointer(int type, double, double, int) override {
+        if (type == 1 && game_.now() - start_ > 400) close();
+    }
+    bool key(const std::string& name) override {
+        if ((name == "Enter" || name == "Return" || name == "Space" || name == "Escape") && game_.now() - start_ > 400) close();
+        return true;
+    }
+
+private:
+    static constexpr int kLists = 3, kRows = 3, kList = 1000001; // no script's own
+    std::pair<int, int> best_[kLists][kRows];                    // {value, day}
+    int new_[kLists] = {-1, -1, -1};
+};
+
 } // namespace
 
+std::unique_ptr<GameScreen> make_baldr_survived_screen(Game& game) { return std::make_unique<SurvivedScreen>(game); }
 std::unique_ptr<GameScreen> make_baldr_result_screen(Game& game) { return std::make_unique<ResultScreen>(game); }
 std::unique_ptr<GameScreen> make_baldr_finds_screen(Game& game) { return std::make_unique<FindsScreen>(game); }
 

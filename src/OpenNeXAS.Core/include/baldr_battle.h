@@ -2,6 +2,7 @@
 
 #include "baldr_arena.h"
 #include "baldr_gear.h"
+#include "baldr_survival.h"
 #include "baldr_waz.h"
 #include "formats.h"
 
@@ -27,12 +28,15 @@ inline constexpr uint32_t kBaldrBattleBuiltins[] = {
     0x268, 0x269, 0x26a, 0x26b, 0x26c, 0x26d, 0x26e, 0x26f, 0x270, 0x271, 0x272, 0x275,
     0x1b3, 0x1b5, 0x1cc, 0x1d3, 0x1d4, 0x1d5, 0x1fd, 0x1fe, 0x200, 0x201, 0x1e2, 0x1e5, 0x1e7, 0x1ea, 0x1ed, 0x20f, 0x210, 0x226, 0x228, 0x22b, 0x27d, 0x27e, 0x27f,
     0x280, 0x284, 0x285,
-    0x21f, 0x220, 0x219, 0x21e};
+    0x21f, 0x220, 0x219, 0x21e, 0x248};
 // What the player gets and equips (Engine::gear_command).
-inline constexpr uint32_t kBaldrGearBuiltins[] = {0x1af, 0x1b0, 0x1b1, 0x1b2, 0x1bf, 0x1c0, 0x1c2, 0x1c3, 0x1cd, 0x1ce, 0x1cf, 0x1d0};
+inline constexpr uint32_t kBaldrGearBuiltins[] = {0x1af, 0x1b0, 0x1b1, 0x1b2, 0x1bf, 0x1c0, 0x1c2, 0x1c3, 0x1cd, 0x1ce, 0x1cf, 0x1d0,
+                                                  0x1c1, 0x1c4, 0x1c8, 0x1c9, 0x1ca, 0x1cb, 0x1e1, 0x1e4, 0x1e6, 0x1ec, 0x1ee, 0x1f1, 0x1f4,
+                                                  0x1b4, 0x1b6, 0x1b8, 0x1b9, 0x1ba, 0x1bb, 0x1bc, 0x1d2, 0x20b, 0x20c, 0x20d, 0x20e, 0x22a, 0x27b};
 // Those only Dive2 and DiveX use, and DiveX's own (0x800 + its number).
 inline constexpr uint32_t kBaldrBattleBuiltins2[] = {0x1fc, 0x1ff, 0x202, 0x203, 0x229, 0x281, 0x283, 0x213, 0x21d, 0x221, 0x22c, 0x22d, 0x261, 0x276, 0x277, 0x278,
-                                                     0x9f4, 0xa12, 0xa13, 0xa14, 0xa15, 0xa1d, 0xa1e, 0xa37, 0xa38, 0xa45, 0xa59, 0xa9d};
+                                                     0x9f4, 0xa12, 0xa13, 0xa14, 0xa15, 0xa1d, 0xa1e, 0xa37, 0xa38, 0xa45, 0xa59, 0xa9d,
+                                                     0x274, 0xab3, 0xab4, 0xab6, 0xabb, 0xabc, 0xabd, 0xabe, 0xabf, 0xac0};
 
 class BaldrBattle {
 public:
@@ -54,9 +58,12 @@ public:
     // A fight (0x1e5 .. 0x1e2): the player's keys, until one of the script's goals comes true.
     enum Key : unsigned { kKeyA = 1, kKeyB = 2, kKeyC = 4, kKeyD = 8, kKeyUp = 16, kKeyDown = 32, kKeyLeft = 64, kKeyRight = 128 };
     bool fighting() const { return fighting_; }
+    void acts_count(bool on) { counts_ = on; }
+    void hold(bool on) { held_ = on; }
     void key(unsigned which, bool down);
     void let_keys_go() { keys_ = keys_new_ = 0; }
     void win(); // nobody plays it: as if the first goal had come true
+    void lose(); // the player gives up
     bool played = false; // there is somebody to play it
     std::function<int()> difficulty; // 0 .. 4
     struct Fighter { // for the gauges
@@ -95,6 +102,11 @@ public:
     void clear_record() { record_ = Record{}; }
     int hits_of_combo() const { return combo_damage_; } // what the combo that goes on has done
     int countdown() const { return countdown_; } // frames; -1 none
+    // A stage of the survival mode (0x1e2 with 3): a command of its own, that opens the fight. The player goes on with
+    // the strength the last stage left.
+    static constexpr uint32_t kSurvival = 0x10001;
+    std::vector<int> survival_line(const SurvivalStage& stage) const;
+    bool survival() const { return survival_; }
     static constexpr int kIntro = 100;
 
     // What the scene was made from, to make it again from a save.
@@ -266,6 +278,15 @@ private:
         // Dive2 and DiveX.
         const BaldrMech::Weapon* arms = nullptr; // what an attack was made with
         std::array<int, kBonuses> bonus{100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 0};
+        struct State { // DiveX (CEventStatus 0x641430): something makes one of these numbers another one for a while
+            int which, value, adds, left;
+        };
+        std::vector<State> states;
+        std::array<int, kBonuses> other{}; // what they add up to
+        int now(int which) const { // 0x6204c0
+            const int sum = bonus[which] + other[which];
+            return which == kDesperate ? sum : std::max(sum, which == kHurtNear || which == kHurtFar ? 30 : 0);
+        }
         int guard = 0, guard_max = 0, guard_wait = 0; // takes the blows instead of it; comes back while it does nothing
         int hovers = 0;                        // px over the ground
         int hit_way = 0;                       // slot 68: degrees between where it looks and where its blow comes from
@@ -374,11 +395,15 @@ private:
         int delay, most, side, mech, level, hp, z, id;
         int place = -1; // of the arena's
         int there = -1; // somebody who has only to come (0xa12)
+        int mind = -1;
+        bool hurries = false; // DiveX: does not wait when nobody is left
     };
+    void come(const Wave& w);
     std::optional<int> fight(uint32_t id, const std::vector<int>& args);
     void begin_fight();
     void end_fight();
     void restore_fight(const std::vector<int>& line);
+    void set_survival(const std::vector<int>& args); // baldr_survival.cpp
     void step_fight();
     void step_waves();
     void happened(int event, int a = -999, int b = -999);
@@ -405,11 +430,15 @@ private:
     void dash(Object& o, int motion);
     void pick_weapon(Object& o);
     void fire(Object& o, int weapon, int slot);
+    void begin_costs(Object& o, int weapon); // its heat and strength
+    void gain_force(Object& o, int more);
     int slot_for(const Object& o, int button) const; // -1 none, -2 all used
     int stance(const Object& o) const;
     void weapon_over(Object& o);
     void run_costs(Object& o);
     void run_charge(Object& o, Object& mech);
+    void change_state(Object& o, const WazEvent& e);
+    void step_states(Object& o);
     void after_hit(Object& by, Object& whom, int damage, bool real);
     void explode(Object& o);
     void read_keys(Object& o);
@@ -443,8 +472,12 @@ private:
     std::set<size_t> alive_;     // the pictures of the arena that are things
     bool opened_ = false;   // 0x1e5, and 0x1e2 is still to come
     bool fighting_ = false; // between 0x1e2 and its end: they can be hurt and walls stop them
+    bool held_ = false;     // 0x1e6: nobody moves
+    bool counts_ = false;   // 0x1ee: what they act costs heat and hurts too
     std::vector<Goal> goals_;
     std::vector<Wave> waves_;
+    bool survival_ = false;
+    int survivor_hp_ = -1, survivor_force_ = -1; // what the last stage left (Dive2 0x77dd4c, 0x77dd50)
     int goal_ = -1;          // the first in rank that has come true
     int goal_end_ = -1;      // of those that end the fight
     int wave_ids_ = 0;

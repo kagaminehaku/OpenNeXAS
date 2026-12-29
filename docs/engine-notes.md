@@ -1967,6 +1967,7 @@ in `baldr_dive1.cpp`, `baldr_dive1_notice.cpp` and `script_vm_baldr_2009.cpp`.
 - Levels: an enemy's own + 2 x the difficulty (0 to 4), the hero's and the allies' + 4 (table `0x7871a0`).
 - Motions: 0 stand, 1 walk, 2 run, 3 search dash, 4 boost dash, 5 jump, 6 land, 7 stagger, 8 thrown, 9 slammed, 10 down, 11 wake up,
   12 pose. A dash has three parts (starts, goes on, stops), each an attack of its own or a picture for each way.
+- Every attack gives a little strength, (its rank + 1) x 100 of 10000 (`0x538e05`, Dive2 `0x5548e5`), what it hits gives more.
 - Heat goes to 8000: over it the mech cannot attack until it is cool again. A weapon can follow another once the running one has
   hit or says so (slot 44); a weapon already used in the combo is not taken again.
 - The computer's mechs have thoughts in the `.mek` (section 3): one list to move, one to attack, each thought with its condition, a chance
@@ -1995,6 +1996,29 @@ in `baldr_dive1.cpp`, `baldr_dive1_notice.cpp` and `script_vm_baldr_2009.cpp`.
 - Effects of the plug-ins in a fight: the dashes and force crashes themselves, search cancel, EX cancel (a booster, two after a force
   crash), super cancel, boosters, strength (1000 each), force gauges, repair after a fight or a kill, fast fall, down escape and so on;
   see `BaldrGear::Plug` and where `on(Plug::…)` is asked.
+
+### Survival, training and DiveX's modes (`baldr_survival.cpp`, `baldr_modes.cpp`)
+
+- 0x1e2(kind, which): 0 a fight of the story, 3 a stage of the survival mode, 4 one of the training, 6 one of the hell mode.
+- **Survival** (`Survival.bin`, Dive2 `CSurvival` `0x539e10`, a stage is put together at `0x5395e0`): the program itself, no script,
+  picks the arena, the music, the enemies, their levels and minds. The goals are always the same: nobody is left, or the hero falls.
+  0x1c1 asks for the save whose equipment is taken, 0x1c4 shows the result. In DiveX the script counts from 0.
+- **Training**: 0x1bc is the menu, 0x1bb the end of the last chapter. `Tutorial.bin` runs the chapters; system variable 0 is the
+  chapter, 1 the one that is loaded. 0x1ba counts a chapter as done, 0x1d2 asks for that (below 0: not to be had yet). 0x1b6(0,
+  number, name) shows a chapter's name, 0x1b6(2) SUCCESS, 0x1b6(3) FAILURE; 0x1b8 puts a frame around a part of the screen, 0x1b9
+  takes it away. 0x1ee(1) (Dive2 `0x59d370`): the gauges are there while the mechs act, and what they do costs heat and hurts
+  (`0x5580ca`). 0x1e6(1): everybody stands still while something is explained.
+- Steps that are acted: 0x260(id, weapon, variant, heat): the heat it makes, -998 the weapon's own (`0x5548df`). 0x26a(id, frames, keys)
+  holds buttons down, 0x100 the first. 0x274(id, n) waits until the heat is down to n hundreds.
+- **DiveX**: 0xabe is the choice of a mode (system variable 15: 0 stories, 1 BaldrQuest, 2 shop, 3 tournament, 4 hell, 5 survival, -1
+  title), 0xabd that of a story (14), 0xabb that of a survival stage (2; 0xabc how many were reached), 0xab4 that of a hell stage (11).
+  `HellConfig.dat`: name, when it opens, map, eight mechs, how many of each, .., text (column 22). 0xabf / 0xac0 count a stage as tried
+  / done.
+- DiveX's waves come one after another (`0x5eb3f0`): 0x27d(when no more than so many are left, after so many frames, side, mech, level,
+  hp %, z, place, mind, at once when nobody is left). Sides in its commands count from 1 (0x200 too).
+- DiveX's `CEventStatus` (`0x641430`, slot 71 of its `.waz`; `0x641480`): an attack changes numbers of the one who makes it (bit 1) or of the one
+  it hits (bit 2) for some frames. The same change again starts anew (1), is not taken (2) or comes on top (3). `0x6204c0` adds them
+  up: strength of blows and shots, what they do to it, its speeds, how fast it cools.
 
 ### DiveX and Core Defender (`baldr_kin.cpp`)
 

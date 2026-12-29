@@ -13,50 +13,52 @@ changes (see [Updating](#updating) at the end).
 
 ## Games
 
+- **Language**: the language of the copy that was tried, read from its story and menus. Other editions and translations of the
+  same game may behave differently.
 - **Release**: the release OpenNeXAS was checked with.
 - **VNDB**: the game's page, or that release's page (`r...`).
 - **Generation**: the NeXAS generation the player reads the game as (`GameProfile::detect`; see
   [nexas-generations.md](nexas-generations.md) and [adding-a-game.md](adding-a-game.md),
   "Generations").
 
-| Game | Japanese title | Release | VNDB | Generation | Status | Checked |
-|---|---|---|---|---|---|---|
-| Parfait ~Chocolat Second Brew~ Re-order | パルフェ ～ショコラ second brew～ Re-order | 2005-12-22 | [r1360](https://vndb.org/r1360) | Parfait | ✅ Plays through | 2026-12-16 |
-| Kono Aozora ni Yakusoku o | この青空に約束を― | 2006-03-31 | [v182](https://vndb.org/v182) | Aozora | ✅ Plays through | 2026-12-16 |
-| Maji de Watashi ni Koi Shinasai! (Ver1.01.0) | 真剣で私に恋しなさい！ | 2009-08-28 | [v1143](https://vndb.org/v1143) | Majikoi | ✅ Plays through | 2026-12-16 |
-| Majikoi! Love Me Seriously! (English, Ver0.9.0e) | 真剣で私に恋しなさい！ | 2020-12-25 | [r64729](https://vndb.org/r64729) | Majikoi | 🟢 Plays | 2026-12-23 |
-| Maji de Watashi ni Koishinasai! S (English patch) | 真剣で私に恋しなさい！Ｓ | 2012-01-27 | [v6245](https://vndb.org/v6245) | MajikoiS | 🟢 Plays | 2026-12-17 |
-| Maji de Watashi ni Koishinasai! A-1 (sold alone) | 真剣で私に恋しなさい！Ａ－１ | 2013 | [r20967](https://vndb.org/r20967) | MajikoiA | 🟢 Plays | 2026-12-22 |
-| Maji de Watashi ni Koishinasai! A-2 (sold alone) | 真剣で私に恋しなさい！Ａ－２ | 2013 | [r25327](https://vndb.org/r25327) | MajikoiA | 🟢 Plays | 2026-12-22 |
-| Maji de Watashi ni Koishinasai! A-3 (sold alone) | 真剣で私に恋しなさい！Ａ－３ | 2014 | [r25328](https://vndb.org/r25328) | MajikoiA | 🟢 Plays | 2026-12-22 |
-| Maji de Watashi ni Koishinasai! A-4 (sold alone) | 真剣で私に恋しなさい！Ａ－４ | 2014 | [r27809](https://vndb.org/r27809) | MajikoiA | 🟢 Plays | 2026-12-22 |
-| Maji de Watashi ni Koishinasai! A-5 (sold alone) | 真剣で私に恋しなさい！Ａ－５ | 2016 | [r27810](https://vndb.org/r27810) | MajikoiA | 🟢 Plays | 2026-12-22 |
-| Maji de Watashi ni Koishinasai!! SPARK | 真剣で私に恋しなさい！番外編 ―ＳＰＡＲＫ！― | 2016 | [r48097](https://vndb.org/r48097) | MajikoiA | 🟢 Plays | 2026-12-22 |
-| Maji de Watashi ni Koishinasai! A Plus Disk | 真剣で私に恋しなさい！Ａ プラスディスク | 2016-12-22 | [v20604](https://vndb.org/v20604) | MajikoiA | 🟢 Plays | 2026-12-23 |
-| Parfait Remake | パルフェリメイク | 2021 | [r90428](https://vndb.org/r90428) | MajikoiA | 🟡 Playable; some settings do nothing yet | 2026-12-28 |
-| Oni Ama | おにあま | 2019 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
-| Keiken Zero na Classmate | 経験ゼロなクラスメイト | 2021 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
-| Tonari ni Kanojo no Iru Shiawase: summer | — | 2022 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
-| Ai Kiss FD: Nanase After | アイキスFD 七瀬アフター | 2022 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
-| Girls Frantic Clan | ガールズフランティッククラン | 2022 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
-| Aquarium | — | 2023 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
-| Amaekata wa Kanojo Nari ni | — | 2016 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
-| Platinum | プラチナ | 2001 | — | Parfait (its own scripts and screens) | 🟢 Plays | 2026-12-28 |
-| BALDR FORCE EXE | バルドフォース エグゼ | 2003 | — | Parfait (its own scripts and screens) | 🟡 Story plays, battles are passed over | 2026-12-28 |
-| Fossette -Café au Le Ciel Bleu- | フォセット | 2006 | — | Aozora / Majikoi | 🟢 Plays | 2026-12-28 |
-| Sakaagari Hurricane | さかあがりハリケーン | 2008 | — | Majikoi | 🟢 Plays | 2026-12-28 |
-| BALDR SKY ZERO EXTREME | BALDR SKY ZERO EXTREME | 2013 | — | Majikoi S | 🟢 Plays | 2026-12-28 |
-| Material Brave | マテリアルブレイブ | 2012 | — | Majikoi S | 🟡 Story plays, exploring and battles are passed over | 2026-12-28 |
-| BALDR SKY Dive1 "Lost Memory" (2009) | BALDR SKY Dive1 “Lost Memory” | 2009-03-27 | [r2540](https://vndb.org/r2540) | Majikoi | 🟡 Story plays with its fights, the equipment and what it earns; no survival or training yet | 2026-12-28 |
-| BALDR SKY Dive2 "RECORDARE" (2009) | BALDR SKY Dive2 “RECORDARE” | 2009-11-27 | [r3727](https://vndb.org/r3727) | Majikoi | 🟡 Story plays with its fights, the equipment and what it earns; no survival or training yet | 2026-12-29 |
-| BALDR SKY DiveX "DREAM WORLD" | BALDR SKY DiveX “DREAM WORLD” | 2010 | — | Majikoi | 🟡 Story plays with its fights and the equipment; no Hell mode yet | 2026-12-29 |
-| BALDR SKY Core Defender | バルドスカイ コアディフェンダー | 2010 | — | Majikoi | 🟡 Story plays, the stages are passed over | 2026-12-28 |
-| BALDR SKY (Steam, Dive1+Dive2) | BALDR SKY | 2019-12-20 | [v1913](https://vndb.org/v1913) | Majikoi | 🟡 Starts | 2026-12-20 |
-| Maji de Watashi ni Koishinasai! A-1 (Package Edition) | 真剣で私に恋しなさい！Ａ－１ | 2016-12-22 | [v20598](https://vndb.org/v20598) | MajikoiA | 🟢 Plays | 2026-12-18 |
-| Maji de Watashi ni Koishinasai! A-2 (Package Edition) | 真剣で私に恋しなさい！Ａ－２ | 2016-12-22 | [v20599](https://vndb.org/v20599) | MajikoiA | 🟢 Plays | 2026-12-18 |
-| Maji de Watashi ni Koishinasai! A-3 (Package Edition) | 真剣で私に恋しなさい！Ａ－３ | 2016-12-22 | [v20600](https://vndb.org/v20600) | MajikoiA | 🟢 Plays | 2026-12-18 |
-| Maji de Watashi ni Koishinasai! A-4 (Package Edition) | 真剣で私に恋しなさい！Ａ－４ | 2016-12-22 | [v20601](https://vndb.org/v20601) | MajikoiA | 🟢 Plays | 2026-12-18 |
-| Maji de Watashi ni Koishinasai! A-5 (Package Edition) | 真剣で私に恋しなさい！Ａ－５ | 2016-12-22 | [v20602](https://vndb.org/v20602) | MajikoiA | 🟢 Plays | 2026-12-18 |
+| Game | Japanese title | Language | Release | VNDB | Generation | Status | Checked |
+|---|---|---|---|---|---|---|---|
+| Parfait ~Chocolat Second Brew~ Re-order | パルフェ ～ショコラ second brew～ Re-order | Japanese | 2005-12-22 | [r1360](https://vndb.org/r1360) | Parfait | ✅ Plays through | 2026-12-16 |
+| Kono Aozora ni Yakusoku o | この青空に約束を― | Japanese | 2006-03-31 | [v182](https://vndb.org/v182) | Aozora | ✅ Plays through | 2026-12-16 |
+| Maji de Watashi ni Koi Shinasai! (Ver1.01.0) | 真剣で私に恋しなさい！ | Japanese | 2009-08-28 | [v1143](https://vndb.org/v1143) | Majikoi | ✅ Plays through | 2026-12-16 |
+| Majikoi! Love Me Seriously! (English, Ver0.9.0e) | 真剣で私に恋しなさい！ | English (official) | 2020-12-25 | [r64729](https://vndb.org/r64729) | Majikoi | 🟢 Plays | 2026-12-23 |
+| Maji de Watashi ni Koishinasai! S (English patch) | 真剣で私に恋しなさい！Ｓ | English (fan patch) | 2012-01-27 | [v6245](https://vndb.org/v6245) | MajikoiS | 🟢 Plays | 2026-12-17 |
+| Maji de Watashi ni Koishinasai! A-1 (sold alone) | 真剣で私に恋しなさい！Ａ－１ | Japanese; also with the English and the Spanish fan patch | 2013 | [r20967](https://vndb.org/r20967) | MajikoiA | 🟢 Plays | 2026-12-22 |
+| Maji de Watashi ni Koishinasai! A-2 (sold alone) | 真剣で私に恋しなさい！Ａ－２ | English (fan patch) | 2013 | [r25327](https://vndb.org/r25327) | MajikoiA | 🟢 Plays | 2026-12-22 |
+| Maji de Watashi ni Koishinasai! A-3 (sold alone) | 真剣で私に恋しなさい！Ａ－３ | Japanese | 2014 | [r25328](https://vndb.org/r25328) | MajikoiA | 🟢 Plays | 2026-12-22 |
+| Maji de Watashi ni Koishinasai! A-4 (sold alone) | 真剣で私に恋しなさい！Ａ－４ | Japanese | 2014 | [r27809](https://vndb.org/r27809) | MajikoiA | 🟢 Plays | 2026-12-22 |
+| Maji de Watashi ni Koishinasai! A-5 (sold alone) | 真剣で私に恋しなさい！Ａ－５ | Japanese | 2016 | [r27810](https://vndb.org/r27810) | MajikoiA | 🟢 Plays | 2026-12-22 |
+| Maji de Watashi ni Koishinasai!! SPARK | 真剣で私に恋しなさい！番外編 ―ＳＰＡＲＫ！― | Japanese | 2016 | [r48097](https://vndb.org/r48097) | MajikoiA | 🟢 Plays | 2026-12-22 |
+| Maji de Watashi ni Koishinasai! A Plus Disk | 真剣で私に恋しなさい！Ａ プラスディスク | Japanese | 2016-12-22 | [v20604](https://vndb.org/v20604) | MajikoiA | 🟢 Plays | 2026-12-23 |
+| Parfait Remake | パルフェリメイク | Japanese | 2021 | [r90428](https://vndb.org/r90428) | MajikoiA | 🟡 Playable; some settings do nothing yet | 2026-12-28 |
+| Oni Ama | おにあま | Japanese | 2019 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
+| Keiken Zero na Classmate | 経験ゼロなクラスメイト | Japanese | 2021 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
+| Tonari ni Kanojo no Iru Shiawase: summer | — | Japanese | 2022 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
+| Ai Kiss FD: Nanase After | アイキスFD 七瀬アフター | Japanese | 2022 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
+| Girls Frantic Clan | ガールズフランティッククラン | Japanese | 2022 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
+| Aquarium | — | English and Japanese (both in the game) | 2023 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
+| Amaekata wa Kanojo Nari ni | — | Chinese (fan patch) | 2016 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
+| Platinum | プラチナ | Japanese | 2001 | — | Parfait (its own scripts and screens) | 🟢 Plays | 2026-12-28 |
+| BALDR FORCE EXE | バルドフォース エグゼ | Japanese | 2003 | — | Parfait (its own scripts and screens) | 🟡 Story plays, battles are passed over | 2026-12-28 |
+| Fossette -Café au Le Ciel Bleu- | フォセット | Japanese | 2006 | — | Aozora / Majikoi | 🟢 Plays | 2026-12-28 |
+| Sakaagari Hurricane | さかあがりハリケーン | Japanese; also with the Chinese fan patch | 2008 | — | Majikoi | 🟢 Plays | 2026-12-28 |
+| BALDR SKY ZERO EXTREME | BALDR SKY ZERO EXTREME | Japanese | 2013 | — | Majikoi S | 🟢 Plays | 2026-12-28 |
+| Material Brave | マテリアルブレイブ | Japanese | 2012 | — | Majikoi S | 🟡 Story plays, exploring and battles are passed over | 2026-12-28 |
+| BALDR SKY Dive1 "Lost Memory" (2009) | BALDR SKY Dive1 “Lost Memory” | Japanese | 2009-03-27 | [r2540](https://vndb.org/r2540) | Majikoi | 🟡 Story with its fights and equipment, survival and training play | 2026-12-29 |
+| BALDR SKY Dive2 "RECORDARE" (2009) | BALDR SKY Dive2 “RECORDARE” | Japanese story, Chinese menus (fan patch) | 2009-11-27 | [r3727](https://vndb.org/r3727) | Majikoi | 🟡 Story with its fights and equipment, survival and training play | 2026-12-29 |
+| BALDR SKY DiveX "DREAM WORLD" | BALDR SKY DiveX “DREAM WORLD” | Japanese story, Chinese menus (fan patch) | 2010 | — | Majikoi | 🟡 Stories, fights, survival, Hell mode and training play; no BaldrQuest, tournament or shop | 2026-12-29 |
+| BALDR SKY Core Defender | バルドスカイ コアディフェンダー | Japanese | 2010 | — | Majikoi | 🟡 Story plays, the stages are passed over | 2026-12-28 |
+| BALDR SKY (Steam, Dive1+Dive2) | BALDR SKY | Not noted (the release has English and Chinese) | 2019-12-20 | [v1913](https://vndb.org/v1913) | Majikoi | 🟡 Starts | 2026-12-20 |
+| Maji de Watashi ni Koishinasai! A-1 (Package Edition) | 真剣で私に恋しなさい！Ａ－１ | Japanese | 2016-12-22 | [v20598](https://vndb.org/v20598) | MajikoiA | 🟢 Plays | 2026-12-18 |
+| Maji de Watashi ni Koishinasai! A-2 (Package Edition) | 真剣で私に恋しなさい！Ａ－２ | Japanese | 2016-12-22 | [v20599](https://vndb.org/v20599) | MajikoiA | 🟢 Plays | 2026-12-18 |
+| Maji de Watashi ni Koishinasai! A-3 (Package Edition) | 真剣で私に恋しなさい！Ａ－３ | Japanese | 2016-12-22 | [v20600](https://vndb.org/v20600) | MajikoiA | 🟢 Plays | 2026-12-18 |
+| Maji de Watashi ni Koishinasai! A-4 (Package Edition) | 真剣で私に恋しなさい！Ａ－４ | Japanese | 2016-12-22 | [v20601](https://vndb.org/v20601) | MajikoiA | 🟢 Plays | 2026-12-18 |
+| Maji de Watashi ni Koishinasai! A-5 (Package Edition) | 真剣で私に恋しなさい！Ａ－５ | Japanese | 2016-12-22 | [v20602](https://vndb.org/v20602) | MajikoiA | 🟢 Plays | 2026-12-18 |
 
 Other NeXAS games are not supported yet. Opening one shows what is missing. Try a game with
 `tests\newgame.ps1 -Folder <game>` first ([adding-a-game.md](adding-a-game.md)).
@@ -174,7 +176,14 @@ Steam release is the next section; nothing here changes it. Checked headless: pi
   plug-ins that a hero of the first chapters has. ESC or the right button stops a fight: again, change the equipment, load, title.
   The setup is laid out by hand with the game's own pictures; the original has the same parts in windows that slide in.
   Of the plug-ins that show something in a fight only those of the main gauges, the names, the points and the combo do so.
-- Not there yet: the survival and training modes. The dive into the net only gets light, without its tunnel.
+- **The survival mode** starts from the title with the equipment of a saved game: one stage after another, each with its arena, its
+  music and its enemies, the hero's strength as it was after the last one. The pause has RETIRE there; at the end the best three
+  results are shown. A script that presses keys fought 290 fights of it in Dive1 and 285 in Dive2 without a stop.
+- **The training** (チュートリアル): the menu with all its chapters (22 in Dive1, 26 in Dive2), each done chapter marked, one going on into
+  the next; what is shown in them costs heat and strength as in a fight. ESC or the right button opens the menu again. All
+  chapters can be chosen from the start. All were clicked through to their end.
+- The dive into the net only gets light, without its tunnel. Dive1's title draws the letters of its buttons twice: the second
+  ones belong inside a frame that is not cut out yet (0x066).
 - **Dive2 has its battle scenes and its fights too**, on the same code. The doors, boxes and cores of an arena stand in the way and can
   be broken in both games, some fights have a clock, and the bombs, the goals and the enemies that flee are there. A script that
   presses keys played every scene of Dive2 with a fight, with the hero's hits made stronger: most chapters go on into the next one;
@@ -741,7 +750,8 @@ window and looked at; the program itself, with its sound, has not been run with 
   neither is the viewer of characters.
 - In the settings the rows for the speed of effects and for the letters' shadow and outline do nothing yet.
 - A few movements of the title's sprites are left out.
-- With a translation in the same folder the game has two parts: its own `Fossette.exe` and the translation's.
+- With a translation in the same folder the game has two parts: its own `Fossette.exe` and the translation's. The Chinese one
+  is not right yet: its menus' texts are read as Japanese letters, and its story comes in Japanese.
 
 ## BALDR SKY DiveX and Core Defender (2010)
 
@@ -751,8 +761,12 @@ with these games yet.
 
 - **DiveX**: all 204 scenes run and a walk through each of the three parts tried goes on for more than 21,000 lines. Title,
   settings, story and save list are right. **The fights of its story are played** (as in Dive1 and Dive2, with the guard that
-  only DiveX has); the eight scenes with one were played by a script that presses keys, without a stop. Hell mode, the survival
-  mode and what a mech's state changes (burning, stunned and the like) are not there.
+  only DiveX has); the eight scenes with one were played by a script that presses keys, without a stop. An attack can change
+  what a mech can do for a while (slower, weaker, and so on).
+  START opens the choice of the modes: the eleven stories, **the survival mode** (from the first stage or every fifth one that was
+  reached) and **the Hell mode** with its 80 stages. All stages can be chosen from the start; the original opens them one after another.
+  The script fought its way through all stages but one: in 大量：アイビーム the flying eyes got behind the walls, out of
+  its reach. **Not there:** BaldrQuest, the tournament and the room where things are bought.
 - **Core Defender**: all 14 scenes run, one leading to the next. The stages (its tower defence) are not there: each counts as
   won. The settings page is not right yet: Core Defender has fewer rows, and controls it has not are drawn at wrong places.
 - The bars with the menu's name and the tabs at the bottom of the settings are now drawn for all BALDR SKY games of 2009 and

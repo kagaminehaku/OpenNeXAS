@@ -6,6 +6,7 @@
 #include "text.h"
 #include "text_layout.h"
 
+#include <cmath>
 #include <string>
 
 namespace nexas {

@@ -20,6 +20,7 @@ public:
         : GameScreen(game), y_(menu ? 260 : 300), start_(game.now()), pause_(pause) {
         if (!menu) return;
         const BaldrGear* gear = game.engine().gear();
+        if (pause && game.engine().baldr_mode != Engine::BaldrMode::Story) lines_.push_back(Retire);
         if (again) {
             lines_.push_back(Retry);
             if (gear && gear->ready() && gear->on(BaldrGear::Plug::Equipment)) lines_.push_back(Setup);
@@ -93,7 +94,7 @@ public:
     }
 
 private:
-    enum Line { Retry, Load, Config, Title, Exit, Setup, Skip };
+    enum Line { Retry, Load, Config, Title, Exit, Setup, Skip, Retire };
 
     void go_on() {
         game_.play_system_se(2);
@@ -113,6 +114,7 @@ private:
         const int n = sheet && sheet->animations.size() > 4 ? static_cast<int>(sheet->animations[4].steps.size()) : 0;
         if (line == Setup) return frame(4, 1);
         if (line == Skip) return skip_picture();
+        if (line == Retire) return frame(4, 2);
         return line == Retry ? frame(4, 0) : frame(4, std::max(0, n - 5 + line));
     }
 
@@ -163,6 +165,10 @@ private:
         case Setup: game_.set_up_and_fight_again(); break;
         case Skip:
             game_.engine().battle()->win();
+            close();
+            break;
+        case Retire:
+            game_.engine().battle()->lose();
             close();
             break;
         case Load: game_.open_sub_screen(static_cast<int>(builtin::OpenLoadMenu), back); break;

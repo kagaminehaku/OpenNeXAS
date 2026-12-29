@@ -739,18 +739,7 @@ bool Engine::restore(const Json& save) {
                 lines.emplace_back();
                 for (const auto& value : one.items()) lines.back().push_back(value.as_int());
             }
-        if (gear_ && gear_->ready()) {
-            std::vector<std::vector<int>> gear;
-            std::vector<std::string> names;
-            if (v.has("Gear"))
-                for (const auto& one : v["Gear"].items()) {
-                    gear.emplace_back();
-                    for (const auto& value : one.items()) gear.back().push_back(value.as_int());
-                }
-            if (v.has("GearSets"))
-                for (const auto& one : v["GearSets"].items()) names.push_back(one.as_string());
-            gear_->restore(gear, names, battle_->difficulty ? battle_->difficulty() : 2);
-        }
+        if (gear_ && gear_->ready()) restore_gear(v);
         battle_->replay(lines);
     }
 
@@ -1084,6 +1073,29 @@ bool Engine::set_save_comment(int slot, const std::string& text) {
     save["Summary"] = text;
     save["FontColor"] = -1; // 0x453439: edited comment resets FontColor to -1 (default colour 7)
     return write_text_file(slot_path(slot), save.dump());
+}
+
+void Engine::restore_gear(const Json& vm) {
+    std::vector<std::vector<int>> gear;
+    std::vector<std::string> names;
+    if (vm.has("Gear"))
+        for (const auto& one : vm["Gear"].items()) {
+            gear.emplace_back();
+            for (const auto& value : one.items()) gear.back().push_back(value.as_int());
+        }
+    if (vm.has("GearSets"))
+        for (const auto& one : vm["GearSets"].items()) names.push_back(one.as_string());
+    gear_->restore(gear, names, battle_->difficulty ? battle_->difficulty() : 2);
+}
+
+bool Engine::load_gear(int slot) {
+    const auto text = gear_ && gear_->ready() ? read_text_file(slot_path(slot)) : std::nullopt;
+    if (!text) return false;
+    bool ok = false;
+    const Json save = Json::parse(*text, &ok);
+    if (!ok) return false;
+    restore_gear(save["Vm"]);
+    return true;
 }
 
 bool Engine::load_from(int slot, std::vector<Json>* undo_stack) {

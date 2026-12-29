@@ -27,7 +27,7 @@ enum StepKind {
     kRepeat = 0, kGo = 1, kGoBy = 2, kSlide = 3, kSlideBy = 4, kLeap = 5, kFacePoint = 6, kFaceAngle = 7, kFaceObject = 8,
     kFaceWay = 9, kZoom = 10, kFloor = 11, kColour = 12, kFlash = 13, kShade = 14, kSlowness = 15, kWeapon = 16, kAttack = 17,
     kGetUp = 18, kBlown = 19, kAnimation = 20, kAppear = 21, kVanish = 22, kDestroy = 23, kBlink = 24, kKeys = 25, kCool = 26,
-    kWait = 27, kWaitStill = 28, kWaitCool = 29, kWaitJump = 30, kWaitDown = 31, kWaitHits = 32, kWaitHurt = 33,
+    kWait = 27, kWaitStill = 28, kWaitCool = 29, kWaitJump = 30, kWaitDown = 31, kWaitHits = 32, kWaitHurt = 33, kWaitCold = 36,
     kSpring = 100 // DiveX 0x624f50
 };
 
@@ -190,10 +190,10 @@ int BaldrBattle::own_speed(const Object& o, int motion) const { // 0x536fb0
     if (motion < 0) motion = o.motion;
     const auto& n = o.mech->numbers;
     switch (motion) {
-    case kWalk: return n[15] * o.bonus[kWalks] / 100;
-    case kDash: case kJump: case 6: return n[16] * o.bonus[kDashes] / 100;
-    case kSearch: return n[17] * o.bonus[kSearches] / 100;
-    case kBoost: return n[18] * o.bonus[kBoosts] / 100;
+    case kWalk: return n[15] * o.now(kWalks) / 100;
+    case kDash: case kJump: case 6: return n[16] * o.now(kDashes) / 100;
+    case kSearch: return n[17] * o.now(kSearches) / 100;
+    case kBoost: return n[18] * o.now(kBoosts) / 100;
     default: return 0;
     }
 }
@@ -381,6 +381,10 @@ int BaldrBattle::start_step(Object& o, int index) { // 0x529910, 0x787a98
     case kShade: o.shadow = arg(0); return 1;
     case kWeapon:
         start_weapon(o, arg(0), arg(1));
+        if (counts_ && o.weapon == arg(0)) {
+            begin_costs(o, o.weapon);
+            if (arg(2, kKeep) >= 0) o.heat_add = arg(2) * 100; // Dive2 0x5548df
+        }
         return 0;
     case kSpring: // {up: tenths, gravity}
         if (arg(0) != kKeep) o.rise = arg(0) * kOne / 10;
@@ -424,6 +428,10 @@ int BaldrBattle::start_step(Object& o, int index) { // 0x529910, 0x787a98
         s.frames = arg(0);
         o.hidden = true;
         return s.frames <= 0 ? 1 : 0;
+    case kKeys: // {frames, keys}: the buttons are held, 0x100 the first
+        s.frames = arg(0);
+        return 0;
+    case kWaitCold: return 0;
     case kWait: case kWaitStill:
         s.frames = arg(0);
         return 0;
@@ -458,6 +466,13 @@ bool BaldrBattle::step_done(Object& o, Step& s) { // 0x53e370, 0x787b28
         return (o.motion == kStand || o.motion == kPose) && o.pending == 0 && s.count >= s.frames;
     case kWaitDown: // it lies, or nothing will bring it down
         return s.count >= s.frames && ((o.motion == 10 && o.motion_step == 11) || (s.count > 60 && !helpless(o)));
+    case kKeys: { // Dive1 0x540310
+        const bool over = s.count >= s.frames;
+        o.held = o.pressed = over || s.args.size() < 2 ? 0 : static_cast<unsigned>(s.args[1]) >> 8 & 15;
+        return over;
+    }
+    case kWaitCold: // Dive1 0x540620: its heat has come down to so many hundreds
+        return (o.heat + 99) / 100 <= (s.args.empty() ? 0 : s.args[0]);
     case kWaitHits: return o.hits_made >= s.from[0] || (!o.running && s.count > 60) || s.count > 600;
     default: return s.count >= s.frames;
     }
@@ -524,8 +539,16 @@ void BaldrBattle::throw_attack(const std::vector<int>& args) {
 }
 
 std::optional<int> BaldrBattle::command(uint32_t id, const std::vector<int>& args) {
+    if (id == kSurvival) {
+        if (!started_) return std::nullopt;
+        set_survival(args);
+        commands_.push_back({static_cast<int>(id)});
+        commands_.back().insert(commands_.back().end(), args.begin(), args.end());
+        return 0;
+    }
     if ((id < 0x1b3 || id > 0x285) && (format_ != BaldrFormat::DiveX || id < 0x9f4 || id > 0xa9d)) return std::nullopt;
     if (id == 0x1e0) commands_.clear();
+    if (id == 0x1e0 || id == 0x1e2 || id == 0x1e5) held_ = false;
     auto result = fight(id, args);
     if (!result) result = act(id, args);
     if (!result || !started_) return result;
@@ -546,7 +569,7 @@ void BaldrBattle::replay(const std::vector<std::vector<int>>& commands) {
     alive_.clear();
     solids_.clear();
     camera_ = Camera{};
-    started_ = fighting_ = opened_ = false;
+    started_ = fighting_ = opened_ = counts_ = held_ = false;
     for (const auto& line : commands) {
         if (line.empty()) continue;
         if (line[0] == 0x1e2) { // a fight that is over: who is left, and where
@@ -603,6 +626,8 @@ std::optional<int> BaldrBattle::act(uint32_t id, const std::vector<int>& args) {
         goal_ = goal_end_ = ending_ = -1;
         intro_ = 0;
         own_hand_ = false;
+        survival_ = false;
+        survivor_hp_ = survivor_force_ = -1;
         record_ = Record{};
         started_ = load_groups();
         return 0;
@@ -647,7 +672,9 @@ std::optional<int> BaldrBattle::act(uint32_t id, const std::vector<int>& args) {
         if (!o) return 0;
         switch (id) {
         case 0x1fd: o->named = true; return 1;
-        case 0x200: if (I(1) == 0 || I(1) == 1) o->wanted[I(1)] = true; return 0; // and how much
+        case 0x200: // who aims at it, and how much; DiveX counts the sides from 1
+            if (const int side = I(1) - (format_ == BaldrFormat::DiveX ? 1 : 0); side == 0 || side == 1) o->wanted[side] = true;
+            return 0;
         case 0x201: o->safe = I(1) == 0; return 0;
         case 0x202: o->like_mech = I(1) != 0; return 0;
         default: return o->hp_max > 0 ? o->hp * 100 / o->hp_max : 0;
@@ -702,6 +729,12 @@ std::optional<int> BaldrBattle::act(uint32_t id, const std::vector<int>& args) {
     }
     if (id == 0x247) {
         throw_attack(args);
+        return 0;
+    }
+    if (id == 0x248) { // what was thrown goes
+        for (const auto& o : objects_)
+            if (o->kind != 0 && o->kind != kThing) o->gone = true;
+        sweep();
         return 0;
     }
     if (id == 0x275) return 0;
@@ -839,6 +872,7 @@ std::optional<int> BaldrBattle::act(uint32_t id, const std::vector<int>& args) {
     case 0x270: return queue(kWaitDown);
     case 0x271: return queue(kWaitHits);
     case 0x272: return queue(kWaitHurt);
+    case 0x274: return queue(kWaitCold); // Dive2 0x59c900
     default: return 0;
     }
 }
@@ -856,11 +890,12 @@ void BaldrBattle::sweep() { // those that are gone
 }
 
 void BaldrBattle::finish_acting() {
+    held_ = false;
     for (int i = 0; i < 20000 && acting(); ++i) step();
 }
 
 void BaldrBattle::step() {
-    if (!started_) return;
+    if (!started_ || held_) return;
     ++clock_;
     step_speed();
     see_things();

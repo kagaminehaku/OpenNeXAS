@@ -10,6 +10,8 @@
 
 namespace nexas {
 
+static constexpr int kBaldrCounts = 1000010; // lists no script has
+
 void Engine::make_battle() {
     battle_.reset();
     if (!profile_.has_baldr_battle()) return;
@@ -24,20 +26,30 @@ void Engine::make_battle() {
                                                                                           : BaldrFormat::Dive2);
     vm_->battle_command = [this](uint32_t id, const std::vector<int>& args) -> std::optional<int> {
         int x = 0, y = 0;
-        switch (id) {
-        case builtin::ScreenScroll: battle_->leave_camera(); return std::nullopt; // the script's own way
-        case 0x1d6: case 0x1d7: // 0x415ee0, 0x415f00: how far the screen is scrolled
-            if (!battle_->camera(x, y)) x = static_cast<int>(-scene_.screen.dx), y = static_cast<int>(-scene_.screen.dy);
-            return id == 0x1d6 ? x : y;
-        case 0x1e3: // 0x586740
-        case 0x1e5: { // 0x51ab90: the whole picture again
-            if (id == 0x1e5) scene_.pending_audio.push_back({AudioKind::Se, -1, true, "MVOpenCombat", 100, false, 0});
+        const auto whole_picture = [this] {
             ScreenView& v = scene_.screen;
             v.zoom_x = v.zoom_y = 1;
             v.cx = ScreenSize::w / 2, v.cy = ScreenSize::h / 2;
             v.zoom_ms = 0;
             ++v.zoom_serial;
             battle_->see_from(static_cast<int>(-v.dx), static_cast<int>(-v.dy));
+        };
+        switch (id) {
+        case builtin::ScreenScroll: battle_->leave_camera(); return std::nullopt; // the script's own way
+        case 0x1d6: case 0x1d7: // 0x415ee0, 0x415f00: how far the screen is scrolled
+            if (!battle_->camera(x, y)) x = static_cast<int>(-scene_.screen.dx), y = static_cast<int>(-scene_.screen.dy);
+            return id == 0x1d6 ? x : y;
+        case 0x1e3: // 0x586740
+        case 0x1e5: // 0x51ab90: the whole picture again
+            if (id == 0x1e5) scene_.pending_audio.push_back({AudioKind::Se, -1, true, "MVOpenCombat", 100, false, 0});
+            whole_picture();
+            break;
+        case 0x1e2: { // (what kind of fight, which)
+            const int kind = args.empty() ? 0 : args[0];
+            baldr_mode = kind == 3 || kind == 4 || kind == 6 ? static_cast<BaldrMode>(kind) : BaldrMode::Story;
+            if (kind != 3 || args.size() < 2) break;
+            begin_survival(args[1] + (profile_.is_baldr_divex() ? 1 : 0));
+            whole_picture();
             break;
         }
         case 0x1f5: battle_->see_from(static_cast<int>(-scene_.screen.dx), static_cast<int>(-scene_.screen.dy)); break;
@@ -51,6 +63,11 @@ void Engine::make_battle() {
     vm_->gear_reset = [this] { gear_->reset(battle_->difficulty()); };
     vm_->gear_command = [this](uint32_t id, const std::vector<int>& args) { return gear_command(id, args); };
     vm_->gear_window = [this](int kind) { return battle_->played && gear_->ready() && (kind != 1 || (!finding_ && !finds.empty())) && (kind != 2 || !grown.empty()); };
+    vm_->training_says = [this](int kind, int number, const std::string& title) {
+        lesson.kind = kind, lesson.number = number, lesson.title = title;
+        ++lesson.serial;
+        if (kind == 2) scene_.pending_audio.push_back({AudioKind::Se, -1, true, "Success", 100, false, 0});
+    };
     vm_->battle_acts = [this] {
         if (!battle_->live) battle_->finish_acting();
         return battle_->acting();
@@ -68,6 +85,20 @@ void Engine::make_battle() {
     vm_->battle_says = [this](int side, int face, const std::string& name, const std::string& text) {
         if (battle_->played && battle_->fighting()) battle_->talk.push_back({side, face, name, text});
     };
+}
+
+// 0x51d150, 0x5395e0: a stage of the survival mode, with its place, its foes and its music.
+void Engine::begin_survival(int stage) {
+    const bool second = gear_ && gear_->on(BaldrGear::Plug::SurvivalNew);
+    const SurvivalStage s = survival_stage(battle_->format(), second, stage, [this](const std::string& name) { return load_table(name); });
+    const std::vector<int> line = battle_->survival_line(s);
+    if (line[1] < 0) survived = {}, battle_->clear_record(); // the first one
+    battle_->command(BaldrBattle::kSurvival, line);
+    survival_stage_shown = stage;
+    if (stage - 1 > baldr_count(BaldrCount::Survived, 0)) set_baldr_count(BaldrCount::Survived, 0, stage - 1); // those done
+    scene_.pending_audio.push_back({AudioKind::Se, -1, true, "MVOpenCombat", 100, false, 0});
+    scene_.screen.white = 0, scene_.screen.white_ms = 250; // the way from the last stage ends in white
+    if (s.bgm >= 0 && s.bgm != bgm_row_) scene_.pending_audio.push_back({AudioKind::Bgm, s.bgm, true, "", 100, false, 0});
 }
 
 // What the player gets between the battles (0x41a750 .. 0x413130).
@@ -116,12 +147,52 @@ std::optional<int> Engine::gear_command(uint32_t id, const std::vector<int>& arg
         if (weapon) gear_->weapons[I(0)].state = I(1);
         return 0;
     case 0x1d0: return weapon ? gear_->weapons[I(0)].state : BaldrGear::kUnknown;
+    case 0x1c3: // 0x412b90: the setup of the survival mode, 1 between two stages
+        baldr_mode = BaldrMode::Survival;
+        return 0;
+    case 0x1c1: return 0; // 0x412840: the survival mode, with what the player has in a save
+    case 0x1c4: { // 0x412880: how far it went
+        const auto& r = battle_->record();
+        survived.frames += r.frames, survived.points += r.points;
+        survived.combo = std::max(survived.combo, r.combo);
+        battle_->clear_record();
+        return 0;
+    }
+    case 0x1e6: battle_->hold(I(0) != 0); return 0; // while the training explains
+    case 0x1ee: // Dive2 0x59d370: the gauges are there and move while they act; only the training does this
+        battle_->acts_count(I(0) != 0);
+        if (I(0) != 0) baldr_mode = BaldrMode::Training;
+        return 0;
+    // The training (Dive2 0x412790 .. 0x413880).
+    case 0x1bc: case 0x1bb: return 0; // its menu; at the end of the last chapter too
+    case 0x1b8: lesson.framed = true, lesson.left = I(0), lesson.top = I(1), lesson.right = I(2), lesson.bottom = I(3); return 0;
+    case 0x1b9: lesson.framed = false; return 0;
+    case 0x1b4: lesson.framed = false, battle_->talk.clear(); return 0;
+    case 0x1ba: set_baldr_count(BaldrCount::Trained, I(0), baldr_count(BaldrCount::Trained, I(0)) + 1); return 0;
+    case 0x1d2: return baldr_count(BaldrCount::Trained, I(0)); // -1 one that is not there yet; here all are
+    // DiveX: its modes and stories, the stages of the survival and of the hell mode.
+    case 0xabe: baldr_mode = BaldrMode::Story; return 0;
+    case 0xabd: case 0xabb: case 0xab4: return 0;
+    case 0xabc: return baldr_count(BaldrCount::Survived, 0);
+    case 0xab6: return 0;
+    case 0xab3: baldr_mode = BaldrMode::Hell; return 0;
+    case 0xabf: set_baldr_count(BaldrCount::HellTried, I(0), baldr_count(BaldrCount::HellTried, I(0)) + 1); return 0;
+    case 0xac0: set_baldr_count(BaldrCount::HellWon, I(0), baldr_count(BaldrCount::HellWon, I(0)) + 1); return 0;
+    // Recorded fights are not there: whether one is shown or taken, and its beginning and end.
+    case 0x1c8: case 0x1c9: case 0x1ca: case 0x1cb: return 0;
+    // The end of the fights; what the engine reads before it is needed; the marks over the mechs.
+    case 0x1e1: case 0x1e4: case 0x1ec: case 0x1f1: case 0x1f4: return 0;
+    case 0x20b: case 0x20c: case 0x20d: case 0x20e: case 0x22a: case 0x27b: return 0;
     case 0x1bf: case 0x1c2: return 0; // 0x41ab20: the setup menu is made; 0x1c0 waits for it
-    case 0x1c0: case 0x1c3: return 0;
+    case 0x1c0: baldr_mode = BaldrMode::Story; return 0;
     case 0x1e7: { // 0x585db0 -> 0x5325d0
         grown.clear();
         const auto& r = battle_->record();
         result = r;
+        if (I(0) < 0) {
+            survived.frames += r.frames, survived.points += r.points;
+            survived.combo = std::max(survived.combo, r.combo);
+        }
         if (battle_->played && r.frames > 0) {
             grown = gear_->grow(r.used, r.hand, gear_->on(I(0) < 0 ? BaldrGear::Plug::SurvivalGrowth : BaldrGear::Plug::Growth));
             battle_->clear_record();
@@ -149,12 +220,72 @@ bool Engine::fight_again(bool own_gear) {
     return true;
 }
 
+int Engine::baldr_count(BaldrCount what, int row) const {
+    const auto& lists = vm_->global().lists;
+    const auto list = lists.find(kBaldrCounts + static_cast<int>(what));
+    if (list == lists.end()) return 0;
+    const auto one = list->second.find(row);
+    return one == list->second.end() ? 0 : one->second;
+}
+
+void Engine::set_baldr_count(BaldrCount what, int row, int value) {
+    vm_->global().lists[kBaldrCounts + static_cast<int>(what)][row] = value;
+    save_global();
+}
+
+// The windows a script of BALDR SKY waits for.
+void Game::open_baldr_menu(int kind) {
+    const auto resume = [this] { continue_vm(); };
+    const auto into = [this](int sys_var) { // what is chosen
+        return [this, sys_var](int value) {
+            engine_.vm().write_sys_var(sys_var, value);
+            continue_vm();
+        };
+    };
+    switch (kind) {
+    case 0: screen_ = make_baldr_setup_screen(*this); break; // before a battle
+    case 1: screen_ = make_baldr_finds_screen(*this); break; // what was found
+    case 2: screen_ = make_baldr_result_screen(*this); break; // how the battle went
+    case 3: // the survival mode, with the equipment of a save
+        screen_ = make_save_screen(*this, false);
+        gear_for_ = "Survival.bin";
+        screen_->on_close = [this, resume] {
+            gear_for_.clear();
+            resume();
+        };
+        return;
+    case 4: screen_ = make_baldr_survived_screen(*this); break;
+    case 5: return open_training();
+    case 6: screen_ = make_baldr_plate_screen(*this, false, into(15)); return;
+    case 7: screen_ = make_baldr_plate_screen(*this, true, into(14)); return;
+    case 8: screen_ = make_baldr_stage_screen(*this, false, into(2)); return;
+    default: screen_ = make_baldr_stage_screen(*this, true, into(11)); return;
+    }
+    screen_->on_close = resume;
+}
+
+// From the title, at the end of the last chapter, or with Escape during one.
+void Game::open_training() {
+    screen_ = make_baldr_training_screen(
+        *this,
+        [this](int chapter) {
+            engine_.first_sys_vars = {{0, chapter}, {1, -1}};
+            engine_.lesson = {};
+            start_script("Tutorial.bin", 0);
+            engine_.baldr_mode = Engine::BaldrMode::Training;
+        },
+        [this] {
+            if (engine_.baldr_mode == Engine::BaldrMode::Training) return_to_title();
+            else continue_vm();
+        });
+}
+
 void Game::open_game_over() { screen_ = make_game_over_screen(*this, true, engine_.can_fight_again()); }
 
 void Game::open_battle_pause() {
     play_system_se(1);
     if (BaldrBattle* battle = engine_.battle()) battle->let_keys_go();
-    screen_ = make_battle_pause_screen(*this, engine_.can_fight_again());
+    screen_ = make_battle_pause_screen(*this, engine_.can_fight_again() && engine_.baldr_mode != Engine::BaldrMode::Survival);
     screen_->on_close = [] {};
 }
 
@@ -269,6 +400,12 @@ void Game::draw_battle(DrawList& list) {
 // The keys of a fight: the arrows and the four buttons of the settings.
 bool Game::battle_key(const std::string& name, bool down) {
     BaldrBattle* battle = engine_.is_open() ? engine_.battle() : nullptr;
+    if (battle && name == "Escape" && engine_.baldr_mode == Engine::BaldrMode::Training && !screen_ && !backlog_open_ && !confirm_) {
+        if (!down) return true;
+        play_system_se(1);
+        open_training();
+        return true;
+    }
     if (!battle || !battle->fighting()) return false;
     if (name == "Escape" && !screen_ && !backlog_open_ && !confirm_) {
         if (down) open_battle_pause();
@@ -336,7 +473,8 @@ void Game::step_battle_talk() {
 // the target's on the right; the weapons; what is said.
 void Game::draw_fight(DrawList& list) {
     BaldrBattle* battle = engine_.battle();
-    if (!battle || !battle->fighting() || !battle->shown() || screen_) return;
+    const bool training = engine_.baldr_mode == Engine::BaldrMode::Training;
+    if (!battle || !(battle->fighting() || training) || !battle->shown() || screen_) return;
     static const std::string kGauge = "BattleGauge.spm";
     const auto frame_of = [&](const std::string& file, int anim, int step) {
         const SpmFile* spm = engine_.load_spm(file);
@@ -367,7 +505,9 @@ void Game::draw_fight(DrawList& list) {
     small.outline = 1, small.gradient = false, small.bold = false;
     small.top = small.bottom = 0xFFFFFFFFu;
 
-    const auto fighters = battle->fighters();
+    auto fighters = battle->fighters();
+    if (training && !battle->fighting()) // nobody aims there
+        if (const auto foe = std::find_if(fighters.begin(), fighters.end(), [](const auto& f) { return f.enemy; }); foe != fighters.end()) foe->target = true;
     const auto& screen = engine_.scene().screen;
     const BaldrGear& gear = *engine_.gear();
     const auto shows = [&](int plug) { return !gear.ready() || gear.shows(plug); };
@@ -375,7 +515,7 @@ void Game::draw_fight(DrawList& list) {
         if (f.player) continue;
         const double x = f.x + screen.dx, y = f.y + screen.dy;
         if (x < -60 || x > ScreenWidth + 60 || y < -60 || y > ScreenHeight + 60) continue;
-        if (f.target)
+        if (f.target && battle->fighting())
             for (int i = 0; i < 6; ++i) draw_spm(list, "LockCursor.spm", frame_of("LockCursor.spm", 1, i), x, y);
         if (!shows(f.enemy ? 59 : 51) && !shows(f.enemy ? 82 : 75)) continue;
         const double gx = std::round(x - 32), gy = std::round(y - 48);
@@ -498,7 +638,20 @@ void Game::draw_fight(DrawList& list) {
         draw_text(list, std::string(":"), s, 715, 78);
         draw_text(list, std::string("."), s, 753, 80);
     }
-    if (const int left = battle->intro(); left > 0) {
+    if (const int left = battle->intro(); left > 0 && battle->survival()) { // STAGE and its number, each lit up once
+        const double a = std::min({1.0, (BaldrBattle::kIntro - left) / 15.0, left / 15.0});
+        const double lit = std::clamp((left - 55) / 30.0, 0.0, 1.0) * a;
+        static const std::string kStage = "SurvivalStage.spm";
+        const std::string digits = std::to_string(engine_.survival_stage_shown);
+        for (int light = 0; light < 2; ++light) {
+            const double part = light ? lit : a;
+            if (part <= 0) continue;
+            for (int y : {220, 396}) draw_spm(list, kStage, frame_of(kStage, light * 3, 0), 400, y, part);
+            for (int i = 0; i < 5; ++i) draw_spm(list, kStage, frame_of(kStage, light * 3 + 1, i), 260 + i * 70, 252, part);
+            double x = 400 - (static_cast<double>(digits.size()) - 1) * 21;
+            for (const char c : digits) draw_spm(list, kStage, frame_of(kStage, light * 3 + 2, c - '0'), x, 326, part), x += 42;
+        }
+    } else if (left > 0) {
         const double a = std::min({1.0, (BaldrBattle::kIntro - left) / 15.0, left / 15.0});
         static const std::string kOpen = "OpenCombat.spm";
         for (int anim = 0; anim < 5; ++anim)
@@ -522,6 +675,51 @@ void Game::draw_fight(DrawList& list) {
             at = end + 1;
         }
     }
+}
+
+void Game::draw_training(DrawList& list) {
+    const auto& lesson = engine_.lesson;
+    if (!engine_.battle() || screen_) return;
+    if (lesson.framed) {
+        const float l = static_cast<float>(lesson.left), t = static_cast<float>(lesson.top), r = static_cast<float>(lesson.right), b = static_cast<float>(lesson.bottom);
+        const float at[4][4] = {{l, t, r - l, 3}, {l, b - 3, r - l, 3}, {l, t, 3, b - t}, {r - 3, t, 3, b - t}};
+        for (const auto& side : at) {
+            DrawItem& item = list.add(DrawKind::Fill);
+            item.x = side[0], item.y = side[1], item.w = side[2], item.h = side[3];
+            item.color = 0xFFFF0000, item.opacity = static_cast<float>(0.75 + 0.25 * std::cos(now_ * 0.012));
+        }
+    }
+    if (lesson.serial != lesson_seen_) lesson_seen_ = lesson.serial, lesson_from_ = now_;
+    const double frames = (now_ - lesson_from_) * 60 / 1000.0, last = lesson.kind == 0 ? 300 : 130;
+    if (lesson.kind < 0 || frames >= last) return;
+    const double part = std::min({1.0, frames / 16, (last - frames) / 16});
+    static const std::string kSheet = "TutorialMessage.spm";
+    if (lesson.kind != 0) { // SUCCESS, FAILURE: out of the middle
+        const SpmFile* spm = engine_.load_spm(kSheet);
+        const int anim = lesson.kind == 2 ? 19 : 20;
+        if (!spm || anim >= static_cast<int>(spm->animations.size()) || spm->animations[anim].steps.empty()) return;
+        const size_t first = list.items.size();
+        draw_spm(list, kSheet, spm->animations[anim].steps[0].frame, 400, 220, part);
+        const double wide = std::min(1.0, frames / 16);
+        for (size_t i = first; i < list.items.size(); ++i) {
+            DrawItem& item = list.items[i];
+            item.x = static_cast<float>(400 + (item.x - 400) * wide), item.w = static_cast<float>(item.w * wide);
+        }
+        return;
+    }
+    const auto picture = [&](int anim, double x, double y) {
+        const SpmFile* spm = engine_.load_spm(kSheet);
+        if (spm && anim < static_cast<int>(spm->animations.size()) && !spm->animations[anim].steps.empty())
+            draw_spm(list, kSheet, spm->animations[anim].steps[0].frame, x, y, part);
+    };
+    const double x = -(1 - std::min(1.0, frames / 16)) * 200;
+    picture(18, x + 45, 122), picture(17, x + 45, 122), picture(0, x + 74, 136);
+    TextStyle s;
+    s.font_size = s.char_width = 14, s.row_pitch = 20, s.max_row_width = 100000;
+    s.outline = 1, s.gradient = false, s.bold = false, s.top = s.bottom = 0xFFFFFFFFu;
+    draw_text(list, "LESSON " + std::to_string(lesson.number), s, x + 80, 90, 1 << 30, part);
+    s.font_size = s.char_width = 20;
+    draw_text(list, lesson.title, s, x + 80, 110, 1 << 30, part);
 }
 
 } // namespace nexas

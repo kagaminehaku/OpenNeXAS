@@ -237,7 +237,15 @@ private:
         case 32: return numbers(e, 1) && part(e, -1) && part(e, 3) && part(e, 2);
         case 33: return numbers(e, 12) && part(e, 8);
         case 34:
-            if (!bytes(15) || !numbers(e, 15) || !bytes(1) || !numbers(e, 9)) return false;
+            // values: 15 numbers, then whom, again, how it ends, how long, how, the delay, how often, its rank, what it shuts out,
+            // and a bit for each number that is there.
+            {
+                const uint8_t *there = nullptr, *skip = nullptr;
+                if (!r_.bytes(15, there) || !numbers(e, 15) || !r_.bytes(1, skip) || !numbers(e, 9)) return false;
+                int32_t bits = 0;
+                for (int i = 0; i < 15; ++i) bits |= (there[i] != 0) << i;
+                e.values.push_back(bits);
+            }
             for (int i = 0; i < 25; ++i)
                 if (!part(e, i == 24 ? 4 : -1)) return false;
             return true;

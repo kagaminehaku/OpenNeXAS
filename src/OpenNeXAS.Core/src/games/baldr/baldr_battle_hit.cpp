@@ -392,7 +392,7 @@ void BaldrBattle::hit(Object& by, const WazEvent& e, Object& whom, const int at[
     bool held = false;
     if (whom.kind != 0 && whom.kind != kThing) { // 0x542a50: a shot
         whom.hp -= damage;
-    } else if (fighting_) {
+    } else if (fighting_ || counts_) { // Dive2 0x5580ca
         const Object* mech = by.kind == 0 ? &by : by_serial(by.owner);
         if (mech && mech->side == 1) damage = damage * rate(*mech, 3) / 100;
         if (mech && mech->side == 0 && !mech->player && gear) { // 0x557f10
@@ -401,18 +401,22 @@ void BaldrBattle::hit(Object& by, const WazEvent& e, Object& whom, const int at[
         }
         if (by.arms && damage > 0) { // Dive2 0x55818c
             const bool far = by.arms->numbers[kWeaponFar] != 0;
-            if (mech) damage = damage * mech->bonus[far ? kHitsFar : kHitsNear] / 100;
-            damage = damage * whom.bonus[far ? kHurtFar : kHurtNear] / 100;
+            if (mech) damage = damage * mech->now(far ? kHitsFar : kHitsNear) / 100;
+            damage = damage * whom.now(far ? kHurtFar : kHurtNear) / 100;
         }
         damage = damage * (100 + whom.heat / 160) / 100;
-        if (const int left = whom.hp * 100 / std::max(1, whom.hp_max); left < 50 && whom.bonus[kDesperate] != 0)
-            damage += damage * ((50 - left) * 2 * whom.bonus[kDesperate] / 100) / 100;
+        if (const int left = whom.hp * 100 / std::max(1, whom.hp_max); left < 50 && whom.now(kDesperate) != 0)
+            damage += damage * ((50 - left) * 2 * whom.now(kDesperate) / 100) / 100;
         if (damage > 0 && whom.guard + whom.armour > 0) {
             damage = guard_against(whom, e, damage);
             held = whom.guarded;
         }
         if (damage <= 0 && n[kHitLeast] > 0) damage = 1;
         after_hit(by, whom, damage, intro_ == 0);
+        if (const WazEvent* p = e.parts.size() > kHitState ? e.parts[kHitState].get() : nullptr; p && !held && whom.kind == 0 && intro_ == 0) { // 0x648330
+            if (p->values[kStateWhom] & 1 && mech) change_state(const_cast<Object&>(*mech), *p);
+            if (p->values[kStateWhom] & 2) change_state(whom, *p);
+        }
     }
     if (whom.kind == kThing) {
         whom.flash = n[kHitFlash];
@@ -610,15 +614,12 @@ void BaldrBattle::step_motion(Object& o) {
                 o.hurt = 2;
                 break;
             }
-            o.stun = fighting_ ? std::max(o.stun > kBounceStun / 2 ? 0 : o.stun, o.landed_stun) : 0; // the bounce's own is over
+            o.stun = fighting_ || counts_ ? std::max(o.stun > kBounceStun / 2 ? 0 : o.stun, o.landed_stun) : 0; // the bounce's own is over
             o.motion_step = 1;
         }
         show((o.from_front ? 44 : 41) + (o.knock.speed > 0 ? 1 : 0), 0);
         if (o.motion_step == 1 && o.stun <= 0 && o.knock.speed <= 0) o.motion_step = 11; // it lies still
-        if (o.motion_step == 11 && fighting_) {
-            if (o.hp > 0) o.next_motion = 11;
-           
-        }
+        if (o.motion_step == 11 && (fighting_ || counts_) && o.hp > 0) o.next_motion = 11; // in the training too (Dive1 0x545db6)
         break;
     default: break;
     }
