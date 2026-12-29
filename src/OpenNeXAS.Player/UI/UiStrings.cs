@@ -209,11 +209,30 @@ public static class UiStrings
     public static string TouchLog => T("Log", "Log", "ログ");
     public static string TouchExit => T("Thoát", "Exit", "終了");
     public static string TouchExitAgain => T("Thoát?", "Exit?", "終了?");
+    public static string TouchPad => T("Pad", "Pad", "パッド");
+    public static string TouchMode => T("Kiểu cảm ứng", "Touch mode", "タッチの方式");
+    public static string TouchModeHelp => T("Chạm trực tiếp: bấm ngay chỗ chạm. Touchpad: kéo ngón tay để di chuyển con trỏ, chạm để bấm.",
+        "Direct: a tap clicks where you touch. Touchpad: slide a finger to move the pointer, tap to click.",
+        "直接：触れた場所をクリック。タッチパッド：指をすべらせてポインターを動かし、タップでクリック。");
+    public static string TouchDirect => T("Chạm trực tiếp", "Direct touch", "直接タッチ");
+    public static string TouchTouchpad => T("Touchpad", "Touchpad", "タッチパッド");
+    public static string TouchpadSpeed => T("Tốc độ con trỏ", "Pointer speed", "ポインターの速さ");
+    public static string TouchpadSpeedHelp => T("Dùng cho kiểu touchpad.", "For the touchpad mode.", "タッチパッド用です。");
+    public static string GroupTouchpad => T("Khi dùng touchpad", "As a touchpad", "タッチパッドの操作");
+    public static IReadOnlyList<(string Key, string Desc)> TouchpadControls =>
+    [
+        (T("Kéo", "Slide", "すべらせる"), T("Di chuyển con trỏ", "Move the pointer", "ポインターを動かす")),
+        (T("Chạm", "Tap", "タップ"), T("Bấm chuột trái tại con trỏ", "Left click where the pointer is", "ポインターの位置で左クリック")),
+        (T("Chạm 2 ngón", "Two-finger tap", "2本指でタップ"), T("Bấm chuột phải", "Right click", "右クリック")),
+        (T("Chạm rồi kéo", "Tap, then slide", "タップしてすべらせる"), T("Chạm một cái, chạm lại ngay và kéo: kéo thanh trượt, thanh cuộn",
+            "Tap, touch again at once and slide: drag sliders and scroll bars", "タップしてすぐもう一度触れて動かす：スライダー・スクロールバー")),
+        ("Pad", T("Đổi giữa touchpad và chạm trực tiếp", "Switch between touchpad and direct touch", "タッチパッドと直接タッチの切り替え")),
+    ];
     public static string GroupTouch => T("Điều khiển cảm ứng", "Touch controls", "タッチ操作");
     public static IReadOnlyList<(string Key, string Desc)> TouchControls =>
     [
         (T("Chạm", "Tap", "タップ"), T("Tiếp tục hội thoại / chọn mục", "Advance text / confirm", "テキスト送り / 決定")),
-        (T("Giữ / kéo", "Hold / drag", "長押し / ドラッグ"), T("Giữ chuột trái / kéo thanh trượt, thanh cuộn", "Hold the left button / drag sliders and scroll bars", "左ボタンを押し続ける / スライダー・スクロールバーを動かす")),
+        (T("Giữ / kéo", "Hold / drag", "長押し / ドラッグ"), T("Giữ chuột trái / kéo thanh trượt, thanh cuộn; khi đọc truyện, kéo chỉ di chuyển con trỏ", "Hold the left button / drag sliders and scroll bars; while reading, a drag only moves the pointer", "左ボタンを押し続ける / スライダー・スクロールバーを動かす。本文中はポインターだけが動きます")),
         (T("Vuốt 2 ngón lên/xuống", "Two fingers up / down", "2本指で上下"), T("Như lăn chuột: mở và cuộn nhật ký thoại", "As the wheel: open and scroll the backlog", "ホイールと同じ：バックログを開く・スクロール")),
         ("Menu", T("Lần 1: thanh điều khiển (Lưu/Tải/Cấu hình…), lần 2: thanh hệ thống (Title/Thoát), lần 3: đóng; trong màn hệ thống: quay lại",
             "1st: the control bar (Save / Load / Config…), 2nd: the system bar (Title / Exit), 3rd: close; in a system screen: back",

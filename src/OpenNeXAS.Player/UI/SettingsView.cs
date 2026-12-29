@@ -276,7 +276,25 @@ public sealed class SettingsView : UserControl
     private List<Control> ControlsGroups()
     {
         // Phones and tablets: the touch bar, not the keyboard.
-        var list = PlayerTheme.IsTouch ? UiStrings.TouchControls : UiStrings.Shortcuts;
+        if (!PlayerTheme.IsTouch) return [Group(UiStrings.GroupShortcuts, KeyRows(UiStrings.Shortcuts))];
+        var mode = Choice(
+            [(false, UiStrings.TouchDirect), (true, UiStrings.TouchTouchpad)],
+            _settings.Touchpad,
+            v => { _settings.Touchpad = v; _settings.Save(); SettingsChanged?.Invoke(); });
+        var speed = Choice(
+            [(1.0, "1x"), (1.5, "1.5x"), (2.0, "2x"), (3.0, "3x")],
+            _settings.TouchpadSpeed,
+            v => { _settings.TouchpadSpeed = v; _settings.Save(); SettingsChanged?.Invoke(); });
+        return
+        [
+            Group(UiStrings.TouchMode, Row(UiStrings.TouchMode, UiStrings.TouchModeHelp, mode), Row(UiStrings.TouchpadSpeed, UiStrings.TouchpadSpeedHelp, speed)),
+            Group(UiStrings.GroupTouch, KeyRows(UiStrings.TouchControls)),
+            Group(UiStrings.GroupTouchpad, KeyRows(UiStrings.TouchpadControls)),
+        ];
+    }
+
+    private static Control[] KeyRows(IReadOnlyList<(string Key, string Desc)> list)
+    {
         var rows = new List<Control>();
         foreach (var (key, desc) in list)
         {
@@ -292,7 +310,7 @@ public sealed class SettingsView : UserControl
 
             rows.Add(Row(desc, null, badge));
         }
-        return [Group(PlayerTheme.IsTouch ? UiStrings.GroupTouch : UiStrings.GroupShortcuts, rows.ToArray())];
+        return rows.ToArray();
     }
 
     private List<Control> StorageGroups()

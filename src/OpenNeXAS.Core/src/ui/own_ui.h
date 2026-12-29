@@ -29,6 +29,7 @@ public:
     virtual void reset() = 0;
     virtual void ask(const std::string& question, std::function<void()> yes, std::function<void()> no = nullptr) = 0;
     virtual bool asking() const = 0;
+    virtual bool has_page() const { return false; } // over the story, with a bar to drag
     virtual void schedule_typing(const MessageText& message, std::vector<int>& times) const = 0;
 
     virtual std::unique_ptr<GameScreen> title() = 0;

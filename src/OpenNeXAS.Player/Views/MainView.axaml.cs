@@ -80,6 +80,7 @@ public partial class MainView : UserControl
     public MainView()
     {
         InitializeComponent();
+        _touch = BuildTouchGestures();
         // Views pad their own controls by SafeAreaPadding so backgrounds reach behind cutouts (OpenShiina pattern).
         TopLevel.SetAutoSafeAreaPadding(this, false);
         BuildLibrary();
@@ -104,7 +105,12 @@ public partial class MainView : UserControl
         };
         Canvas.PointerCaptureLost += (_, e) =>
         {
-            if (e.Pointer.Type == PointerType.Touch) TouchLost(e.Pointer);
+            if (e.Pointer.Type == PointerType.Touch) _touch.Lost(e.Pointer);
+        };
+        // The touchpad is the whole screen, the borders beside the picture too.
+        GameLayer.PointerPressed += (_, e) =>
+        {
+            if (_touch.Touchpad && !e.Handled && e.Pointer.Type == PointerType.Touch) TouchPressed(e);
         };
         Canvas.PointerWheelChanged += (_, e) =>
         {
@@ -150,6 +156,10 @@ public partial class MainView : UserControl
         _gamePace = s.FramePacing == FramePacing.Game;
         _lastFrame = null;
         FpsBadge.IsVisible = _showFps && _game != null;
+        if (_touch.Touchpad != s.Touchpad) _touch.Lost();
+        _touch.Touchpad = s.Touchpad;
+        _touch.Speed = Math.Clamp(s.TouchpadSpeed, 0.5, 5);
+        PlacePadArrow();
     }
 
     /// <summary>
@@ -192,134 +202,82 @@ public partial class MainView : UserControl
         e.Handled = true;
     }
 
-    // --- Fingers (OpenShiina's GameView.Touch): the games are made for a mouse ---
-    //   - Touching moves the pointer there without pressing (menus light the item under it);
-    //     lifting the finger near where it went down clicks there.
-    //   - Holding a finger still for 0.3 s presses the left button until it lifts.
-    //   - Moving further than a few pixels presses where it went down and drags (sliders,
-    //     scroll bars) until it lifts.
-    //   - Two fingers moved up or down turn the wheel: down is a turn away (the backlog opens,
-    //     and scrolls back), up a turn towards.
-    private const double TouchSlop = 12, WheelStep = 48; // device-independent pixels
-    private static readonly TimeSpan HoldTime = TimeSpan.FromMilliseconds(300);
-    private IPointer? _finger, _secondFinger;
-    private Point _fingerStart, _fingerLast, _fingerStartGame, _fingerLastGame;
-    private bool _dragging, _holding, _twoFingers;
-    private int _holdPress;
-    private double _wheelRest;
+    // --- Fingers: TouchGestures ---
+    private readonly TouchGestures _touch;
+    private Control? _padArrow;  // the pointer of the touchpad mode (a phone shows none)
+    private int _cursorType = 2; // SetCursor
+
+    private TouchGestures BuildTouchGestures()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        return new TouchGestures
+        {
+            Mouse = (type, x, y, button) =>
+            {
+                _lastPointer = new Point(x, y);
+                _game?.Pointer(type, x, y, button);
+                PlacePadArrow();
+            },
+            Wheel = turn => _game?.Wheel(turn),
+            Reading = () => TouchState("Reading"),
+            Later = (time, action) => Avalonia.Threading.DispatcherTimer.RunOnce(action, time),
+            Clock = () => clock.Elapsed,
+        };
+    }
 
     private void TouchPressed(PointerPressedEventArgs e)
     {
         e.Handled = true;
         if (_game == null) return;
-        var p = e.GetPosition(this);
-        var g = e.GetPosition(Canvas);
-        if (_finger == null)
-        {
-            _finger = e.Pointer;
-            _fingerStart = _fingerLast = p;
-            _fingerStartGame = _fingerLastGame = g;
-            _dragging = _twoFingers = _holding = false;
-            _wheelRest = 0;
-            e.Pointer.Capture(Canvas);
-            TouchMove(g);
-            int press = ++_holdPress;
-            Avalonia.Threading.DispatcherTimer.RunOnce(() =>
-            {
-                if (press != _holdPress || _finger == null || _dragging || _twoFingers || _game == null) return;
-                _holding = true;
-                _game.Pointer(1, _fingerLastGame.X, _fingerLastGame.Y, 0);
-            }, HoldTime);
-        }
-        else if (_secondFinger == null && !_dragging && !_holding)
-        {
-            // Two fingers: the wheel when they move, nothing (no click either) when they lift.
-            _secondFinger = e.Pointer;
-            _twoFingers = true;
-            _holdPress++;
-            e.Pointer.Capture(Canvas);
-        }
+        e.Pointer.Capture(Canvas);
+        _touch.Screen = new Size(ScreenWidth, ScreenHeight);
+        _touch.At = _lastPointer;
+        _touch.Pressed(e.Pointer, e.GetPosition(this), e.GetPosition(Canvas));
     }
 
     private void TouchMoved(PointerEventArgs e)
     {
         e.Handled = true;
-        if (_game == null || e.Pointer != _finger) return;
-        var p = e.GetPosition(this);
-        var g = e.GetPosition(Canvas);
-        if (_twoFingers)
-        {
-            _wheelRest += p.Y - _fingerLast.Y;
-            while (Math.Abs(_wheelRest) >= WheelStep)
-            {
-                int turn = _wheelRest > 0 ? 1 : -1; // fingers going down pull the text down: earlier lines
-                _game.Wheel(turn);
-                _wheelRest -= turn * WheelStep;
-            }
-        }
-        else if (_dragging)
-            TouchMove(g);
-        else if (Distance(p, _fingerStart) > TouchSlop)
-        {
-            // A drag: the button goes down where the finger did (a hold has it down already).
-            _holdPress++;
-            if (!_holding) _game.Pointer(1, _fingerStartGame.X, _fingerStartGame.Y, 0);
-            _dragging = true;
-            _holding = false;
-            TouchMove(g);
-        }
-        _fingerLast = p;
+        if (_game != null) _touch.Moved(e.Pointer, e.GetPosition(this), e.GetPosition(Canvas));
     }
 
     private void TouchReleased(PointerReleasedEventArgs e)
     {
         e.Handled = true;
-        if (e.Pointer == _secondFinger)
+        _touch.Released(e.Pointer);
+    }
+
+    private void PlacePadArrow()
+    {
+        if (!PlayerTheme.IsTouch) return;
+        if (_padArrow == null)
         {
-            _secondFinger = null;
-            return;
-        }
-        if (e.Pointer != _finger) return;
-        _holdPress++;
-        var g = e.GetPosition(Canvas);
-        if (_game != null)
-        {
-            if (_dragging)
-                _game.Pointer(2, g.X, g.Y, 0);
-            else if (_holding)
-                _game.Pointer(2, _fingerLastGame.X, _fingerLastGame.Y, 0);
-            else if (!_twoFingers)
+            if (!_touch.Touchpad || Canvas.Parent is not Panel panel) return;
+            _padArrow = new Avalonia.Controls.Shapes.Path
             {
-                // A tap: a click where the finger went down.
-                _game.Pointer(1, _fingerStartGame.X, _fingerStartGame.Y, 0);
-                _game.Pointer(2, _fingerStartGame.X, _fingerStartGame.Y, 0);
-            }
+                Data = Geometry.Parse("M0,0 L0,17 L4,13.2 L6.8,19.6 L9.4,18.5 L6.6,12.2 L12,12 Z"),
+                Fill = Brushes.White, Stroke = Brushes.Black, StrokeThickness = 1,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
+                IsHitTestVisible = false,
+            };
+            panel.Children.Add(_padArrow);
         }
-        _finger = null;
-        _dragging = _holding = _twoFingers = false;
+        // Type 3: the scene hides the pointer, or the game draws its own.
+        _padArrow.IsVisible = _touch.Touchpad && _game != null && _cursorType != 3;
+        double scale = ScreenHeight / 600.0 * 1.6; // the same size on the screen whatever the game's
+        _padArrow.RenderTransformOrigin = new RelativePoint(0, 0, RelativeUnit.Relative);
+        _padArrow.RenderTransform = new TransformGroup { Children = { new ScaleTransform(scale, scale), new TranslateTransform(_lastPointer.X, _lastPointer.Y) } };
     }
 
-    // The system took the finger (a gesture of its own): a drag or a hold lets go.
-    private void TouchLost(IPointer pointer)
+    private void ToggleTouchpad()
     {
-        if (pointer == _secondFinger) _secondFinger = null;
-        if (pointer != _finger) return;
-        _holdPress++;
-        if ((_dragging || _holding) && _game != null)
-            _game.Pointer(2, _fingerLastGame.X, _fingerLastGame.Y, 0);
-        _finger = null;
-        _dragging = _holding = _twoFingers = false;
+        var s = PlayerUiSettings.Load();
+        s.Touchpad = !s.Touchpad;
+        s.Save();
+        ApplyUiSettings();
+        ShowTouchModes();
     }
-
-    private void TouchMove(Point g)
-    {
-        if (_game == null) return;
-        _fingerLastGame = g;
-        _lastPointer = g;
-        _game.Pointer(0, g.X, g.Y, 0);
-    }
-
-    private static double Distance(Point a, Point b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
 
     // The bar of buttons beside the game on phones and tablets (OpenShiina's GameView.Touch). The
     // buttons call the core's own operations, not keys: the games bind no key to Auto, and the
@@ -328,7 +286,7 @@ public partial class MainView : UserControl
     // first touches MainView (AudioOutputFactory), before the platform starts, and that made the
     // UI dispatcher without Win32: Dispatcher.MainLoop then threw PlatformNotSupportedException.
     private static readonly IBrush TouchBarLit = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF));
-    private Button? _touchMenu, _touchAuto, _touchSkip, _touchExit;
+    private Button? _touchMenu, _touchAuto, _touchSkip, _touchPad, _touchExit;
     private bool _skipHeld;
     private IDisposable? _exitArmed;
     private int _touchStateFrames;
@@ -387,6 +345,7 @@ public partial class MainView : UserControl
                 _touchAuto,
                 skip,
                 Make(UiStrings.TouchLog, () => _game?.Call("{\"Op\":\"Backlog\"}")),
+                (_touchPad = Make(UiStrings.TouchPad, ToggleTouchpad)),
                 _touchExit,
             },
         };
@@ -472,6 +431,7 @@ public partial class MainView : UserControl
     {
         if (_touchAuto == null || _touchSkip == null) return;
         _touchAuto.Background = TouchState("Auto") ? TouchBarLit : Brushes.Transparent;
+        if (_touchPad != null) _touchPad.Background = _touch.Touchpad ? TouchBarLit : Brushes.Transparent;
         if (_touchMenu != null) _touchMenu.Background = TouchState("Menu") ? TouchBarLit : Brushes.Transparent;
         _touchSkip.Background = _skipHeld || TouchState("Skip") ? TouchBarLit : Brushes.Transparent;
     }
@@ -495,7 +455,7 @@ public partial class MainView : UserControl
         _lastFrame = null;
         if (!active)
         {
-            if (_finger != null) TouchLost(_finger);
+            _touch.Lost();
             HoldSkip(false);
             DisarmExit();
         }
@@ -704,6 +664,8 @@ public partial class MainView : UserControl
     /// <summary>Mouse.png: TYPE1 (katana) is the right 45x45 cell, TYPE2 (rapier) the left; both point with the top-left.</summary>
     private void SetCursor(int type)
     {
+        _cursorType = type;
+        PlacePadArrow();
         if (PlayerTheme.IsTouch) return;
         if (!_cursors.TryGetValue(type, out var cursor))
         {

@@ -41,6 +41,9 @@ public sealed class PlayerUiSettings
     public bool StartFullscreen { get; set; }
     public bool ShowFps { get; set; }
     public FramePacing FramePacing { get; set; } = FramePacing.Game;
+    /// <summary>Phones and tablets: the finger moves the pointer as on a touchpad (TouchGestures).</summary>
+    public bool Touchpad { get; set; }
+    public double TouchpadSpeed { get; set; } = 1.5;
     /// <summary>Look for newer releases on GitHub (AppUpdater); off: the player does not go online.</summary>
     public bool CheckGitHub { get; set; } = true;
     /// <summary>The release the user chose to skip: not told of again.</summary>

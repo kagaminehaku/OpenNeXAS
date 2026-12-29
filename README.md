@@ -6,7 +6,7 @@ engine rewritten from the original executables. There is no emulator and no Wind
 layer.
 
 [Releases](https://github.com/kagaminehaku/OpenNeXAS/releases) ·
-[Compatibility (4 games)](docs/compatibility.md) ·
+[Compatibility (36 editions)](docs/compatibility.md) ·
 [Engine notes](docs/engine-notes.md) ·
 [Tools](docs/tools.md)
 
@@ -14,10 +14,19 @@ layer.
   (`src/OpenNeXAS.Core`).
 - **Original behaviour:** the games' own scripts, menus, effects and settings, read from the
   original executables.
-- **Compatibility:** **3 games play through**, one for each NeXAS generation from 2005 to 2009.
-  Majikoi S (2012), Majikoi A (2016, its parts sold alone and the Plus Disk) and SPARK! play too, and so does the
-  first Majikoi in English; BALDR SKY Dive2 is in progress. Full list:
-  [docs/compatibility.md](docs/compatibility.md).
+- **Compatibility:** 36 editions from 2001 to 2023 have been tried.
+  - **Checked from start to end:** Parfait Re-order, Kono Aozora ni Yakusoku o, Maji de Watashi ni Koi Shinasai!
+  - **Play:** Majikoi S, Majikoi A-1 to A-5 (sold alone and as a package), its Plus Disk and SPARK!, Platinum, Fossette, Sakaagari
+    Hurricane, BALDR SKY ZERO EXTREME, Oni Ama, Aquarium and others.
+  - **BALDR SKY Dive1, Dive2 and DiveX (2009, 2010):** the story with its fights and equipment, the survival mode, the training and
+    DiveX's Hell mode. DiveX's BaldrQuest, tournament and shop are missing.
+  - **Only in part:** BALDR FORCE EXE, Material Brave and BALDR SKY Core Defender play their story and pass over the battles.
+
+  The full list, with what is missing in each: [docs/compatibility.md](docs/compatibility.md).
+- **Languages:** most games were tried in Japanese, the first Majikoi and Aquarium in English, some with an English, Spanish or
+  Chinese fan translation. The list says which for each game.
+- **Phones and tablets:** tap the screen directly, or use it as a touchpad that moves a pointer (*Settings → Controls*, or **Pad** on
+  the bar beside the game).
 
 > OpenNeXAS contains no game data: you need your own copy of the game.
 

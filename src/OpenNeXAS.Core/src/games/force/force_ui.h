@@ -22,6 +22,7 @@ public:
     void reset() override;
     void ask(const std::string& question, std::function<void()> yes, std::function<void()> no = nullptr) override;
     bool asking() const override { return static_cast<bool>(question_); }
+    bool has_page() const override { return db_open_; }
     void schedule_typing(const MessageText& message, std::vector<int>& times) const override;
     std::unique_ptr<GameScreen> title() override;
     std::unique_ptr<GameScreen> saves(bool save) override;

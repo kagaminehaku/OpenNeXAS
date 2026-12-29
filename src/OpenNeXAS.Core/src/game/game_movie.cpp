@@ -470,6 +470,9 @@ Json Game::call(const Json& r) {
         j["Menu"] = touch_menu_ || system_bar_; // the touch bar's Menu lit
         j["SystemBar"] = system_bar_;
         j["ControlBar"] = control_bar_;
+        // The story is read: a finger that moves drags nothing. (The bar of Aozora's Auto mode has a slider.)
+        j["Reading"] = engine_.is_open() && !screen_ && !confirming() && !backlog_open_ && !(own_ui_ && own_ui_->has_page()) &&
+                       !(auto_ && mode_slide_ > 0) && waiting_ != WaitKind::Movie && waiting_ != WaitKind::Button;
         if (const BaldrBattle* battle = engine_.battle(); battle && battle->fighting()) j["Fighting"] = true;
         return j;
     }
