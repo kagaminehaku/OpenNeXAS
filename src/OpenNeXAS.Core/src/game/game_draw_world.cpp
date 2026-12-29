@@ -344,6 +344,22 @@ void Game::advance_wave(LayerView& v) {
     }
 }
 
+// 0x066: what a sprite has put on the list from `first` on is cut to its rectangle of the screen.
+void Game::cut_to_clip(DrawList& list, size_t first, const LayerView& v) const {
+    const int l = static_cast<int>(v.clip[0].at(now_)), t = static_cast<int>(v.clip[1].at(now_));
+    const int r = static_cast<int>(v.clip[2].at(now_)), b = static_cast<int>(v.clip[3].at(now_));
+    if (l == 0 && t == 0 && r == 0 && b == 0) return;
+    if (r <= l || b <= t) {
+        list.items.resize(first);
+        return;
+    }
+    for (size_t i = first; i < list.items.size(); ++i) {
+        DrawItem& it = list.items[i];
+        it.clip_x = static_cast<float>(l), it.clip_y = static_cast<float>(t);
+        it.clip_w = static_cast<float>(r - l), it.clip_h = static_cast<float>(b - t);
+    }
+}
+
 // A line of text the script shows as an object (Parfait Remake 0x140): its font's file name ends in the letters' size.
 TextStyle Game::object_text_style(const ImageLayer& layer) const {
     TextStyle s;
@@ -496,11 +512,18 @@ void Game::step_queue(LayerView& v, bool flush, bool force_first) {
                 v.y.go(ty, now_, q.ms, q.easing);
             }
             v.queue.pop_front();
+        } else if (q.kind == QueuedSpriteAction::Kind::Clip) { // 0x478660 / 0x479390
+            if (wait_ok && !v.clip[0].done(now_)) break;
+            for (int k = 0; k < 4; ++k) {
+                if (flush || fast() || q.ms <= 0) v.clip[k].set(q.clip[k]);
+                else v.clip[k].go(q.clip[k], now_, q.ms, q.easing);
+            }
+            v.queue.pop_front();
         } else if (q.kind == QueuedSpriteAction::Kind::Remove) {
             // Action 0x37 comes up once everything before it has run.
             bool busy = !v.opacity.done(now_) || !v.x.done(now_) || !v.y.done(now_) || !v.scale_x.done(now_) ||
                         !v.scale_y.done(now_) || !v.angle.done(now_) || !v.yaw.done(now_) || !v.pitch.done(now_) ||
-                        !v.spin.done(now_) || !v.after_p.done(now_);
+                        !v.spin.done(now_) || !v.after_p.done(now_) || !v.clip[0].done(now_);
             if (wait_ok && busy) break;
             v.removed = true;
             v.queue.clear();
@@ -711,8 +734,10 @@ void Game::draw_second_pass(DrawList& list, bool over_message) {
         bool breathing = v.layer.scale_pulse_x.period_ms > 0; // 0x054
         double zx = v.scale_x.at(now_) * (breathing ? v.layer.scale_pulse_x.at(now_ - v.scale_pulse_start) : 1);
         double zy = v.scale_y.at(now_) * (breathing ? v.layer.scale_pulse_y.at(now_ - v.scale_pulse_start) : 1);
+        const size_t from = list.items.size();
         draw_layer(list, animated(v), v.x.at(now_) + sx + v.moved_x / 256, v.y.at(now_) + sy + v.moved_y / 256, opacity,
                    v.angle_at(now_) + v.turned * 360.0 / 65536.0, zx, zy, false, true, &v, v.yaw.at(now_), v.pitch.at(now_));
+        cut_to_clip(list, from, v);
     }
     if (!over_message) {
         draw_speed(list);  // group 0x08, order 0x1925a (0x4860b0)
@@ -977,6 +1002,7 @@ void Game::draw_world(DrawList& list) {
                 if (!(v.layer.flags & 0x800)) ox += px, oy += py; // 0x61d46a of Parfait Remake
             }
             shift_items(obj_first, ox, oy);
+            cut_to_clip(list, obj_first, v);
         }
     };
     // Parfait Remake's planes lie over the first in the order of their numbers. A layer with flag 0x2000 on one of them is
@@ -1032,6 +1058,12 @@ void Game::draw_world(DrawList& list) {
             it.h = static_cast<float>(it.h * ky);
             it.ox = static_cast<float>(cx + (it.ox - cx) * kx);
             it.oy = static_cast<float>(cy + (it.oy - cy) * ky);
+            if (it.clip_w > 0) {
+                it.clip_x = static_cast<float>(cx + (it.clip_x - cx) * kx);
+                it.clip_y = static_cast<float>(cy + (it.clip_y - cy) * ky);
+                it.clip_w = static_cast<float>(it.clip_w * kx);
+                it.clip_h = static_cast<float>(it.clip_h * ky);
+            }
             for (int c = 0; c < 4; ++c) {
                 it.quad[c * 2] = static_cast<float>(cx + (it.quad[c * 2] - cx) * kx);
                 it.quad[c * 2 + 1] = static_cast<float>(cy + (it.quad[c * 2 + 1] - cy) * ky);

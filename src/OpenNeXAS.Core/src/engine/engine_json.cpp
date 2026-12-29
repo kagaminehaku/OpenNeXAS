@@ -90,6 +90,11 @@ Json Engine::layer_to_json(const ImageLayer& l) {
     if (l.drift_x != 0 || l.drift_y != 0) j["DriftX"] = l.drift_x, j["DriftY"] = l.drift_y;
     if (l.speed != 0) j["Speed"] = l.speed, j["Direction"] = l.direction;
     if (l.flip_bits != 0) j["Flip"] = l.flip_bits;
+    if (l.args066[0] != 0 || l.args066[1] != 0 || l.args066[2] != 0 || l.args066[3] != 0) {
+        Json clip = Json::array();
+        for (int v : l.args066) clip.push_back(v);
+        j["Clip"] = clip;
+    }
     j["PutX"] = l.put_x;
     j["PutY"] = l.put_y;
     j["Flags"] = l.flags;
@@ -145,6 +150,8 @@ ImageLayer Engine::layer_from_json(const Json& j) {
     l.drift_x = j["DriftX"].as_int(), l.drift_y = j["DriftY"].as_int();
     l.speed = j["Speed"].as_int(), l.direction = j["Direction"].as_int();
     l.flip_bits = j["Flip"].as_int();
+    if (j.has("Clip") && j["Clip"].size() == 4)
+        for (size_t k = 0; k < 4; ++k) l.args066[k] = j["Clip"][k].as_int();
     l.put_x = j.has("PutX") ? j["PutX"].as_int() : l.x;
     l.put_y = j.has("PutY") ? j["PutY"].as_int() : l.y;
     l.flags = j["Flags"].as_int();

@@ -350,6 +350,7 @@ private:
         SpriteShake sshake;
         int motion = 0, motion_frame = 0; // Aozora stand motion table (StandShake::aozora_motion)
         Tween opacity, x, y, scale_x, scale_y, angle, yaw, pitch;
+        Tween clip[4]; // 0x066
         // Aozora 0x035 / 0x036 / 0x03a: the rates and what they have added (1/256 px, 1/65536 turn)
         Tween drift_x, drift_y, speed, direction, spin;
         double moved_x = 0, moved_y = 0, turned = 0;
@@ -588,6 +589,7 @@ private:
     void draw_layer(DrawList& list, const ImageLayer& layer, double x, double y, double opacity, double angle,
                     double scale_x, double scale_y, bool hovered, bool around_center = false,
                     const LayerView* view = nullptr, double yaw = 0, double pitch = 0);
+    void cut_to_clip(DrawList& list, size_t first, const LayerView& v) const;
     void draw_message(DrawList& list);
     void draw_message_items(DrawList& list);
     void draw_baldr_dive1_notice(DrawList& list);

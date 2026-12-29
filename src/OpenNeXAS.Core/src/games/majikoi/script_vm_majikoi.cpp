@@ -401,11 +401,17 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
     }
     // 0x066-0x06b (never called by マジこい！; see ImageLayer). Arguments as the dispatcher passes
     // them (0x43e3f0-0x43e4ee).
-    case 0x066:
+    case 0x066: { // (layer, time, left, top, right, bottom, queued, wait)
+        const int ms = time_ms(I(1)), easing = fade_easing(I(1));
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
             write_layer(it->second, [&](ImageLayer& l) { for (int k = 0; k < 4; ++k) l.args066[k] = I(2 + k); });
+            write_layer(it->second, [&](ImageLayer& l) { l.clip_ms = ms, l.clip_easing = easing; });
+            queue_sprite_action(scene_, false, I(0), I(6) != 0, QueuedSpriteAction::Kind::Clip, ms, easing, 0, 0, 0, 0);
+            for (int k = 0; k < 4; ++k) scene_.queued_actions.back().clip[k] = I(2 + k);
         }
+        if (start_effect(Busy::Layer, I(0), 0x11, ms, I(7) != 0, wait)) return true;
         break;
+    }
     case 0x067:
         if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) {
             write_layer(it->second, [&](ImageLayer& l) { for (int k = 0; k < 4; ++k) l.args067[k] = I(1 + k); });

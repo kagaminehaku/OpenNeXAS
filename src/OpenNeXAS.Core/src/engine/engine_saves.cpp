@@ -773,7 +773,7 @@ bool Engine::restore(const Json& save) {
         ImageLayer layer = layer_from_json(l);
         layer.fade_ms = 0;
         layer.move_ms = 0;
-        layer.turn_ms = 0;
+        layer.turn_ms = layer.clip_ms = 0;
         layer.rotate_ms = 0;
         layer.scale_ms = 0;
         if (layer.shake_endless) { // as 0x05b (layer, 0, flags, amplitude, period) again

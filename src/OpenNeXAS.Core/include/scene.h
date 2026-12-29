@@ -281,9 +281,12 @@ struct ImageLayer {
     // 0x06b (0x448dd0): +0x654 / +0x655, the sprite tiled across / down the screen: drawn from
     //   ((x + 10000000) % width) - width over the screen size + 2 widths.
     bool tile_x = false, tile_y = false;
-    // 0x066 (0x448bb0) / 0x067 (0x448cd0): their arguments are kept as the exe's record does;
-    //   what the sprite draws with them (+0x5c4 / +0x5e0 counters, +0xec-+0xf8) is not read.
-    int args066[4] = {0, 0, 0, 0}, args067[4] = {100, 100, 100, 100};
+    // 0x066 (0x448bb0): the sprite shows only inside this rectangle of the screen (left, top, right, bottom; counters
+    //   +0x5c4 .. +0x618, read by 0x421630). All 0: everywhere.
+    int args066[4] = {0, 0, 0, 0};
+    int clip_ms = 0, clip_easing = 0;
+    // 0x067 (0x448cd0): kept as the exe's record does; what the sprite does with them (+0xec-+0xf8) is not read.
+    int args067[4] = {100, 100, 100, 100};
     // 0x057: the rotation goes from one angle to the other and back every `time`, for ever (counter
     // +0x304 in mode 4, 0x4774a0; it writes the plain angle's counter every frame, 0x4728cf).
     Pulse rotate_cycle; // degrees; period 0 = the plain angle above
@@ -508,7 +511,7 @@ struct ScreenView {
 // A queued sprite action (exe sprite FIFO queue +0x110, 0x4792a0 / 0x479320 → 0x47a180), used when
 // the `queued` argument of 0x064 / 0x065 / 0x130 / 0x13a / 0x13b is non-zero.
 struct QueuedSpriteAction {
-    enum class Kind { Clear, Fade, Pulse, Swing, Move, Scale, Rotate, Turn, Remove, Shake, Spin, Afterimage, RotateCycle };
+    enum class Kind { Clear, Fade, Pulse, Swing, Move, Scale, Rotate, Turn, Remove, Shake, Spin, Afterimage, RotateCycle, Clip };
     bool is_stand = false;
     int target = 0; // stand slot or image layer id
     Kind kind = Kind::Clear;
@@ -519,6 +522,7 @@ struct QueuedSpriteAction {
     Afterimage after; // Majikoi A 0x149 (EXE A-1 0x4ed160, queue action 0x1b)
     int move_x = 0, move_y = 0; // Move: the stand's offset from its StandPos.dat place (0x127), a layer's place (0x04f)
     double a = 0, b = 0;        // Scale: x / y (0x053); Rotate: degrees (0x055); Turn: yaw / pitch (0x058)
+    int clip[4] = {0, 0, 0, 0}; // Clip (0x066)
     // Not queued (layers): the sprite's queue is applied at once (0x475c50), then this starts now
     // from where the sprite is; kept in order with the queued ones of the same step.
     bool now = false;

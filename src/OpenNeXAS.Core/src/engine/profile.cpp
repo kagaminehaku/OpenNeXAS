@@ -145,7 +145,10 @@ static std::string cell_sjis(const std::vector<uint8_t>& data, size_t offset, si
     if (offset >= data.size()) return {};
     size_t avail = std::min(max_len, data.size() - offset);
     const char* p = reinterpret_cast<const char*>(data.data() + offset);
-    return sjis_to_utf8(std::string_view(p, strnlen(p, avail)));
+    const std::string_view cell(p, strnlen(p, avail));
+    TextEncoding text(false); // a translation's font has a Chinese name
+    text.add(cell);
+    return text.decode(cell);
 }
 
 static std::string cell_0x80(const std::vector<uint8_t>& data, size_t index) {

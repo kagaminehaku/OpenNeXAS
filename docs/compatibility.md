@@ -45,7 +45,7 @@ changes (see [Updating](#updating) at the end).
 | Amaekata wa Kanojo Nari ni | — | Chinese (fan patch) | 2016 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
 | Platinum | プラチナ | Japanese | 2001 | — | Parfait (its own scripts and screens) | 🟢 Plays | 2026-12-28 |
 | BALDR FORCE EXE | バルドフォース エグゼ | Japanese | 2003 | — | Parfait (its own scripts and screens) | 🟡 Story plays, battles are passed over | 2026-12-28 |
-| Fossette -Café au Le Ciel Bleu- | フォセット | Japanese | 2006 | — | Aozora / Majikoi | 🟢 Plays | 2026-12-28 |
+| Fossette -Café au Le Ciel Bleu- | フォセット | Japanese; also with the Chinese fan patch | 2006 | — | Aozora / Majikoi | 🟢 Plays | 2026-12-28 |
 | Sakaagari Hurricane | さかあがりハリケーン | Japanese; also with the Chinese fan patch | 2008 | — | Majikoi | 🟢 Plays | 2026-12-28 |
 | BALDR SKY ZERO EXTREME | BALDR SKY ZERO EXTREME | Japanese | 2013 | — | Majikoi S | 🟢 Plays | 2026-12-28 |
 | Material Brave | マテリアルブレイブ | Japanese | 2012 | — | Majikoi S | 🟡 Story plays, exploring and battles are passed over | 2026-12-28 |
@@ -182,8 +182,7 @@ Steam release is the next section; nothing here changes it. Checked headless: pi
 - **The training** (チュートリアル): the menu with all its chapters (22 in Dive1, 26 in Dive2), each done chapter marked, one going on into
   the next; what is shown in them costs heat and strength as in a fight. ESC or the right button opens the menu again. All
   chapters can be chosen from the start. All were clicked through to their end.
-- The dive into the net only gets light, without its tunnel. Dive1's title draws the letters of its buttons twice: the second
-  ones belong inside a frame that is not cut out yet (0x066).
+- The dive into the net only gets light, without its tunnel.
 - **Dive2 has its battle scenes and its fights too**, on the same code. The doors, boxes and cores of an arena stand in the way and can
   be broken in both games, some fights have a clock, and the bombs, the goals and the enemies that flee are there. A script that
   presses keys played every scene of Dive2 with a fight, with the hero's hits made stronger: most chapters go on into the next one;
@@ -750,8 +749,8 @@ window and looked at; the program itself, with its sound, has not been run with 
   neither is the viewer of characters.
 - In the settings the rows for the speed of effects and for the letters' shadow and outline do nothing yet.
 - A few movements of the title's sprites are left out.
-- With a translation in the same folder the game has two parts: its own `Fossette.exe` and the translation's. The Chinese one
-  is not right yet: its menus' texts are read as Japanese letters, and its story comes in Japanese.
+- With a translation in the same folder the game has two parts: its own `Fossette.exe` and the translation's. In the Chinese
+  one the menus and most scenes are Chinese; the scenes it has left in Japanese (42 of the 129 looked at) stay so.
 
 ## BALDR SKY DiveX and Core Defender (2010)
 
@@ -765,7 +764,7 @@ with these games yet.
   what a mech can do for a while (slower, weaker, and so on).
   START opens the choice of the modes: the eleven stories, **the survival mode** (from the first stage or every fifth one that was
   reached) and **the Hell mode** with its 80 stages. All stages can be chosen from the start; the original opens them one after another.
-  The script fought its way through all stages but one: in 大量：アイビーム the flying eyes got behind the walls, out of
+  The script, its hits made stronger, fought its way through all stages but one: in 大量：アイビーム the flying eyes got behind the walls, out of
   its reach. **Not there:** BaldrQuest, the tournament and the room where things are bought.
 - **Core Defender**: all 14 scenes run, one leading to the next. The stages (its tower defence) are not there: each counts as
   won. The settings page is not right yet: Core Defender has fewer rows, and controls it has not are drawn at wrong places.

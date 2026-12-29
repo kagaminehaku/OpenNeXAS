@@ -93,6 +93,15 @@ std::unique_ptr<DatTable> DatTable::parse_fixed(const uint8_t* data, size_t size
 
     size_t count = size / record_size;
     table->rows_.reserve(count);
+    auto text_of = [&](size_t r, const FixedField& f) {
+        const size_t avail = f.offset < record_size ? std::min(f.size, record_size - f.offset) : 0;
+        const char* p = reinterpret_cast<const char*>(data + r * record_size + f.offset);
+        return std::string_view(p, strnlen(p, avail));
+    };
+    TextEncoding text(false); // Fossette's Chinese translation
+    for (size_t r = 0; r < count; ++r)
+        for (const auto& f : fields)
+            if (f.kind == FixedKind::SjisFixed) text.add(text_of(r, f));
     for (size_t r = 0; r < count; ++r) {
         const uint8_t* rec = data + r * record_size;
         std::vector<Cell> row;
@@ -104,9 +113,7 @@ std::unique_ptr<DatTable> DatTable::parse_fixed(const uint8_t* data, size_t size
                 int32_t v = (f.offset + 4 <= record_size) ? read_i32(rec + f.offset) : 0;
                 row.emplace_back(v);
             } else {
-                size_t avail = f.offset < record_size ? std::min(f.size, record_size - f.offset) : 0;
-                const char* p = reinterpret_cast<const char*>(rec + f.offset);
-                row.emplace_back(sjis_to_utf8(std::string_view(p, strnlen(p, avail))));
+                row.emplace_back(text.decode(text_of(r, f)));
             }
         }
         table->rows_.push_back(std::move(row));

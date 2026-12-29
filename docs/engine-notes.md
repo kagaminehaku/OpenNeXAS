@@ -1997,6 +1997,9 @@ in `baldr_dive1.cpp`, `baldr_dive1_notice.cpp` and `script_vm_baldr_2009.cpp`.
   crash), super cancel, boosters, strength (1000 each), force gauges, repair after a fight or a kill, fast fall, down escape and so on;
   see `BaldrGear::Plug` and where `on(Plug::…)` is asked.
 
+- 0x066(layer, time, left, top, right, bottom, queued, wait) (`mjk.exe 0x448bb0`): the sprite shows only inside that rectangle of the screen,
+  which moves there in that time; all 0: everywhere. The BALDR SKY games let pictures unfold with it, thousands of times.
+
 ### Survival, training and DiveX's modes (`baldr_survival.cpp`, `baldr_modes.cpp`)
 
 - 0x1e2(kind, which): 0 a fight of the story, 3 a stage of the survival mode, 4 one of the training, 6 one of the hell mode.

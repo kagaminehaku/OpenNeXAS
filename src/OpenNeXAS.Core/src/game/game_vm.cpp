@@ -1150,6 +1150,12 @@ void Game::update_images() {
                 view.pitch.set(layer.pitch);
             }
         }
+        if (!queued(QueuedSpriteAction::Kind::Clip)) // 0x066
+            for (int k = 0; k < 4; ++k) {
+                if (view.clip[k].to == layer.args066[k]) continue;
+                if (!fast() && !created && layer.clip_ms > 0) view.clip[k].go(layer.args066[k], now_, layer.clip_ms, layer.clip_easing);
+                else view.clip[k].set(layer.args066[k]);
+            }
         if (view.opacity.to != layer.opacity && !queued(QueuedSpriteAction::Kind::Fade)) {
             if (fade > 0) view.opacity.go(layer.opacity, now_, fade, layer.fade_easing);
             else view.opacity.set(layer.opacity);
