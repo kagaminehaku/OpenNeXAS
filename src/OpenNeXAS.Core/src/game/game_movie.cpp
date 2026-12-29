@@ -474,6 +474,7 @@ Json Game::call(const Json& r) {
         j["Reading"] = engine_.is_open() && !screen_ && !confirming() && !backlog_open_ && !(own_ui_ && own_ui_->has_page()) &&
                        !(auto_ && mode_slide_ > 0) && waiting_ != WaitKind::Movie && waiting_ != WaitKind::Button;
         if (const BaldrBattle* battle = engine_.battle(); battle && battle->fighting()) j["Fighting"] = true;
+        if (net_fighting()) j["Fighting"] = true;
         return j;
     }
     if (op == "SupportReport") { // the support check's result; {"Pending": true} while it runs

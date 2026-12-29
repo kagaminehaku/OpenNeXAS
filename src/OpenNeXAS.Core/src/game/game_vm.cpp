@@ -308,6 +308,7 @@ void Game::run_next_choice_jump() {
         battle->played = false;
         battle->win();
     }
+    pass_net();
     skip_ = false;
     skip_all_ = false;
     auto_ = false;

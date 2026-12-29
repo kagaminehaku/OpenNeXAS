@@ -528,6 +528,7 @@ bool Engine::open(const std::string& game_dir, const std::string& save_dir, cons
     // third argument (exe 0x58e880); cleared in close() so no callback outlives the open engine.
     vm_->on_global_save = [this] { save_global(); };
     make_battle();
+    make_net();
     return true;
 }
 
@@ -544,6 +545,12 @@ void Engine::close() {
     vm_->gear_window = nullptr;
     fight_start_.reset();
     battle_.reset();
+    net_.reset();
+    net_loops_.clear();
+    net_texture = nullptr;
+    net_played = net_live = false;
+    vm_->net_command = nullptr;
+    vm_->net_waits = nullptr;
     gear_.reset();
     vm_->battle_difficulty_get = nullptr;
     vm_->battle_difficulty_set = nullptr;
@@ -585,6 +592,7 @@ std::optional<std::vector<uint8_t>> Engine::read_file(const std::string& archive
         return font->draw(name.substr(b + 1), static_cast<uint32_t>(std::strtoul(name.c_str() + a + 1, nullptr, 16)));
     }
     if (archive == "@platinum") return platinum_picture(name);
+    if (archive == "@force" && name.rfind("sprite|", 0) == 0) return net_picture(name.substr(7));
     if (archive == "@force") { // "visual|row"
         auto data = force_visual(std::atoi(name.c_str() + std::min<size_t>(7, name.size())), [this](const std::string& n) { return read_any(n); });
         return data.empty() ? std::nullopt : std::make_optional(std::move(data));

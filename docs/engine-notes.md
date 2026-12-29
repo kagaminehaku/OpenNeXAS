@@ -2397,5 +2397,21 @@ parts of its own in `src/games/force/`; the parser of the scripts is Platinum's 
 - **The army's database** (`0x470a60`): `0x0f` opens the terminal, `0x15`-`0x17` ask for the key, `0x14` the level (how many of a row's
   pages may be read; 5 opens the sixth entry, 6 and more show another's pictures), `0x10` the list (100 is the way out), `0x11` waits for
   a choice and shows its pages, `0x13` gives it. `DatabaseInfo.dat` has rows of 4116 bytes: face, name, four pages of 1024.
-- **The net** (`0x83` and up): fields and fights. They do nothing here; `0xd0`, how a fight ended, is 2 (0, 1, 5 and 6 are defeats).
+- **The net** (`0x83`-`0xd0`, `src/games/force/fight*.cpp`), 30 steps a second:
+  - `0x84` goes in, `0x85` out; `0x98` loads a map of `Bmp/Map` (a ground of 16 x 16 tiles, walls and floors, eight areas, sixteen
+    places to come from, things), `0xa2` moves its doors by a table of the exe. `0xa4` / `0xa7` set up machines (0-79 at `0x4cac80`),
+    slot 0 is the player.
+  - What is acted waits in a queue for each machine (`0xba` goes, `0xbb` turns, `0xbc` attacks, `0xbd` an animation, `0xbe`-`0xc1`
+    dies, comes and goes); `0xc2` begins them all, `0xc3` waits. Nothing is in a machine's way meanwhile.
+  - `0x9a`-`0xa0` where the picture is, how near, how fast it moves and whom it follows.
+  - `0xca` / `0xcd` enemies that come one after another, `0xce` / `0xcf` the ends (0 time, 1 life in per cent, 2 beaten, 3 dying,
+    4 gone), `0x87` fights. A fight is over 40 steps after the last enemy; `0xd0` is then -1, or the end that was reached.
+  - `0x8f`-`0x93` effects that come again and again, at a place or with a machine.
+- **Files of a machine**: `Bmp/Meka/NAME.spr` (packed: pictures, frames of pieces with 32 boxes, 512 animations; box 0 the body, 4 its
+  height, 13 its feet), `Dat/Waza/NAME.waz` (attacks: blocks of 396 bytes with steps of 48), `Dat/Cpu/NAME.cpu` (moves, rows of attacks,
+  answers), `Dat/BatVoice/NAME.dat`. Shots are `Dat/Waza/Tama.dat` with `Bmp/Effect/Effect.spr`. In the pictures the last colour of
+  the palette is clear.
+- **A machine** has 2080 points of life in each of its bars, heat up to 130 (then it cools, and attacks need it to), and 10000 for the
+  force crash. Six vectors move it: its own way, its weight, thrown back, its attack, pushed, the search dash. Whoever beats an enemy
+  gets life back a little at a time.
 - **Fonts and letters** are Platinum's: `g0612` (letters over others), `g0816`, `g1224`, `g1632`.

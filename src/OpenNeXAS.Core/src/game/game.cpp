@@ -1,6 +1,7 @@
 #include "game/game_internal.h"
 #include "sakahari.h"
 #include "support_check.h"
+#include "games/force/fight.h"
 #include "games/force/force_ui.h"
 #include "games/platinum/platinum_ui.h"
 #include <array>
@@ -215,6 +216,10 @@ bool Game::open(const std::string& game_dir, const std::string& save_dir, const 
     }
     if (profile.is_force()) {
         own_ui_ = std::make_unique<ForceUi>(*this);
+        engine_.net()->difficulty = [this] {
+            const auto it = settings_.options.find(force::Difficulty);
+            return std::clamp(it != settings_.options.end() ? it->second : force::option_default(force::Difficulty), 0, 3) - 1;
+        };
         settings_.set_default(Settings::SkipModeRow, 1);
         settings_.set_default(Settings::PunctuationWaitRow, 1);
         engine_.vm().force_voice_off = [this](int speaker) {

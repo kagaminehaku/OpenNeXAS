@@ -52,6 +52,10 @@ void Game::pointer(int type, double x, double y, int button) {
         screen_->pointer(type, x, y, button);
         return;
     }
+    if (type == 1 && button == 1 && net_fighting()) {
+        pause_net();
+        return;
+    }
     if (own_ui_) {
         own_ui_->pointer(type, x, y, button);
         return;
@@ -398,6 +402,7 @@ void Game::key(const std::string& name, bool down) {
         if (backlog_shown_ && !backlog_open_) fade_suppressed_keys_.insert(name);
         if (fade_suppressed_keys_.count(name)) return;
     }
+    if (net_key(name, down)) return;
     if (own_ui_ && down && !edit_done_ && own_ui_->key(name)) return;
     if (down && waiting_ == WaitKind::Choice && choices_ready() && !screen_ && !confirm_) {
         // 0x42dc80 / 0x463fb0: up / down move (nothing hovered yet: the current slot), A picks the

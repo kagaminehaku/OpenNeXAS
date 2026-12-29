@@ -387,18 +387,29 @@ bool ScriptVm::call_builtin_force(const ScriptProgram& prog, uint32_t id, int ar
         effect(CreditSlot + 16 * I(0) + I(2), Credit, {I(0), I(3), I(4), I(5)});
         break;
     case 0x82: scene_.parfait_effects.erase(CreditSlot + 16 * I(0) + I(1)); break;
-    // --- The net: its places and fights are not shown ---
-    case 0x84:
-        background(-1);
-        break;
-    case 0x89: r_[0] = 1; break; // how hard the fight is: 0-2
-    case 0xd0: r_[0] = 2; break; // it is won: 0, 1, 5 and 6 are all defeats
-    default: // those of the net, and a few that do nothing here
+    default: { // those of the net (fight.h), and a few that do nothing here
+        if (id == 0x84) background(-1);
+        std::vector<int> values;
+        std::string text;
+        for (int i = 0; i < n; ++i) {
+            values.push_back(args[i].is_string ? 0 : args[i].value);
+            if (args[i].is_string && text.empty()) text = S(i);
+        }
+        if (const auto result = net_command ? net_command(static_cast<int>(id), values, text) : std::nullopt) {
+            r_[0] = *result;
+            if (!net_waits || !net_waits()) break;
+            wait_for_battle();
+            wait = {WaitKind::Time, 16};
+            return true;
+        }
+        if (id == 0x89) r_[0] = 1;
+        if (id == 0xd0) r_[0] = 2;
         if (id >= 0x100) {
             ++unhandled_[id];
             log("unhandled builtin 0x" + hex(id) + " (" + std::to_string(n) + " args)");
         }
         break;
+    }
     }
     return false;
 }

@@ -745,6 +745,14 @@ private:
     void open_training();
     bool battle_key(const std::string& name, bool down); // true: the fight has it
     void step_battle_talk();
+    // BALDR FORCE's net (src/games/force/game_force_fight.cpp).
+    void step_net();
+    void pass_net(); // nobody plays it
+    void draw_net(DrawList& list);
+    bool net_key(const std::string& name, bool down);
+    void pause_net();
+    bool net_fighting() const;
+    bool net_half_ = false;
     bool step_emitter(const SceneState::ParticleSet& set, Emitter& e); // false: a sprite left the set's rectangle
     void draw_particles(DrawList& list, int id);
     // Aozora's CMessageBox (0x015): the text it shows, open or closing, and its fade (6 frames

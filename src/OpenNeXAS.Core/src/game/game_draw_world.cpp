@@ -892,6 +892,7 @@ void Game::draw_world(DrawList& list) {
         const size_t ground = list.items.size();
         draw_battle(list);
         shift_items(ground, dx + px + wx, dy + py + wy);
+        draw_net(list);
     }
 
     // Stands, the fading ghosts of replaced / removed stands and image layers in the exe's draw

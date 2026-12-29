@@ -427,6 +427,7 @@ private:
             game_.engine().vm().force_fade_speed = v;
         });
         options(list, "ヘルプチップ", 260, a, ui.option(force::HelpChips), {"なし", "あり"}, own(force::HelpChips));
+        options(list, "難易度", 300, a, ui.option(force::Difficulty), {"VERY EASY", "EASY", "NORMAL", "HARD"}, own(force::Difficulty));
         choose(list, "全ての設定をデフォルトに戻す", 180, 400, false, a, [this] {
             ui_.ask("全ての設定をデフォルトに戻しますか？", [this] {
                 Settings& set = game_.settings();

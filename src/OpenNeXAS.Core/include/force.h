@@ -37,7 +37,8 @@ enum Option {
     FirstColour,             // of the speakers' letters, 0xRRGGBB
     Colours = 17,
     FirstVoice = FirstColour + Colours, // 1: the speaker's voice is not heard
-    LastOption = FirstVoice + Speakers
+    Difficulty = FirstVoice + Speakers, // of the fights: 0 very easy, 1 easy, 2 normal, 3 hard
+    LastOption
 };
 int option_default(int option);
 int colour_of(int speaker); // the place of its colour

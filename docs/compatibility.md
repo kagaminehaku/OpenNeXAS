@@ -44,7 +44,7 @@ changes (see [Updating](#updating) at the end).
 | Aquarium | — | English and Japanese (both in the game) | 2023 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
 | Amaekata wa Kanojo Nari ni | — | Chinese (fan patch) | 2016 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
 | Platinum | プラチナ | Japanese | 2001 | — | Parfait (its own scripts and screens) | 🟢 Plays | 2026-12-28 |
-| BALDR FORCE EXE | バルドフォース エグゼ | Japanese | 2003 | — | Parfait (its own scripts and screens) | 🟡 Story plays, battles are passed over | 2026-12-28 |
+| BALDR FORCE EXE | バルドフォース エグゼ | Japanese | 2003 | — | Parfait (its own scripts and screens) | 🟡 Plays with its fights; no choice of weapons, survival or hell mode | 2026-12-30 |
 | Fossette -Café au Le Ciel Bleu- | フォセット | Japanese; also with the Chinese fan patch | 2006 | — | Aozora / Majikoi | 🟢 Plays | 2026-12-28 |
 | Sakaagari Hurricane | さかあがりハリケーン | Japanese; also with the Chinese fan patch | 2008 | — | Majikoi | 🟢 Plays | 2026-12-28 |
 | BALDR SKY ZERO EXTREME | BALDR SKY ZERO EXTREME | Japanese | 2013 | — | Majikoi S | 🟢 Plays | 2026-12-28 |
@@ -731,12 +731,20 @@ game yet.
 - All 301 scripts run to their end, and eight games played from New Game with choices made at random came to an ending, its
   credits and the save that is offered after it. Title, story, choices, chapter titles, the army's database, the menu at the side,
   saves, backlog, settings, CG mode, scene mode and sound mode work.
-- **Not there:** the fights, and the scenes in the net that the engine of the fights draws (maps, machines walking and
-  shooting): their texts come over a black picture. Every fight counts as won. The preparation for a fight, survival mode and hell
-  mode, which are nothing but fights, are not there either.
+- The net: its maps with their doors, the machines that walk, talk and shoot in the scenes, and the fights. The machines, their
+  attacks and the computer's moves are the game's own files. A program that presses the keys played the 56 scripts
+  with fights: in 53 of them fights ended, over 140 in all, won or lost, and the story went on by how they ended. One boss
+  was too much for it, and two scripts (`bachelor01`, `ryan01`) were not reached with a player. How the fights feel and sound
+  has not been checked by a person.
+- **Not there:** the choice of weapons before a fight (the machine has the thirteen it starts with, and they do not grow), the
+  survival mode and the hell mode. The gauges are simpler than the game's: no counter of hits, no score.
+- The keys of a fight are those of the settings for A, B, C and D (Z, X, C, V): three for attacks, by how far the enemy is and
+  whether the machine dashes, and one for the dash. Escape or the right button gives a fight up.
+- Skipping to the next choice counts a fight as won.
 - The scenario map is missing from the menu at the side.
 - Going into the net and out of it, the heartbeat and the end of a chapter are simpler than the game's own.
-- The settings have four of the game's seven pages; the other three are for the fights, the keys and the gamepad.
+- The settings have four of the game's seven pages, with how hard the fights are among the first; the others are for the fights,
+  the keys and the gamepad.
 
 ## Fossette (2006)
 

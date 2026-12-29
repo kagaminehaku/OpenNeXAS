@@ -220,6 +220,9 @@ public:
     // The windows between the battles (WaitKind::SystemMenu, builtin::BaldrMenu + kind): whether there is one to wait for.
     std::function<bool(int)> gear_window;
     void wait_for_battle() { battle_waits_ = true; }
+    // BALDR FORCE's net: a builtin with its result, nullopt when it is not one; whether what it waits for goes on.
+    std::function<std::optional<int>(int, const std::vector<int>&, const std::string&)> net_command;
+    std::function<bool()> net_waits;
     // GameProfile::baldr_2009; Dive2 of that year: Dive1 is there too (baldr_dive1.h, find_baldr_dive1).
     bool baldr_2009 = false;
     bool baldr_dive1_installed = false;

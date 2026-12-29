@@ -25,6 +25,10 @@
 
 namespace nexas {
 
+namespace force {
+class Fight;
+}
+
 // A file in one of the game's archives (archive = .pac name without extension).
 struct AssetRef {
     std::string archive, file;
@@ -76,6 +80,11 @@ public:
     bool fight_again(bool own_gear = false); // the last fight, from its start; own_gear: with what the player has now
     void gear_of_fight();                    // what the player had then
     BaldrBattle* battle() const { return battle_.get(); } // null in a game without one
+    force::Fight* net() const { return net_.get(); }      // BALDR FORCE's fights and what else is acted on its net
+    AssetRef net_file(const std::string& path) const;     // by its folder: "Bmp/Meka/akira.spr"
+    std::function<int(const std::string& path, int how)> net_texture;
+    bool net_played = false; // there is somebody to play them
+    bool net_live = false;   // ... who watches: else what is waited for is over at once
     BaldrGear* gear() const { return gear_.get(); }       // what its player has; null as well
     struct Find { // for the window that shows what was found
         int kind = 0, row = 0; // 0 a weapon, 2 a plug-in, 3 a page of the tutorial, 4 of the help, 5 a mech, 6 coins
@@ -264,6 +273,10 @@ public:
 
 private:
     void make_battle(); // src/games/baldr/game_baldr_battle.cpp
+    void make_net();    // src/games/force/game_force_fight.cpp
+    std::optional<std::vector<uint8_t>> net_picture(const std::string& file) const;
+    Json net_lines() const;
+    void replay_net(const Json& vm);
     std::optional<int> gear_command(uint32_t id, const std::vector<int>& args);
     void begin_survival(int stage);
     void restore_gear(const Json& vm);
@@ -276,6 +289,8 @@ private:
     };
     std::unique_ptr<FightStart> fight_start_;
     std::unique_ptr<BaldrBattle> battle_;
+    std::shared_ptr<force::Fight> net_;
+    std::set<int> net_loops_;
     std::unique_ptr<BaldrGear> gear_;
 
     struct Archive {

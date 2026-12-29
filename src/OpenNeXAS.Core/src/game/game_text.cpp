@@ -340,6 +340,7 @@ void Game::step(int dt_ms) {
             present();
         }
         step_battle();
+        step_net();
         step_hold();
         for (auto& [id, v] : stand_views_) {
             step_sprite_shake(v.sshake);

@@ -115,6 +115,7 @@ int force::option_default(int option) {
     static constexpr int colours[Colours] = {0xa0f0f0, 0xf0cc00, 0x80c8f0, 0x28f080, 0xf07c68, 0xc898f0, 0x10f0f0, 0xf0f0f0, 0xf0f0f0,
                                              0xf0f0f0, 0xf0f0f0, 0xf0f0f0, 0xf0f0f0, 0xf0f0f0, 0xf0f0f0, 0xf0f0f0, 0xf0f0f0};
     if (option >= FirstColour && option < FirstColour + Colours) return colours[option - FirstColour];
+    if (option == Difficulty) return 2;
     return option == TextSpeed || option == FadeSpeed || option == HelpChips ? 1 : 0;
 }
 

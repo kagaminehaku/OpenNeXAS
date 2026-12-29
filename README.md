@@ -20,7 +20,9 @@ layer.
     Hurricane, BALDR SKY ZERO EXTREME, Oni Ama, Aquarium and others.
   - **BALDR SKY Dive1, Dive2 and DiveX (2009, 2010):** the story with its fights and equipment, the survival mode, the training and
     DiveX's Hell mode. DiveX's BaldrQuest, tournament and shop are missing.
-  - **Only in part:** BALDR FORCE EXE, Material Brave and BALDR SKY Core Defender play their story and pass over the battles.
+  - **BALDR FORCE EXE:** the story with its fights and the scenes in the net. The choice of weapons before a fight, the
+    survival mode and the hell mode are missing.
+  - **Only in part:** Material Brave and BALDR SKY Core Defender play their story and pass over the battles.
 
   The full list, with what is missing in each: [docs/compatibility.md](docs/compatibility.md).
 - **Languages:** most games were tried in Japanese, the first Majikoi and Aquarium in English, some with an English, Spanish or

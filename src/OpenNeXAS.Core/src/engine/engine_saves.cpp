@@ -262,6 +262,7 @@ Json Engine::capture(bool at_choice) {
         }
         vm["Battle"] = std::move(lines);
     }
+    if (net_) vm["Net"] = net_lines();
     if (gear_ && gear_->ready()) {
         Json lines = Json::array(), names = Json::array();
         for (const auto& line : gear_->lines()) {
@@ -742,6 +743,7 @@ bool Engine::restore(const Json& save) {
         if (gear_ && gear_->ready()) restore_gear(v);
         battle_->replay(lines);
     }
+    if (net_) replay_net(v);
 
     stop_all_audio_ = true;
     bgm_row_ = -1;
