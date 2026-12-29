@@ -173,6 +173,10 @@ void Game::pointer(int type, double x, double y, int button) {
         timer_at_ = -1;
         return;
     }
+    if (const BaldrBattle* battle = engine_.battle(); button == 1 && battle && battle->fighting() && battle->shown()) {
+        open_battle_pause();
+        return;
+    }
     if (button == 1) {
         if (waiting_ == WaitKind::Choice && engine_.scene().choice_cancel && choices_ready()) { // 0x463fb0: R0 = -1
             timer_at_ = -1;

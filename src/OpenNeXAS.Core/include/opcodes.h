@@ -281,6 +281,7 @@ constexpr uint32_t ParfaitSelectMap = 0x1001;
 constexpr uint32_t ParfaitDayEffect = 0x1002;
 constexpr uint32_t OpenSaveMenu = 0x1003;
 constexpr uint32_t GameOver = 0x1005; // after a lost battle; 0x1006: only the words
+constexpr uint32_t BaldrMenu = 0x1010; // BALDR SKY: 0 the setup before a battle, 1 what was found, 2 how the battle went
 constexpr uint32_t AskToSave = 0x1004; // the confirmation window "セーブしますか？"; answers 1 / 0
 
 // The name of an identified builtin, nullptr for an id not identified yet.

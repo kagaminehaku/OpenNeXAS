@@ -472,6 +472,9 @@ void Game::open_system_menu(int id) {
         if (id == builtin::GameOver) return open_game_over();
         screen_ = make_game_over_screen(*this, false, false);
         break;
+    case builtin::BaldrMenu: screen_ = make_baldr_setup_screen(*this); break;
+    case builtin::BaldrMenu + 1: screen_ = make_baldr_finds_screen(*this); break;
+    case builtin::BaldrMenu + 2: screen_ = make_baldr_result_screen(*this); break;
     case builtin::AskToSave:
         confirm(0, [this] { continue_vm(1); }, [this] { continue_vm(0); });
         return;

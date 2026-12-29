@@ -538,8 +538,12 @@ void Engine::close() {
     vm_->battle_fights = vm_->battle_lost = nullptr;
     vm_->battle_begins = nullptr;
     vm_->battle_says = nullptr;
+    vm_->gear_command = nullptr;
+    vm_->gear_reset = nullptr;
+    vm_->gear_window = nullptr;
     fight_start_.reset();
     battle_.reset();
+    gear_.reset();
     vm_->battle_difficulty_get = nullptr;
     vm_->battle_difficulty_set = nullptr;
     vm_->battle_difficulty = 2;

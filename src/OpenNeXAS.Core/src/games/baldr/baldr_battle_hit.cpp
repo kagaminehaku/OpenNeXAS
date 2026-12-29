@@ -395,6 +395,10 @@ void BaldrBattle::hit(Object& by, const WazEvent& e, Object& whom, const int at[
     } else if (fighting_) {
         const Object* mech = by.kind == 0 ? &by : by_serial(by.owner);
         if (mech && mech->side == 1) damage = damage * rate(*mech, 3) / 100;
+        if (mech && mech->side == 0 && !mech->player && gear) { // 0x557f10
+            if (gear->on(BaldrGear::Plug::GoodPartner)) damage = damage * 150 / 100;
+            if (gear->on(BaldrGear::Plug::BadPartner)) damage /= 4;
+        }
         if (by.arms && damage > 0) { // Dive2 0x55818c
             const bool far = by.arms->numbers[kWeaponFar] != 0;
             if (mech) damage = damage * mech->bonus[far ? kHitsFar : kHitsNear] / 100;
@@ -582,6 +586,8 @@ void BaldrBattle::step_motion(Object& o) {
         break;
     }
     case 8: { // it is thrown
+        if (o.tick == 0 && o.side == 1 && fighting_ && gear && gear->on(BaldrGear::Plug::HeatBack)) // 0x5527a2
+            o.heat = std::min(o.heat + 12, o.heat_max * 3);
         const int up = o.rise;
         int step = 4;
         if (frames < 10 || up > 4096) step = 0;

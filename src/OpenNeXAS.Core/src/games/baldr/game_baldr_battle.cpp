@@ -45,6 +45,12 @@ void Engine::make_battle() {
         }
         return battle_->command(id, args);
     };
+    gear_ = std::make_unique<BaldrGear>(battle_->format(), [this](const std::string& name) { return load_table(name); },
+                                        [this](int row) { return battle_->mech_file(row); });
+    battle_->gear = gear_.get();
+    vm_->gear_reset = [this] { gear_->reset(battle_->difficulty()); };
+    vm_->gear_command = [this](uint32_t id, const std::vector<int>& args) { return gear_command(id, args); };
+    vm_->gear_window = [this](int kind) { return battle_->played && gear_->ready() && (kind != 1 || (!finding_ && !finds.empty())) && (kind != 2 || !grown.empty()); };
     vm_->battle_acts = [this] {
         if (!battle_->live) battle_->finish_acting();
         return battle_->acting();
@@ -56,7 +62,7 @@ void Engine::make_battle() {
     };
     vm_->battle_begins = [this] {
         fight_start_ = std::make_unique<FightStart>(FightStart{
-            vm_->capture(), battle_->commands(), bgm_row_, static_cast<int>(bgm_request_volume_ * 100 + 0.5)});
+            vm_->capture(), battle_->commands(), *gear_, bgm_row_, static_cast<int>(bgm_request_volume_ * 100 + 0.5)});
     };
     vm_->battle_lost = [this] { return battle_->lost() && fight_start_; };
     vm_->battle_says = [this](int side, int face, const std::string& name, const std::string& text) {
@@ -64,8 +70,77 @@ void Engine::make_battle() {
     };
 }
 
-bool Engine::fight_again() {
+// What the player gets between the battles (0x41a750 .. 0x413130).
+std::optional<int> Engine::gear_command(uint32_t id, const std::vector<int>& args) {
+    if (!gear_ || !gear_->ready()) return std::nullopt;
+    auto I = [&](size_t i) { return i < args.size() ? args[i] : 0; };
+    const bool weapon = I(0) >= 0 && I(0) < static_cast<int>(gear_->weapons.size());
+    const auto page = [&](std::vector<int>& pages, int row, int kind) {
+        if (row < 0 || row >= static_cast<int>(pages.size()) || pages[row] != 0) return;
+        pages[row] = 1;
+        finds.push_back({kind, row});
+    };
+    switch (id) {
+    case 0x1af: // 0x41a750: the window for them opens
+        finds.clear();
+        finding_ = true;
+        return 0;
+    case 0x1b0: // 0x41a7e0: ... and closes
+        finding_ = false;
+        return 0;
+    case 0x1b1: // 0x412f80 (kind, row, switched on, more rows): 0 a weapon, 2 a plug-in, 3 pages of the tutorial; DiveX 5 a mech, 6 coins
+        if (I(0) == 0) {
+            if (I(1) < 0 || I(1) >= static_cast<int>(gear_->weapons.size()) || gear_->weapons[I(1)].state >= 0) return 0;
+            gear_->weapons[I(1)].state = 0;
+            finds.push_back({0, I(1)});
+        } else if (I(0) == 2) {
+            const bool on = I(2) > 0;
+            if (gear_->get_plug(I(1), on)) finds.push_back({2, I(1), on});
+        } else if (I(0) == 3) {
+            for (size_t i = 1; i < args.size(); ++i)
+                if (args[i] >= 0) page(gear_->tutorials, args[i], 3);
+        } else {
+            finds.push_back({I(0), I(1)});
+        }
+        return 0;
+    case 0x1b2: // 0x41a830: a page of the help
+        if (!finding_) finds.clear();
+        page(gear_->help, I(0), 4);
+        if (!gear_->on(BaldrGear::Plug::Help) && !finding_) finds.clear();
+        return 0;
+    case 0x1cd: // 0x412950
+        if (I(0) >= 0 && I(0) < static_cast<int>(gear_->plugs.size())) gear_->plugs[I(0)] = I(1);
+        return 0;
+    case 0x1ce: return gear_->flags(I(0));
+    case 0x1cf: // 0x413080
+        if (weapon) gear_->weapons[I(0)].state = I(1);
+        return 0;
+    case 0x1d0: return weapon ? gear_->weapons[I(0)].state : BaldrGear::kUnknown;
+    case 0x1bf: case 0x1c2: return 0; // 0x41ab20: the setup menu is made; 0x1c0 waits for it
+    case 0x1c0: case 0x1c3: return 0;
+    case 0x1e7: { // 0x585db0 -> 0x5325d0
+        grown.clear();
+        const auto& r = battle_->record();
+        result = r;
+        if (battle_->played && r.frames > 0) {
+            grown = gear_->grow(r.used, r.hand, gear_->on(I(0) < 0 ? BaldrGear::Plug::SurvivalGrowth : BaldrGear::Plug::Growth));
+            battle_->clear_record();
+        }
+        if (I(0) < 0) grown.clear();
+        return 0;
+    }
+    default: return std::nullopt;
+    }
+}
+
+void Engine::gear_of_fight() {
+    if (fight_start_) *gear_ = fight_start_->gear;
+}
+
+bool Engine::fight_again(bool own_gear) {
     if (!battle_ || !fight_start_ || !vm_->restore(fight_start_->vm)) return false;
+    if (own_gear) fight_start_->gear = *gear_;
+    else *gear_ = fight_start_->gear;
     battle_->replay(fight_start_->commands);
     battle_->command(0x1e2, {});
     vm_->wait_for_battle();
@@ -75,6 +150,22 @@ bool Engine::fight_again() {
 }
 
 void Game::open_game_over() { screen_ = make_game_over_screen(*this, true, engine_.can_fight_again()); }
+
+void Game::open_battle_pause() {
+    play_system_se(1);
+    if (BaldrBattle* battle = engine_.battle()) battle->let_keys_go();
+    screen_ = make_battle_pause_screen(*this, engine_.can_fight_again());
+    screen_->on_close = [] {};
+}
+
+void Game::set_up_and_fight_again() {
+    engine_.gear_of_fight();
+    screen_ = make_baldr_setup_screen(*this);
+    screen_->on_close = [this] {
+        engine_.fight_again(true);
+        continue_vm();
+    };
+}
 
 void Game::fight_again() {
     close_screen();
@@ -89,7 +180,11 @@ void Game::step_battle() {
     battle->played = true;
     step_battle_talk();
     if (!battle->shown() || engine_.scene().sprites_paused || screen_ || backlog_open_ || confirm_) return;
-    battle->step();
+    const BaldrGear& gear = *engine_.gear();
+    int speed = 100; // the plug-in 戦闘速度変更
+    if (battle->fighting() && gear.on(BaldrGear::Plug::Faster))
+        speed = gear.on(BaldrGear::Plug::Faster20) ? 200 : gear.on(BaldrGear::Plug::Faster15) ? 150 : gear.on(BaldrGear::Plug::Faster12) ? 120 : 100;
+    for (battle_steps_ += speed; battle_steps_ >= 100; battle_steps_ -= 100) battle->step();
     for (auto& s : battle->sounds)
         if (battle->live && (!s.name.empty() || s.channel >= 0))
             engine_.scene().pending_audio.push_back({AudioKind::Se, s.channel, !s.name.empty(), s.name, 100, s.channel >= 0, 0});
@@ -175,6 +270,10 @@ void Game::draw_battle(DrawList& list) {
 bool Game::battle_key(const std::string& name, bool down) {
     BaldrBattle* battle = engine_.is_open() ? engine_.battle() : nullptr;
     if (!battle || !battle->fighting()) return false;
+    if (name == "Escape" && !screen_ && !backlog_open_ && !confirm_) {
+        if (down) open_battle_pause();
+        return true;
+    }
     static constexpr std::pair<const char*, unsigned> kArrows[] = {
         {"Up", BaldrBattle::kKeyUp}, {"Down", BaldrBattle::kKeyDown}, {"Left", BaldrBattle::kKeyLeft}, {"Right", BaldrBattle::kKeyRight}};
     const std::pair<int, unsigned> buttons[] = {{Settings::KeyA, BaldrBattle::kKeyA}, {Settings::KeyB, BaldrBattle::kKeyB},
@@ -270,12 +369,15 @@ void Game::draw_fight(DrawList& list) {
 
     const auto fighters = battle->fighters();
     const auto& screen = engine_.scene().screen;
+    const BaldrGear& gear = *engine_.gear();
+    const auto shows = [&](int plug) { return !gear.ready() || gear.shows(plug); };
     for (const auto& f : fighters) { // over their heads, and the mark on the target
         if (f.player) continue;
         const double x = f.x + screen.dx, y = f.y + screen.dy;
         if (x < -60 || x > ScreenWidth + 60 || y < -60 || y > ScreenHeight + 60) continue;
         if (f.target)
             for (int i = 0; i < 6; ++i) draw_spm(list, "LockCursor.spm", frame_of("LockCursor.spm", 1, i), x, y);
+        if (!shows(f.enemy ? 59 : 51) && !shows(f.enemy ? 82 : 75)) continue;
         const double gx = std::round(x - 32), gy = std::round(y - 48);
         draw_spm(list, kGauge, frame_of(kGauge, 12, 0), gx, gy);
         bar(frame_of(kGauge, 13, f.enemy ? 0 : 1), gx, gy, static_cast<double>(f.hp) / f.hp_max, false);
@@ -284,7 +386,8 @@ void Game::draw_fight(DrawList& list) {
         for (int i = 0; i < 6; ++i) draw_spm(list, "LockCursor.spm", frame_of("LockCursor.spm", 1, i), x + screen.dx, y + screen.dy);
     const auto panel = [&](const BaldrBattle::Fighter& f, bool right) {
         const double x = right ? ScreenWidth : 0, side = right ? -1 : 1;
-        const int m = right ? 1 : 0;
+        const int m = right ? 1 : 0, first_plug = right ? 43 : 34; // of its gauges: the whole, the strength, .., the name
+        if (!shows(first_plug)) return;
         draw_spm(list, kGauge, frame_of(kGauge, 0, 0 + m), x, 0);
         const auto place = [&](int frame, double dx, double y, double part) {
             if (!right) return bar(frame, x + dx, y, part, false);
@@ -297,24 +400,59 @@ void Game::draw_fight(DrawList& list) {
                 for (int k = 0; k < 8; k += 2) item.quad[k] += move;
             }
         };
-        draw_spm(list, kGauge, frame_of(kGauge, 0, 2 + m), x + side * 61, 6);
-        draw_spm(list, kGauge, frame_of(kGauge, 0, 4 + m), x + side * 61, 25);
+        if (shows(first_plug + 4)) { // CForceGauge 0x46b860: up its picture's side, then along below it
+            static constexpr double kAt[2][2] = {{3, 8}, {7, 46}};
+            for (int i = 0; i < 2 && i * 10000 < f.force_max; ++i) {
+                const double gx = x + side * kAt[i][0], gy = kAt[i][1];
+                const auto part_of = [&](int step, double part, double opacity) {
+                    const size_t first = list.items.size();
+                    draw_spm(list, kGauge, frame_of(kGauge, 5, step), right ? 0 : gx, gy, opacity);
+                    for (size_t k = first; k < list.items.size(); ++k) {
+                        DrawItem& item = list.items[k];
+                        if (i == 0) {
+                            const float h = std::floor(static_cast<float>(item.h * part));
+                            item.sy += item.h - h, item.y += item.h - h, item.h = item.sh = h;
+                        } else {
+                            item.w = item.sw = std::floor(static_cast<float>(item.w * part));
+                        }
+                        if (!right) continue;
+                        const float l = static_cast<float>(gx) - item.x, r = l - item.w, t = item.y, b = item.y + item.h; // the other way round
+                        item.kind = static_cast<int32_t>(DrawKind::SpriteQuad);
+                        const float quad[8] = {l, t, r, t, r, b, l, b};
+                        std::copy(std::begin(quad), std::end(quad), item.quad);
+                        item.x = r;
+                    }
+                };
+                draw_spm(list, kGauge, frame_of(kGauge, 5, i + m * 2), gx, gy);
+                const double part = std::clamp((f.force - i * 10000) / 10000.0, 0.0, 1.0);
+                part_of(4 + i, part, 1);
+                if (part >= 1) part_of(6 + i, 1, 0.5 + 0.5 * std::sin(now_ * 0.012));
+            }
+        }
+        if (shows(first_plug + 1)) draw_spm(list, kGauge, frame_of(kGauge, 0, 2 + m), x + side * 61, 6);
+        if (shows(first_plug + 3)) draw_spm(list, kGauge, frame_of(kGauge, 0, 4 + m), x + side * 61, 25);
         // Every 1000 of its strength is a bar of its own.
         const int bars = (std::max(f.hp, 1) - 1) / 1000;
         const auto colour = [&](int k) { return frame_of(kGauge, 1, std::min(k, 11)); };
-        if (bars > 0) place(colour(bars - 1), 61, 6, 1);
+        if (shows(first_plug + 1) && bars > 0) place(colour(bars - 1), 61, 6, 1);
         const int of = std::min(1000, f.hp_max - bars * 1000);
-        place(colour(bars), 61, 6, static_cast<double>(f.hp - bars * 1000) / std::max(1, bars > 0 ? 1000 : of));
-        place(frame_of(kGauge, 3, f.overheated ? 2 : f.cooling ? 1 : 0), 61, 25, static_cast<double>(f.heat) / f.heat_max);
-        draw_spm(list, kGauge, frame_of(kGauge, 0, 6 + m), x + side * 57, 36);
-        const std::u32string name = utf8_to_utf32(f.mech->texts[0]);
-        draw_text(list, name, {}, small, right ? x - 66 - text_width(name, small) : x + 66, 41);
-        for (int i = 0; i < f.boosters_max; ++i) {
+        if (shows(first_plug + 1))
+            place(colour(bars), 61, 6, static_cast<double>(f.hp - bars * 1000) / std::max(1, bars > 0 ? 1000 : of));
+        if (shows(first_plug + 3))
+            place(frame_of(kGauge, 3, f.overheated ? 2 : f.cooling ? 1 : 0), 61, 25, static_cast<double>(f.heat) / f.heat_max);
+        if (shows(first_plug + 7)) {
+            draw_spm(list, kGauge, frame_of(kGauge, 0, 6 + m), x + side * 57, 36);
+            const std::u32string name = utf8_to_utf32(f.mech->texts[0]);
+            draw_text(list, name, {}, small, right ? x - 66 - text_width(name, small) : x + 66, 41);
+        }
+        for (int i = 0; shows(first_plug + 5) && i < f.boosters_max; ++i) {
             const double px = x + side * (260 + i * 25);
             draw_spm(list, kGauge, frame_of(kGauge, 25, m), px, 40);
             if (i < f.boosters) draw_spm(list, kGauge, frame_of(kGauge, 25, 2 + m), px, 40);
         }
-        if (f.force >= 10000) draw_text(list, std::string("FORCE"), small, right ? x - 48 : x + 10, 22);
+        if (shows(first_plug + 6) && f.guard_max > 0 && f.guard > 0) // the armour, under the heat
+            place(frame_of(kGauge, 1, 6), 61, 33, static_cast<double>(f.guard) / f.guard_max);
+        if (!right && shows(42)) draw_text(list, "フォース " + std::to_string(gear.points + battle->record().points), small, x + 66, 60);
     };
     for (const auto& f : fighters) {
         if (f.player) panel(f, false);
@@ -336,13 +474,17 @@ void Game::draw_fight(DrawList& list) {
         const float part = std::min(1.0f, static_cast<float>(w->numbers[3]) / 40);
         for (size_t k = first; k < list.items.size(); ++k) list.items[k].w = list.items[k].sw = std::floor(list.items[k].sw * part);
     }
-    if (const int combo = battle->combo(); combo > 1) {
+    if (const int combo = battle->combo(); combo > 1 && (shows(89) || shows(104))) {
         const std::string digits = std::to_string(combo);
         draw_spm(list, kGauge, frame_of(kGauge, 17, 0), 70, 130);
         double x = 70 - (static_cast<double>(digits.size()) - 1) * 12;
         for (const char c : digits) { // each in two halves
             for (int half = 0; half < 2; ++half) draw_spm(list, kGauge, frame_of(kGauge, 19, (c - '0') * 2 + half), x, 130);
             x += 24;
+        }
+        if (shows(105)) {
+            const std::u32string damage = utf8_to_utf32(std::to_string(battle->hits_of_combo()) + " DAMAGE");
+            draw_text(list, damage, {}, small, 70 - text_width(damage, small) / 2, 178);
         }
     }
     if (const int left = battle->countdown(); left >= 0) { // Dive2 0x4903d0, 0x490e10, the places 0x762240

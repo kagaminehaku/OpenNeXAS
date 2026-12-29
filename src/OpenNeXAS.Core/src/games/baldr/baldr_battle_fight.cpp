@@ -91,6 +91,18 @@ void BaldrBattle::arm(Object& o, int level, int hp) { // 0x53ad80, 0x5370e0
     o.force = o.side == 1 && o.mech->numbers[6] >= 0 && o.level >= o.mech->numbers[6] ? kForce * rate(o, kRateForce) / 100 : 0;
     o.guard = o.guard_max = format_ == BaldrFormat::Dive1 ? 0 : o.mech->numbers[20] * 100 + (format_ == BaldrFormat::DiveX ? 200 : 0);
     o.hovers = std::max(0, o.mech->numbers[19]);
+    if (!o.player || !gear || !gear->ready() || o.mech_row != 0) return;
+    o.hp_max = gear->hp_max();
+    o.hp = o.hp_max * std::max(hp, 0) / 100;
+    o.boosters = o.boosters_max = gear->boosters();
+}
+
+bool BaldrBattle::has(BaldrGear::Plug plug, const Object& o) const {
+    return !o.player || !gear || !gear->ready() || gear->row(plug) < 0 || gear->on(plug);
+}
+
+int BaldrBattle::force_max(const Object& o) const {
+    return o.player && gear && gear->ready() ? gear->force_gauges() * kForce : kForce;
 }
 
 int BaldrBattle::enemies_left() const {
@@ -105,8 +117,12 @@ std::optional<int> BaldrBattle::fight(uint32_t id, const std::vector<int>& args)
     switch (id) {
     case 0x20f: // 0x585f40 (slot, weapon)
         if (I(0) >= 0 && I(0) < static_cast<int>(hand_.size())) hand_[I(0)] = I(1);
+        own_hand_ = true;
         return 0;
-    case 0x210: hand_.fill(-1); return 0;
+    case 0x210:
+        hand_.fill(-1);
+        own_hand_ = true;
+        return 0;
     case 0x1ea: case 0x1ed: return 0;
     case 0x1b5: return talk.empty() ? 0 : 1; // 0x481500
     case 0x1e2: // the fight itself: step() until it is over
@@ -200,6 +216,10 @@ void BaldrBattle::begin_fight() { // 0x51a850, 0x51ab90
         o.move_mind = o.attack_mind = Object::Thinking{};
         if (o.motion != kStand) set_motion(o, kStand);
     }
+    if (gear && gear->ready() && !own_hand_) hand_ = gear->hand;
+    combo_damage_ = combo_kills_ = 0;
+    slot_kills_.fill(0), slot_place_.fill(0);
+    record_.hand = hand_;
     if (const Object* o = player()) {
         camera_.object = o->serial;
         camera_.dx = camera_.dy = INT32_MAX;
@@ -226,6 +246,7 @@ void BaldrBattle::end_fight() {
             continue;
         }
         o.hp = std::max(o.hp, 1);
+        if (o.side == 0 && gear && gear->ready()) o.hp = std::min(o.hp + gear->repair(), std::max(o.hp, o.hp_max));
         o.seen_down = false;
         o.key_way = -1;
         o.held = o.pressed = 0;
@@ -372,6 +393,7 @@ void BaldrBattle::step_fight() {
         return;
     }
     ++fight_clock_;
+    ++record_.frames;
     if (countdown_ > 0) happened(kCountdown, --countdown_);
     happened(kTime, fight_clock_);
     step_waves();
@@ -444,6 +466,8 @@ void BaldrBattle::control(Object& o) {
         double far = 1e18;
         for (const auto& p : objects_) {
             if (p->kind == kThing ? !p->wanted[o.side] || p->hp <= 0 : p->kind != 0 || p->side == o.side) continue;
+            if (o.side == 0 && !o.player && p->kind == 0 && gear && gear->on(BaldrGear::Plug::OwnTargets)) // somebody else than the player's
+                if (const Object* me = player(); me && me->target == p->serial && enemies_left() > 1) continue;
             if (p->hp <= 0 && !(p->immortal && (p->still_wanted || !p->seen_down))) continue; // Dive2 0x560d30
             if (p->gone || p->hidden) continue;
             const double d = std::hypot(p->x - o.x, p->y - o.y);
@@ -462,10 +486,17 @@ void BaldrBattle::control(Object& o) {
     aim(o, o.faces);
     o.want = o.faces.angle;
     o.want_add = 0;
+    if (o.player && gear && gear->on(BaldrGear::Plug::DownEscape) && o.motion == kDown && o.motion_step > 0 && (o.pressed & 8) && o.boosters > 0) {
+        --o.boosters; // 0x560c82
+        o.stun = o.hurt = 0;
+        set_motion(o, kWakeUp);
+        return;
+    }
     if (helpless(o)) return;
 
     if (o.player) {
         if (o.pressed & 8) {
+            if (o.weapon >= 0 && dash_cancel(o, o.key_way >= 0 ? kBoost : kSearch)) return;
             if (o.key_way >= 0) dash(o, kBoost);
             else if (o.motion != kSearch || o.weapon >= 0) dash(o, kSearch);
         }
@@ -477,6 +508,8 @@ void BaldrBattle::control(Object& o) {
 void BaldrBattle::dash(Object& o, int motion) { // 0x539700, 0x543f90, 0x545160
     if (o.boosters <= 0 || o.motion == kWakeUp) return;
     if (o.weapon >= 0 && (motion == kBoost || o.cancel != 1)) return;
+    if (!has(motion == kBoost ? BaldrGear::Plug::Boost : BaldrGear::Plug::Search, o)) return;
+    if (o.weapon >= 0 && !has(BaldrGear::Plug::SearchCancel, o)) return;
     if (o.weapon >= 0) weapon_over(o);
     --o.boosters;
     set_motion(o, motion);
@@ -488,6 +521,26 @@ void BaldrBattle::dash(Object& o, int motion) { // 0x539700, 0x543f90, 0x545160
     o.search.speed = 0;
     if (o.hot != kCooling) o.combo_time = motion == kBoost ? 50 : 100;
     if (!o.grounded) o.rise = 0, o.rates[3] = 0, o.hover = 40;
+}
+
+// An attack that has hit ends at once for a booster, a force crash for two (0x5510c0, 0x556e00). True: the button is used up.
+bool BaldrBattle::dash_cancel(Object& o, int motion) {
+    if (!gear || !gear->ready() || !o.arms) return false;
+    const bool crash = o.arms->numbers[7] == 1;
+    if (!crash && motion == kSearch && o.cancel == 1 && gear->on(BaldrGear::Plug::Search) && gear->on(BaldrGear::Plug::SearchCancel)) return false;
+    const int cost = crash ? 2 : 1;
+    if (!gear->on(crash ? BaldrGear::Plug::ForceExCancel : BaldrGear::Plug::ExCancel) || !o.landed || o.boosters < cost) return true;
+    o.boosters -= cost;
+    weapon_over(o);
+    set_motion(o, kStand);
+    o.combo_time = std::max(o.combo_time, 50);
+    if (!o.grounded) o.rise = 0, o.rates[3] = 0, o.hover = 50;
+    for (size_t row = 0; row < waz_files_.size(); ++row)
+        if (waz_files_[row] && (*waz_files_[row])[2] == "Effect") {
+            throw_attack({static_cast<int>(row), 63, px(o.x), px(o.y), px(o.z), 0, 0, 100, 0, 0});
+            break;
+        }
+    return true;
 }
 
 void BaldrBattle::steer(Object& o) { // 0x542ff0, 0x544b70, 0x543b90
@@ -516,6 +569,12 @@ void BaldrBattle::steer(Object& o) { // 0x542ff0, 0x544b70, 0x543b90
         o.move.speed = own_speed(o, kDash) * kOne / (o.motion_step / 2 == 2 ? 2 : 1);
         break;
     case kSearch:
+        if (o.player && state < 2 && !o.grounded && !(o.held & 8) && gear && gear->on(BaldrGear::Plug::FastFall)) { // 0x5600f0
+            set_motion(o, kJump);
+            o.move.speed = 0;
+            o.hover = 0, o.rates[3] = 100, o.rise = -24 * kOne;
+            break;
+        }
         if (state == 1) {
             if (o.hot != kCooling) o.combo_time = 50;
             if (!(o.held & 8)) {
@@ -571,7 +630,8 @@ int BaldrBattle::slot_for(const Object& o, int button) const { // 0x5376b0
 void BaldrBattle::pick_weapon(Object& o) { // 0x539a00
     if (o.motion == kWakeUp || o.cancel != 1) return;
     // Two attack buttons within three frames: a force crash (0x537790, 0x512770).
-    const bool pair[2] = {key_age_[0] < 3 && key_age_[1] < 3, key_age_[1] < 3 && key_age_[2] < 3};
+    const bool pair[2] = {key_age_[0] < 3 && key_age_[1] < 3 && has(BaldrGear::Plug::ForceAB, o),
+                          key_age_[1] < 3 && key_age_[2] < 3 && has(BaldrGear::Plug::ForceBC, o)};
     for (int i = 0; i < 2; ++i)
         if (pair[i] && o.force >= kForce && hand_[12 + i] >= 0 && !(o.used & 1u << (12 + i))) {
             fire(o, hand_[12 + i], 12 + i);
@@ -597,7 +657,8 @@ void BaldrBattle::fire(Object& o, int weapon, int slot) { // 0x538a10
     }
     if (o.motion >= kSearch) o.motion = kStand;
     const int motion = o.motion;
-    start_weapon(o, weapon, 0);
+    const bool mine = o.player && gear && gear->ready() && o.mech == gear->mech();
+    start_weapon(o, weapon, mine ? std::clamp(gear->weapons[weapon].variant, 0, 2) : 0);
     o.motion = motion;
     o.next_motion = -1;
     o.weapon_button = slot < 0 ? 0 : slot >= 12 ? slot - 12 : slot % 3;
@@ -608,7 +669,11 @@ void BaldrBattle::fire(Object& o, int weapon, int slot) { // 0x538a10
     o.landed = false;
     o.heat_seen = o.hp_seen = 0;
     o.combo_time = std::max(o.combo_time, 20);
-    o.heat_add = n[3] * 100 * (o.side == 1 ? 100 : rate(o, kRateHeat)) / 100;
+    o.heat_add = (mine ? gear->weapons[weapon].heat : n[3]) * 100 * (o.side == 1 ? 100 : rate(o, kRateHeat)) / 100;
+    if (o.player && slot >= 0) { // 0x53e530
+        ++record_.used[slot].uses;
+        slot_place_[slot] = 1 + static_cast<int>(std::count_if(slot_place_.begin(), slot_place_.end(), [](int p) { return p > 0; }));
+    }
     o.heat_wait = 3;
     if (n[7] == 1 || n[7] == 2) {
         o.force = std::max(0, o.force - kForce);
@@ -629,6 +694,15 @@ void BaldrBattle::weapon_over(Object& o) { // 0x5383c0
 
 void BaldrBattle::end_combo(Object& o) { // 0x537940
     if (o.combo > 0) happened(kComboOver, o.id);
+    if (o.player) { // 0x53d5f0
+        const int length = static_cast<int>(std::count_if(slot_place_.begin(), slot_place_.end(), [](int p) { return p > 0; }));
+        for (size_t i = 0; i < slot_place_.size(); ++i) {
+            if (slot_place_[i] > 0) record_.used[i].heat_exp += length + slot_place_[i];
+            record_.used[i].most = std::max(record_.used[i].most, slot_kills_[i]);
+        }
+        slot_place_.fill(0), slot_kills_.fill(0);
+        combo_damage_ = combo_kills_ = 0;
+    }
     o.used = 0;
     o.combo = 0;
     o.hot = kCooling;
@@ -733,18 +807,71 @@ void BaldrBattle::after_hit(Object& by, Object& whom, int damage, bool real) { /
     if (!real) return;
     auto gain = [&](Object& o, int more) { // 0x536dc0
         const int first = o.mech->numbers[6];
-        if (first < 0 || o.level < first) return;
-        o.force = std::min(o.force + more * (o.side == 1 ? 3 : 1), kForce);
+        if (!(o.player && gear && gear->ready()) && (first < 0 || o.level < first)) return;
+        if (o.player && gear && gear->ready()) more = more * gear->force_gain() / 100;
+        o.force = std::min(o.force + more * (o.side == 1 ? 3 : 1), force_max(o));
     };
     gain(whom, damage / 3);
     if (m) gain(*m, damage / 2 * std::min(m->combo, 10));
+    if (m && m->player) { // 0x53d6f0
+        combo_damage_ += damage;
+        record_.damage += damage;
+        record_.most_damage = std::max(record_.most_damage, combo_damage_);
+        record_.combo = std::max(record_.combo, m->combo);
+        if (const int slot = slot_of(by); slot >= 0) {
+            auto& u = record_.used[slot];
+            ++u.hits, u.damage += damage;
+            if (damage > 0) u.damage_exp += std::max(1, (slot_place_[slot] + 1) * damage * 25 / 100);
+        }
+    }
+    if (whom.player) record_.taken += damage;
+    const bool stood = whom.hp > 0;
     whom.hp = std::max(0, whom.hp - damage);
+    if (stood && whom.hp == 0 && whom.side == 1) note_kill(by, whom);
     // Dive2 0x5591d8: the bombs SILPHA plants, for the one stage that counts it.
     if (m && m->mech_row == 66 && by.arms && !m->mech->weapons.empty() && by.arms - m->mech->weapons.data() == 5)
         happened(kCounted, ++counted_);
     if (whom.hp > 0) return;
     happened(kHpGone, whom.id);
-    if (!whom.immortal && whom.dying_in == 0) whom.dying_in = whom.mech->numbers[2] & 4 ? 30 : 1; // else it stays where it falls
+    if (whom.immortal || whom.dying_in != 0) return; // it stays where it falls
+    const bool stays = whom.side == 1 && gear && gear->on(BaldrGear::Plug::Overkill);
+    whom.dying_in = whom.mech->numbers[2] & 4 ? 30 : stays ? 90 : 1;
+}
+
+int BaldrBattle::slot_of(const Object& by) const {
+    const Object* m = by.kind == 0 ? &by : by_serial(by.owner);
+    if (!m || !m->player || !by.arms || m->mech->weapons.empty()) return -1;
+    const auto weapon = by.arms - m->mech->weapons.data();
+    for (size_t i = 0; i < hand_.size(); ++i)
+        if (hand_[i] == weapon) return static_cast<int>(i);
+    return -1;
+}
+
+// What it leaves behind (0x557010, 0x552910): points, and strength for those who fight it.
+void BaldrBattle::note_kill(const Object& by, const Object& whom) {
+    const Object* me = player();
+    if (!me) return;
+    const Object* m = by.kind == 0 ? &by : by_serial(by.owner);
+    ++record_.destroyed[whom.mech_row];
+    if (m && m->player) {
+        ++combo_kills_;
+        if (const int slot = slot_of(by); slot >= 0) ++record_.used[slot].kills, ++slot_kills_[slot];
+    }
+    if (!gear || !gear->ready()) return;
+    const bool crash = by.arms && by.arms->numbers[7] == 1;
+    int worth = whom.mech->numbers[4] * (whom.level + 10) * 10 / 100;
+    worth = worth * (100 + me->combo + me->combo / 10 * 15) / 100;
+    worth = worth * (crash ? 125 : 100) / 100 * ((std::max(combo_kills_, 1) + 3) * 25) / 100;
+    worth = std::max(worth, 1);
+    record_.points += worth;
+    gear->points += worth;
+    if (gear->on(BaldrGear::Plug::CrashRepair))
+        heal_side((whom.mech->numbers[3] + 1) * 3 * (crash && gear->on(BaldrGear::Plug::ForceRepair) ? 2 : 1));
+}
+
+void BaldrBattle::heal_side(int hp) {
+    for (const auto& o : objects_)
+        if (o->kind == 0 && o->side == 0 && !o->gone && o->hp > 0) o->hp = std::min(o->hp + hp, std::max(o->hp, o->hp_max));
 }
 
 void BaldrBattle::hit_thing(Object& by, Object& whom, int damage) { // Dive2 0x550af0
@@ -777,7 +904,7 @@ std::vector<BaldrBattle::Fighter> BaldrBattle::fighters() const {
         if (o.kind != 0 || !o.mech || o.gone || o.hidden) continue;
         const auto body = body_of(o);
         const double middle = body ? (body->low + body->high) / 2.0 : px(o.z) + 40.0;
-        all.push_back({o.mech, static_cast<double>(px(o.x)), px(o.y) - middle, o.hp, o.hp_max, o.heat, o.heat_max, o.boosters, o.boosters_max, o.force,
+        all.push_back({o.mech, static_cast<double>(px(o.x)), px(o.y) - middle, o.hp, o.hp_max, o.heat, o.heat_max, o.boosters, o.boosters_max, o.force, force_max(o), o.guard, o.guard_max,
                        o.player, o.side == 1, me && me->target == o.serial, o.hot == kOverheated, o.hot == kCooling});
     }
     return all;

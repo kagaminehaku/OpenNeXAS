@@ -28,6 +28,17 @@ std::optional<bool> ScriptVm::call_builtin_baldr_2009(const ScriptProgram& prog,
             if (battle_says) battle_says(I(0), I(2), text(3), text(4));
             return false;
         }
+        if (gear_command) {
+            std::vector<int> numbers;
+            for (const Arg& a : args) numbers.push_back(a.value);
+            if (const auto result = gear_command(id, numbers)) {
+                r_[0] = *result;
+                const int window = id == 0x1c0 || id == 0x1c3 ? 0 : id == 0x1b0 || id == 0x1b2 ? 1 : id == 0x1e7 ? 2 : -1;
+                if (window < 0 || !gear_window || !gear_window(window)) return false;
+                wait = {WaitKind::SystemMenu, static_cast<int>(builtin::BaldrMenu) + window};
+                return true;
+            }
+        }
         if (id == 0x1e7) return false; // 0x585db0: the window with how it went, after a won fight
         if (id == 0x1cc) { // 0x415a00: after a lost one
             if (!battle_lost || !battle_lost()) return false;

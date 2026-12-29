@@ -204,7 +204,9 @@ public:
     void start_parfait_scenario(const std::string& bin_file);
     void open_sub_screen(int menu_id, std::function<void()> on_done);
     void open_game_over(); // BALDR SKY, after a lost battle
+    void open_battle_pause();
     void fight_again();
+    void set_up_and_fight_again();
     int baldr_title_bar(int type);
     int virtual_frame_for(const std::string& file, int frame = -1, const std::string& mask_file = "", bool keyed = false);
     Json button_def(int row) { return engine_.button(profile().ui_button_row(row)); }
@@ -729,6 +731,7 @@ private:
     uint32_t particle_rng_ = 1; // CRT rand() (the exe's 0x44ffb7)
     int particle_rand(int lo, int hi);
     void step_particles();
+    int battle_steps_ = 0; // hundredths of one of its steps
     void step_battle(); // src/games/baldr/game_baldr_battle.cpp
     void draw_battle(DrawList& list);
     void draw_fight(DrawList& list); // the gauges over it
@@ -1101,6 +1104,10 @@ std::unique_ptr<GameScreen> make_save_screen(Game& game, bool save);
 std::unique_ptr<GameScreen> make_save_dock(Game& game);
 std::unique_ptr<GameScreen> make_config_screen(Game& game);
 std::unique_ptr<GameScreen> make_game_over_screen(Game& game, bool menu, bool again); // baldr_game_over.cpp
+std::unique_ptr<GameScreen> make_battle_pause_screen(Game& game, bool again);
+std::unique_ptr<GameScreen> make_baldr_setup_screen(Game& game);  // baldr_setup.cpp: before a battle
+std::unique_ptr<GameScreen> make_baldr_finds_screen(Game& game);  // baldr_result.cpp: what was found
+std::unique_ptr<GameScreen> make_baldr_result_screen(Game& game); // ... and how a battle went
 // The extras (CExtraMode): mode 0 CG, 1 music, 2 回想, 3 event; allowed: bit k for mode k; play(mode,
 // entry): a 回想 or event picked, to run once the screen has closed.
 std::unique_ptr<GameScreen> make_extras_screen(Game& game, int mode, int allowed, std::function<void(int, int)> play);

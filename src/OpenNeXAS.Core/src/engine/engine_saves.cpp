@@ -262,6 +262,17 @@ Json Engine::capture(bool at_choice) {
         }
         vm["Battle"] = std::move(lines);
     }
+    if (gear_ && gear_->ready()) {
+        Json lines = Json::array(), names = Json::array();
+        for (const auto& line : gear_->lines()) {
+            Json one = Json::array();
+            for (int value : line) one.push_back(value);
+            lines.push_back(std::move(one));
+        }
+        for (const auto& set : gear_->sets) names.push_back(set.name);
+        vm["Gear"] = std::move(lines);
+        vm["GearSets"] = std::move(names);
+    }
     if (!s.objects.empty()) {
         Json objects = Json::array();
         for (const auto& o : s.objects) {
@@ -728,6 +739,18 @@ bool Engine::restore(const Json& save) {
                 lines.emplace_back();
                 for (const auto& value : one.items()) lines.back().push_back(value.as_int());
             }
+        if (gear_ && gear_->ready()) {
+            std::vector<std::vector<int>> gear;
+            std::vector<std::string> names;
+            if (v.has("Gear"))
+                for (const auto& one : v["Gear"].items()) {
+                    gear.emplace_back();
+                    for (const auto& value : one.items()) gear.back().push_back(value.as_int());
+                }
+            if (v.has("GearSets"))
+                for (const auto& one : v["GearSets"].items()) names.push_back(one.as_string());
+            gear_->restore(gear, names, battle_->difficulty ? battle_->difficulty() : 2);
+        }
         battle_->replay(lines);
     }
 

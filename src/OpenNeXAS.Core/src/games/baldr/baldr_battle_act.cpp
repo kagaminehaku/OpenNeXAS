@@ -71,6 +71,11 @@ const BaldrMech* BaldrBattle::mech(int row) {
     return it->second.get();
 }
 
+const BaldrMech* BaldrBattle::mech_file(int row) {
+    load_groups();
+    return mech(row);
+}
+
 const std::string* BaldrBattle::sprite_of(int group) const {
     if (group < 0 || group >= static_cast<int>(sprite_files_.size()) || !sprite_files_[group]) return nullptr;
     return &(*sprite_files_[group])[0];
@@ -597,6 +602,8 @@ std::optional<int> BaldrBattle::act(uint32_t id, const std::vector<int>& args) {
         waves_.clear();
         goal_ = goal_end_ = ending_ = -1;
         intro_ = 0;
+        own_hand_ = false;
+        record_ = Record{};
         started_ = load_groups();
         return 0;
     }

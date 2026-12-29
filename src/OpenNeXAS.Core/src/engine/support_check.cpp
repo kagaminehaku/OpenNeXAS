@@ -243,6 +243,7 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
     }
     if (profile.has_baldr_battle()) {
         known_2009.insert(std::begin(kBaldrBattleBuiltins), std::end(kBaldrBattleBuiltins));
+        known_2009.insert(std::begin(kBaldrGearBuiltins), std::end(kBaldrGearBuiltins));
         if (!profile.is_baldr_dive1()) known_2009.insert(std::begin(kBaldrBattleBuiltins2), std::end(kBaldrBattleBuiltins2));
     }
     if (profile.is_sakahari()) known_2009 = cases;

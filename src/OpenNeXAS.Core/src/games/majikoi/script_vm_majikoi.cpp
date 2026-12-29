@@ -1502,6 +1502,7 @@ bool ScriptVm::call_builtin_majikoi(const ScriptProgram& prog, uint32_t id, cons
         scene_.history = std::move(history);
         sys_vars_.clear();
         busy_.clear();
+        if (gear_reset) gear_reset();
         break;
     }
     case builtin::SaveCaption:

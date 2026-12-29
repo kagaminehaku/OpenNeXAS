@@ -47,9 +47,9 @@ changes (see [Updating](#updating) at the end).
 | Sakaagari Hurricane | さかあがりハリケーン | 2008 | — | Majikoi | 🟢 Plays | 2026-12-28 |
 | BALDR SKY ZERO EXTREME | BALDR SKY ZERO EXTREME | 2013 | — | Majikoi S | 🟢 Plays | 2026-12-28 |
 | Material Brave | マテリアルブレイブ | 2012 | — | Majikoi S | 🟡 Story plays, exploring and battles are passed over | 2026-12-28 |
-| BALDR SKY Dive1 "Lost Memory" (2009) | BALDR SKY Dive1 “Lost Memory” | 2009-03-27 | [r2540](https://vndb.org/r2540) | Majikoi | 🟡 Story plays with its battle scenes and its fights; no equipment menu, survival or training yet | 2026-12-28 |
-| BALDR SKY Dive2 "RECORDARE" (2009) | BALDR SKY Dive2 “RECORDARE” | 2009-11-27 | [r3727](https://vndb.org/r3727) | Majikoi | 🟡 Story plays with its battle scenes and its fights; no equipment menu, survival or training yet | 2026-12-29 |
-| BALDR SKY DiveX "DREAM WORLD" | BALDR SKY DiveX “DREAM WORLD” | 2010 | — | Majikoi | 🟡 Story plays with its battle scenes and its fights; no equipment menu or Hell mode yet | 2026-12-29 |
+| BALDR SKY Dive1 "Lost Memory" (2009) | BALDR SKY Dive1 “Lost Memory” | 2009-03-27 | [r2540](https://vndb.org/r2540) | Majikoi | 🟡 Story plays with its fights, the equipment and what it earns; no survival or training yet | 2026-12-28 |
+| BALDR SKY Dive2 "RECORDARE" (2009) | BALDR SKY Dive2 “RECORDARE” | 2009-11-27 | [r3727](https://vndb.org/r3727) | Majikoi | 🟡 Story plays with its fights, the equipment and what it earns; no survival or training yet | 2026-12-29 |
+| BALDR SKY DiveX "DREAM WORLD" | BALDR SKY DiveX “DREAM WORLD” | 2010 | — | Majikoi | 🟡 Story plays with its fights and the equipment; no Hell mode yet | 2026-12-29 |
 | BALDR SKY Core Defender | バルドスカイ コアディフェンダー | 2010 | — | Majikoi | 🟡 Story plays, the stages are passed over | 2026-12-28 |
 | BALDR SKY (Steam, Dive1+Dive2) | BALDR SKY | 2019-12-20 | [v1913](https://vndb.org/v1913) | Majikoi | 🟡 Starts | 2026-12-20 |
 | Maji de Watashi ni Koishinasai! A-1 (Package Edition) | 真剣で私に恋しなさい！Ａ－１ | 2016-12-22 | [v20598](https://vndb.org/v20598) | MajikoiA | 🟢 Plays | 2026-12-18 |
@@ -168,8 +168,13 @@ Steam release is the next section; nothing here changes it. Checked headless: pi
   them), and **its fights are played**: the arrows to run, Z, X and C for the weapons, V to dash at the enemy and with an arrow to
   boost that way (the buttons of the settings), heat, combos, allies, waves, talk during a fight, and GAME OVER with RETRY. Every scene with a fight was played by a script that presses keys: fights are won, lost and tried again without a stop.
   How it feels under the hands, and the sound, need a player.
-- Not there yet: the equipment menu (every fight is fought with the weapons the hero begins with, which makes the later ones hard),
-  what a fight earns, the result window, the survival and training modes. The dive into the net only gets light, without its tunnel.
+- **Between the fights** there are the setup (equipment with its twenty sets, development of new weapons, plug-ins), the window for
+  what the story gives, and the window that tells how a fight went. Weapons get experience, levels and less heat with use, points
+  (フォース) buy weapons and plug-ins, and all of it is kept with a saved game. A save from before this has the first weapons and the
+  plug-ins that a hero of the first chapters has. ESC or the right button stops a fight: again, change the equipment, load, title.
+  The setup is laid out by hand with the game's own pictures; the original has the same parts in windows that slide in.
+  Of the plug-ins that show something in a fight only those of the main gauges, the names, the points and the combo do so.
+- Not there yet: the survival and training modes. The dive into the net only gets light, without its tunnel.
 - **Dive2 has its battle scenes and its fights too**, on the same code. The doors, boxes and cores of an arena stand in the way and can
   be broken in both games, some fights have a clock, and the bombs, the goals and the enemies that flee are there. A script that
   presses keys played every scene of Dive2 with a fight, with the hero's hits made stronger: most chapters go on into the next one;

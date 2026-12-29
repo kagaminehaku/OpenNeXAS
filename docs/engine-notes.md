@@ -1978,6 +1978,24 @@ in `baldr_dive1.cpp`, `baldr_dive1_notice.cpp` and `script_vm_baldr_2009.cpp`.
   `0x52aebb`).
 - The edge of the arena stops who goes out, never who comes back (Dive2 `0x548a43`): an attack may go through walls.
 
+### What the hero has (`baldr_gear.cpp`, `baldr_setup.cpp`, `baldr_result.cpp`; addresses of Dive2)
+
+- Plug-ins: `PlugIn.dat` (kind, owned, on, cost, name, text; kind 0 a heading, 1 a switch, 2 one of the options below it, 3 an
+  option) in the order of `PlugInList.dat`. Each has flags: 1 not there, 2 there, 4 on, 8 off, 16 locked until it is paid for, 32
+  free, 64 new. Dive1 and Dive2 number them alike, DiveX does not (`kPlugs`).
+- 0x1af .. 0x1b0 is the window for what was found; 0x1b1(kind, row, on) gives it: 0 a weapon, 2 a plug-in, 3 pages of the training,
+  DiveX's 5 a mech and 6 coins. 0x1b2 is a page of the help. 0x1ce asks for a plug-in's flags, 0x1cd sets them, 0x1cf / 0x1d0 the same
+  for a weapon. 0x1bf and 0x1c0 make and open the setup before a battle, 0x1c2 and 0x1c3 that of the survival mode.
+- `Weapon.dat`: what a weapon costs and how much others must have been used (level x its experience) before it can be developed.
+- A weapon's experience (`0x5325d0`): what its blows, hits and kills brought in the fights since the last 0x1e7; its row of the `.mek`
+  says how much a level takes, the third level twice that. Heat comes off with the number of its uses.
+- Points of a kill: the mech's worth x (level + 10) / 10, more with a longer combo, for a force crash and when one combo
+  kills several.
+- The equipment has fourteen places: near, with the search dash, from far, with the boost dash (A, B, C each), and the two force crashes.
+- Effects of the plug-ins in a fight: the dashes and force crashes themselves, search cancel, EX cancel (a booster, two after a force
+  crash), super cancel, boosters, strength (1000 each), force gauges, repair after a fight or a kill, fast fall, down escape and so on;
+  see `BaldrGear::Plug` and where `on(Plug::…)` is asked.
+
 ### DiveX and Core Defender (`baldr_kin.cpp`)
 
 - `BaldrSkyDX.exe` dispatches at `0x78047c` (706 cases, table `0x7836f4`), the battles' half at `0x449d87` (table `0x44bea4`, from

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "baldr_battle.h"
 #include "fnt_font.h"
 #include "formats.h"
 #include "json.h"
@@ -33,7 +34,6 @@ struct AssetRef {
 // Owns a game's archives and Config tables, runs the script VM, and turns scene state
 // (table rows, file names) into asset references and screen positions for the UI.
 // The UI only decodes images, draws, and plays the audio commands it is handed.
-class BaldrBattle;
 
 class Engine {
 public:
@@ -73,8 +73,17 @@ public:
     ScriptVm& vm() { return *vm_; }
     SceneState& scene() { return scene_; }
     bool can_fight_again() const { return fight_start_ != nullptr; }
-    bool fight_again(); // the last fight, from its start
+    bool fight_again(bool own_gear = false); // the last fight, from its start; own_gear: with what the player has now
+    void gear_of_fight();                    // what the player had then
     BaldrBattle* battle() const { return battle_.get(); } // null in a game without one
+    BaldrGear* gear() const { return gear_.get(); }       // what its player has; null as well
+    struct Find { // for the window that shows what was found
+        int kind = 0, row = 0; // 0 a weapon, 2 a plug-in, 3 a page of the tutorial, 4 of the help, 5 a mech, 6 coins
+        bool on = false;
+    };
+    std::vector<Find> finds;
+    std::vector<BaldrGear::Grown> grown; // by slot, after a won fight
+    BaldrBattle::Record result;          // ... and the fight itself
     const SceneState& scene() const { return scene_; }
 
     // --- Asset resolution (used by the game layer) ---
@@ -236,13 +245,17 @@ public:
 
 private:
     void make_battle(); // src/games/baldr/game_baldr_battle.cpp
+    std::optional<int> gear_command(uint32_t id, const std::vector<int>& args);
+    bool finding_ = false; // between 0x1af and 0x1b0
     struct FightStart { // where another try begins
         VmSnapshot vm;
         std::vector<std::vector<int>> commands;
+        BaldrGear gear;
         int bgm = -1, volume = 100;
     };
     std::unique_ptr<FightStart> fight_start_;
     std::unique_ptr<BaldrBattle> battle_;
+    std::unique_ptr<BaldrGear> gear_;
 
     struct Archive {
         struct Entry {

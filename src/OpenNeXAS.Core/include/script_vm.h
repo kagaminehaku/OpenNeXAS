@@ -213,6 +213,11 @@ public:
     std::function<bool()> battle_fights, battle_lost;
     std::function<void()> battle_begins;
     std::function<void(int, int, const std::string&, const std::string&)> battle_says;
+    // What the player of those battles has (baldr_gear.h): its commands, and a new game.
+    std::function<std::optional<int>(uint32_t, const std::vector<int>&)> gear_command;
+    std::function<void()> gear_reset;
+    // The windows between the battles (WaitKind::SystemMenu, builtin::BaldrMenu + kind): whether there is one to wait for.
+    std::function<bool(int)> gear_window;
     void wait_for_battle() { battle_waits_ = true; }
     // GameProfile::baldr_2009; Dive2 of that year: Dive1 is there too (baldr_dive1.h, find_baldr_dive1).
     bool baldr_2009 = false;

@@ -92,6 +92,9 @@ add_library(nexas_core_obj OBJECT
     src/games/baldr/baldr_battle_hit.cpp
     src/games/baldr/baldr_battle_mind.cpp
     src/games/baldr/baldr_game_over.cpp
+    src/games/baldr/baldr_gear.cpp
+    src/games/baldr/baldr_result.cpp
+    src/games/baldr/baldr_setup.cpp
     src/games/baldr/baldr_battle_object.cpp
     src/games/baldr/game_baldr_battle.cpp
     src/games/majikoi/baldr_kin.cpp

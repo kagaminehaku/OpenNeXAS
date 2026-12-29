@@ -1,6 +1,7 @@
 #pragma once
 
 #include "baldr_arena.h"
+#include "baldr_gear.h"
 #include "baldr_waz.h"
 #include "formats.h"
 
@@ -27,6 +28,8 @@ inline constexpr uint32_t kBaldrBattleBuiltins[] = {
     0x1b3, 0x1b5, 0x1cc, 0x1d3, 0x1d4, 0x1d5, 0x1fd, 0x1fe, 0x200, 0x201, 0x1e2, 0x1e5, 0x1e7, 0x1ea, 0x1ed, 0x20f, 0x210, 0x226, 0x228, 0x22b, 0x27d, 0x27e, 0x27f,
     0x280, 0x284, 0x285,
     0x21f, 0x220, 0x219, 0x21e};
+// What the player gets and equips (Engine::gear_command).
+inline constexpr uint32_t kBaldrGearBuiltins[] = {0x1af, 0x1b0, 0x1b1, 0x1b2, 0x1bf, 0x1c0, 0x1c2, 0x1c3, 0x1cd, 0x1ce, 0x1cf, 0x1d0};
 // Those only Dive2 and DiveX use, and DiveX's own (0x800 + its number).
 inline constexpr uint32_t kBaldrBattleBuiltins2[] = {0x1fc, 0x1ff, 0x202, 0x203, 0x229, 0x281, 0x283, 0x213, 0x21d, 0x221, 0x22c, 0x22d, 0x261, 0x276, 0x277, 0x278,
                                                      0x9f4, 0xa12, 0xa13, 0xa14, 0xa15, 0xa1d, 0xa1e, 0xa37, 0xa38, 0xa45, 0xa59, 0xa9d};
@@ -44,6 +47,7 @@ public:
     std::optional<int> command(uint32_t id, const std::vector<int>& args);
     // 0x275: whether something acted still goes on.
     bool acting() const;
+    BaldrFormat format() const { return format_; }
     void finish_acting(); // all of it at once
     void step();          // a sixtieth of a second
 
@@ -58,7 +62,7 @@ public:
     struct Fighter { // for the gauges
         const BaldrMech* mech;
         double x, y; // in the arena, the middle of its body
-        int hp, hp_max, heat, heat_max, boosters, boosters_max, force;
+        int hp, hp_max, heat, heat_max, boosters, boosters_max, force, force_max, guard, guard_max;
         bool player, enemy, target, overheated, cooling;
     };
     std::vector<Fighter> fighters() const;
@@ -77,6 +81,19 @@ public:
     };
     std::vector<Talk> talk;
     int intro() const { return intro_; } // frames of "OPEN COMBAT" left
+    // What the player has equipped, where the game keeps it; without it the mech's own first weapons.
+    BaldrGear* gear = nullptr;
+    const BaldrMech* mech_file(int row); // of MekaGroup.grp
+    // How the fights went since this was last asked: what each slot of the equipment did (0x1e7).
+    struct Record {
+        std::array<BaldrGear::Used, 14> used{};
+        std::array<int, 14> hand{};
+        std::map<int, int> destroyed; // by mech
+        int frames = 0, points = 0, combo = 0, damage = 0, taken = 0, most_damage = 0;
+    };
+    const Record& record() const { return record_; }
+    void clear_record() { record_ = Record{}; }
+    int hits_of_combo() const { return combo_damage_; } // what the combo that goes on has done
     int countdown() const { return countdown_; } // frames; -1 none
     static constexpr int kIntro = 100;
 
@@ -375,6 +392,12 @@ private:
     void take_control(Object& o, bool player);
     void run_height(Object& o);
     int guard_against(Object& o, const WazEvent& e, int damage); // what is left of it
+    bool has(BaldrGear::Plug plug, const Object& o) const; // whether it may: the computer always
+    bool dash_cancel(Object& o, int motion);               // out of an attack
+    int slot_of(const Object& by) const;                   // of the player's equipment, what this comes from; -1
+    void note_kill(const Object& by, const Object& whom);
+    void heal_side(int hp);
+    int force_max(const Object& o) const;
     void control(Object& o);
     void step_combo(Object& o);
     void end_combo(Object& o);
@@ -431,6 +454,11 @@ private:
     unsigned keys_ = 0, keys_new_ = 0;
     int key_age_[3] = {99, 99, 99}; // frames since each attack button went down
     std::array<int, 14> hand_{0, 3, 7, -1, -1, -1, -1, -1, -1, 36, 43, 60, -1, -1}; // 0x423e40: near, dashing, far, moving; force
+    bool own_hand_ = false; // the script gives the weapons (0x20f)
+    Record record_;
+    int combo_damage_ = 0, combo_kills_ = 0;
+    std::array<int, 14> slot_kills_{}; // of this combo
+    std::array<int, 14> slot_place_{}; // its place in this combo, from 1
     Camera camera_;
     // How slow it goes (0x1eb): percent over, from one to another; at 2000 a frame takes 21 steps.
     double slow_from_ = 0, slow_to_ = 0;
