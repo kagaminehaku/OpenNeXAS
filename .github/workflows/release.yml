@@ -81,7 +81,7 @@ jobs:
           dotnet publish src/OpenNeXAS.Player.Desktop -c Release -r linux-x64 --self-contained \
             -o build/linux-x64 -p:Version="$VER"
           cmake -S src/OpenNeXAS.Core -B build/linux-cpp -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/linux-cpp --target nexas_core -j
+          cmake --build build/linux-cpp --target nexas_core -j "$(nproc)"
           cp build/linux-cpp/libnexas_core.so build/linux-x64/libnexas_core.so
           cp -r build/linux-x64/* build/release-linux/OpenNeXAS/
           cp LICENSE THIRD-PARTY-NOTICES.md build/release-linux/OpenNeXAS/
