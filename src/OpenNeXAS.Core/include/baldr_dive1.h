@@ -10,7 +10,8 @@
 namespace nexas {
 
 // The builtins only the editions of 2009 have a case for so far (ScriptVm::call_builtin_baldr_2009).
-constexpr uint32_t kBaldr2009Builtins[] = {0x002, 0x1a3, 0x1c7, 0x1dd, 0x1de, 0x9ad};
+constexpr uint32_t kBaldr2009Builtins[] = {0x002, 0x195, 0x196, 0x197, 0x198, 0x19b, 0x19e, 0x19f, 0x1a0, 0x1a1, 0x1a2, 0x1a3,
+                                               0x1a5, 0x1a6, 0x1aa, 0x1c7, 0x1d6, 0x1d7, 0x274, 0x276, 0x1dd, 0x1de, 0x9ad};
 
 // BALDR SKY Dive1 as sold in 2009 (BaldrSky.exe of 2009-03-12, id "BALDRSKY"). Its scripts and tables are turned into
 // Dive2's as they are read, so what plays Dive2 plays it too.

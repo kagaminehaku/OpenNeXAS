@@ -5,6 +5,7 @@
 #include "scene.h"
 #include "script_program.h"
 
+#include <array>
 #include <functional>
 #include <map>
 #include <optional>
@@ -249,6 +250,9 @@ public:
     std::function<int(int)> bgm_loop_start;
     // Majikoi S 0x167 / 0x168 (GetLayerWidth / GetLayerHeight): pixel dimensions of an ImageLayer.
     std::function<std::pair<int, int>(const ImageLayer&)> layer_size;
+    std::function<std::array<int, 4>(const ImageLayer&)> layer_box; // left, top, width, height
+    std::function<std::array<int, 4>(int)> stand_box;               // the same of a slot's stand, on the screen
+    std::function<int(int, int)> font_colour;                       // FontColor.dat's row, 0 red 1 green 2 blue: 0..15
     std::function<int(int)> stand_char_id;
     // Platinum: generation is Parfait, its own builtins (platinum.h). The hero's names are the player's: two of its
     // variables, and what a new story starts with.

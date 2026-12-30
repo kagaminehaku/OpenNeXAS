@@ -315,6 +315,8 @@ void Game::step(int dt_ms) {
         while (view_.wave_phase < 0) view_.wave_phase += 0x10000;
         view_.vwave_phase += static_cast<int>(view_.vwave_speed.at(view_.wave_frame * 1000 / 60)) << 6;
         while (view_.vwave_phase >= 0x10000) view_.vwave_phase -= 0x10000;
+        for (auto* c : {&view_.col_wave, &view_.col_vwave})
+            c->phase = (c->phase + (static_cast<int>(c->speed.at(view_.wave_frame * 1000 / 60)) << 6)) & 0xffff;
     }
     // The screen shake moves on a frame at a time (0x427310).
     if (shake_frame_ < 0) shake_frame_ = now_ * 60 / 1000;

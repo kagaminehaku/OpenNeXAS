@@ -48,6 +48,23 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
         return;
     }
     (void)hovered; // the 0x0ab buttons' hover look is the script's (button_callback)
+    if (const int copies = view && !drawing_blur_ ? static_cast<int>(view->blur_copies.at(now_)) : 0; copies > 0) {
+        // Dive2 0x5ebcfe: copy k of n, strength b - (k - 1) b / n, moved by k x distance / n along the pattern's directions.
+        const int b = static_cast<int>(view->blur_strength.at(now_)), distance = static_cast<int>(view->blur_distance.at(now_));
+        const int pattern = layer.blur.pattern;
+        if (b != 0 && distance != 0 && pattern >= 0 && pattern <= 4) {
+            drawing_blur_ = true;
+            draw_layer(list, layer, x, y, opacity, angle, scale_x, scale_y, hovered, around_center, view, yaw, pitch);
+            for (int k = 1; k <= copies; ++k)
+                for (const int(&d)[2] : kBlurPatterns[pattern]) {
+                    if (d[0] == -999) break;
+                    draw_layer(list, layer, x - distance * k / copies * d[0], y - distance * k / copies * d[1],
+                               opacity * (b - (k - 1) * b / copies) / 256, angle, scale_x, scale_y, hovered, around_center, view, yaw, pitch);
+                }
+            drawing_blur_ = false;
+            return;
+        }
+    }
     double sx = scale_x, sy = scale_y;
     x += layer.value081_a; // 0x081 (0x4737ca)
     y += layer.value081_b;
@@ -94,7 +111,12 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
     bool flat = !turned(angle) && !turned(yaw) && !turned(pitch);
     int amp_a = view && flat ? static_cast<int>(view->a_amp.at(now_)) : 0;
     int amp_b = view && flat ? static_cast<int>(view->b_amp.at(now_)) : 0;
-    if ((amp_a > 0 || amp_b > 0) && !pieces.empty()) {
+    // The lines that jump (0x5100xx: rand % 100 <= rate, then rand % (2 x value) - value).
+    const int noise = view && flat ? static_cast<int>(view->noise.at(now_)) : 0;
+    const int noise_rate = noise > 0 ? static_cast<int>(view->noise_rate.at(now_)) : 0;
+    uint32_t noise_seed = static_cast<uint32_t>(now_ * 60 / 1000) * 0x9e3779b1u + static_cast<uint32_t>(static_cast<int>(y) * 31 + static_cast<int>(x));
+    auto jump = [&]() { return noise > 0 ? noise_jump(noise_seed, noise, noise_rate) : 0; };
+    if ((amp_a > 0 || amp_b > 0 || noise > 0) && !pieces.empty()) {
         const auto& T = exe_trig();
         double sl = 1e9, st = 1e9, sr = -1e9, sb = -1e9;
         for (const auto& p : pieces) {
@@ -133,6 +155,7 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
                     src -= (T.cos[(view->b_phase + 8 * view->layer.wave.b_freq * col) & 0xffff] * amp_b + 0x200) >> 10;
                 if (src < sl || src >= sr) continue;
                 int dy = amp_a > 0 ? (T.cos[(view->a_phase + 8 * view->layer.wave.a_freq * col) & 0xffff] * amp_a + 0x200) >> 10 : 0;
+                dy -= jump();
                 for (const auto& p : pieces) {
                     if (src < p.dx || src >= p.dx + p.dw || p.dw <= 0) continue;
                     double ps = p.sw / p.dw;
@@ -170,6 +193,7 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
                 src -= (T.cos[(view->b_phase + 8 * view->layer.wave.b_freq * row) & 0xffff] * amp_b + 0x200) >> 10;
             if (src < st || src >= sb) continue;
             int dx = amp_a > 0 ? (T.cos[(view->a_phase + 8 * view->layer.wave.a_freq * row) & 0xffff] * amp_a + 0x200) >> 10 : 0;
+            dx -= jump();
             for (const auto& p : pieces) {
                 if (src < p.dy || src >= p.dy + p.dh || p.dh <= 0) continue;
                 double ps = p.sh / p.dh;
@@ -259,12 +283,25 @@ void Game::draw_layer(DrawList& list, const ImageLayer& layer, double x, double 
     }
 }
 
+void Game::follow_blur(LayerView& view, const SpriteBlur& b) {
+    auto go = [&](Tween& t, double target) {
+        if (t.to == target) return;
+        if (fast() || b.ms <= 0) t.set(target);
+        else t.go(target, now_, b.ms, b.easing);
+    };
+    go(view.blur_strength, b.strength);
+    go(view.blur_distance, b.distance);
+    go(view.blur_copies, b.copies);
+}
+
 void Game::follow_wave(LayerView& view, const SpriteWave& w) {
     auto go = [&](Tween& t, double target, int ms, int easing) {
         if (t.to == target) return;
         if (fast() || ms <= 0) t.set(target);
         else t.go(target, now_, ms, easing);
     };
+    go(view.noise, w.noise, w.noise_ms, w.noise_easing);
+    go(view.noise_rate, w.noise_rate, w.noise_ms, w.noise_easing);
     if (profile().has_aozora_scene()) {
         // Aozora CScriptObject_00429d60: does not reset phase, applies speed immediately, linear amp tween.
         view.a_serial = w.a_serial;
@@ -1206,6 +1243,9 @@ void Game::draw_world(DrawList& list) {
     bool trailed = !trail_off_for_skip() && static_cast<int>(view_.trail_alpha.at(now_)) < 256;
     bool mosaiced = static_cast<int>(view_.mosaic_level.at(now_)) > 0;
     if (!trailed) trail_frame_.clear();
+    // The columns' waves and the lines that jump need the picture too.
+    blurred = blurred || static_cast<int>(view_.col_wave.amp.at(now_)) > 0 || static_cast<int>(view_.col_vwave.amp.at(now_)) > 0 ||
+              static_cast<int>(view_.row_noise.at(now_)) > 0 || static_cast<int>(view_.col_noise.at(now_)) > 0;
     if ((static_cast<int>(view_.wave_amp.at(now_)) > 0 || static_cast<int>(view_.vwave_amp.at(now_)) > 0 || blurred || trailed || mosaiced) &&
         list.items.size() > first) {
         DrawItem begin{};

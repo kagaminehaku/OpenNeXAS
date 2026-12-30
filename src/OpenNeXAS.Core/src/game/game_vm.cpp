@@ -725,6 +725,15 @@ void Game::present() {
     follow_eased(view_.vwave_amp, sv.vwave_amp, sv.vwave_ms, sv.vwave_easing); // 0x0f8
     follow_eased(view_.vwave_speed, sv.vwave_speed, sv.vwave_ms, sv.vwave_easing);
     view_.vwave_freq = sv.vwave_freq;
+    for (auto [v, s] : {std::pair{&view_.col_wave, &sv.col_wave}, std::pair{&view_.col_vwave, &sv.col_vwave}}) { // 0x0f7, 0x0f9
+        follow_eased(v->amp, s->amp, s->ms, s->easing);
+        follow_eased(v->speed, s->speed, s->ms, s->easing);
+        v->freq = s->freq;
+    }
+    follow_eased(view_.row_noise, sv.row_noise.value, sv.row_noise.ms, sv.row_noise.easing);
+    follow_eased(view_.row_noise_rate, sv.row_noise.rate, sv.row_noise.ms, sv.row_noise.easing);
+    follow_eased(view_.col_noise, sv.col_noise.value, sv.col_noise.ms, sv.col_noise.easing);
+    follow_eased(view_.col_noise_rate, sv.col_noise.rate, sv.col_noise.ms, sv.col_noise.easing);
     follow_eased(view_.blur_strength, sv.blur_strength * 256 / 100, sv.blur_ms, sv.blur_easing); // × 256 / 100 (0x444100)
     follow_eased(view_.blur_distance, sv.blur_distance, sv.blur_ms, sv.blur_easing);
     follow_eased(view_.blur_copies, sv.blur_copies, sv.blur_ms, sv.blur_easing);
@@ -949,6 +958,7 @@ void Game::update_stands(bool instant) {
         }
         view.layer = layer;
         follow_wave(view, layer.wave);
+        follow_blur(view, layer.blur);
         if (auto st = scene.stands.find(slot); st != scene.stands.end() && st->second.after.serial != view.after.serial) {
             const Afterimage& a = st->second.after;
             view.after = a;
@@ -1209,6 +1219,7 @@ void Game::update_images() {
         }
         view.layer = layer;
         follow_wave(view, layer.wave);
+        follow_blur(view, layer.blur);
         if (layer.pulse.serial != view.pulse_serial) { // 0x065 / 0x13b restarted
             view.pulse_serial = layer.pulse.serial;
             view.pulse_start = now_;

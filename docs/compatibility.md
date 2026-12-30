@@ -189,7 +189,11 @@ Steam release is the next section; nothing here changes it. Checked headless: pi
   where it did not finish, it did not find its way round a building or was too weak.
 - The 36 scenes of Dive1 with a battle in them were run to their end or their next choice without a stop.
 - Dive1: all 143 scenes run (54,355 lines, 14 choices); Dive2: all 198 (84,017 lines, 22 choices). Neither has an unknown
-  opcode or text code. `nexas_tools support` still lists 145 / 248 builtins without a case, most of them the battles'.
+  opcode or text code. `nexas_tools support` still lists 18 / 61 builtins without a case, most of them the battles'.
+- Drawn since 2026-12-31: the faces in the windows of a call, the lines that jump and the waves of the picture on the way into the net,
+  the blur, noise and trail of single pictures, white mosaic, a voice that goes on in a loop, how often each chapter was finished. Seen
+  as single pictures, not next to the original. Still missing in the story: the card with a chapter's title, the one at its
+  end, and the sign of a call (`0x1ac`, `0x1ad`, `0x1ae`).
 - Played from the boot script on the player core with skip on, in both: the first route to its end, the clear data saved from the
   menu the script opens, loaded, and on into the second route.
 - Title, config (all pages), save list and confirmation window of Dive1 use its own pictures and rows.

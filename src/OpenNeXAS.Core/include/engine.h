@@ -15,6 +15,7 @@
 #include "script_program.h"
 #include "script_vm.h"
 
+#include <array>
 #include <map>
 #include <memory>
 #include <optional>
@@ -280,6 +281,7 @@ public:
     // An .spm layer names an animation: the same layer with the picture that starts it in `frame`, as pieces() wants it.
     ImageLayer still(const ImageLayer& layer);
     std::pair<int, int> layer_size(const ImageLayer& layer);
+    std::array<int, 4> layer_box(const ImageLayer& layer); // its picture: left, top (from the layer's place), width, height
     // Pixel alpha hit-test on an SPM/ANI piece (Aozora CButton 0x402f10: surface->vt[0x98](sx, sy) != 0).
     bool piece_opaque(const Piece& p, double lx, double ly);
 

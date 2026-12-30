@@ -70,7 +70,61 @@ std::optional<bool> ScriptVm::call_builtin_baldr_2009(const ScriptProgram& prog,
             return true;
         }
     }
+    auto I = [&](size_t i) { return i < args.size() ? args[i].value : 0; };
+    // The chapters: how often each was finished, less 1 (0: never begun), and the one that plays; kept with the scripts' variables.
+    constexpr int ChapterNow = 0x42530000, Chapters = ChapterNow + 1;
     switch (id) {
+    case 0x195: case 0x196: { // 0x421950, 0x421af0 (CLoopVoice): (character, file, volume, pan, speed) / (.., fade, volume, from, pan, speed)
+        const std::string file = args.size() > 1 && args[1].is_string ? prog.str(args[1].value) : std::string();
+        if (I(0) < 0 || file.empty()) return false;
+        const bool fades = id == 0x196;
+        const int channel = SceneState::LoopVoice + I(0), volume = I(fades ? 3 : 2);
+        scene_.looping_se[channel] = {file, volume, 100};
+        scene_.pending_audio.push_back({AudioKind::Se, channel, true, file, volume, true, fades && I(2) > 0 ? time_ms(I(2)) : 0});
+        if (fades) scene_.pending_audio.back().start_volume = I(4);
+        scene_.pending_audio.back().voice_char = I(0);
+        return false;
+    }
+    case 0x197: case 0x19b: // 0x421860 (character, -1 all, fade, wait), 0x4217d0 (character): they stop
+        for (auto it = scene_.looping_se.lower_bound(SceneState::LoopVoice); it != scene_.looping_se.end();) {
+            if (I(0) >= 0 && it->first != SceneState::LoopVoice + I(0)) {
+                ++it;
+                continue;
+            }
+            scene_.pending_audio.push_back({AudioKind::Se, it->first, false, "", 100, false, id == 0x197 && I(1) > 0 ? time_ms(I(1)) : 0});
+            it = scene_.looping_se.erase(it);
+        }
+        return false;
+    case 0x198: { // 0x421710 (character, time, volume)
+        const int channel = SceneState::LoopVoice + I(0);
+        const auto it = scene_.looping_se.find(channel);
+        if (it == scene_.looping_se.end()) return false;
+        it->second.volume = I(2);
+        scene_.pending_audio.push_back({AudioKind::SeVolume, channel, true, "", I(2), false, I(1) > 0 ? time_ms(I(1)) : 0});
+        scene_.pending_audio.back().voice_char = I(0);
+        return false;
+    }
+    case 0x19e: return false; // 0x412520: with a setting, the game goes on from the last save instead of its title
+    case 0x1a0: { // 0x412570: a chapter begins; the one before it is finished
+        int& now = sys_vars_[ChapterNow];
+        if (now > 0) ++sys_vars_[Chapters + now - 1];
+        now = I(0) + 1;
+        if (I(0) >= 0 && sys_vars_[Chapters + I(0)] == 0) sys_vars_[Chapters + I(0)] = 1;
+        return false;
+    }
+    case 0x1a1: { // 0x412680: the one that plays, -1 none
+        const auto it = sys_vars_.find(ChapterNow);
+        r_[0] = it == sys_vars_.end() ? -1 : it->second - 1;
+        return false;
+    }
+    case 0x1a2: { // [0x832cb0 + 32 x chapter]: how often it was finished, -1 never begun
+        const auto it = sys_vars_.find(Chapters + I(0));
+        r_[0] = it == sys_vars_.end() ? -1 : it->second - 1;
+        return false;
+    }
+    case 0x1a5: return false; // 0x412700: around a scene played again from the menu
+    case 0x1a6: return false; // a table of the battles is read, which happens here when one begins
+    case 0x1aa: return false; // 0x4126a0: the marks of the chapters begun since the last clear, for the route map
     case 0x002: { // 0x606440 (Dive1 0x5ec720): OpenSaveMenu(variable)
         // The variable is 0 here and 1 in what is saved (Dive1 0x5b8625 / 0x5b8656): a save made after a route ends goes on
         // as a new game with the other routes open (Clear.bin, variable 6). -1 at the end of a chapter.

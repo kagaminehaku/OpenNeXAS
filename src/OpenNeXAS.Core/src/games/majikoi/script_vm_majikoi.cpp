@@ -71,6 +71,40 @@ bool ScriptVm::call_builtin(const ScriptProgram& prog, uint32_t id, int argc, Vm
 bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const std::vector<Arg>& args, VmWait& wait) {
     const int n = static_cast<int>(args.size());
     auto I = [&](int i) { return i < n ? args[i].value : 0; };
+    auto text = [&](int i) { return i < n && args[i].is_string ? prog.str(args[i].value) : std::string(); };
+    // The builtins of the same engine that later games' VMs know under another number.
+    auto again = [&] {
+        args_.insert(args_.end(), args.begin(), args.end());
+        return n;
+    };
+    auto remake = [&](uint32_t to) { return call_builtin_parfait_remake(prog, to, again(), wait); };
+    auto majikoi_s = [&](uint32_t to) { return call_builtin_majikoi_s(prog, to, again(), wait); };
+    // A layer's record is always written; its sprite is made only where there is none.
+    auto show = [&](ImageLayer& layer) {
+        const auto old = scene_.images.find(I(0));
+        if (old != scene_.images.end()) {
+            layer.sprite_serial = old->second.sprite_serial;
+            layer.live = old->second.live ? old->second.live : layer_snapshot(old->second);
+        } else {
+            layer.sprite_serial = ++scene_.next_sprite_serial;
+        }
+        scene_.images[I(0)] = layer;
+        r_[0] = 0;
+    };
+    auto placed = [&](int x, int y, int flags, int effect) {
+        ImageLayer layer;
+        layer.put_x = layer.show_x = layer.x = I(x);
+        layer.put_y = layer.show_y = layer.y = I(y);
+        layer.flags = I(flags);
+        layer.effect = ImageEffect{I(effect), I(effect + 1), I(effect + 2), I(effect + 3)};
+        return layer;
+    };
+    auto of_layer = [&](auto&& set) {
+        if (auto it = scene_.images.find(I(0)); it != scene_.images.end()) write_layer(it->second, set);
+    };
+    auto of_stand = [&](auto&& set) {
+        if (auto it = scene_.stands.find(I(0)); it != scene_.stands.end()) set(it->second);
+    };
     switch (id) {
     case 0x00d: {
         // (string, index) -> unsigned byte at index; 0 when the unsigned index is
@@ -99,26 +133,140 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
     case 0x047: {
         // Dive1 table[0x44] 0x5f17dc -> 0x624620 -> 0x5f91e0 -> 0x5d9850: a line of text as a layer. (layer, font, text,
         // pixels between the letters, x, y, r, g, b, flags, effect and its three values)
-        ImageLayer layer;
-        layer.text_font = n > 1 && args[1].is_string ? prog.str(I(1)) : std::string();
-        layer.text = n > 2 && args[2].is_string ? prog.str(I(2)) : std::string();
+        ImageLayer layer = placed(4, 5, 9, 10);
+        layer.text_font = text(1);
+        layer.text = text(2);
         layer.text_gap = I(3);
-        layer.put_x = layer.show_x = layer.x = I(4);
-        layer.put_y = layer.show_y = layer.y = I(5);
         layer.fill_color = static_cast<uint32_t>((I(6) & 0xff) << 16 | (I(7) & 0xff) << 8 | (I(8) & 0xff));
-        layer.flags = I(9);
-        layer.effect = ImageEffect{I(10), I(11), I(12), I(13)};
-        const auto old = scene_.images.find(I(0));
-        if (old != scene_.images.end()) {
-            layer.sprite_serial = old->second.sprite_serial;
-            layer.live = old->second.live ? old->second.live : layer_snapshot(old->second);
-        } else {
-            layer.sprite_serial = ++scene_.next_sprite_serial;
-        }
-        scene_.images[I(0)] = layer;
-        r_[0] = 0;
+        show(layer);
         break;
     }
+    // Dive2's addresses from here to 0x186.
+    case 0x048: { // 0x63a020: as 0x047, one letter given by the two bytes of its Shift-JIS code (2, 3), no gap
+        ImageLayer layer = placed(4, 5, 9, 10);
+        std::string letter{static_cast<char>(I(2)), static_cast<char>(I(3))};
+        layer.text = sjis_to_utf8(letter.substr(0, letter.find('\0')));
+        layer.text_font = text(1);
+        layer.fill_color = static_cast<uint32_t>((I(6) & 0xff) << 16 | (I(7) & 0xff) << 8 | (I(8) & 0xff));
+        show(layer);
+        break;
+    }
+    case 0x04b: { // 0x63a590 (layer, stand slot, left, top, right, bottom, x, y, flags, effect, 3 values): a piece of the stand
+        ImageLayer layer = placed(6, 7, 8, 9);
+        const auto stand = scene_.stands.find(I(1));
+        if (stand != scene_.stands.end()) layer.file = "#stand:" + std::to_string(stand->second.row);
+        for (int k = 0; k < 4; ++k) layer.cut[k] = I(2 + k);
+        show(layer);
+        break;
+    }
+    case 0x04d: { // 0x63aaf0 (layer, Stand.dat row, prefix, x, y, flags, effect, 3 values): the picture named after that row's face
+        ImageLayer layer = placed(3, 4, 5, 6);
+        layer.file = text(2) + (stand_face_file ? stand_face_file(I(1)) : std::string());
+        show(layer);
+        break;
+    }
+    case 0x035: // 0x6067f0, 0x606800: [0x832c8a] = 0 / 1, no face in the message window (CFace's draw 0x61ff10)
+        r_[0] = 0;
+        scene_.hidden_faces.erase(-1);
+        break;
+    case 0x036:
+        r_[0] = 0;
+        scene_.hidden_faces.insert(-1);
+        break;
+    case 0x03a: // 0x6069f0: skipping at full speed; 0x606830: the scene is being made again after a load. The scripts leave out
+    case 0x03b: // the loops of their effects then, which here run with no time passing.
+        r_[0] = 0;
+        break;
+    case 0x041: case 0x042: case 0x043: // 0x606ce0, 0x606d20, 0x606d60: red, green, blue of a row of FontColor.dat
+        r_[0] = font_colour ? font_colour(I(0), static_cast<int>(id - 0x041)) << 4 : 0;
+        break;
+    case 0x059: { // 0x637830 (layer, time, yaw, pitch in 1/100 degree a frame, queued, wait): it goes on turning. An hour of it here.
+        constexpr int Hour = 3600 * 1000;
+        const double yaw = I(2) * 0.6 * 3600, pitch = I(3) * 0.6 * 3600;
+        r_[0] = 0;
+        if (scene_.images.count(I(0))) {
+            of_layer([&](ImageLayer& l) { l.yaw = yaw, l.pitch = pitch, l.turn_ms = Hour; });
+            queue_sprite_action(scene_, false, I(0), I(4) != 0, QueuedSpriteAction::Kind::Turn, Hour, 0, 0, 0, yaw, pitch);
+        }
+        if (start_effect(Busy::Layer, I(0), 8, time_ms(I(1)), I(5) != 0, wait)) return true;
+        break;
+    }
+    case 0x05d: // 0x637d70: as 0x05c, the columns
+        of_layer([&](ImageLayer& l) { l.wave.raster_type = 1; });
+        return call_builtin_majikoi(prog, builtin::LayerWave, args, wait);
+    case 0x060: case 0x136: { // 0x6380d0, 0x631850 (layer / slot, time, pixels, % of the rows, queued, wait)
+        const bool stand = id == 0x136;
+        const int ms = stand ? stand_ms(I(1)) : time_ms(I(1));
+        auto set = [&](auto& s) {
+            s.wave.raster_type = 0;
+            s.wave.noise = I(2), s.wave.noise_rate = I(3), s.wave.noise_ms = ms, s.wave.noise_easing = fade_easing(I(1));
+        };
+        r_[0] = 0;
+        if (stand) of_stand(set);
+        else of_layer(set);
+        if (start_effect(stand ? Busy::Stand : Busy::Layer, I(0), stand ? 0xb : 0xd, ms, I(5) != 0, wait)) return true;
+        break;
+    }
+    case 0x062: case 0x138: { // 0x6382f0, 0x631ad0 (layer / slot, time, pattern, strength %, distance, copies, queued, wait)
+        const bool stand = id == 0x138;
+        const int ms = stand ? stand_ms(I(1)) : time_ms(I(1));
+        auto set = [&](auto& s) {
+            s.blur = SpriteBlur{I(2), I(3) * 256 / 100, I(4), std::max(1, I(5)), ms, fade_easing(I(1))};
+        };
+        r_[0] = 0;
+        if (stand) of_stand(set);
+        else of_layer(set);
+        if (start_effect(stand ? Busy::Stand : Busy::Layer, I(0), stand ? 0xc : 0xe, ms, I(7) != 0, wait)) return true;
+        break;
+    }
+    case 0x063: return call_builtin_majikoi_a(prog, 0x149, again(), wait); // 0x638420: the copies it leaves behind
+    case 0x07f: // 0x6391e0
+        r_[0] = 0;
+        return wait_effects(Busy::Layer, I(0), 0x11, I(1) != 0, wait);
+    case 0x08a: case 0x08b: { // 0x639390, 0x6393d0: where the picture begins, from the layer's place
+        auto it = scene_.images.find(I(0));
+        r_[0] = it != scene_.images.end() && layer_box ? layer_box(it->second.live ? *it->second.live : it->second)[id - 0x08a] : 0;
+        break;
+    }
+    case 0x14c: case 0x14d: r_[0] = stand_box ? stand_box(I(0))[id - 0x14c] : 0; break; // 0x632800, 0x632770: a stand's left, top
+    case 0x154: case 0x155: r_[0] = stand_box ? stand_box(I(0))[id - 0x152] : 0; break; // 0x632640, 0x632690: its width, height
+    case 0x0a1: case 0x0a2: case 0x0a6: // 0x635cc0, 0x635da0, 0x635b80 (CBufferObject): pictures kept read, and let go
+        r_[0] = 0;
+        break;
+    case 0x0b3: // 0x6351a0 (time, value %, wait): the background whitens (blit 0x20), as 0x0b2 darkens it
+        if (call_builtin_majikoi(prog, builtin::BackgroundDarken, args, wait)) {
+            scene_.screen.bg_blit = 0x20;
+            return true;
+        }
+        scene_.screen.bg_blit = 0x20;
+        break;
+    case 0x0c1: return remake(0x495); // 0x634130, 0x633890: out of black, to black, zoomed
+    case 0x0c2: return remake(0x496);
+    case 0x0c7: return remake(0x49b); // 0x634280, 0x634450: from one picture to the other, both zoomed; the second one turned too
+    case 0x0ce: return majikoi_s(0x08d);
+    case 0x0d1: return majikoi_s(0x090); // 0x634530, 0x633b50 (CMosaicFade): out of white, to white
+    case 0x0d2: return majikoi_s(0x091);
+    case 0x0f7: case 0x0f9: { // 0x603840, 0x6038e0 (time, pixels, frequency, speed, wait): 0x0f6 and 0x0f8 for the columns
+        ScreenView::ColumnWave& w = id == 0x0f7 ? scene_.screen.col_wave : scene_.screen.col_vwave;
+        w.amp = I(1), w.freq = I(2), w.speed = I(3), w.ms = time_ms(I(0)), w.easing = fade_easing(I(0));
+        r_[0] = 0;
+        if (start_effect(Busy::Screen, 0, id == 0x0f7 ? 4 : 6, w.ms, I(4) != 0, wait)) return true;
+        break;
+    }
+    case 0x0fd: return remake(0x4d7); // 0x603a30 (time, %, wait): how large the view shows everything
+    case 0x113: // 0x604020
+        r_[0] = 0;
+        return wait_effects(Busy::Screen, 0, 9, false, wait);
+    case 0x170: // 0x62fa20 (character, file): a voice without a line
+        r_[0] = 0;
+        if (text(1).empty()) break;
+        scene_.pending_audio.push_back({AudioKind::Voice, 0, true, text(1), 100, false, 0});
+        scene_.pending_audio.back().voice_char = I(0);
+        break;
+    case 0x179: case 0x17a: // 0x5d68d0, 0x5d6910 (channel, time, value): a sound's pan, its speed. The mixer has neither.
+        r_[0] = 0;
+        break;
+    case 0x186: return remake(0x5ae); // 0x6087f0 (Bgm.dat row, time): the track gives way to another
     case 0x08c:
     case 0x08d:
     case 0x08f:
@@ -295,6 +443,9 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
         // 0x10000/0x20000 easing bits). Anchors: Steam 0xf9 (5 args) -> Dive1 0xf7;
         // Steam 0xfc (6) -> Dive1 0xfa; Steam 0x102 (3) -> Dive1 0x100. Timing only:
         // the starters' pixel effect is not drawn.
+        // Drawn now: pixels, and % of the rows (0xfa) or columns that jump.
+        (id == 0xfa ? scene_.screen.row_noise : scene_.screen.col_noise) =
+            ScreenView::Noise{I(1), I(2), time_ms(I(0)), fade_easing(I(0))};
         if (start_effect(Busy::Screen, 0, id == 0xfa ? 7 : 8, time_ms(I(0)), I(3) != 0, wait)) return true;
         break;
     }

@@ -380,6 +380,8 @@ private:
         // SpriteWave (0x05c / 0x134): counters, phases and the serials last seen
         Tween a_amp, a_speed, b_amp, b_speed;
         int a_phase = 0, b_phase = 0, a_serial = 0, b_serial = 0;
+        Tween noise, noise_rate;                         // SpriteWave::noise
+        Tween blur_strength, blur_distance, blur_copies; // SpriteBlur
         int64_t wave_frame = -1;
         // FIFO queue of queued=1 actions (exe sprite +0x110, 0x4792a0 / 0x479320 → 0x47a180)
         std::deque<QueuedSpriteAction> queue;
@@ -544,6 +546,8 @@ private:
 
     void draw_world(DrawList& list);
     void follow_wave(LayerView& view, const SpriteWave& wave);
+    void follow_blur(LayerView& view, const SpriteBlur& blur);
+    bool drawing_blur_ = false; // draw_layer is drawing a blurred sprite's copies
     void advance_wave(LayerView& view);
     void step_afterimages(int slot, LayerView& view, bool is_stand = true);
     void drop_dead_layers();
@@ -698,6 +702,7 @@ private:
     int wave_for_ = 0;
     void wave_blend(int mode, int cut, int amp_arg, int freq, const uint8_t* pic, uint8_t* dst, int n);
     void screen_blend(int phase, const uint8_t* pic, uint8_t* dst, int n);
+    void column_blend(uint8_t* dst, int w, int h, uint32_t seed) const;
     int64_t shake_start_ = -1; // Aozora / Parfait shakes (their own model, not read here)
     int shake_ms_ = 0, shake_ax_ = 0, shake_ay_ = 0, shake_period_ = 16, shake_flags_ = 0x3000;
     // マジこい！'s screen shake (CMain +0x10c-+0x148, started by 0x433810, stepped by 0x427310).
@@ -828,6 +833,11 @@ private:
         Tween zoom_x, zoom_y, cx, cy, yaw, pitch, dx, dy, bg_zoom_x, bg_zoom_y, bg_x, bg_y, white, darken, bg_value, legacy_brightness, wave_amp, wave_speed;
         Tween vwave_amp, vwave_speed;       // 0x0f8: +0x3f0, +0x40c
         int vwave_freq = 0, vwave_phase = 0; // 0x0f8: +0x428, +0x42c
+        struct Column { // 0x0f7, 0x0f9
+            Tween amp, speed;
+            int freq = 0, phase = 0;
+        } col_wave, col_vwave;
+        Tween row_noise, row_noise_rate, col_noise, col_noise_rate; // 0x0fa, 0x0fb
         Tween mul_r, mul_g, mul_b, add_r, add_g, add_b, roll; // 0x0f3 / 0x0f4 / 0x109
         Tween blur_strength, blur_distance, blur_copies; // 0x0fc
         Tween trail_alpha, trail_zoom, trail_speed;      // 0x102

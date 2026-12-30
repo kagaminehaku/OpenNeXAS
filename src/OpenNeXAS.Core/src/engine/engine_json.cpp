@@ -19,7 +19,8 @@ Json Engine::effect_to_json(const ImageEffect& e) {
 Json wave_to_json(const SpriteWave& w) {
     Json j = Json::array();
     for (int v : {w.a_amp, w.a_freq, w.a_speed, w.b_amp, w.b_freq, w.b_speed}) j.push_back(v);
-    if (w.raster_type != 0) j.push_back(w.raster_type);
+    if (w.raster_type != 0 || w.noise != 0) j.push_back(w.raster_type);
+    if (w.noise != 0) j.push_back(w.noise), j.push_back(w.noise_rate);
     return j;
 }
 
@@ -28,8 +29,21 @@ SpriteWave wave_from_json(const Json& j) {
     int* f[] = {&w.a_amp, &w.a_freq, &w.a_speed, &w.b_amp, &w.b_freq, &w.b_speed};
     for (int i = 0; i < 6; ++i) *f[i] = j[i].as_int();
     if (j.size() >= 7) w.raster_type = j[6].as_int();
+    if (j.size() >= 9) w.noise = j[7].as_int(), w.noise_rate = j[8].as_int();
     w.a_serial = w.b_serial = 1;
     return w;
+}
+
+Json blur_to_json(const SpriteBlur& b) {
+    Json j = Json::array();
+    for (int v : {b.pattern, b.strength, b.distance, b.copies}) j.push_back(v);
+    return j;
+}
+
+SpriteBlur blur_from_json(const Json& j) {
+    SpriteBlur b;
+    b.pattern = j[0].as_int(), b.strength = j[1].as_int(), b.distance = j[2].as_int(), b.copies = j[3].as_int();
+    return b;
 }
 
 // 0x139 per-slot afterimage record (0x628770 + slot × 0xe4).
@@ -115,6 +129,12 @@ Json Engine::layer_to_json(const ImageLayer& l) {
     j["Effect"] = effect_to_json(l.effect);
     j["Pulse"] = pulse_to_json(l.pulse);
     j["Wave"] = wave_to_json(l.wave);
+    if (l.blur.strength != 0) j["Blur"] = blur_to_json(l.blur);
+    if (l.cut[2] > l.cut[0]) {
+        Json cut = Json::array();
+        for (int v : l.cut) cut.push_back(v);
+        j["Cut"] = cut;
+    }
     j["Value081A"] = l.value081_a;
     j["Value081B"] = l.value081_b;
     // The rest of the exe's layer record (0x57f148 + 0x1c4 n) that 0x4551e0 rebuilds the sprite from.
@@ -176,6 +196,9 @@ ImageLayer Engine::layer_from_json(const Json& j) {
     if (j.has("Pulse")) l.pulse = pulse_from_json(j["Pulse"]);
     else l.effect = ImageEffect{0, 0, 0, 0};
     if (j.has("Wave")) l.wave = wave_from_json(j["Wave"]);
+    if (j.has("Blur")) l.blur = blur_from_json(j["Blur"]);
+    if (j.has("Cut"))
+        for (int k = 0; k < 4; ++k) l.cut[k] = j["Cut"][k].as_int();
     l.yaw = j["Yaw"].as_double();
     l.pitch = j["Pitch"].as_double();
     l.turn_ms = j["TurnMs"].as_int();

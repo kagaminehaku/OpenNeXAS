@@ -269,11 +269,14 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
             if (skipping && !request.loop) break;
             std::string channel = request.channel >= 0 ? "se" + std::to_string(request.channel)
                                                        : "se-auto" + std::to_string(auto_se_channel_++ % 8);
-            AssetRef ref = audio_file(request);
+            AudioRequest wanted = request;
+            if (request.voice_char >= 0) wanted.kind = AudioKind::Voice; // a voice that loops (BALDR SKY 0x195)
+            AssetRef ref = audio_file(wanted);
             if (ref.valid()) {
                 double start_vol = (request.fade_ms > 0 && request.start_volume > 0)
                     ? (std::clamp(request.start_volume, 0, 100) / 100.0) * se_volume_ : -1.0;
-                play(channel, ref, volume * se_volume_, request.loop, request.fade_ms, -1, request.pitch, -1,
+                play(channel, ref, volume * (request.voice_char >= 0 ? voice_volume_ : se_volume_), request.loop, request.fade_ms, -1,
+                     request.pitch, request.voice_char >= 0 ? char_voice_switch(request.voice_char) : -1,
                      request.if_idle, 0, 0, start_vol);
                 se_channels_.insert(channel);
                 se_request_volumes_[channel] = static_cast<float>(volume);
@@ -366,7 +369,7 @@ Json Engine::process_audio(bool skipping, bool bgm_playing) {
             Json j = Json::object();
             j["Op"] = "setvolume";
             j["Channel"] = ch;
-            j["Volume"] = volume * se_volume_;
+            j["Volume"] = volume * (request.voice_char >= 0 ? voice_volume_ : se_volume_);
             j["FadeMs"] = request.fade_ms;
             out.push_back(j);
             break;

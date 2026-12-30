@@ -26,7 +26,7 @@ namespace {
 namespace fs = std::filesystem;
 
 // Bump when what the check looks at changes, so saved results are made again.
-constexpr int CheckVersion = 7;
+constexpr int CheckVersion = 8;
 
 std::string lower(std::string s) {
     for (char& c : s)
@@ -381,7 +381,8 @@ Json check_support(const std::string& game_dir, const std::atomic<bool>* cancel,
                 std::string name = entry.file_name();
                 std::string base = lower(name.substr(name.find_last_of('/') + 1));
                 if (base.size() < 4 || base.substr(base.size() - 4) != ".dat") continue;
-                if (profile.is_sakahari() && base == "char.dat") continue; // name, order, voice switch: the first 3 of 11
+                // Name, order, voice switch: the first 3 of 11.
+                if ((profile.is_sakahari() || profile.baldr_2009) && base == "char.dat") continue;
                 auto shape = shapes.find(base);
                 // A .dat System.dat does not name and the player does not read may be anything
                 // (まじこい！'s TDM45.dat is a tool's memory dump).

@@ -194,6 +194,8 @@ inline int key_int(const std::string& k) {
 // engine_json.cpp
 Json wave_to_json(const SpriteWave& w);
 SpriteWave wave_from_json(const Json& j);
+Json blur_to_json(const SpriteBlur& b);
+SpriteBlur blur_from_json(const Json& j);
 Json afterimage_to_json(const Afterimage& a);
 Afterimage afterimage_from_json(const Json& j);
 Json asset_json(const AssetRef& ref);

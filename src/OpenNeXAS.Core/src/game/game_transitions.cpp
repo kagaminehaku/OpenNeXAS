@@ -578,16 +578,17 @@ void mosaic_blend_level(uint8_t* dst, int w, int h, int level) {
 // · y) & 0xffff] · a + 0x200) >> 10; the stretch blit (0x51e320) takes pixel i of the strip from
 // source i × W / (W + 2a). 0x0f8 is that function's second wave (amplitude b = +0x3f0, frequency
 // +0x428, phase +0x42c; 0x510700): row y shows the picture's row y - ((cos[(phase + 8 · frequency
-// · y) & 0xffff] · b + 0x200) >> 10), nothing when that is outside it. The column waves (+0x3b0,
-// +0x430) and the rows' random jitter (+0x470 / +0x48c) are not driven by any builtin マジこい！ calls.
+// · y) & 0xffff] · b + 0x200) >> 10), nothing when that is outside it. Then the same two waves and
+// the jitter for the columns (+0x3b0, +0x430, +0x4a8), which マジこい！ never calls but BALDR SKY does.
+const int kBlurPatterns[5][10][2] = {
+    {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}, {-999, -999}},
+    {{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {0, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}, {-999, -999}},
+    {{0, -1}, {-1, 0}, {0, 1}, {1, 0}, {-999, -999}},
+    {{-1, 0}, {1, 0}, {-999, -999}},
+    {{0, -1}, {0, 1}, {-999, -999}},
+};
+
 void Game::screen_blend(int phase, const uint8_t* pic, uint8_t* dst, int n) {
-    static const int patterns[5][10][2] = {
-        {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}, {-999, -999}},
-        {{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {0, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}, {-999, -999}},
-        {{0, -1}, {-1, 0}, {0, 1}, {1, 0}, {-999, -999}},
-        {{-1, 0}, {1, 0}, {-999, -999}},
-        {{0, -1}, {0, 1}, {-999, -999}},
-    };
     const int w = ScreenWidth, h = std::min(ScreenHeight, n / ScreenWidth);
     std::vector<uint8_t> blurred;
     const uint8_t* src = pic;
@@ -597,8 +598,8 @@ void Game::screen_blend(int phase, const uint8_t* pic, uint8_t* dst, int n) {
         blurred.assign(pic, pic + static_cast<size_t>(w) * h * 4);
         for (int k = 1; k < count; ++k) {
             int step = k * c / count, v = b - (k - 1) * b / count;
-            for (int j = 0; j < 10 && patterns[pattern][j][0] != -999; ++j) {
-                int ox = -patterns[pattern][j][0] * step, oy = -patterns[pattern][j][1] * step;
+            for (int j = 0; j < 10 && kBlurPatterns[pattern][j][0] != -999; ++j) {
+                int ox = -kBlurPatterns[pattern][j][0] * step, oy = -kBlurPatterns[pattern][j][1] * step;
                 for (int y = std::max(0, oy); y < std::min(h, h + oy); ++y)
                     for (int x = std::max(0, ox); x < std::min(w, w + ox); ++x) {
                         const uint8_t* s = pic + (static_cast<size_t>(y - oy) * w + (x - ox)) * 4;
@@ -615,21 +616,26 @@ void Game::screen_blend(int phase, const uint8_t* pic, uint8_t* dst, int n) {
     int va = static_cast<int>(view_.vwave_amp.at(now_)), vfreq = view_.vwave_freq, vphase = view_.vwave_phase;
     // 0x47bf20 Stage 2 (1950-1957 → 0x510260): stretches dst vertically by ±va (H + 2*va) so rows never expose black bars.
     int vstrip = h + 2 * std::max(0, va);
+    const int row_noise = static_cast<int>(view_.row_noise.at(now_)), row_rate = static_cast<int>(view_.row_noise_rate.at(now_));
+    uint32_t seed = static_cast<uint32_t>(view_.wave_frame) * 0x9e3779b1u;
     for (int y = 0; y < h; ++y) {
         int dx = a > 0 ? (T.cos[(phase + 8 * freq * y) & 0xffff] * a + 0x200) >> 10 : 0;
         int x0 = a > 0 ? -dx - a : 0;
+        if (row_noise > 0) x0 += noise_jump(seed, row_noise, row_rate);
         int base_sy = va > 0 ? static_cast<int>(static_cast<int64_t>(y + va) * h / vstrip) : y;
         int sy = va > 0 ? std::clamp(base_sy - ((T.cos[(vphase + 8 * vfreq * y) & 0xffff] * va + 0x200) >> 10), 0, h - 1) : y;
         uint8_t* out = dst + static_cast<size_t>(y) * w * 4;
         const uint8_t* row = src + static_cast<size_t>(sy) * w * 4;
         for (int x = 0; x < w; ++x) {
             int i = x - x0;
+            if (row_noise > 0) i = std::clamp(i, 0, strip - 1); // the exe's picture is 32 px larger on each side
             uint8_t* o = out + x * 4;
             if (i < 0 || i >= strip) { o[0] = o[1] = o[2] = 0; o[3] = 255; continue; }
             const uint8_t* s = row + static_cast<size_t>(static_cast<int64_t>(i) * w / strip) * 4;
             o[0] = s[0]; o[1] = s[1]; o[2] = s[2]; o[3] = 255;
         }
     }
+    column_blend(dst, w, h, seed);
     // BALDR SKY Steam 0x106 (Dive1 handler 0x5ebfa0 -> 0x5c3310, renderer 0x5c98f1):
     // mosaic_blend_level above, gated on the current animated level > 0 (cmp
     // [esp + 0x58], 0 at 0x5c9840) and applied BEFORE the trail feedback block
@@ -671,6 +677,34 @@ void Game::screen_blend(int phase, const uint8_t* pic, uint8_t* dst, int n) {
             std::copy(trail_frame_.begin(), trail_frame_.end(), dst);
         }
     }
+}
+
+// 0x0f7, 0x0f9 and 0x0fb (surface +0xac, 0x50ffc0): column x moves down or up by the first wave and the noise, and shows
+// the column the second wave points at.
+void Game::column_blend(uint8_t* dst, int w, int h, uint32_t seed) const {
+    const int a = std::max(0, static_cast<int>(view_.col_wave.amp.at(now_))), b = std::max(0, static_cast<int>(view_.col_vwave.amp.at(now_)));
+    const int noise = static_cast<int>(view_.col_noise.at(now_)), rate = static_cast<int>(view_.col_noise_rate.at(now_));
+    if (a == 0 && b == 0 && noise <= 0) return;
+    const ExeTrig& T = exe_trig();
+    std::vector<int> top(static_cast<size_t>(w)), from(static_cast<size_t>(w));
+    for (int x = 0; x < w; ++x) {
+        const size_t i = static_cast<size_t>(x);
+        top[i] = a > 0 ? -((T.cos[(view_.col_wave.phase + 8 * view_.col_wave.freq * x) & 0xffff] * a + 0x200) >> 10) - a : 0;
+        if (noise > 0) top[i] += noise_jump(seed, noise, rate);
+        from[i] = x;
+        if (b > 0)
+            from[i] = std::clamp(static_cast<int>(static_cast<int64_t>(x + b) * w / (w + 2 * b)) -
+                                     ((T.cos[(view_.col_vwave.phase + 8 * view_.col_vwave.freq * x) & 0xffff] * b + 0x200) >> 10),
+                                 0, w - 1);
+    }
+    const std::vector<uint8_t> src(dst, dst + static_cast<size_t>(w) * h * 4);
+    const int strip = h + 2 * a;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const int i = std::clamp(y - top[static_cast<size_t>(x)], 0, strip - 1);
+            const size_t row = static_cast<size_t>(static_cast<int64_t>(i) * h / strip);
+            std::copy_n(src.data() + (row * w + from[static_cast<size_t>(x)]) * 4, 4, dst + (static_cast<size_t>(y) * w + x) * 4);
+        }
 }
 
 void Game::wave_blend(int mode, int cut, int amp_arg, int freq, const uint8_t* pic, uint8_t* dst, int n) {

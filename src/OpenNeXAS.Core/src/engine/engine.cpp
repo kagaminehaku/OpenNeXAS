@@ -219,6 +219,22 @@ Engine::Engine() {
                            [&](const auto& a) { return a.second.by_name.count(key) || a.second.loose_files.count(key); });
     };
     vm_->layer_size = [this](const ImageLayer& layer) { return layer_size(layer); };
+    vm_->layer_box = [this](const ImageLayer& layer) { return layer_box(layer); };
+    vm_->font_colour = [this](int row, int channel) {
+        const auto colours = font_colors();
+        if (row < 0 || row >= static_cast<int>(colours.size())) return 0;
+        const FontColorEntry& c = colours[static_cast<size_t>(row)];
+        return channel == 0 ? c.r : channel == 1 ? c.g : c.b;
+    };
+    vm_->stand_box = [this](int slot) {
+        for (const auto& [s, layer] : stands()) {
+            if (s != slot) continue;
+            auto box = layer_box(layer);
+            box[0] += layer.x, box[1] += layer.y;
+            return box;
+        }
+        return std::array<int, 4>{};
+    };
     vm_->file_crc = [this](const std::string& name, int kind) -> uint32_t {
         if (kind == 1) return files().crc(name);
         AssetRef ref = kind == 0 ? find(name, {}) : AssetRef{}; // 2 / 3 (Save, ScreenShot folders): no script asks
@@ -939,18 +955,24 @@ ImageLayer Engine::still(const ImageLayer& layer) {
 }
 
 std::pair<int, int> Engine::layer_size(const ImageLayer& layer) {
+    const auto box = layer_box(layer);
+    return {box[2], box[3]};
+}
+
+std::array<int, 4> Engine::layer_box(const ImageLayer& layer) {
     if (layer.is_nmv()) {
-        if (const NmvFile* nmv = load_nmv(layer.file)) return {nmv->width, nmv->height};
-        return {0, 0};
+        if (const NmvFile* nmv = load_nmv(layer.file)) return {0, 0, nmv->width, nmv->height};
+        return {};
     }
     auto ps = pieces(still(layer));
-    if (ps.empty()) return {0, 0};
+    if (ps.empty()) return {};
     double l = 1e9, t = 1e9, r = -1e9, b = -1e9;
     for (const auto& p : ps) {
         l = std::min(l, p.dx); t = std::min(t, p.dy);
         r = std::max(r, p.dx + p.dw); b = std::max(b, p.dy + p.dh);
     }
-    return {static_cast<int>(std::lround(r - l)), static_cast<int>(std::lround(b - t))};
+    return {static_cast<int>(std::lround(l)), static_cast<int>(std::lround(t)), static_cast<int>(std::lround(r - l)),
+            static_cast<int>(std::lround(b - t))};
 }
 
 const FntFont* Engine::load_font(const std::string& file) const {

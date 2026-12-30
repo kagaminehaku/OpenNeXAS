@@ -119,6 +119,7 @@ std::vector<std::pair<int, ImageLayer>> Engine::stands() {
         layer.spawn_order = s.spawn_order;
         layer.blit = s.blit;
         layer.wave = s.wave;
+        layer.blur = s.blur;
         result.emplace_back(s.slot, layer);
     }
     return result;
@@ -261,6 +262,23 @@ std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_fram
                 pieces.push_back({pref, 0, 0, pw, ph, double(layer.patch_x), double(layer.patch_y), double(pw), double(ph), effect, {}, true});
             }
         }
+    }
+
+    if (layer.cut[2] > layer.cut[0] && !pieces.empty()) { // 0x04b (Dive2 0x6106d0): from the picture's own corner
+        double left = pieces[0].dx, top = pieces[0].dy;
+        for (const auto& p : pieces) left = std::min(left, p.dx), top = std::min(top, p.dy);
+        std::vector<Piece> kept;
+        for (Piece p : pieces) {
+            const double l = std::max(p.dx, left + layer.cut[0]), r = std::min(p.dx + p.dw, left + layer.cut[2]);
+            const double t = std::max(p.dy, top + layer.cut[1]), b = std::min(p.dy + p.dh, top + layer.cut[3]);
+            if (r <= l || b <= t || p.dw <= 0 || p.dh <= 0) continue;
+            const double kx = p.sw / p.dw, ky = p.sh / p.dh;
+            p.sx += static_cast<int>(std::lround((l - p.dx) * kx)), p.sy += static_cast<int>(std::lround((t - p.dy) * ky));
+            p.sw = static_cast<int>(std::lround((r - l) * kx)), p.sh = static_cast<int>(std::lround((b - t) * ky));
+            p.dx = l - left - layer.cut[0], p.dy = t - top - layer.cut[1], p.dw = r - l, p.dh = b - t;
+            kept.push_back(std::move(p));
+        }
+        pieces = std::move(kept);
     }
 
     if (!pieces.empty() && (effect.flip_x() || effect.flip_y())) {

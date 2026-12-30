@@ -308,6 +308,7 @@ Json Engine::capture(bool at_choice) {
         sj["Depth"] = st.depth;
         sj["Blit"] = st.blit;
         sj["Wave"] = wave_to_json(st.wave);
+        if (st.blur.strength != 0) sj["Blur"] = blur_to_json(st.blur);
         if (st.after.interval > 0 && st.after.p > 0) sj["Afterimage"] = afterimage_to_json(st.after);
         stands_json.push_back(sj);
     }
@@ -388,6 +389,16 @@ Json Engine::capture(bool at_choice) {
         scr["vwave_amp"] = s.vwave_amp;
         scr["vwave_freq"] = s.vwave_freq;
         scr["vwave_speed"] = s.vwave_speed;
+        for (const auto& [name, w] : {std::pair{"col_wave", &s.col_wave}, std::pair{"col_vwave", &s.col_vwave}}) {
+            if (w->amp == 0) continue;
+            scr[name] = Json::array();
+            for (int v : {w->amp, w->freq, w->speed}) scr[name].push_back(v);
+        }
+        for (const auto& [name, w] : {std::pair{"row_noise", &s.row_noise}, std::pair{"col_noise", &s.col_noise}}) {
+            if (w->value == 0) continue;
+            scr[name] = Json::array();
+            for (int v : {w->value, w->rate}) scr[name].push_back(v);
+        }
         scr["blur_pattern"] = s.blur_pattern;
         scr["blur_strength"] = s.blur_strength;
         scr["blur_distance"] = s.blur_distance;
@@ -762,6 +773,7 @@ bool Engine::restore(const Json& save) {
         state.depth = st["Depth"].as_int(100);
         state.blit = st["Blit"].as_int(0x80);
         if (st.has("Wave")) state.wave = wave_from_json(st["Wave"]);
+        if (st.has("Blur")) state.blur = blur_from_json(st["Blur"]);
         if (st.has("Afterimage")) state.after = afterimage_from_json(st["Afterimage"]);
         scene_.stands[state.slot] = state;
     }
@@ -832,6 +844,10 @@ bool Engine::restore(const Json& save) {
         s.vwave_amp = scr["vwave_amp"].as_int(s.vwave_amp);
         s.vwave_freq = scr["vwave_freq"].as_int(s.vwave_freq);
         s.vwave_speed = scr["vwave_speed"].as_int(s.vwave_speed);
+        for (const auto& [name, w] : {std::pair{"col_wave", &s.col_wave}, std::pair{"col_vwave", &s.col_vwave}})
+            if (scr.has(name)) w->amp = scr[name][0].as_int(), w->freq = scr[name][1].as_int(), w->speed = scr[name][2].as_int();
+        for (const auto& [name, w] : {std::pair{"row_noise", &s.row_noise}, std::pair{"col_noise", &s.col_noise}})
+            if (scr.has(name)) w->value = scr[name][0].as_int(), w->rate = scr[name][1].as_int();
         s.blur_pattern = scr["blur_pattern"].as_int(s.blur_pattern);
         s.blur_strength = scr["blur_strength"].as_int(s.blur_strength);
         s.blur_distance = scr["blur_distance"].as_int(s.blur_distance);
@@ -1016,9 +1032,11 @@ bool Engine::restore(const Json& save) {
     // 0x5570fc, A-1 0x47c3c1, BALDR SKY Dive1 0x5bbdb1: each passes 0x32) restore
     // looping SE with a 30-frame (0x32 = 500 ms) fade-in, at the saved pitch %.
     int se_restore_fade = profile_.has_aozora_scene() || profile_.is_majikoi_family() ? restore_fade : 0;
-    for (const auto& [ch, l] : scene_.looping_se)
+    for (const auto& [ch, l] : scene_.looping_se) {
         scene_.pending_audio.push_back({AudioKind::Se, ch, true, l.name, l.volume, true, se_restore_fade,
                                         profile_.is_majikoi_family() ? l.pitch : 100});
+        if (vm_->baldr_2009 && ch >= SceneState::LoopVoice) scene_.pending_audio.back().voice_char = ch - SceneState::LoopVoice;
+    }
     return true;
 }
 

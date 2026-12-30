@@ -72,4 +72,14 @@ struct ExeTrig {
 };
 const ExeTrig& exe_trig();
 
+// The directions of a blur's copies (table 0x57d678, ended by -999).
+extern const int kBlurPatterns[5][10][2];
+
+// How far a row or column jumps in a noise (0x510260, 0x50ffc0): `rate` % of them, by less than `value` pixels.
+inline int noise_jump(uint32_t& seed, int value, int rate) {
+    auto next = [&] { seed = seed * 0x343fd + 0x269ec3; return static_cast<int>(seed >> 16 & 0x7fff); };
+    if (next() % 100 > rate) return 0;
+    return next() % (2 * value) - value;
+}
+
 } // namespace nexas

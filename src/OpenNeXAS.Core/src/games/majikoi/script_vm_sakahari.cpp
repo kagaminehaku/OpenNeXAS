@@ -79,7 +79,6 @@ std::optional<bool> ScriptVm::call_builtin_sakahari(const ScriptProgram& prog, u
     case 0x12d: return remake(0x509); // 0x44c6e0: rocking from one angle to the other
     case 0x14a: return wait_effects(Busy::Stand, I(0), 0xe, I(1) != 0, wait);
     case 0x14b: return remake(0x52c); // the row it shows
-    case 0x14c: return remake(0x52e); // 0x44e1b0: its x
     case 0x150: return remake(0x532); // 0x44e470: x, y of the slot in StandPos.dat
     case 0x151: return remake(0x533);
     case 0x152: case 0x153: { // where it stands from there
@@ -91,7 +90,7 @@ std::optional<bool> ScriptVm::call_builtin_sakahari(const ScriptProgram& prog, u
         scene_.pending_audio.push_back({AudioKind::SystemVoice, I(0), false, "", 100, false, 0});
         return false;
     // Majikoi's function, which BALDR SKY's scripts call too.
-    case 0x015: case 0x0e6: case 0x156: case 0x15b: case 0x178: return call_builtin_baldr(prog, id, args, wait);
+    case 0x015: case 0x0e6: case 0x14c: case 0x156: case 0x15b: case 0x178: return call_builtin_baldr(prog, id, args, wait);
     default: return std::nullopt;
     }
 }

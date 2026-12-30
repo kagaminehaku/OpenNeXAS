@@ -151,6 +151,14 @@ struct SpriteWave {
     int raster_type = 0; // EXE A-1 0x4bf460 (0: horizontal rows, +0xb4) vs 0x4bf5d0 (1: vertical columns, +0xc0)
     int a_amp = 0, a_freq = 0, a_speed = 0, a_ms = 0, a_easing = 0, a_serial = 0;
     int b_amp = 0, b_freq = 0, b_speed = 0, b_ms = 0, b_easing = 0, b_serial = 0;
+    // 0x060 / 0x136 (Dive2 0x6380d0 / 0x631850): noise_rate % of the lines jump by up to `noise` pixels, others every frame.
+    int noise = 0, noise_rate = 0, noise_ms = 0, noise_easing = 0;
+};
+// 0x062 / 0x138 (Dive2 0x6382f0 / 0x631ad0, draw 0x5ebc90): a sprite drawn again around itself, as 0x0fc does it with the
+// whole picture. Strength x 256 / 100.
+struct SpriteBlur {
+    int pattern = 0, strength = 0, distance = 0, copies = 0;
+    int ms = 0, easing = 0;
 };
 
 // 0x139 (slot, time, interval, order, life, mode, p %, q %, r %, queued, wait; 0x44d6f0 → sprite
@@ -191,6 +199,7 @@ struct StandState {
     Pulse pulse;      // 0x13b
     Pulse rotate_cycle; // Parfait Remake 0x109: as ImageLayer::rotate_cycle
     SpriteWave wave;  // 0x134
+    SpriteBlur blur;  // 0x138
     Afterimage after; // 0x139
     // 0x121's fifth argument, % (0x120: 100), kept while the slot is filled (0x44b217): the
     // sprite's depth counter +0x240 (× 256 / 100), which sets its scale (0x473a8e) and its
@@ -316,6 +325,8 @@ struct ImageLayer {
     bool shake_endless = false;
     int shake_flags = 0, shake_amp = 0, shake_period = 0;
     SpriteWave wave; // 0x05c (stands: 0x134)
+    SpriteBlur blur;
+    int cut[4] = {0, 0, 0, 0}; // 0x04b: only this rectangle of the picture (left, top, right, bottom), put at the layer's place
     Afterimage after; // Majikoi A 0x149 (EXE A-1 0x4bfb60 -> 0x4e9130 / 0x4ed160)
     int value081_a = 0, value081_b = 0; // 0x081 (sprite +0x158 / +0x15c): added to the position (0x4737ca)
     int depth = 100; // stands: StandState::depth
@@ -491,6 +502,14 @@ struct ScreenView {
     // px and +0x40c speed, +0x428 frequency at once; drawn by surface 0x510700 as its second wave).
     int vwave_amp = 0, vwave_freq = 0, vwave_speed = 0;
     int vwave_ms = 0, vwave_easing = 0;
+    // 0x0f7 / 0x0f9: the same two waves for the picture's columns, after its rows (0x47d540: surface +0xac, 0x50ffc0;
+    // counters +0x3b0 and +0x430). 0x0fa / 0x0fb: rate % of the rows / columns jump by up to that many pixels (+0x470, +0x4a8).
+    struct ColumnWave {
+        int amp = 0, freq = 0, speed = 0, ms = 0, easing = 0;
+    } col_wave, col_vwave;
+    struct Noise {
+        int value = 0, rate = 0, ms = 0, easing = 0;
+    } row_noise, col_noise;
     // 0x0fc: copies of the picture shifted along a pattern's directions (0x4344d0: +0x4e0 pattern
     // at once, counters +0x4e4 strength %, +0x500 distance px, +0x51c copies), over time / easing.
     int blur_pattern = 0, blur_strength = 0, blur_distance = 0, blur_copies = 0;
@@ -575,6 +594,7 @@ public:
         // headroom that keeps saved values always restorable.
         static constexpr int kMaxPitch = 1000;
     };
+    static constexpr int LoopVoice = 500; // channels from here on: the looping voice of each character (BALDR SKY 0x195)
     std::map<int, LoopingSe> looping_se; // channel → looping sound kept for saves
     std::map<int, Turn3d> stand_turns;         // slot → 3D turn (0x12e)
     int next_sprite_serial = 0; // ImageLayer::sprite_serial

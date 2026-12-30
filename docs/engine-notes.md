@@ -1929,6 +1929,16 @@ in `baldr_dive1.cpp`, `baldr_dive1_notice.cpp` and `script_vm_baldr_2009.cpp`.
   first byte, the one-byte letters first; nothing packed. The picture is as high as its letters and begins at the highest one
   (`0x6d1f80`), a letter stands half the gap further right, except `、` and `。` (`0x6d2760`).
 - **The lines under the text** are made only while the message window is wholly open (まじこい.exe `0x43a215`: state 2).
+- **Lines that jump** (Dive2 numbers from here on): `0x0fa` rows, `0x0fb` columns (time, pixels n, % of the lines, wait); such a line is moved by
+  rand % 2n - n. `0x0f7` and `0x0f9` are the waves `0x0f6` and `0x0f8` for the columns. The rows go first, then the columns (`0x47d3ff`,
+  `0x47d540`). `0x060` (a layer) and `0x136` (a stand) do the rows of one picture.
+- **Blur of one picture**, `0x062` (layer) and `0x138` (stand): time, pattern, strength %, distance, copies. Copy k of n lies k x distance / n
+  along each direction of the pattern, its strength b - (k - 1) x b / n (`0x5ebcfe`); the patterns are those of the screen's `0x0fc`.
+- **More layers**: `0x048` one letter by its two Shift-JIS bytes, `0x04b` a rectangle out of a stand (`0x63a590`), `0x04d` the picture named by a
+  prefix and the face of a row of `Stand.dat` (`FW_`: the windows of a call, `0x63aaf0`).
+- **Looping voices** (CLoopVoice): `0x195`, `0x196` start one for a character, `0x197`, `0x19b` stop, `0x198` changes the volume.
+- **Chapters**: `0x1a0` begins one and counts the one before it as finished, `0x1a1` tells which plays, `0x1a2` how often one was finished
+  (-1: never begun, `[0x832cb0 + 32 x chapter]`); `Clear.bin` decides with it.
 
 ### The battle (`baldr_battle.h`, `baldr_waz.h`; addresses of Dive1's `BaldrSky.exe` of 2009-03-12)
 
