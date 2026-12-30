@@ -1919,6 +1919,17 @@ in `baldr_dive1.cpp`, `baldr_dive1_notice.cpp` and `script_vm_baldr_2009.cpp`.
 - **`0x1dd`** (`0x414410`): 1 when Dive1 is installed (`DIRECTORY` of `HKCU\Software\GIGA\BALDRSKY`; here `find_baldr_dive1`). System.bin #0
   keeps it in flag 23, which the scripts of the first half ask for. **`0x1de`** (`0x414800`): Dive1's saves to take over, 0 / 1 / 2.
 
+- **Where a background lies** (`CVisual`, Dive1 `0x602d30`): `Visual.dat` columns 3 and 4 are the point of the picture at the screen's
+  top left (counted from the other side when it is mirrored), 5 and 6 how much of the screen's scroll it takes part in and 7 how much
+  of its zoom, in percent. Drawn at -scroll x percent - point (`0x5c58be`..`0x5c58fd`). The whole Majikoi line has these columns; Majikoi's
+  own rows are all 0 and 100. The scroll of 400 to the left at the start of Dive1 shows the left end of a picture 1200 wide.
+- **`0x047`** (layer, font, text, gap, x, y, r, g, b, flags, effect, three values; Dive1 `0x624620`): a line of text as a layer, in a
+  `.fnt` of `System.pac`. The story of Dive1 begins with these lines on a white screen. The fonts are older than Parfait Remake's
+  (`0x6d2ef0`): "FNT" and a byte, 1, the number of glyphs, then top, width, height and place of the pixels (0: none) of each, 189 for each
+  first byte, the one-byte letters first; nothing packed. The picture is as high as its letters and begins at the highest one
+  (`0x6d1f80`), a letter stands half the gap further right, except `、` and `。` (`0x6d2760`).
+- **The lines under the text** are made only while the message window is wholly open (まじこい.exe `0x43a215`: state 2).
+
 ### The battle (`baldr_battle.h`, `baldr_waz.h`; addresses of Dive1's `BaldrSky.exe` of 2009-03-12)
 
 - Builtins 0x1e0..0x285. 0x1e0 begins a battle (`0x585d20`), 0x1f3 loads the arena (a row of `MapGroup.grp`), 0x211 puts a
@@ -2115,7 +2126,8 @@ Remake's as they are read; a game is known by the number of columns of its `Syst
   newest engine's; one that Aquarium lacks too gets `kGigaOwn + 0x300` + its own.
 - **`Button.dat`**: from Keiken Zero na Classmate on a row of -99999 ends each group of buttons. The last five groups have one row
   for each heroine, so their lengths differ. `CGMode.dat` has 50 columns there instead of 34.
-- **`Visual.dat`** columns 3 and 4 are the point of the picture that stands at the screen's top left (a picture larger than the screen).
+- **`Visual.dat`** columns 3 and 4 are the point of the picture that stands at the screen's top left (a picture larger than the screen); 5 to 7
+  are explained under BALDR SKY.
 - **Settings**: the pages begin at column 420 + the height of the tab bar (`0x5f7292`).
 - **Scripts** may be UTF-8, may have the header `VER-1.00` and may number their functions past 255 (266 in Girls Frantic Clan). A script
   is also named without its ending.

@@ -26,7 +26,7 @@ namespace {
 namespace fs = std::filesystem;
 
 // Bump when what the check looks at changes, so saved results are made again.
-constexpr int CheckVersion = 6;
+constexpr int CheckVersion = 7;
 
 std::string lower(std::string s) {
     for (char& c : s)

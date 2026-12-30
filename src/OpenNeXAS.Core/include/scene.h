@@ -325,7 +325,8 @@ struct ImageLayer {
     std::string patch_file; // Aozora: keyed BMP expression patch on a stand
     int patch_x = 0, patch_y = 0;
     int fill_w = 0, fill_h = 0; // Aozora 0x031: solid rectangle layer
-    std::string text, text_font; // Parfait Remake 0x140: a line of text in a font of the game, in fill_color
+    std::string text, text_font; // BALDR SKY 0x047, Parfait Remake 0x140: a line of text in a font of the game, in fill_color
+    int text_gap = 0;            // BALDR SKY: that many pixels more after each letter
     // Aozora .ani sprites run their animation (CScriptObject +0x3c ticks, wrapping at the
     // animation's length, 0x42a090): the frames since it was shown; -1 = its first frame.
     int ani_ticks = -1;

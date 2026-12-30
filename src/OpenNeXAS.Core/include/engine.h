@@ -140,7 +140,10 @@ public:
         AssetRef image, patch;   // patch: keyed BMP (black = transparent)
         int patch_x = 0, patch_y = 0;
         ImageEffect effect;
-        int origin_x = 0, origin_y = 0; // Parfait Remake (Visual.dat 3, 4): the point of the picture that is at the top left of the screen
+        // Visual.dat 3 and 4: the point of the picture that is at the top left of the screen (a picture larger than the screen).
+        int origin_x = 0, origin_y = 0;
+        // Visual.dat 5, 6 and 7: how much of the screen's scroll (x, y) and of its zoom the picture takes part in, in percent.
+        int scroll_x = 100, scroll_y = 100, zoom_part = 100;
         int spot_bits = 0; // Aozora 0x063 raw & 0x7c0000 (SpotB/SpotW/Cinema)
     };
     BackgroundDraw background(int row, const ImageEffect& effect);

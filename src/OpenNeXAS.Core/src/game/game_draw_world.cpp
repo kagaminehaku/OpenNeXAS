@@ -869,24 +869,45 @@ void Game::draw_world(DrawList& list) {
             list.items[i].aux = view_.bg_blit;
             list.items[i].opacity = static_cast<float>(std::clamp(view_.bg_value.at(now_), 0.0, 1.0));
         }
-    // 0x0b0 zooms the background sprite alone
+    // The background may take part in the scroll by some percent only, as something far away.
+    const double far_dx = background_ ? dx * background_->scroll_x / 100.0 : dx, far_dy = background_ ? dy * background_->scroll_y / 100.0 : dy;
+    // 0x0b0 zooms the background sprite alone, about a point of the picture (Material Brave 0x644c3f..0x644cdc); in
+    // BALDR SKY that point is counted from where the picture lies (Dive1 0x603978..0x603a68).
+    const bool from_place = background_ && profile().is_baldr_sky();
+    const double pivot_x = view_.bg_cx + (from_place ? background_->origin_x + far_dx : 0), pivot_y = view_.bg_cy + (from_place ? background_->origin_y + far_dy : 0);
     double bzx = view_.bg_zoom_x.at(now_), bzy = view_.bg_zoom_y.at(now_);
     if (bzx != 1 || bzy != 1)
         for (size_t i = first; i < list.items.size(); ++i) {
             DrawItem& it = list.items[i];
-            it.x = static_cast<float>(view_.bg_cx + (it.x - view_.bg_cx) * bzx);
-            it.y = static_cast<float>(view_.bg_cy + (it.y - view_.bg_cy) * bzy);
+            it.x = static_cast<float>(pivot_x + (it.x - pivot_x) * bzx);
+            it.y = static_cast<float>(pivot_y + (it.y - pivot_y) * bzy);
             it.w = static_cast<float>(it.w * bzx);
             it.h = static_cast<float>(it.h * bzy);
         }
     {
         double x = view_.bg_x.at(now_), y = view_.bg_y.at(now_);
+        // Visual.dat's point of the picture is at the top left of the screen (Dive1 0x5c58e6..0x5c58fd).
         if (background_) x -= background_->origin_x, y -= background_->origin_y;
         if (x != 0 || y != 0) shift_items(first, x, y);
     }
     // 0x47e760: world scroll and shake apply per-object in the first pass, BEFORE zoom, 3D turn,
     // darken/white/mul/add, curtain and post-processing (0x47bf20:1747-1922).
-    shift_items(first, dx + px + wx, dy + py + wy);
+    shift_items(first, far_dx + px + wx, far_dy + py + wy);
+    // And in the zoom of the screen, which comes below (0x603ad5..0x603af1): zoom = 1 + (zoom - 1) x percent.
+    if (background_ && background_->zoom_part != 100 && !transition_) {
+        const double zx = view_.zoom_x.at(now_), zy = view_.zoom_y.at(now_), part = background_->zoom_part / 100.0;
+        const double x0 = view_.cx.at(now_), y0 = view_.cy.at(now_);
+        if (zx > 0 && zy > 0 && (zx != 1 || zy != 1)) {
+            const double kx = (1 + (zx - 1) * part) / zx, ky = (1 + (zy - 1) * part) / zy;
+            for (size_t i = first; i < list.items.size(); ++i) {
+                DrawItem& it = list.items[i];
+                it.x = static_cast<float>(x0 + (it.x - x0) * kx);
+                it.y = static_cast<float>(y0 + (it.y - y0) * ky);
+                it.w = static_cast<float>(it.w * kx);
+                it.h = static_cast<float>(it.h * ky);
+            }
+        }
+    }
 
     if (!background_ || !background_->image.valid()) {
         const size_t ground = list.items.size();

@@ -153,9 +153,9 @@ std::vector<Engine::Piece> Engine::pieces(const ImageLayer& layer, bool raw_fram
             pieces.push_back({ref, 0, 0, nmv->width, nmv->height, 0, 0, double(nmv->width), double(nmv->height), effect, {}, false});
         }
     } else if (const FntFont* font = layer.text.empty() ? nullptr : load_font(layer.text_font)) {
-        char colour[8];
-        std::snprintf(colour, sizeof colour, "%06x", static_cast<unsigned>(layer.fill_color & 0xffffff));
-        const FntFont::Box b = font->box(layer.text);
+        char colour[24];
+        std::snprintf(colour, sizeof colour, layer.text_gap ? "%06x,%d" : "%06x", static_cast<unsigned>(layer.fill_color & 0xffffff), layer.text_gap);
+        const FntFont::Box b = font->box(layer.text, layer.text_gap);
         pieces.push_back({{"@text", layer.text_font + "|" + colour + "|" + layer.text}, 0, 0, b.width, b.height, double(b.left),
                           double(b.top), double(b.width), double(b.height), effect, {}, false});
     } else if (layer.file.rfind("#stand:", 0) == 0) { // Parfait Remake's engine 0x17e: a Stand.dat picture as an object
@@ -403,7 +403,19 @@ Engine::BackgroundDraw Engine::background(int row, const ImageEffect& in_effect)
     bg.spot_bits = scene_.background_spot;
     bg.image = find(visual_->get_str(row, 8), {"Visual", "Bg", "System"});
     bg.patch = find(visual_->get_str(row, 9), {"Visual", "Bg", "System"});
-    if (profile_.is_parfait_remake()) bg.origin_x = visual_->get_int(row, 3), bg.origin_y = visual_->get_int(row, 4);
+    if (profile_.is_majikoi_family() && visual_->columns() >= 12) { // CVisual, Dive1 0x602d30 (0x602f74..0x60315b)
+        bg.origin_x = visual_->get_int(row, 3);
+        bg.origin_y = visual_->get_int(row, 4);
+        bg.scroll_x = visual_->get_int(row, 5);
+        bg.scroll_y = visual_->get_int(row, 6);
+        bg.zoom_part = visual_->get_int(row, 7);
+        // Counted from the other side in a mirrored picture.
+        int w = ScreenWidth, h = ScreenHeight;
+        if ((bg.effect.flip_x() || bg.effect.flip_y()) && bg.image.valid() && size_of(bg.image, w, h)) {
+            if (bg.effect.flip_x()) bg.origin_x = w - bg.origin_x - ScreenWidth;
+            if (bg.effect.flip_y()) bg.origin_y = h - bg.origin_y - ScreenHeight;
+        }
+    }
     if (bg.patch.valid()) {
         bg.patch_x = visual_->get_int(row, 10);
         bg.patch_y = visual_->get_int(row, 11);

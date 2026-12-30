@@ -152,7 +152,8 @@ void Game::draw_message_items(DrawList& list) {
     int msg_char = (is_classic && m.color_override >= 0) ? m.color_override : scene.speaker_char;
     apply_text_gradient(style, char_font_colour(msg_char));
     int visible = typing_ ? shown_chars_ : static_cast<int>(m.text.size());
-    if (!m.text.empty() && (is_parfait ? window : settings_.option(Settings::UnderlineRow) == 0)) {
+    // The lines need the window: 0x43a215 asks for one that is wholly there (+0x90 = 2).
+    if (!m.text.empty() && (is_parfait ? window : (window || is_aozora) && settings_.option(Settings::UnderlineRow) == 0)) {
         // MessageLine (Interface frame 2, column 116) 2 below the row's glyphs, i.e. the cell's
         // bottom + 2 (0x43a242 → 0x46c660, 0x46c81f).
         // Aozora CMessageLine (0x424490): two 1 px lines across text_width at y + 1 (System.dat +0x554)

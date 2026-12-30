@@ -585,11 +585,13 @@ void Engine::close() {
 
 std::optional<std::vector<uint8_t>> Engine::read_file(const std::string& archive, const std::string& name) const {
     if (archive == "@movie") return movie_sound_ ? std::optional<std::vector<uint8_t>>(*movie_sound_) : std::nullopt;
-    if (archive == "@text") { // a text object's line: "font|colour|text" (Engine::pieces)
+    if (archive == "@text") { // a text object's line: "font|colour|text" or "font|colour,gap|text" (Engine::pieces)
         const size_t a = name.find('|'), b = a == std::string::npos ? a : name.find('|', a + 1);
         const FntFont* font = b == std::string::npos ? nullptr : load_font(name.substr(0, a));
         if (!font) return std::nullopt;
-        return font->draw(name.substr(b + 1), static_cast<uint32_t>(std::strtoul(name.c_str() + a + 1, nullptr, 16)));
+        char* end = nullptr;
+        const auto colour = static_cast<uint32_t>(std::strtoul(name.c_str() + a + 1, &end, 16));
+        return font->draw(name.substr(b + 1), colour, *end == ',' ? std::atoi(end + 1) : 0);
     }
     if (archive == "@platinum") return platinum_picture(name);
     if (archive == "@force" && name.rfind("sprite|", 0) == 0) return net_picture(name.substr(7));

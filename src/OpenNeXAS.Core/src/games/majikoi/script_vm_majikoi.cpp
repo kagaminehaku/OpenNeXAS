@@ -96,6 +96,29 @@ bool ScriptVm::call_builtin_baldr(const ScriptProgram& prog, uint32_t id, const 
         scene_.info_box = n && args[0].is_string ? prog.str(I(0)) : "";
         wait = {WaitKind::Click, 0};
         return true;
+    case 0x047: {
+        // Dive1 table[0x44] 0x5f17dc -> 0x624620 -> 0x5f91e0 -> 0x5d9850: a line of text as a layer. (layer, font, text,
+        // pixels between the letters, x, y, r, g, b, flags, effect and its three values)
+        ImageLayer layer;
+        layer.text_font = n > 1 && args[1].is_string ? prog.str(I(1)) : std::string();
+        layer.text = n > 2 && args[2].is_string ? prog.str(I(2)) : std::string();
+        layer.text_gap = I(3);
+        layer.put_x = layer.show_x = layer.x = I(4);
+        layer.put_y = layer.show_y = layer.y = I(5);
+        layer.fill_color = static_cast<uint32_t>((I(6) & 0xff) << 16 | (I(7) & 0xff) << 8 | (I(8) & 0xff));
+        layer.flags = I(9);
+        layer.effect = ImageEffect{I(10), I(11), I(12), I(13)};
+        const auto old = scene_.images.find(I(0));
+        if (old != scene_.images.end()) {
+            layer.sprite_serial = old->second.sprite_serial;
+            layer.live = old->second.live ? old->second.live : layer_snapshot(old->second);
+        } else {
+            layer.sprite_serial = ++scene_.next_sprite_serial;
+        }
+        scene_.images[I(0)] = layer;
+        r_[0] = 0;
+        break;
+    }
     case 0x08c:
     case 0x08d:
     case 0x08f:

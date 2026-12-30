@@ -473,7 +473,11 @@ public sealed class LibraryView : UserControl
         card.Classes.Add("chosen");
         AutomationProperties.SetName(card, string.Format(UiStrings.PlayGame, game.Name));
         card.ContextFlyout = menu;
-        card.Click += (_, _) => PlayGame(game);
+        // Holding the card opens the menu, and lifting the finger from it is still a click.
+        card.Click += (_, _) =>
+        {
+            if (!menu.IsOpen) PlayGame(game);
+        };
 
         // Per-game non-destructive Unlock All toggle strip below the Play card.
         var unlockSwitch = new ToggleSwitch
