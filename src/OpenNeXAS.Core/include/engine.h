@@ -26,6 +26,7 @@
 namespace nexas {
 
 namespace force {
+struct NetFont;
 class Fight;
 }
 
@@ -285,6 +286,8 @@ private:
     Json arms_lines() const;
     void read_arms(const Json& vm);
     std::optional<std::vector<uint8_t>> net_picture(const std::string& file) const;
+    std::optional<std::vector<uint8_t>> net_text(const std::string& name) const; // "Fnt12x12.fnt|top|bottom|edge|text"
+    mutable std::map<std::string, std::shared_ptr<force::NetFont>> net_fonts_;
     Json net_lines() const;
     void replay_net(const Json& vm);
     std::optional<int> gear_command(uint32_t id, const std::vector<int>& args);

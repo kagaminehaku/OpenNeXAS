@@ -17,7 +17,7 @@ public:
         fight_->open_practice();
         for (int i = 0; i < Arms::Slots; ++i) {
             names_[i] = sjis_to_utf8(fight_->attack_name(fight_->arms.now()[i]));
-            longest_ = std::max(longest_, ForceUi::width(names_[i], ForceUi::Small));
+            longest_ = std::max(longest_, ForceUi::net_width(names_[i], ForceUi::Tiny));
         }
         ui_.practise(fight_.get());
     }
@@ -84,14 +84,15 @@ private:
             const int row = used ? 40 : 28;
             if (i < Arms::Crash) part(list, 4, y, i % 3 * 8, row, i % 3 * 8 + 8, row + 12);
             else part(list, 2, y, 24, row, 36, row + 12);
-            ui_.text(list, 16 + longest_ - ForceUi::width(names_[i], ForceUi::Small), Top + y, names_[i], used ? 0xa0a0ff : 0xffffff, 1, ForceUi::Small);
+            ui_.net_text(list, 16 + longest_ - ForceUi::net_width(names_[i], ForceUi::Tiny), Top + y + 1, names_[i], ForceUi::Tiny,
+                         used ? ForceUi::NetInk{0xa0a0ff, 0x8080e0} : ForceUi::NetInk{});
             part(list, hit + 20, y + 4, 96, 28, 112, 36);
             part(list, damage + 20, y + 4, 112, 28, 132, 36);
             number(list, hit, y + 2, m.hits[i], 0);
             number(list, damage, y + 2, percent(m.damage[i]), 60);
             bars(list, bar, y + 4, percent(m.damage[i]), 12);
         }
-        ui_.text(list, 16 + longest_ - ForceUi::width("ALL", ForceUi::Small), Top + 182, "ALL", 0xccccff, 1, ForceUi::Small);
+        ui_.net_text(list, 1 + longest_, Top + 183, "ALL", ForceUi::Tiny, {0xccccff, 0xb4b4e0});
         part(list, hit + 20, 186, 96, 28, 112, 36);
         part(list, damage + 20, 186, 112, 28, 132, 36);
         number(list, hit, 184, m.combo_hits, 0);

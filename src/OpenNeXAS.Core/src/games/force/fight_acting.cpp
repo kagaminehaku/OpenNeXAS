@@ -276,6 +276,17 @@ void Fight::begin_fight() {
     end_wait_ = 0;
     fighting_ = machine(0) != nullptr;
     arms.begin_fight();
+    if (replaying_) return;
+    for (const Thing* m : machines_) // their gauges are there (0x44e9d0)
+        if (good(m)) records[m->character].met = records[m->character].known = true;
+    for (const Thing* m : machines_)
+        if (good(m) && good(machine(0)) && m->team != machine(0)->team) ++records[m->character].fights;
+}
+
+void Fight::start_records() {
+    records = {};
+    for (const int i : {0, 2, 3}) records[i].met = records[i].known = true;
+    for (const int i : {0, 2, 1, 6, 7, 8, 9, 70, 71, 72}) records[i].pilot = true;
 }
 
 void Fight::step_fight() {
@@ -394,6 +405,11 @@ bool Fight::come(Coming& c) {
         else if (c.bars <= -2) u.bars = u.all_bars = std::max(0, u.all_bars + c.bars + 1);
         m->targets[1].who = m->targets[2].who = m;
         posture(*m, ComeIn);
+        if (!replaying_) {
+            auto& r = records[m->character];
+            r.met = r.known = true;
+            if (m->team != machine(0)->team) ++r.fights;
+        }
     }
     if (coming_again_ == 1 && coming_left_ <= 0) {
         coming_clock_ = 0;
@@ -472,6 +488,9 @@ int Fight::apply(int id, const std::vector<int>& a, const std::string& text) {
     case 0x85: clear(); break;
     case 0x87: begin_fight(); break;
     case 0x89: return difficulty ? difficulty() : 1;
+    case 0x8a: // the story tells who is in it (0x44aac0)
+        if (I(0) >= 0 && I(0) < Machines) records[I(0)].known = records[I(0)].pilot = true;
+        break;
     case 0x8e: effect(nullptr, I(0), I(1), I(2), I(3)); break;
     case 0x8f:
         if (I(0) >= 0 && I(0) < static_cast<int>(sources_.size()) && sources_[I(0)].number < 0) sources_[I(0)] = {I(1), I(2), I(3), I(3)};
@@ -533,7 +552,9 @@ int Fight::apply(int id, const std::vector<int>& a, const std::string& text) {
         if (Prop* p = prop(I(0))) p->moving = false;
         break;
     case 0xa4:
-        if (I(0) >= 0 && I(0) < Machines) unit(I(0));
+        if (I(0) < 0 || I(0) >= Machines) break;
+        unit(I(0));
+        if (!replaying_) records[I(0)].met = true;
         break;
     case 0xa7: add_machine(I(0), I(1), I(2), I(3), I(4), I(5), I(6), I(7)); break;
     case 0xa8:

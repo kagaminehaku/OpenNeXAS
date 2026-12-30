@@ -89,6 +89,7 @@ void Engine::make_net() {
     forget_net();
     if (!profile_.is_force()) return;
     net_ = new_net();
+    net_->start_records();
     vm_->net_command = [this](int id, const std::vector<int>& args, const std::string& text) {
         if (id == 0x87 && net_played) net_start_ = capture(false);
         return net_->command(id, args, text);
@@ -100,10 +101,31 @@ void Engine::make_net() {
     };
     vm_->net_arms = [this](int id) -> std::string {
         Arms& arms = net_->arms;
-        if (id == 0x29) arms.start(), forget_net();
+        if (id == 0x29) arms.start(), net_->start_records(), forget_net();
         const int making = arms.making;
         return id == 0x1e && arms.made() ? sjis_to_utf8(net_->attack_name(Arms::number(making))) : "";
     };
+}
+
+std::optional<std::vector<uint8_t>> Engine::net_text(const std::string& name) const {
+    std::vector<std::string> part;
+    size_t at = 0;
+    while (part.size() < 4) {
+        const size_t end = name.find('|', at);
+        if (end == std::string::npos) return std::nullopt;
+        part.push_back(name.substr(at, end - at));
+        at = end + 1;
+    }
+    auto& font = net_fonts_[part[0]];
+    if (!font) {
+        font = std::make_shared<force::NetFont>();
+        const AssetRef ref = net_file("Dat/" + part[0]);
+        if (const auto data = ref.valid() ? read_file(ref.archive, ref.file) : std::nullopt)
+            if (auto read = force::NetFont::read(*data)) *font = std::move(*read);
+    }
+    if (font->width <= 0) return std::nullopt;
+    const auto rgb = [&](int i) { return static_cast<uint32_t>(std::strtoul(part[i].c_str(), nullptr, 16)); };
+    return font->draw(name.substr(at), rgb(1), rgb(2), rgb(3));
 }
 
 bool Engine::dive_again() {
@@ -130,14 +152,23 @@ Json Engine::arms_lines() const {
     all["Making"] = arms.making;
     all["Sets"] = std::move(sets);
     all["Rows"] = std::move(rows);
+    Json met = Json::array(); // the machines that were met
+    for (const auto& r : net_->records) met.push_back((r.met ? 1 : 0) | (r.known ? 2 : 0) | (r.pilot ? 4 : 0) | std::min(r.fights, 1 << 20) << 3);
+    all["Met"] = std::move(met);
     return all;
 }
 
 void Engine::read_arms(const Json& vm) {
     Arms& arms = net_->arms;
     arms.start();
+    net_->start_records();
     if (!vm.has("Arms")) return; // saved before they were kept
     const Json& all = vm["Arms"];
+    if (all.has("Met") && all["Met"].items().size() == net_->records.size())
+        for (size_t i = 0; i < net_->records.size(); ++i) {
+            const int n = std::max(0, all["Met"].items()[i].as_int());
+            net_->records[i] = {(n & 1) != 0, (n & 2) != 0, (n & 4) != 0, n >> 3};
+        }
     const auto &sets = all["Sets"].items(), &rows = all["Rows"].items();
     if (sets.size() != Arms::Sets * Arms::Slots || rows.size() != Arms::All * 5) return;
     for (size_t i = 0; i < arms.rows.size(); ++i) {

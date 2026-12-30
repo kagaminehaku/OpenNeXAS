@@ -2428,6 +2428,14 @@ parts of its own in `src/games/force/`; the parser of the scripts is Platinum's 
   - Practice (`0x42f3f0`, `force_practice.cpp`) is on that map too. The other machine has seven bars and never dies; when the player's
     heat is back at 0 it is whole again and the force crash is ready. `0x452510` draws the table: hits and damage of each slot since the
     combo began, 100 for a bar of life.
+- **The machines that were met** (`0x427260`, a card `0x428660`; `force_information.cpp`): 24 bytes each from `0x7cbd1c`: met (`0xa4` loads
+  it), its name known (its gauge was there), its pilot known (`0x8a`), how often it was fought. The table of the machines has 532 bytes
+  each from `0x4cacac`, their names from `0x4caba8`; `+0x104` the face of the pilot, `+0x106` what it is, `+0x10d` the distance it likes,
+  `+0x10e` after how many fights the comment is told, twice as many the life, three times the armour, four times the defence (the first
+  numbers of its `.cpu`). The comments are a table the code puts on its stack. For "UNKNOWN" the program takes the wrong part of
+  `Parts.grp` (a name was put there later); here it is the right one.
+- **Small letters**: `Dat/Fnt10x10.fnt`, `Fnt12x12.fnt` (`0x414ed0`): "FNT", width and height, then packed as the sprites are: 160
+  letters of one byte, the others by ranges of Shift-JIS (`0x4155d0`), one bit a point.
 - **A lost fight** ends in `Title.bin` #4, whose `0x0e` is the menu with `GameOver.ani` over it (`0x484f00`, kind 4): the fight again
   (slot 998 in the game, written by `0x87`), the menu before it (slot 997, written by `0x0c` and whenever that menu changes something),
   load, title. Here both are kept in memory (`Engine::fight_net_again`, `dive_again`), without what the lost fight gave the weapons.

@@ -70,6 +70,7 @@ private:
 };
 
 int platinum_text_bytes(const std::string& utf8);
+int sjis_code(char32_t c); // its bytes in Shift-JIS, first byte high; -1 none
 // A window of w x h put together from WindowChip.bmp (24 bits) as a .png. shape: 0 a window, 1 the speaker's name,
 // 2 the date, 3.. one of the five buttons.
 std::vector<uint8_t> platinum_window(const std::vector<uint8_t>& chips, int shape, int frame, int w, int h, uint32_t rgb, int alpha);

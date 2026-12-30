@@ -242,6 +242,13 @@ public:
     void clear();
 
     Arms arms; // the player's
+    // What the player knows of each machine (0x7cbd1c).
+    struct Met {
+        bool met = false, known = false, pilot = false; // its picture, its name, who is in it
+        int fights = 0;
+    };
+    std::array<Met, Machines> records{};
+    void start_records(); // of a new story (0x4a7ff0)
 
     // What a weapon looks like before a fight (0x42ee40): the machine shows it on another, again and again.
     static constexpr int ShowHigh = 304, ShowTop = 176; // its picture; where it is under the thirteen, 0 over the list

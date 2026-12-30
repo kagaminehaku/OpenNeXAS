@@ -72,6 +72,15 @@ void ForceUi::net_part(DrawList& list, const std::string& picture, double x, dou
     item.opacity = static_cast<float>(alpha);
 }
 
+int ForceUi::net_width(const std::string& text, NetFont font) { return platinum_text_bytes(text) * (font == Tiny ? 5 : 6); }
+
+void ForceUi::net_text(DrawList& list, double x, double y, const std::string& text, NetFont font, const NetInk& ink, double alpha) const {
+    if (text.empty() || alpha <= 0) return;
+    char head[64];
+    std::snprintf(head, sizeof head, "text|%s|%06x|%06x|%06x|", font == Tiny ? "Fnt10x10.fnt" : "Fnt12x12.fnt", ink.top, ink.bottom, ink.edge);
+    game_.draw_texture(list, {"@force", head + text}, x - 1, y - 1, net_width(text, font) + 2, font == Tiny ? 12 : 14, alpha);
+}
+
 void ForceUi::net_sounds() const {
     const Json audio = game_.engine_.process_audio(false, game_.audio_.is_playing("bgm"));
     for (const auto& c : audio.items()) game_.request(c);
@@ -522,7 +531,7 @@ void ForceUi::draw_choice(DrawList& list) const {
 
 bool ForceUi::missing(int icon) const {
     const Engine& engine = game_.engine();
-    return icon == 12 || (icon == 18 && !engine.can_fight_net_again()) || (icon == 19 && !engine.can_dive_again());
+    return (icon == 18 && !engine.can_fight_net_again()) || (icon == 19 && !engine.can_dive_again());
 }
 
 std::vector<ForceUi::Item> ForceUi::menu_items() const {
@@ -694,6 +703,7 @@ void ForceUi::press(int icon) {
     case 9: dive(); break;
     case 10: show(make_force_equipment(*this)); break;
     case 11: show(make_force_practice(*this)); break;
+    case 12: show(make_force_information(*this)); break;
     case 18: case 19: later([this, icon] { again(icon == 19); }); break;
     case 13: ask("シーンモードに戻りますか？", [this] {
             reset();

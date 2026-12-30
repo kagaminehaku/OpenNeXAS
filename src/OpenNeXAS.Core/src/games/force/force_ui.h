@@ -53,6 +53,10 @@ public:
     void frame(DrawList& list, const std::string& file, int anim, int n, double x, double y, double alpha = 1, int32_t blit = 0) const;
     // A part of a picture of the fights ("Bmp/BatParts/Parts.grp"), its last colour clear.
     void net_part(DrawList& list, const std::string& picture, double x, double y, int left, int top, int right, int bottom, double alpha = 1) const;
+    enum NetFont { Tiny, Thin }; // Fnt10x10, Fnt12x12: 5 and 6 px a byte
+    struct NetInk { uint32_t top = 0xffffff, bottom = 0xe0e0e0, edge = 0; };
+    void net_text(DrawList& list, double x, double y, const std::string& text, NetFont font, const NetInk& ink, double alpha = 1) const;
+    static int net_width(const std::string& text, NetFont font);
     void net_sounds() const; // what a fight on a screen of its own has to be heard of
     void practise(force::Fight* fight) { game_.practice_ = fight; } // it gets the keys; null: no more
     Game& game() const { return game_; }
@@ -137,6 +141,7 @@ std::unique_ptr<GameScreen> make_force_settings(ForceUi& ui, std::function<void(
 std::unique_ptr<GameScreen> make_force_backlog(ForceUi& ui);
 std::unique_ptr<GameScreen> make_force_equipment(ForceUi& ui);
 std::unique_ptr<GameScreen> make_force_practice(ForceUi& ui);
+std::unique_ptr<GameScreen> make_force_information(ForceUi& ui);
 std::unique_ptr<GameScreen> make_force_extras(ForceUi& ui, int mode);
 
 } // namespace nexas

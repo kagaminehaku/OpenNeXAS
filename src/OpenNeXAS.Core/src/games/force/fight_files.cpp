@@ -1,6 +1,10 @@
 #include "fight_files.h"
+#include "fnt_font.h"
+#include "platinum.h"
+#include "text.h"
 
 #include <algorithm>
+#include <cstring>
 
 namespace nexas::force {
 namespace {
@@ -197,6 +201,67 @@ std::optional<MapFile> MapFile::read(const Bytes& data) {
             if (const Row thing = in.take(10)) f.things.push_back({thing.s16(0), thing.s32(2), thing.s32(6), i});
     std::stable_sort(f.things.begin(), f.things.end(), [](const Thing& a, const Thing& b) { return a.y < b.y; });
     return f;
+}
+
+std::optional<NetFont> NetFont::read(const Bytes& data) {
+    if (data.size() < 7 || std::memcmp(data.data(), "FNT", 3) != 0) return std::nullopt;
+    NetFont f;
+    f.width = data[3] | data[4] << 8, f.height = data[5] | data[6] << 8;
+    if (f.width <= 0 || f.width > 64 || f.height <= 0 || f.height > 64) return std::nullopt;
+    auto plain = unpack(data, 7);
+    if (!plain) return std::nullopt;
+    f.glyphs = std::move(*plain);
+    return f;
+}
+
+// 0x4155d0: the place of a letter of two bytes among them.
+static int net_letter(int code) {
+    static constexpr int ranges[][3] = {{33088, 33277, 33088}, {33359, 33522, 33170}, {33600, 33687, 33248}, {34624, 34717, 34185},
+                                        {34975, 39027, 34443}, {39071, 40957, 34487}, {57408, 60067, 50938}, {33727, 33751, 24598}};
+    for (const auto& [from, to, less] : ranges)
+        if (code >= from && code < to) return code - less;
+    return 96;
+}
+
+std::vector<uint8_t> NetFont::draw(const std::string& text, uint32_t top, uint32_t bottom, uint32_t edge) const {
+    const int half = width / 2, w = platinum_text_bytes(text) * half + 2, h = height + 2;
+    const size_t thin = (half + 7) / 8, wide = (width + 7) / 8;
+    std::vector<uint8_t> on(static_cast<size_t>(w) * h), out(static_cast<size_t>(w) * h * 4);
+    int x = 1;
+    for (const char32_t c : utf8_to_utf32(text)) {
+        const int code = sjis_code(c);
+        const bool two = code >= 256;
+        const int cells = platinum_text_bytes(utf32_to_utf8(std::u32string(1, c))) * half;
+        if (code >= 32) {
+            const size_t row = two ? wide : thin, from = two ? 160 * thin * height + net_letter(code) * wide * height : (code < 128 ? code - 32 : code - 64) * thin * height;
+            for (int gy = 0; gy < height && from + row * (gy + 1) <= glyphs.size(); ++gy)
+                for (int gx = 0; gx < cells; ++gx)
+                    if (glyphs[from + row * gy + gx / 8] >> (gx % 8) & 1) on[static_cast<size_t>(gy + 1) * w + x + gx] = 1;
+        }
+        x += cells;
+    }
+    const auto put = [&](size_t at, uint32_t rgb) {
+        for (int i = 0; i < 3; ++i) out[at * 4 + i] = static_cast<uint8_t>(rgb >> (16 - 8 * i));
+        out[at * 4 + 3] = 255;
+    };
+    for (int y = 0; y < h; ++y)
+        for (int i = 0; i < w; ++i) {
+            const size_t at = static_cast<size_t>(y) * w + i;
+            if (on[at]) {
+                uint32_t rgb = 0;
+                for (int shift = 0; shift < 24; shift += 8) {
+                    const int a = top >> shift & 255, b = bottom >> shift & 255;
+                    rgb |= static_cast<uint32_t>(a + (b - a) * (y - 1) / std::max(1, height - 1)) << shift;
+                }
+                put(at, rgb);
+                continue;
+            }
+            bool near = false;
+            for (int dy = std::max(0, y - 1); dy <= std::min(h - 1, y + 1); ++dy)
+                for (int dx = std::max(0, i - 1); dx <= std::min(w - 1, i + 1); ++dx) near |= on[static_cast<size_t>(dy) * w + dx] != 0;
+            if (near) put(at, edge);
+        }
+    return rgba_png(out, w, h);
 }
 
 const MachineInfo& machine_info(int character) {

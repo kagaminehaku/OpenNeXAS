@@ -593,6 +593,7 @@ std::optional<std::vector<uint8_t>> Engine::read_file(const std::string& archive
     }
     if (archive == "@platinum") return platinum_picture(name);
     if (archive == "@force" && name.rfind("sprite|", 0) == 0) return net_picture(name.substr(7));
+    if (archive == "@force" && name.rfind("text|", 0) == 0) return net_text(name.substr(5));
     if (archive == "@force") { // "visual|row"
         auto data = force_visual(std::atoi(name.c_str() + std::min<size_t>(7, name.size())), [this](const std::string& n) { return read_any(n); });
         return data.empty() ? std::nullopt : std::make_optional(std::move(data));

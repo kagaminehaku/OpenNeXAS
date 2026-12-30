@@ -127,6 +127,15 @@ struct MapFile {
 };
 
 // The program's own table (0x4cacac).
+// The letters over the fights (Dat/Fnt10x10.fnt): one bit a point.
+struct NetFont {
+    int width = 0, height = 0; // of a letter of two bytes
+    Bytes glyphs;
+    static std::optional<NetFont> read(const Bytes& data); // 0x414ed0
+    // A .png of one row with an edge of a point around it; from one colour at the top to another.
+    std::vector<uint8_t> draw(const std::string& text, uint32_t top, uint32_t bottom, uint32_t edge) const;
+};
+
 struct MachineInfo {
     const char* file;
     uint8_t size;    // 1: its end is a big one

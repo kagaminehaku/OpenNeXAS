@@ -741,7 +741,10 @@ game yet.
   is there before the next fight. The saves keep them; a save made before they were there has the thirteen of the start. A left
   click chooses, a right click (or Tab) describes; the arrow keys and Enter work as well.
 - Practice before a fight: against a machine that only stands there, with what each weapon hits. Nothing learned there is kept.
-- **Not there:** the list of machines in the menu before a fight, the survival mode and the hell mode. The
+- The list of the machines that were met, with what is known of each: more of it is told the more often it was fought. Their names
+  and what is said of them are read from the game's own `BaldrForce.exe`; without it (or with another build) only the English names
+  are there. The saves keep what was met; a save made before the list was there begins with the machines of the start.
+- **Not there:** the survival mode and the hell mode. The
   gauges are simpler than the game's: no counter of hits, no score.
 - A lost fight can be tried again, from its start or from the menu before it.
 - The keys of a fight are those of the settings for A, B, C and D (Z, X, C, V): three for attacks, by how far the enemy is and

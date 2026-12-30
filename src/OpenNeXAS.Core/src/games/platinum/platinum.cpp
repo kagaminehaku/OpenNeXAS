@@ -393,6 +393,11 @@ static const std::unordered_map<char32_t, int>& codes() {
     return numbers;
 }
 
+int sjis_code(char32_t c) {
+    const auto it = codes().find(c);
+    return it != codes().end() ? it->second : -1;
+}
+
 static int bytes_of(char32_t c) { return c < 0x80 || (c >= 0xff61 && c <= 0xff9f) ? 1 : 2; }
 
 int platinum_text_bytes(const std::string& utf8) {
