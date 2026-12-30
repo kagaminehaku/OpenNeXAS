@@ -740,7 +740,8 @@ game yet.
   machine shows what each does. They get better with use (three levels, less heat), which opens others; one at a time is made and
   is there before the next fight. The saves keep them; a save made before they were there has the thirteen of the start. A left
   click chooses, a right click (or Tab) describes; the arrow keys and Enter work as well.
-- **Not there:** the training fight and the list of machines in the menu before a fight, the survival mode and the hell mode. The
+- Practice before a fight: against a machine that only stands there, with what each weapon hits. Nothing learned there is kept.
+- **Not there:** the list of machines in the menu before a fight, the survival mode and the hell mode. The
   gauges are simpler than the game's: no counter of hits, no score.
 - A lost fight can be tried again, from its start or from the menu before it.
 - The keys of a fight are those of the settings for A, B, C and D (Z, X, C, V): three for attacks, by how far the enemy is and

@@ -15,7 +15,10 @@ public:
         show_->open_show();
         point(0);
     }
-    ~Equipment() override { show_->clear(); } // its sounds as well
+    ~Equipment() override {
+        show_->clear();
+        ui_.net_sounds();
+    }
 
 protected:
     void step() override {
@@ -23,6 +26,7 @@ protected:
         if (ticks_ % 2 == 0) {
             show_->arms.rows = arms_.rows;
             show_->step();
+            ui_.net_sounds();
             if (slide_ != to) { // 8 at first, one less each frame
                 int done = 0, by = 8;
                 while (by > 0 && done < Slide - std::abs(slide_ - to)) done += by--;

@@ -175,6 +175,7 @@ add_library(nexas_core_obj OBJECT
     src/games/force/force.cpp
     src/games/force/force_database.cpp
     src/games/force/force_equipment.cpp
+    src/games/force/force_practice.cpp
     src/games/force/force_screens.cpp
     src/games/force/force_ui.cpp
     src/games/force/game_force_fight.cpp

@@ -225,7 +225,7 @@ void Game::pause_net() {
 }
 
 bool Game::net_key(const std::string& name, bool down) {
-    Fight* net = engine_.is_open() ? engine_.net() : nullptr;
+    Fight* net = practice_ ? practice_ : engine_.is_open() ? engine_.net() : nullptr;
     if (!net || !net->fighting() || (own_ui_ && own_ui_->asking())) return false;
     if (name == "Escape" && !screen_ && !backlog_open_ && !confirm_) {
         if (down) pause_net();
@@ -241,7 +241,7 @@ bool Game::net_key(const std::string& name, bool down) {
         if (name == settings_.key(row)) key = bit;
     if (!key) return false;
     if (!down) net->key(key, false);
-    if (screen_ || backlog_open_ || confirm_) return false;
+    if ((screen_ && !practice_) || backlog_open_ || confirm_) return false;
     if (down) net->key(key, true);
     return true;
 }

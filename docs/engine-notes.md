@@ -2425,6 +2425,9 @@ parts of its own in `src/games/force/`; the parser of the scripts is Platinum's 
     weapons, an empty one, the crashes.
   - What it does is shown on the map `09_01_00` (`0x42ee40`), on machine 14: words `+0x34` and `+0x38` of the attack are how far off and
     how high that one is.
+  - Practice (`0x42f3f0`, `force_practice.cpp`) is on that map too. The other machine has seven bars and never dies; when the player's
+    heat is back at 0 it is whole again and the force crash is ready. `0x452510` draws the table: hits and damage of each slot since the
+    combo began, 100 for a bar of life.
 - **A lost fight** ends in `Title.bin` #4, whose `0x0e` is the menu with `GameOver.ani` over it (`0x484f00`, kind 4): the fight again
   (slot 998 in the game, written by `0x87`), the menu before it (slot 997, written by `0x0c` and whenever that menu changes something),
   load, title. Here both are kept in memory (`Engine::fight_net_again`, `dive_again`), without what the lost fight gave the weapons.

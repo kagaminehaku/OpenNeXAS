@@ -51,6 +51,10 @@ public:
     void row(DrawList& list, int visual, double alpha = 1) const; // of VisualInfo.dat
     // The n-th frame of an animation, black clear; blit 0x100 adds it.
     void frame(DrawList& list, const std::string& file, int anim, int n, double x, double y, double alpha = 1, int32_t blit = 0) const;
+    // A part of a picture of the fights ("Bmp/BatParts/Parts.grp"), its last colour clear.
+    void net_part(DrawList& list, const std::string& picture, double x, double y, int left, int top, int right, int bottom, double alpha = 1) const;
+    void net_sounds() const; // what a fight on a screen of its own has to be heard of
+    void practise(force::Fight* fight) { game_.practice_ = fight; } // it gets the keys; null: no more
     Game& game() const { return game_; }
     bool replaying() const { return game_.engine().vm().read_sys_var(force::Replaying) != 0; }
     uint32_t colour(int speaker) const { return static_cast<uint32_t>(option(force::FirstColour + force::colour_of(speaker))); }
@@ -132,6 +136,7 @@ std::unique_ptr<GameScreen> make_force_saves(ForceUi& ui, bool save, std::functi
 std::unique_ptr<GameScreen> make_force_settings(ForceUi& ui, std::function<void()> back);
 std::unique_ptr<GameScreen> make_force_backlog(ForceUi& ui);
 std::unique_ptr<GameScreen> make_force_equipment(ForceUi& ui);
+std::unique_ptr<GameScreen> make_force_practice(ForceUi& ui);
 std::unique_ptr<GameScreen> make_force_extras(ForceUi& ui, int mode);
 
 } // namespace nexas

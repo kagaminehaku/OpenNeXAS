@@ -74,6 +74,34 @@ void Fight::stand_show() {
     show_.time = 0;
 }
 
+void Fight::open_practice() {
+    clear();
+    if (!load_map("09_01_00", ShowMap)) return;
+    const auto [x, y] = map_->gates[0];
+    Thing* m = add_machine(0, 0, 0, 0, static_cast<int>(Mind::Player), x - 200, y, 0);
+    Thing* e = add_machine(1, 1, Other, 0, static_cast<int>(Mind::Computer), x + 200, y, 0);
+    if (!m || !e) return;
+    apply(0xaa, {0, 270}, "");
+    apply(0xaa, {1, 90}, "");
+    apply(0xab, {0, 6}, "");
+    apply(0xab, {1, 2}, "");
+    e->machine.bars = e->machine.all_bars = 7;
+    begin_fight();
+    practice_ = true;
+    follow(3, m, e, 80);
+    int to_x, to_y;
+    look_at(to_x, to_y);
+    put_look(to_x, to_y);
+    refill();
+}
+
+// 0x41ae50: when the player's machine has cooled everything is as at first.
+void Fight::refill() {
+    machine(0)->machine.gauge = FullGauge;
+    for (Thing* e : machines_)
+        if (e && e->team != machine(0)->team) e->machine.life = BarLife, e->machine.bars = e->machine.all_bars;
+}
+
 void Fight::step_show() {
     Thing *m = machine(0), *e = machine(1);
     if (!m || !e || show_.number < 0) return;

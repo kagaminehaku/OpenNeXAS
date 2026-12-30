@@ -691,7 +691,8 @@ void Fight::think_player(Thing& m) { // 0x418820
 
 void Fight::think(Thing& m) {
     auto& c = m.machine;
-    if (c.acting || show_.on) {
+    if (c.acting || show_.on || (practice_ && m.index != 0)) {
+        if (c.protected_for > 0) --c.protected_for;
         if (dying(m)) return;
         if (c.acting) step_acts(m);
         if (!m.alive) return;
@@ -753,6 +754,7 @@ int Fight::heat(Thing& m, int more) { // 0x41ae50: 1 it has cooled, 2 it is full
         c.heat = 0;
         c.combo_count = 0;
         m.stun_less = 0;
+        if (practice_ && m.index == 0) refill();
         return 1;
     }
     if (c.heat >= FullHeat) {

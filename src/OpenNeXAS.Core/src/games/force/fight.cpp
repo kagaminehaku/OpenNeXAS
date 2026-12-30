@@ -205,7 +205,7 @@ void Fight::step() {
         hit_all();
         step_coming();
         step_sources();
-        if (fighting_ && !held_) step_fight();
+        if (fighting_ && !held_ && !practice_) step_fight();
         if (show_.on) step_show();
     }
     for (size_t i = 0; i < things_.size(); ++i) {
@@ -293,12 +293,13 @@ void Fight::clear() {
     fighting_ = entered_ = false;
     wait_ = waited_ = 0;
     show_ = {};
+    practice_ = false;
     keys_past_ = {};
     if (files_.hush && !replaying_) files_.hush(-1);
 }
 
 void Fight::key(unsigned which, bool down) {
-    if (down) keys_ |= which, keys_new_ |= which;
+    if (down) keys_new_ |= which & ~keys_, keys_ |= which; // held keys come again and again
     else keys_ &= ~which;
     seed_ += static_cast<uint32_t>(frame_) * 7919u + which;
 }

@@ -61,6 +61,22 @@ void ForceUi::frame(DrawList& list, const std::string& file, int anim, int n, do
     if (a && alpha > 0 && n >= 0 && n < static_cast<int>(a->steps.size())) game_.draw_spm(list, file, a->steps[n].frame, x, y, alpha, blit);
 }
 
+void ForceUi::net_part(DrawList& list, const std::string& picture, double x, double y, int left, int top, int right, int bottom, double alpha) const {
+    const int texture = right > left && bottom > top && alpha > 0 && game_.engine().net_texture ? game_.engine().net_texture(picture, 0) : -1;
+    if (texture < 0) return;
+    DrawItem& item = list.add(DrawKind::Sprite);
+    item.texture = texture;
+    item.x = static_cast<float>(x), item.y = static_cast<float>(y);
+    item.sx = static_cast<float>(left), item.sy = static_cast<float>(top);
+    item.w = item.sw = static_cast<float>(right - left), item.h = item.sh = static_cast<float>(bottom - top);
+    item.opacity = static_cast<float>(alpha);
+}
+
+void ForceUi::net_sounds() const {
+    const Json audio = game_.engine_.process_audio(false, game_.audio_.is_playing("bgm"));
+    for (const auto& c : audio.items()) game_.request(c);
+}
+
 void ForceUi::sound(const char* file) const {
     const AssetRef ref = game_.engine().find(file, {"Se_Adv", "Se"});
     if (!ref.valid()) return;
@@ -506,7 +522,7 @@ void ForceUi::draw_choice(DrawList& list) const {
 
 bool ForceUi::missing(int icon) const {
     const Engine& engine = game_.engine();
-    return icon == 11 || icon == 12 || (icon == 18 && !engine.can_fight_net_again()) || (icon == 19 && !engine.can_dive_again());
+    return icon == 12 || (icon == 18 && !engine.can_fight_net_again()) || (icon == 19 && !engine.can_dive_again());
 }
 
 std::vector<ForceUi::Item> ForceUi::menu_items() const {
@@ -677,6 +693,7 @@ void ForceUi::press(int icon) {
     case 8: menu_ = !menu_; break;
     case 9: dive(); break;
     case 10: show(make_force_equipment(*this)); break;
+    case 11: show(make_force_practice(*this)); break;
     case 18: case 19: later([this, icon] { again(icon == 19); }); break;
     case 13: ask("シーンモードに戻りますか？", [this] {
             reset();

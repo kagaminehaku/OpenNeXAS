@@ -295,6 +295,7 @@ void Fight::step_fight() {
 int Fight::ends(int kind, int who, bool settle) {
     Thing* player = machine(0);
     if (!fighting_) return 0;
+    if (practice_) return 1; // nobody dies there
     if (ended_ >= 0) return -1;
     int found = -1, wait = 1;
     for (int i = 0; i < 8; ++i) {

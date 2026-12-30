@@ -249,6 +249,9 @@ public:
     void show_weapon(int number);
     void put_show(int top);
     bool showing() const { return show_.on; }
+    // Practice before a fight (0x42f3f0): the player's machine against one that only stands there and does not die.
+    void open_practice();
+    const Machine* practising() const { return practice_ && machine(0) ? &machine(0)->machine : nullptr; }
     std::string attack_name(int number); // Shift-JIS, of the player's machine
     int attack_heat(int number);
 
@@ -523,6 +526,8 @@ private:
     } show_;
     void stand_show(); // 0x42f030
     void step_show();  // 0x42f280
+    bool practice_ = false;
+    void refill();
     std::vector<std::pair<std::vector<int>, std::string>> log_;
 };
 

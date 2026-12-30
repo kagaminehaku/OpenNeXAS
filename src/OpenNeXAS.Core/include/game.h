@@ -753,6 +753,7 @@ private:
     void pause_net();
     bool net_fighting() const;
     bool net_half_ = false;
+    force::Fight* practice_ = nullptr; // on its own screen, which has it
     bool step_emitter(const SceneState::ParticleSet& set, Emitter& e); // false: a sprite left the set's rectangle
     void draw_particles(DrawList& list, int id);
     // Aozora's CMessageBox (0x015): the text it shows, open or closing, and its fade (6 frames
