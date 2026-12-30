@@ -1,6 +1,6 @@
 // BALDR FORCE EXE (2003): BaldrForce.exe, 640x480. Its scripts are Platinum's stack machine (platinum.h) with more
 // instructions and builtins of its own; the title, the saves, the settings and the lists are code. The fights on the net are
-// not played: a story goes on as if each had been won (docs/engine-notes.md).
+// in fight.h (docs/engine-notes.md).
 #pragma once
 
 #include "scene.h"

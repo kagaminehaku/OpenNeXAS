@@ -186,7 +186,7 @@ bool ScriptVm::call_builtin_force(const ScriptProgram& prog, uint32_t id, int ar
         scene_.text_windows.erase(ItemWindow);
         scene_.menu_arg = -1;
         return screen();
-    case 0x0e: return jump("Title.bin", 1); // try the fight again or give up
+    case 0x0e: return screen(); // a fight is lost: try it again or give up (0x4659b8)
     // --- The database (0x470a60) ---
     case 0x0f:
         scene_.database = {};

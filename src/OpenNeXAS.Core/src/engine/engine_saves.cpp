@@ -1106,6 +1106,7 @@ bool Engine::load_from(int slot, std::vector<Json>* undo_stack) {
     bool ok = false;
     Json save = Json::parse(*text, &ok);
     if (!ok || !restore(save)) return false;
+    forget_net();
     if (undo_stack) {
         undo_stack->clear();
         if (const Json& arr = save["UndoStack"]; arr.is_array()) {

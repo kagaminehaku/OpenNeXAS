@@ -77,8 +77,11 @@ private:
     struct Item { int icon; const char* help; };
 
     bool in_story() const;
-    bool preparing() const; // the menu before a fight
+    bool preparing() const; // the menu before a fight or after a lost one is open
     void dive();
+    bool missing(int icon) const;
+    void again(bool dives); // the lost fight, from the menu before it or from its start
+    void draw_lost(DrawList& list) const;
     double menu_top() const;
     void draw_window(DrawList& list, int number, const Shown& shown) const;
     void draw_text(DrawList& list, const Shown& shown, const MessageText& message, int letters, double alpha) const;
@@ -108,7 +111,8 @@ private:
     int ticks_ = 0;            // 60 a second
     int choice_ = 0, line_ = -1;
     int line_glow_[8] = {};
-    bool menu_ = false, prepares_ = false;
+    bool menu_ = false, prepares_ = false, lost_ = false;
+    int lost_ticks_ = 0;
     int menu_open_ = 0, item_ = -1;
     int item_glow_[12] = {};
     int face_ = 0;             // how far the face shows, of 256

@@ -86,6 +86,13 @@ public:
     std::function<int(const std::string& path, int how)> net_texture;
     bool net_played = false; // there is somebody to play them
     bool net_live = false;   // ... who watches: else what is waited for is over at once
+    // Where a lost fight of BALDR FORCE is tried again: the menu before it, or the fight itself.
+    void net_dives() { net_dive_ = capture(false); }
+    bool can_dive_again() const { return !net_dive_.is_null(); }
+    bool can_fight_net_again() const { return !net_start_.is_null(); }
+    bool dive_again();
+    void forget_net() { net_dive_ = net_start_ = Json(); } // another story
+    bool fight_net_again();
     BaldrGear* gear() const { return gear_.get(); }       // what its player has; null as well
     struct Find { // for the window that shows what was found
         int kind = 0, row = 0; // 0 a weapon, 2 a plug-in, 3 a page of the tutorial, 4 of the help, 5 a mech, 6 coins
@@ -294,6 +301,7 @@ private:
     std::unique_ptr<BaldrBattle> battle_;
     std::shared_ptr<force::Fight> net_;
     std::set<int> net_loops_;
+    Json net_dive_, net_start_;
     std::unique_ptr<BaldrGear> gear_;
 
     struct Archive {

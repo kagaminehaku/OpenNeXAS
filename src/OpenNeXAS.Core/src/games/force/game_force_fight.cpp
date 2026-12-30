@@ -86,9 +86,13 @@ std::unique_ptr<Fight> Engine::new_net() {
 
 void Engine::make_net() {
     net_.reset();
+    forget_net();
     if (!profile_.is_force()) return;
     net_ = new_net();
-    vm_->net_command = [this](int id, const std::vector<int>& args, const std::string& text) { return net_->command(id, args, text); };
+    vm_->net_command = [this](int id, const std::vector<int>& args, const std::string& text) {
+        if (id == 0x87 && net_played) net_start_ = capture(false);
+        return net_->command(id, args, text);
+    };
     vm_->net_waits = [this] {
         if (!net_played && net_->fighting()) net_->win(); // nobody plays it
         if (!net_live) net_->finish();
@@ -96,10 +100,23 @@ void Engine::make_net() {
     };
     vm_->net_arms = [this](int id) -> std::string {
         Arms& arms = net_->arms;
-        if (id == 0x29) arms.start();
+        if (id == 0x29) arms.start(), forget_net();
         const int making = arms.making;
         return id == 0x1e && arms.made() ? sjis_to_utf8(net_->attack_name(Arms::number(making))) : "";
     };
+}
+
+bool Engine::dive_again() {
+    const Json from = net_dive_;
+    return !from.is_null() && restore(from);
+}
+
+bool Engine::fight_net_again() {
+    const Json from = net_start_;
+    if (from.is_null() || !restore(from)) return false;
+    net_->command(0x87, {}, "");
+    vm_->wait_for_battle();
+    return true;
 }
 
 Json Engine::arms_lines() const {

@@ -741,7 +741,8 @@ game yet.
   is there before the next fight. The saves keep them; a save made before they were there has the thirteen of the start. A left
   click chooses, a right click (or Tab) describes; the arrow keys and Enter work as well.
 - **Not there:** the training fight and the list of machines in the menu before a fight, the survival mode and the hell mode. The
-  gauges are simpler than the game's: no counter of hits, no score. A lost fight goes back to the title, not to the menu before it.
+  gauges are simpler than the game's: no counter of hits, no score.
+- A lost fight can be tried again, from its start or from the menu before it.
 - The keys of a fight are those of the settings for A, B, C and D (Z, X, C, V): three for attacks, by how far the enemy is and
   whether the machine dashes, and one for the dash. Escape or the right button gives a fight up.
 - Skipping to the next choice counts a fight as won.

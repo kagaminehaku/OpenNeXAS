@@ -125,7 +125,7 @@ void ForceUi::show(std::unique_ptr<GameScreen> screen) {
 void ForceUi::reset() {
     windows_.clear();
     pictures_.clear();
-    menu_ = false;
+    menu_ = lost_ = false;
     if (std::exchange(prepares_, false)) game_.script_save_ = false;
     choice_ = menu_open_ = face_ = 0;
     db_state_ = Shown_;
@@ -145,12 +145,16 @@ std::unique_ptr<GameScreen> ForceUi::extras(int mode) { return make_force_extras
 
 bool ForceUi::open(int id) {
     SceneState& scene = game_.engine().scene();
-    prepares_ = id == 0x0c;
+    prepares_ = id == 0x0c, lost_ = id == 0x0e;
     switch (id) {
     case 0x0c: // 0x465846
         if (game_.skip_) game_.toggle_skip();
         game_.script_save_ = true;
         item_ = -1, menu_open_ = 0;
+        return true;
+    case 0x0e:
+        if (game_.skip_) game_.toggle_skip();
+        item_ = -1, menu_open_ = lost_ticks_ = 0;
         return true;
     case 0x02: show(title()); return true;
     case 0x03: show(extras(0)); return true;
@@ -289,13 +293,22 @@ bool ForceUi::in_story() const {
     return (game_.waiting_ == WaitKind::Click || game_.waiting_ == WaitKind::Choice) && !game_.screen_;
 }
 
-bool ForceUi::preparing() const { return prepares_ && game_.waiting_ == WaitKind::SystemMenu && !game_.screen_; }
+bool ForceUi::preparing() const { return (prepares_ || lost_) && game_.waiting_ == WaitKind::SystemMenu && !game_.screen_; }
 
 void ForceUi::dive() {
     prepares_ = menu_ = false;
     menu_open_ = 0, item_ = -1;
     game_.script_save_ = false;
+    game_.engine_.net_dives();
     game_.continue_vm(0);
+}
+
+void ForceUi::again(bool dives) {
+    Engine& engine = game_.engine();
+    reset();
+    if (!(dives ? engine.dive_again() : engine.fight_net_again())) return to_title();
+    game_.show_restored(false);
+    if (!dives) game_.continue_vm();
 }
 
 void ForceUi::step() {
@@ -366,7 +379,7 @@ void ForceUi::step() {
     choice_ = toward(choice_, choosing, hurry ? 256 : 2, 60);
     if (!choosing) line_ = -1;
     for (int i = 0; i < 8; ++i) line_glow_[i] = toward(line_glow_[i], i == line_, 16, 128);
-    if (preparing()) menu_ = true;
+    if (preparing()) menu_ = true, ++lost_ticks_;
     else if (!in_story()) menu_ = false, item_ = -1;
     menu_open_ = toward(menu_open_, menu_, 16);
     for (int i = 0; i < 12; ++i) item_glow_[i] = toward(item_glow_[i], i == item_, 16, 160);
@@ -491,10 +504,14 @@ void ForceUi::draw_choice(DrawList& list) const {
 
 // --- The menu at the side (GameMenu.ani) ---
 
-// The training fight and the list of the machines are not there.
-static bool missing(int icon) { return icon == 11 || icon == 12; }
+bool ForceUi::missing(int icon) const {
+    const Engine& engine = game_.engine();
+    return icon == 11 || icon == 12 || (icon == 18 && !engine.can_fight_net_again()) || (icon == 19 && !engine.can_dive_again());
+}
 
 std::vector<ForceUi::Item> ForceUi::menu_items() const {
+    if (lost_)
+        return {{18, "戦闘前から再開します"}, {19, "ダイブポイントから再開します"}, {4, "保存したデータを読み込みます"}, {7, "ゲームを終了してタイトルに戻ります"}};
     if (prepares_)
         return {{10, "兵器の装備と開発を行います"}, {11, "シュミクラムの練習を行います"}, {12, "情報を閲覧します"}, {4, "保存したデータを読み込みます"},
                 {5, "現在のデータを保存します"}, {6, "オプションの設定を行います"}, {7, "ゲームを終了してタイトルに戻ります"},
@@ -506,7 +523,7 @@ std::vector<ForceUi::Item> ForceUi::menu_items() const {
             {5, "現在のデータを保存します"}, {6, "オプションの設定を行います"}, {7, "ゲームを終了してタイトルに戻ります"}, {8, "メニューを閉じます"}};
 }
 
-double ForceUi::menu_top() const { return prepares_ ? 204 : 480 - MenuStep * static_cast<double>(menu_items().size()); }
+double ForceUi::menu_top() const { return prepares_ ? 204 : lost_ ? 332 : 480 - MenuStep * static_cast<double>(menu_items().size()); }
 
 int ForceUi::menu_at(double x, double y) const {
     const int n = static_cast<int>(menu_items().size());
@@ -517,7 +534,7 @@ int ForceUi::menu_at(double x, double y) const {
 
 void ForceUi::draw_menu(DrawList& list) const {
     const SceneState& scene = game_.engine().scene();
-    if (game_.window_hidden_ || (!in_story() && menu_open_ == 0) || (!prepares_ && scene.text_windows.empty() && scene.choices.empty())) return;
+    if (game_.window_hidden_ || (!in_story() && menu_open_ == 0) || (!prepares_ && !lost_ && scene.text_windows.empty() && scene.choices.empty())) return;
     const auto items = menu_items();
     const int n = static_cast<int>(items.size());
     if (menu_open_ == 0) {
@@ -543,6 +560,27 @@ void ForceUi::draw_menu(DrawList& list) const {
     }
 }
 
+// GAME OVER (0x4a2830): each letter comes from two sides, flashes and stays.
+void ForceUi::draw_lost(DrawList& list) const {
+    game_.fill(list, 0, 0, 640, 480, 0xff000000);
+    for (int i = 0; i < 8; ++i) {
+        const int t = lost_ticks_ / 2 - 4 * i;
+        if (t < 0) continue;
+        const double x = 72 * i + (i < 4 ? 60 : 76), y = 200;
+        int come = 0; // 36 steps, 8 at first and one less each frame
+        for (int by = 8, k = 0; by > 0 && k < t; ++k) come += by--;
+        const double off = 64 - 64 * come / 36.0;
+        if (come < 36) {
+            frame(list, "GameOver.ani", 0, i, x - off, y - off, come / 72.0);
+            frame(list, "GameOver.ani", 0, i, x + off, y + off, come / 72.0);
+            continue;
+        }
+        frame(list, "GameOver.ani", 0, i, x, y);
+        const double flash = std::max(64, 256 - 16 * (t - 8)) / 256.0;
+        frame(list, "GameOver.ani", 0, i, x, y, flash, 0x100);
+    }
+}
+
 // 0x488590
 void ForceUi::detail(DrawList& list, const std::string& source, double alpha) const {
     game_.fill(list, 160, 336, 465, 113, argb(0x103020, 0.85 * alpha));
@@ -565,6 +603,7 @@ void ForceUi::draw(DrawList& list) {
     if (const auto item = scene.text_windows.find(force::ItemWindow); item != scene.text_windows.end() && !item->second.source.empty()) { // 0x488590
         detail(list, item->second.source);
     }
+    if (lost_) draw_lost(list);
     draw_menu(list);
     if (game_.skip_ && in_story()) frame(list, "Cursor.ani", 2, ticks_ / 8 % 5, x_, y_);
 }
@@ -638,6 +677,7 @@ void ForceUi::press(int icon) {
     case 8: menu_ = !menu_; break;
     case 9: dive(); break;
     case 10: show(make_force_equipment(*this)); break;
+    case 18: case 19: later([this, icon] { again(icon == 19); }); break;
     case 13: ask("シーンモードに戻りますか？", [this] {
             reset();
             game_.audio_.stop_all();
