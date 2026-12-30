@@ -173,7 +173,7 @@ void Fight::draw(DrawList& list) const {
         return a.sprite->order != b.sprite->order ? a.sprite->order > b.sprite->order : a.sprite->y < b.sprite->y;
     });
     for (const auto& one : all) draw_sprite(list, *one.sprite, one.under, one.cut);
-    if (fighting_) draw_gauges(list);
+    if (fighting_ || show_.on) draw_gauges(list);
 }
 
 // 0x44f680: a panel for each machine, ours on the left, theirs on the right; the player's hits and score.
@@ -195,7 +195,7 @@ void Fight::draw_gauges(DrawList& list) const {
         const int side = m->team == 1 ? 1 : 0, row = rows[side]++;
         if (row >= 10) continue;
         const auto& c = m->machine;
-        const int x = side ? 452 : 4, y = 436 - 40 * row;
+        const int x = side ? 452 : 4, y = (show_.on ? 244 + 192 * show_.top / ShowTop : 436) - 40 * row;
         put(parts, x, y, 0, 40, 184, 80);
         const int cell = m->character;
         put(pilots, x, y, cell % 10 * 48 + 4, cell / 10 * 48 + 4, cell % 10 * 48 + 44, cell / 10 * 48 + 44);

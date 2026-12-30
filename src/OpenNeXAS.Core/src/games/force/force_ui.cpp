@@ -126,6 +126,7 @@ void ForceUi::reset() {
     windows_.clear();
     pictures_.clear();
     menu_ = false;
+    if (std::exchange(prepares_, false)) game_.script_save_ = false;
     choice_ = menu_open_ = face_ = 0;
     db_state_ = Shown_;
     face_file_.clear();
@@ -144,7 +145,13 @@ std::unique_ptr<GameScreen> ForceUi::extras(int mode) { return make_force_extras
 
 bool ForceUi::open(int id) {
     SceneState& scene = game_.engine().scene();
+    prepares_ = id == 0x0c;
     switch (id) {
+    case 0x0c: // 0x465846
+        if (game_.skip_) game_.toggle_skip();
+        game_.script_save_ = true;
+        item_ = -1, menu_open_ = 0;
+        return true;
     case 0x02: show(title()); return true;
     case 0x03: show(extras(0)); return true;
     case 0x04: show(extras(1)); return true;
@@ -282,6 +289,15 @@ bool ForceUi::in_story() const {
     return (game_.waiting_ == WaitKind::Click || game_.waiting_ == WaitKind::Choice) && !game_.screen_;
 }
 
+bool ForceUi::preparing() const { return prepares_ && game_.waiting_ == WaitKind::SystemMenu && !game_.screen_; }
+
+void ForceUi::dive() {
+    prepares_ = menu_ = false;
+    menu_open_ = 0, item_ = -1;
+    game_.script_save_ = false;
+    game_.continue_vm(0);
+}
+
 void ForceUi::step() {
     if (later_) {
         auto f = std::move(later_);
@@ -350,7 +366,8 @@ void ForceUi::step() {
     choice_ = toward(choice_, choosing, hurry ? 256 : 2, 60);
     if (!choosing) line_ = -1;
     for (int i = 0; i < 8; ++i) line_glow_[i] = toward(line_glow_[i], i == line_, 16, 128);
-    if (!in_story()) menu_ = false, item_ = -1;
+    if (preparing()) menu_ = true;
+    else if (!in_story()) menu_ = false, item_ = -1;
     menu_open_ = toward(menu_open_, menu_, 16);
     for (int i = 0; i < 12; ++i) item_glow_[i] = toward(item_glow_[i], i == item_, 16, 160);
 }
@@ -474,7 +491,14 @@ void ForceUi::draw_choice(DrawList& list) const {
 
 // --- The menu at the side (GameMenu.ani) ---
 
+// The training fight and the list of the machines are not there.
+static bool missing(int icon) { return icon == 11 || icon == 12; }
+
 std::vector<ForceUi::Item> ForceUi::menu_items() const {
+    if (prepares_)
+        return {{10, "兵器の装備と開発を行います"}, {11, "シュミクラムの練習を行います"}, {12, "情報を閲覧します"}, {4, "保存したデータを読み込みます"},
+                {5, "現在のデータを保存します"}, {6, "オプションの設定を行います"}, {7, "ゲームを終了してタイトルに戻ります"},
+                {9, "メニューを閉じてダイブに移行します"}};
     if (replaying())
         return {{0, "ウィンドウを閉じて画面を表示します"}, {1, "メッセージを早送りします"}, {3, "過去ログを表示します"}, {6, "オプションの設定を行います"},
                 {13, "シーンモードに戻ります"}, {8, "メニューを閉じます"}};
@@ -482,16 +506,18 @@ std::vector<ForceUi::Item> ForceUi::menu_items() const {
             {5, "現在のデータを保存します"}, {6, "オプションの設定を行います"}, {7, "ゲームを終了してタイトルに戻ります"}, {8, "メニューを閉じます"}};
 }
 
+double ForceUi::menu_top() const { return prepares_ ? 204 : 480 - MenuStep * static_cast<double>(menu_items().size()); }
+
 int ForceUi::menu_at(double x, double y) const {
     const int n = static_cast<int>(menu_items().size());
     if (!menu_) return x >= MenuClosed && y >= 448 && y < 480 ? n - 1 : -1;
-    const int i = static_cast<int>(std::floor((y - (480 - MenuStep * n)) / MenuStep));
+    const int i = static_cast<int>(std::floor((y - menu_top()) / MenuStep));
     return x >= MenuX && i >= 0 && i < n ? i : -1;
 }
 
 void ForceUi::draw_menu(DrawList& list) const {
     const SceneState& scene = game_.engine().scene();
-    if (game_.window_hidden_ || (!in_story() && menu_open_ == 0) || (scene.text_windows.empty() && scene.choices.empty())) return;
+    if (game_.window_hidden_ || (!in_story() && menu_open_ == 0) || (!prepares_ && scene.text_windows.empty() && scene.choices.empty())) return;
     const auto items = menu_items();
     const int n = static_cast<int>(items.size());
     if (menu_open_ == 0) {
@@ -499,20 +525,36 @@ void ForceUi::draw_menu(DrawList& list) const {
         return;
     }
     for (int i = 0; i < n; ++i) {
-        const double come = std::clamp(menu_open_ / 128.0 - (n - 1 - i) / double(n), 0.0, 1.0), y = 480 - MenuStep * (n - i), x = 640 - (640 - MenuX) * come;
+        const double come = std::clamp(menu_open_ / 128.0 - (n - 1 - i) / double(n), 0.0, 1.0), y = menu_top() + MenuStep * i, x = 640 - (640 - MenuX) * come;
         if (come <= 0) continue;
         frame(list, "GameMenu.ani", 0, 0, x, y, 0.85);
         if (item_glow_[i] > 0) frame(list, "GameMenu.ani", 0, 1, x, y, item_glow_[i] / 256.0, 0x100);
         const bool on = items[i].icon == 1 && game_.skip_;
-        frame(list, "GameMenu.ani", 1, items[i].icon, x + 19, y + 16, 1);
-        frame(list, "GameMenu.ani", 2, items[i].icon, x + 90, y + 16, 1);
+        const double seen = missing(items[i].icon) ? 0.35 : 1;
+        frame(list, "GameMenu.ani", 1, items[i].icon, x + 19, y + 16, seen);
+        frame(list, "GameMenu.ani", 2, items[i].icon, x + 90, y + 16, seen);
         if (on) frame(list, "GameMenu.ani", 2, items[i].icon, x + 90, y + 16, 0.5, 0x100);
     }
     if (item_ >= 0 && item_ < n && option(force::HelpChips)) {
         const std::string help = items[item_].help;
-        const double w = width(help) + 12, x = std::min(MenuX - 8.0 - w, x_), y = 480 - MenuStep * (n - item_) + 4;
+        const double w = width(help) + 12, x = std::min(MenuX - 8.0 - w, x_), y = menu_top() + MenuStep * item_ + 4;
         game_.fill(list, x, y, w, 24, argb(0x103020, 0.85));
         text(list, x + 6, y + 4, help);
+    }
+}
+
+// 0x488590
+void ForceUi::detail(DrawList& list, const std::string& source, double alpha) const {
+    game_.fill(list, 160, 336, 465, 113, argb(0x103020, 0.85 * alpha));
+    for (int y = 340; y < 448; y += 8) game_.fill(list, 160, y, 465, 1, argb(0x1c5038, 0.8 * alpha));
+    frame(list, "Detail.ani", 0, 0, 160, 336, alpha);
+    frame(list, "Detail.ani", 0, 1, 318, 431, alpha);
+    const auto lines = rows(utf8_to_utf32(source), 440);
+    const double step = lines.size() > 3 ? 19 : 24;
+    double y = lines.size() > 3 ? 354 : 368;
+    for (const Row& row : lines) {
+        text(list, 172, y, utf32_to_utf8(row.text), White, alpha);
+        y += step;
     }
 }
 
@@ -521,15 +563,7 @@ void ForceUi::draw(DrawList& list) {
     for (const auto& [number, shown] : windows_) draw_window(list, number, shown);
     if (choice_ > 0 && !scene.choices.empty() && game_.waiting_ == WaitKind::Choice) draw_choice(list);
     if (const auto item = scene.text_windows.find(force::ItemWindow); item != scene.text_windows.end() && !item->second.source.empty()) { // 0x488590
-        game_.fill(list, 160, 336, 465, 113, argb(0x103020, 0.85));
-        for (int y = 340; y < 448; y += 8) game_.fill(list, 160, y, 465, 1, argb(0x1c5038, 0.8));
-        frame(list, "Detail.ani", 0, 0, 160, 336);
-        frame(list, "Detail.ani", 0, 1, 318, 431);
-        double y = 368;
-        for (const Row& row : rows(utf8_to_utf32(item->second.source), 440)) {
-            text(list, 172, y, utf32_to_utf8(row.text));
-            y += 24;
-        }
+        detail(list, item->second.source);
     }
     draw_menu(list);
     if (game_.skip_ && in_story()) frame(list, "Cursor.ani", 2, ticks_ / 8 % 5, x_, y_);
@@ -590,6 +624,7 @@ void ForceUi::pick(int line) {
 }
 
 void ForceUi::press(int icon) {
+    if (missing(icon)) return sound(Cancel);
     sound(icon == 8 && menu_ ? Cancel : Select);
     if (icon != 8) menu_ = false;
     switch (icon) {
@@ -601,6 +636,8 @@ void ForceUi::press(int icon) {
     case 6: show(settings()); break;
     case 7: ask("タイトルに戻りますか？", [this] { to_title(); }); break;
     case 8: menu_ = !menu_; break;
+    case 9: dive(); break;
+    case 10: show(make_force_equipment(*this)); break;
     case 13: ask("シーンモードに戻りますか？", [this] {
             reset();
             game_.audio_.stop_all();
@@ -615,7 +652,7 @@ bool ForceUi::pointer(int type, double x, double y, int button) {
     x_ = x, y_ = y;
     if (db_state_ != Shown_ && !game_.screen_) return database_pointer(type, x, y, button);
     if (type == 0) {
-        const int item = in_story() && !game_.window_hidden_ ? menu_at(x, y) : -1, line = item < 0 && !menu_ && game_.waiting_ == WaitKind::Choice ? choice_at(x, y) : -1;
+        const int item = (in_story() || preparing()) && !game_.window_hidden_ ? menu_at(x, y) : -1, line = item < 0 && !menu_ && game_.waiting_ == WaitKind::Choice ? choice_at(x, y) : -1;
         if ((item != item_ && item >= 0) || (line != line_ && line >= 0)) sound(Over);
         item_ = item, line_ = line;
         return true;
@@ -634,7 +671,7 @@ bool ForceUi::pointer(int type, double x, double y, int button) {
         if (in_story()) press(8);
         return true;
     }
-    if (button != 0) return true;
+    if (button != 0 || (preparing() && item_ < 0)) return true;
     if (item_ >= 0) press(menu_items()[item_].icon);
     else if (menu_) press(8);
     else if (game_.waiting_ == WaitKind::Choice) pick(line_);
@@ -669,6 +706,12 @@ bool ForceUi::key(const std::string& name) {
         } else if (enter && (db_state_ != Choosing || db_hover_ >= 0)) {
             database_pointer(1, db_state_ == Choosing ? 510 : 300, db_state_ == Choosing ? 76 + 24 * db_hover_ : 200, 0);
         }
+        return true;
+    }
+    if (preparing()) {
+        const int items = static_cast<int>(menu_items().size());
+        if (name == "Up" || name == "Down") item_ = item_ < 0 ? 0 : (item_ + (name == "Up" ? items - 1 : 1)) % items, sound(Over);
+        else if (enter && item_ >= 0) press(menu_items()[item_].icon);
         return true;
     }
     if (game_.screen_ || !in_story()) return false;

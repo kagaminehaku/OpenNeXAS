@@ -2414,4 +2414,15 @@ parts of its own in `src/games/force/`; the parser of the scripts is Platinum's 
 - **A machine** has 2080 points of life in each of its bars, heat up to 130 (then it cools, and attacks need it to), and 10000 for the
   force crash. Six vectors move it: its own way, its weight, thrown back, its attack, pushed, the search dash. Whoever beats an enemy
   gets life back a little at a time.
+- **Weapons** (`arms.*`, `force_equipment.cpp`; the screen is `0x47adc0`). `0x0c` is the menu before a fight, `0x1e` says that what was
+  being made is there. 24 bytes for each row of the player's `.waz` from `0x7ca0fc`: state (1 unknown, 2 can be made, 5 had), level,
+  uses, practice, points, relief; weapon n has the rows 3n to 3n + 2, one for each level, the force crashes are 192 to 212. Ten sets
+  of thirteen are at `0x7c9ff2`: near, far, with the search dash and with the dash for A, B and C, then the crash.
+  - A use gives points by what the attack is worth and by the combo (less the more often it is used), and practice, 10 at first and
+    one less each time. After a fight a nineteenth of the damage is added and half of it all is kept; 10000 points are a level.
+    Uses also take away heat, down to a third of it (`0x44dae0`). `0x44dd90` opens a weapon when others have practice enough.
+  - The crashes are found: items 29 to 49 of `ItemInfo.dat`. What a weapon does is told in `EquipmentInfo.dat`, rows of 240 bytes: 63
+    weapons, an empty one, the crashes.
+  - What it does is shown on the map `09_01_00` (`0x42ee40`), on machine 14: words `+0x34` and `+0x38` of the attack are how far off and
+    how high that one is.
 - **Fonts and letters** are Platinum's: `g0612` (letters over others), `g0816`, `g1224`, `g1632`.

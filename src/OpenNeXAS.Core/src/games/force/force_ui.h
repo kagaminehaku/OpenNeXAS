@@ -55,6 +55,7 @@ public:
     bool replaying() const { return game_.engine().vm().read_sys_var(force::Replaying) != 0; }
     uint32_t colour(int speaker) const { return static_cast<uint32_t>(option(force::FirstColour + force::colour_of(speaker))); }
     void to_title();
+    void detail(DrawList& list, const std::string& text, double alpha = 1) const; // the box a thing is described in
 
     struct Row { size_t from; std::u32string text; };
     // The rows of a text `width` px wide.
@@ -76,6 +77,9 @@ private:
     struct Item { int icon; const char* help; };
 
     bool in_story() const;
+    bool preparing() const; // the menu before a fight
+    void dive();
+    double menu_top() const;
     void draw_window(DrawList& list, int number, const Shown& shown) const;
     void draw_text(DrawList& list, const Shown& shown, const MessageText& message, int letters, double alpha) const;
     void draw_choice(DrawList& list) const;
@@ -104,7 +108,7 @@ private:
     int ticks_ = 0;            // 60 a second
     int choice_ = 0, line_ = -1;
     int line_glow_[8] = {};
-    bool menu_ = false;
+    bool menu_ = false, prepares_ = false;
     int menu_open_ = 0, item_ = -1;
     int item_glow_[12] = {};
     int face_ = 0;             // how far the face shows, of 256
@@ -123,6 +127,7 @@ std::unique_ptr<GameScreen> make_force_title(ForceUi& ui);
 std::unique_ptr<GameScreen> make_force_saves(ForceUi& ui, bool save, std::function<void()> back);
 std::unique_ptr<GameScreen> make_force_settings(ForceUi& ui, std::function<void()> back);
 std::unique_ptr<GameScreen> make_force_backlog(ForceUi& ui);
+std::unique_ptr<GameScreen> make_force_equipment(ForceUi& ui);
 std::unique_ptr<GameScreen> make_force_extras(ForceUi& ui, int mode);
 
 } // namespace nexas

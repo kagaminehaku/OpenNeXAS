@@ -159,7 +159,9 @@ add_library(nexas_core_obj OBJECT
     src/games/aozora/aozora_config_screen.cpp
     src/games/aozora/aozora_event_chart.cpp
     src/games/force/engine_force.cpp
+    src/games/force/arms.cpp
     src/games/force/fight.cpp
+    src/games/force/fight_show.cpp
     src/games/force/fight_acting.cpp
     src/games/force/fight_attack.cpp
     src/games/force/fight_draw.cpp
@@ -172,6 +174,7 @@ add_library(nexas_core_obj OBJECT
     src/games/force/fight_motion.cpp
     src/games/force/force.cpp
     src/games/force/force_database.cpp
+    src/games/force/force_equipment.cpp
     src/games/force/force_screens.cpp
     src/games/force/force_ui.cpp
     src/games/force/game_force_fight.cpp

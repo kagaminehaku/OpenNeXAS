@@ -44,7 +44,7 @@ changes (see [Updating](#updating) at the end).
 | Aquarium | — | English and Japanese (both in the game) | 2023 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
 | Amaekata wa Kanojo Nari ni | — | Chinese (fan patch) | 2016 | — | MajikoiA | 🟢 Plays | 2026-12-28 |
 | Platinum | プラチナ | Japanese | 2001 | — | Parfait (its own scripts and screens) | 🟢 Plays | 2026-12-28 |
-| BALDR FORCE EXE | バルドフォース エグゼ | Japanese | 2003 | — | Parfait (its own scripts and screens) | 🟡 Plays with its fights; no choice of weapons, survival or hell mode | 2026-12-30 |
+| BALDR FORCE EXE | バルドフォース エグゼ | Japanese | 2003 | — | Parfait (its own scripts and screens) | 🟡 Plays with its fights and weapons; no survival or hell mode | 2026-12-30 |
 | Fossette -Café au Le Ciel Bleu- | フォセット | Japanese; also with the Chinese fan patch | 2006 | — | Aozora / Majikoi | 🟢 Plays | 2026-12-28 |
 | Sakaagari Hurricane | さかあがりハリケーン | Japanese; also with the Chinese fan patch | 2008 | — | Majikoi | 🟢 Plays | 2026-12-28 |
 | BALDR SKY ZERO EXTREME | BALDR SKY ZERO EXTREME | Japanese | 2013 | — | Majikoi S | 🟢 Plays | 2026-12-28 |
@@ -736,8 +736,12 @@ game yet.
   with fights: in 53 of them fights ended, over 140 in all, won or lost, and the story went on by how they ended. One boss
   was too much for it, and two scripts (`bachelor01`, `ryan01`) were not reached with a player. How the fights feel and sound
   has not been checked by a person.
-- **Not there:** the choice of weapons before a fight (the machine has the thirteen it starts with, and they do not grow), the
-  survival mode and the hell mode. The gauges are simpler than the game's: no counter of hits, no score.
+- The menu before a fight, with its saves, and the weapons: thirteen are carried, in ten sets, out of 63 and 21 force crashes. A
+  machine shows what each does. They get better with use (three levels, less heat), which opens others; one at a time is made and
+  is there before the next fight. The saves keep them; a save made before they were there has the thirteen of the start. A left
+  click chooses, a right click (or Tab) describes; the arrow keys and Enter work as well.
+- **Not there:** the training fight and the list of machines in the menu before a fight, the survival mode and the hell mode. The
+  gauges are simpler than the game's: no counter of hits, no score. A lost fight goes back to the title, not to the menu before it.
 - The keys of a fight are those of the settings for A, B, C and D (Z, X, C, V): three for attacks, by how far the enemy is and
   whether the machine dashes, and one for the dash. Escape or the right button gives a fight up.
 - Skipping to the next choice counts a fight as won.

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "draw.h"
+#include "arms.h"
 #include "fight_files.h"
 
 #include <array>
@@ -194,6 +195,7 @@ struct View {
     Thing* owner = nullptr;    // the machine it belongs to
     int x = 0, y = 0;          // the middle of what is seen
     int left = 0, top = 0;     // of the map
+    int high = 0, down = 0;    // of the screen: how high it is, 0 all of it, and where it begins
     int follows = 0;           // 0 nothing, 1 a place, 2 a machine, 3 two
     Thing *first = nullptr, *second = nullptr;
     int to_x = 0, to_y = 0, limit_x = 80, limit_y = 80;
@@ -239,11 +241,16 @@ public:
     void replay(const std::vector<std::pair<std::vector<int>, std::string>>& log);
     void clear();
 
-    struct Loadout {
-        std::array<int, 13> weapons{};
-        std::map<int, int> levels, relief; // by the first row of the weapon: 0-2, heat it takes less
-    };
-    Loadout loadout;
+    Arms arms; // the player's
+
+    // What a weapon looks like before a fight (0x42ee40): the machine shows it on another, again and again.
+    static constexpr int ShowHigh = 304, ShowTop = 176; // its picture; where it is under the thirteen, 0 over the list
+    void open_show();
+    void show_weapon(int number);
+    void put_show(int top);
+    bool showing() const { return show_.on; }
+    std::string attack_name(int number); // Shift-JIS, of the player's machine
+    int attack_heat(int number);
 
 private:
     struct Unit { // the files of a machine
@@ -510,6 +517,12 @@ private:
     std::array<Source, 8> sources_{};
     int voice_rank_ = 0, voice_until_ = 0;
     bool replaying_ = false;
+    struct {
+        bool on = false;
+        int top = ShowTop, number = -1, wait = 0, time = 0;
+    } show_;
+    void stand_show(); // 0x42f030
+    void step_show();  // 0x42f280
     std::vector<std::pair<std::vector<int>, std::string>> log_;
 };
 

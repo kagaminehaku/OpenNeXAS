@@ -80,6 +80,7 @@ public:
     bool fight_again(bool own_gear = false); // the last fight, from its start; own_gear: with what the player has now
     void gear_of_fight();                    // what the player had then
     BaldrBattle* battle() const { return battle_.get(); } // null in a game without one
+    std::unique_ptr<force::Fight> new_net();              // another one, for what is shown before a fight
     force::Fight* net() const { return net_.get(); }      // BALDR FORCE's fights and what else is acted on its net
     AssetRef net_file(const std::string& path) const;     // by its folder: "Bmp/Meka/akira.spr"
     std::function<int(const std::string& path, int how)> net_texture;
@@ -274,6 +275,8 @@ public:
 private:
     void make_battle(); // src/games/baldr/game_baldr_battle.cpp
     void make_net();    // src/games/force/game_force_fight.cpp
+    Json arms_lines() const;
+    void read_arms(const Json& vm);
     std::optional<std::vector<uint8_t>> net_picture(const std::string& file) const;
     Json net_lines() const;
     void replay_net(const Json& vm);

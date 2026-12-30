@@ -275,6 +275,7 @@ void Fight::begin_fight() {
     result_ = ended_ = -1;
     end_wait_ = 0;
     fighting_ = machine(0) != nullptr;
+    arms.begin_fight();
 }
 
 void Fight::step_fight() {
@@ -326,6 +327,11 @@ int Fight::ends(int kind, int who, bool settle) {
 
 void Fight::end_fight() {
     fighting_ = false;
+    if (const Thing* m = machine(0); !replaying_ && m && m->character == 0) {
+        Arms::Set heat{};
+        for (int i = 0; i < Arms::Slots; ++i) heat[i] = attack_heat(arms.now()[i]);
+        arms.end_fight(m->machine.damage, m->machine.times, heat);
+    }
     if (!replaying_) log_.push_back({{Fought, result_}, ""});
     zoom(256, 256, 0, 0);
     steady();

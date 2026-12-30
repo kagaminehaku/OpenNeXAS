@@ -567,11 +567,10 @@ int Fight::first_row(const Thing& m, int number) const { // where its three leve
 
 int Fight::weapon_number(const Thing& m, int slot) const {
     if (slot < 0 || slot > 12) return -1;
-    const int n = loadout.weapons[slot];
+    const int n = arms.now()[slot];
     if (n < 0) return -1;
     if (m.machine.weapon_level >= 0) return n + m.machine.weapon_level;
-    const auto it = loadout.levels.find(n);
-    return n + std::clamp(it == loadout.levels.end() ? 0 : it->second, 0, 2);
+    return n + arms.level(n);
 }
 
 // 0x4180d0: which of its weapons, by the button and how it stands. 1 done, 0 nothing, -1 refused.
@@ -639,9 +638,12 @@ bool Fight::dash_keys(Thing& m) {
     return false;
 }
 
-void Fight::used_attack(Thing& m, int slot, int) {
-    m.machine.used[slot] = true;
-    ++m.machine.times[slot];
+void Fight::used_attack(Thing& m, int slot, int number) {
+    auto& c = m.machine;
+    c.used[slot] = true;
+    ++c.times[slot];
+    if (&m == machine(0) && m.character == 0 && m.attacks && number >= 0 && number < static_cast<int>(m.attacks->attacks.size()))
+        arms.used(arms.now()[slot], m.attacks->attacks[number].row.s16(0x30), c.times[slot], c.combo_count);
 }
 
 void Fight::end_combo(Thing& m) {
@@ -689,9 +691,9 @@ void Fight::think_player(Thing& m) { // 0x418820
 
 void Fight::think(Thing& m) {
     auto& c = m.machine;
-    if (c.acting) {
+    if (c.acting || show_.on) {
         if (dying(m)) return;
-        step_acts(m);
+        if (c.acting) step_acts(m);
         if (!m.alive) return;
         if (c.attacking) step_attack(m);
         else aim(m);
@@ -739,7 +741,7 @@ int Fight::heat_of(const Thing& m, int number) const {
     const int full = a.s16(0x2a);
     int h = a.s8(0x29) == 0 ? full * m.machine.heating / 100 : a.s8(0x29) == 1 ? full * m.machine.heating_special / 100 : 0;
     if (m.machine.mind != Mind::Computer)
-        if (const auto r = loadout.relief.find(first_row(m, number)); r != loadout.relief.end()) h = std::max(h / 3, h - r->second);
+        if (const int place = Arms::place(number); Arms::known(place)) h = Arms::cooler(h, arms.rows[place].relief);
     return std::min(h, FullHeat);
 }
 
@@ -750,7 +752,6 @@ int Fight::heat(Thing& m, int more) { // 0x41ae50: 1 it has cooled, 2 it is full
     if (c.heat <= 0) {
         c.heat = 0;
         c.combo_count = 0;
-        c.times.fill(0);
         m.stun_less = 0;
         return 1;
     }
@@ -896,7 +897,8 @@ void Fight::reset(Thing& m, bool all) { // 0x41b8a0
     m.hits = m.shot_hits = m.hit_wait = m.breaker = m.stopped = 0;
     m.side_x = m.side_y = 1;
     m.sight = -1;
-    m.blink = -1;
+    if (m.blink >= 0 || m.blink_frame) blink(m, -1);
+    m.blink_frame = 0;
     m.alone = false;
     for (auto& t : m.targets) t = {};
     for (auto& v : m.vectors) v = {};

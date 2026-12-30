@@ -36,8 +36,6 @@ constexpr int Defeat = 5, Victory = -1; // no end of the script's own: nobody is
 } // namespace
 
 Fight::Fight(Files files) : files_(std::move(files)) {
-    static constexpr int First[13] = {0, 3, 12, 69, 99, 168, 6, 78, 51, 96, 102, 135, 192}; // 0x4a7ff0
-    std::copy(std::begin(First), std::end(First), loadout.weapons.begin());
 }
 
 Fight::~Fight() = default;
@@ -208,6 +206,7 @@ void Fight::step() {
         step_coming();
         step_sources();
         if (fighting_ && !held_) step_fight();
+        if (show_.on) step_show();
     }
     for (size_t i = 0; i < things_.size(); ++i) {
         Thing& t = *things_[i];
@@ -293,6 +292,7 @@ void Fight::clear() {
     end_wait_ = held_ = killed_ = clock_ = 0;
     fighting_ = entered_ = false;
     wait_ = waited_ = 0;
+    show_ = {};
     keys_past_ = {};
     if (files_.hush && !replaying_) files_.hush(-1);
 }

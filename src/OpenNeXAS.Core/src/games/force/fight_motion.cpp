@@ -292,7 +292,7 @@ SpriteFile::Box Fight::body_at(const Thing& t, int x, int y) const {
 
 void Fight::what_stops(const Thing& t, std::array<uint8_t, 7>& out) const {
     out = t.meets;
-    const bool acts = t.is_machine() && !fighting_; // nothing is in its way
+    const bool acts = t.is_machine() && !fighting_ && !show_.on; // nothing is in its way
     if (t.is_machine() && !t.machine.attacking) {
         if (t.stun) {
             out.fill(1);

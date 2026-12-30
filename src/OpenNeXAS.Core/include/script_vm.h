@@ -257,6 +257,7 @@ public:
     bool force = false;
     int force_fade_speed = 1;                       // force::FadeSpeed
     std::function<std::string(int)> item_name;      // ItemInfo.dat
+    std::function<std::string(int)> net_arms;       // BALDR FORCE's weapons, by the builtin: 0x1e what has been made, 0x29 the first ones again
     std::function<std::string(int)> chapter_name;   // ChapterFlowInfo.dat
     std::function<bool(int)> force_voice_off;       // force::FirstVoice + the speaker
     static constexpr int HeroName = 1000;

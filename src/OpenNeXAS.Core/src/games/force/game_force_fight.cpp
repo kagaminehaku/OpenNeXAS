@@ -14,6 +14,7 @@
 
 namespace nexas {
 
+using force::Arms;
 using force::Fight;
 
 namespace {
@@ -55,9 +56,7 @@ std::optional<std::vector<uint8_t>> Engine::net_picture(const std::string& file)
     return out;
 }
 
-void Engine::make_net() {
-    net_.reset();
-    if (!profile_.is_force()) return;
+std::unique_ptr<Fight> Engine::new_net() {
     Fight::Files files;
     files.read = [this](const std::string& path) -> std::optional<std::vector<uint8_t>> {
         const AssetRef ref = net_file(path);
@@ -82,13 +81,61 @@ void Engine::make_net() {
             scene_.pending_audio.push_back({AudioKind::Se, channel, false, "", 0, false, 0});
         }
     };
-    net_ = std::make_shared<Fight>(std::move(files));
+    return std::make_unique<Fight>(std::move(files));
+}
+
+void Engine::make_net() {
+    net_.reset();
+    if (!profile_.is_force()) return;
+    net_ = new_net();
     vm_->net_command = [this](int id, const std::vector<int>& args, const std::string& text) { return net_->command(id, args, text); };
     vm_->net_waits = [this] {
         if (!net_played && net_->fighting()) net_->win(); // nobody plays it
         if (!net_live) net_->finish();
         return net_->waiting();
     };
+    vm_->net_arms = [this](int id) -> std::string {
+        Arms& arms = net_->arms;
+        if (id == 0x29) arms.start();
+        const int making = arms.making;
+        return id == 0x1e && arms.made() ? sjis_to_utf8(net_->attack_name(Arms::number(making))) : "";
+    };
+}
+
+Json Engine::arms_lines() const {
+    const Arms& arms = net_->arms;
+    Json all = Json::object(), sets = Json::array(), rows = Json::array();
+    for (const auto& set : arms.sets)
+        for (const int n : set) sets.push_back(n);
+    for (const auto& r : arms.rows)
+        for (const int n : {r.state, r.level, r.practice, r.points, r.relief}) rows.push_back(n);
+    all["Set"] = arms.set;
+    all["Making"] = arms.making;
+    all["Sets"] = std::move(sets);
+    all["Rows"] = std::move(rows);
+    return all;
+}
+
+void Engine::read_arms(const Json& vm) {
+    Arms& arms = net_->arms;
+    arms.start();
+    if (!vm.has("Arms")) return; // saved before they were kept
+    const Json& all = vm["Arms"];
+    const auto &sets = all["Sets"].items(), &rows = all["Rows"].items();
+    if (sets.size() != Arms::Sets * Arms::Slots || rows.size() != Arms::All * 5) return;
+    for (size_t i = 0; i < arms.rows.size(); ++i) {
+        const auto at = [&](size_t n, int low, int high) { return std::clamp(rows[i * 5 + n].as_int(), low, high); };
+        auto& r = arms.rows[i];
+        r = {};
+        r.state = at(0, 0, Arms::Had), r.level = at(1, 0, 2), r.practice = at(2, 0, 1 << 24);
+        r.points = at(3, 0, 1 << 24), r.relief = at(4, 0, Arms::MostRelief);
+    }
+    for (size_t i = 0; i < sets.size(); ++i) {
+        const int slot = static_cast<int>(i % Arms::Slots), place = Arms::place(sets[i].as_int());
+        if (Arms::known(place) && (place >= Arms::Weapons) == (slot == Arms::Crash)) arms.sets[i / Arms::Slots][slot] = Arms::number(place);
+    }
+    arms.set = std::clamp(all["Set"].as_int(), 0, Arms::Sets - 1);
+    arms.making = Arms::known(all["Making"].as_int()) ? all["Making"].as_int() : -1;
 }
 
 Json Engine::net_lines() const {

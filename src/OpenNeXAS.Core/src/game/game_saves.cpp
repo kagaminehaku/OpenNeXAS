@@ -217,6 +217,12 @@ void Game::show_restored(bool at_choice) {
         continue_vm();
         return;
     }
+    if (profile().is_force() && engine_.vm().stopped_at(0x0c)) { // before a fight
+        waiting_ = WaitKind::SystemMenu;
+        present();
+        open_system_menu(0x0c);
+        return;
+    }
     waiting_ = at_choice ? WaitKind::Choice : WaitKind::Click;
     present();
     if (at_choice) show_choices();

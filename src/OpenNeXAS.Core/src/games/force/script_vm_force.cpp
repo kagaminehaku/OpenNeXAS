@@ -182,6 +182,10 @@ bool ScriptVm::call_builtin_force(const ScriptProgram& prog, uint32_t id, int ar
         ended_ = true;
         wait = {WaitKind::Ended, 0};
         return true;
+    case 0x0c: // before a fight: the weapons, the saves (0x465846)
+        scene_.text_windows.erase(ItemWindow);
+        scene_.menu_arg = -1;
+        return screen();
     case 0x0e: return jump("Title.bin", 1); // try the fight again or give up
     // --- The database (0x470a60) ---
     case 0x0f:
@@ -226,7 +230,15 @@ bool ScriptVm::call_builtin_force(const ScriptProgram& prog, uint32_t id, int ar
     case 0x1a: flashback(100, 100, 78); break; // 200 of 256
     case 0x1c: flashback(62, 100, 100); break; // 160 of 256
     case 0x1b: case 0x1d: flashback(0, 0, 0); break;
-    case 0x1e: case 0x51: scene_.text_windows[ItemWindow] = {}; break;
+    case 0x1e: { // a weapon is made
+        const std::string made = net_arms ? net_arms(id) : std::string();
+        if (made.empty()) break;
+        sound(0, "System09.wav", false);
+        scene_.text_windows[ItemWindow].source = "『" + made + "』の開発が完了しました";
+        wait = {WaitKind::Click, 0};
+        return true;
+    }
+    case 0x51: scene_.text_windows[ItemWindow] = {}; break;
     case 0x52: scene_.text_windows.erase(ItemWindow); break;
     case 0x20: {
         global_.lists[0x166][I(0)] = 1;
@@ -243,6 +255,7 @@ bool ScriptVm::call_builtin_force(const ScriptProgram& prog, uint32_t id, int ar
     case 0x22: r_[0] = global_.lists[0x166].count(I(0)) ? 1 : 0; break;
     case 0x29: // a new story
         sys_vars_.clear();
+        if (net_arms) net_arms(id);
         break;
     // --- The picture ---
     case 0x2c: background(I(0)); break;

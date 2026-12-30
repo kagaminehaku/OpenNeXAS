@@ -116,7 +116,7 @@ void Fight::step_look() {
         }
     }
     v.x = static_cast<int>(v.fx >> 16), v.y = static_cast<int>(v.fy >> 16);
-    const int w = ScreenSize::width * v.zoom_x >> 8, h = ScreenSize::height * v.zoom_y >> 8;
+    const int w = ScreenSize::width * v.zoom_x >> 8, h = (v.high ? v.high : ScreenSize::height) * v.zoom_y >> 8;
     const auto inside = [&](int& at, int64_t& fine, int low, int high) {
         if (low > high) low = high = (low + high) / 2;
         const int put = std::clamp(at, low, high);
@@ -128,7 +128,7 @@ void Fight::step_look() {
     int shown = v.y + v.quake_now;
     inside(shown, unused, area_.top + h / 2, area_.bottom - h / 2);
     v.left = v.x - w / 2;
-    v.top = shown - h / 2;
+    v.top = shown - h / 2 - (v.down * v.zoom_y >> 8);
     v.there = std::abs(v.x - x) <= 1 && std::abs(v.y - y) <= 1;
 }
 
