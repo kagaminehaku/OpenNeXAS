@@ -955,6 +955,13 @@ void BaldrBattle::hit_thing(Object& by, Object& whom, int damage) { // Dive2 0x5
         happened(kBroken, whom.id);
         happened(kBrokenBy, whom.id, m ? m->id : -1);
         happened(kBrokenAll, ++broken_);
+        // DiveX also uses event 21 for clearing the obstacles marked by 0x200.
+        // Side 1 in the script is wanted[0]. Unrelated mechs need not be destroyed.
+        if (format_ == BaldrFormat::DiveX && whom.named && whom.wanted[0] &&
+            std::none_of(objects_.begin(), objects_.end(), [](const auto& p) {
+                return p->kind == kThing && p->named && p->wanted[0] && !p->gone && p->hp > 0;
+            }))
+            happened(kCounted, 1);
     }
     happened(kThingHp, whom.id, whom.hp_max > 0 ? whom.hp * 100 / whom.hp_max : 0);
 }
