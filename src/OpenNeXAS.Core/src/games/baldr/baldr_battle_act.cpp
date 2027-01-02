@@ -442,7 +442,14 @@ int BaldrBattle::start_step(Object& o, int index) { // 0x529910, 0x787a98
 bool BaldrBattle::step_done(Object& o, Step& s) { // 0x53e370, 0x787b28
     switch (s.kind) {
     case kGo: case kGoBy:
-        if (o.goes.distance > s.from[0]) return s.from[0] <= 0; // it never gets there
+        if (o.goes.distance > s.from[0]) {
+            if (s.from[0] <= 0) return true; // it never gets there
+            // A hit clears move.speed. Once back on its feet the actor still owes
+            // the rest of this move. Keep the original target, even for GoBy.
+            if (o.move.speed == 0 && o.motion == kStand && !helpless(o))
+                o.move.speed = s.from[0] * kOne;
+            return false;
+        }
         put(o, o.goes.x, o.goes.y, px(o.z));
         o.move.speed = 0;
         if (const auto next = o.queue_at + 1; o.motion != kPose &&
