@@ -8,6 +8,7 @@ namespace nexas {
 
 // Shift-JIS (CP932) as used by the game files → UTF-8. Unmapped bytes become U+FFFD.
 std::string sjis_to_utf8(std::string_view sjis);
+std::string gbk_to_utf8(std::string_view gbk);
 
 // Newer games write UTF-8 (Aquarium, 2023), Chinese translations GBK. A file's strings are all of one kind: feed them all,
 // then ask. GBK read as Shift-JIS is mostly half-width katakana and bytes that mean nothing; a string of such a file with

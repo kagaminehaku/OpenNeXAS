@@ -57,7 +57,7 @@ std::string sjis_to_utf8(std::string_view sjis) {
     return out;
 }
 
-static std::string gbk_to_utf8(std::string_view gbk) {
+std::string gbk_to_utf8(std::string_view gbk) {
     std::string out;
     out.reserve(gbk.size() * 3 / 2);
     for (size_t i = 0; i < gbk.size(); ++i) {
