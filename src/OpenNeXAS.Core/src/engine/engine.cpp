@@ -9,7 +9,9 @@
 #include "material_brave.h"
 #include "sakahari.h"
 
+#include "text.h"
 #include "text_layout.h"
+#include <iterator>
 
 #include <utility>
 #include <zlib.h>
@@ -702,6 +704,8 @@ std::optional<std::vector<uint8_t>> Engine::read_any(const std::string& name) co
     return std::nullopt;
 }
 
+static const char* const kDefaultOverlays[] = {"Update5", "Update4", "Update3", "Update2", "Update", "Classic", "Reorder", "Reorder2"};
+
 AssetRef Engine::find(const std::string& name, std::initializer_list<const char*> archives) const {
     if (name.empty()) return {};
     if (profile_.is_force()) return find_force(name, archives);
@@ -716,7 +720,6 @@ AssetRef Engine::find(const std::string& name, std::initializer_list<const char*
     } else {
         // Parfait.exe 0x418820: Update -> Classic -> Reorder -> Reorder2; Aozora 0x418830: Update5..Update.
         static const char* const kParfaitOverlays[] = {"Update", "Classic", "Reorder", "Reorder2"};
-        static const char* const kDefaultOverlays[] = {"Update5", "Update4", "Update3", "Update2", "Update", "Classic", "Reorder", "Reorder2"};
         const bool pf = profile_.generation == Generation::Parfait || archives_.count("table") > 0;
         const char* const* list = pf ? kParfaitOverlays : kDefaultOverlays;
         size_t count = pf ? 4 : 8;
@@ -880,6 +883,33 @@ const ScriptProgram* Engine::load_program(const std::string& script) {
     std::unique_ptr<ScriptProgram> program;
     if (profile_.is_platinum() && key == "system.bin") return (programs_[key] = platinum_front_script()).get();
     AssetRef ref = find(name, {profile_.script_archive.c_str(), "Script"});
+    // Localized Dive X scripts may name a PAC member using GBK even when
+    // the directory as a whole is Shift-JIS. Only consider unambiguous
+    // exact matches for a missing flat script name. Never use a prefix.
+    if (!ref.valid() && profile_.is_baldr_divex() && key.size() > 4 &&
+        key.substr(key.size() - 4) == ".bin" && name.find_first_of("/\\:") == std::string::npos) {
+        for (size_t i = 0; i <= std::size(kDefaultOverlays); ++i) {
+            const char* folder = i < std::size(kDefaultOverlays) ? kDefaultOverlays[i] : profile_.script_archive.c_str();
+            auto folderIt = archives_.find(lower_ascii(folder));
+            if (folderIt == archives_.end() || !folderIt->second.pac) continue;
+            const auto& arc = folderIt->second;
+            std::string match;
+            for (const auto& member : arc.pac->entries()) {
+                const auto& raw = member.name;
+                if (member.utf8 || raw.find_first_of("/\\:") != std::string::npos ||
+                    raw.size() < 5 || lower_ascii(raw.substr(raw.size() - 4)) != ".bin") continue;
+                const std::string alt = gbk_to_utf8(raw);
+                if (alt.find("\xef\xbf\xbd") != std::string::npos || lower_ascii(alt) != key) continue;
+                const auto file = member.file_name();
+                if (file.find_first_of("/\\:") != std::string::npos) continue;
+                const auto at = arc.by_name.find(lower_ascii(file));
+                if (!match.empty() || at == arc.by_name.end() || at->second.entry != &member) return nullptr;
+                match = file;
+            }
+            if (!match.empty()) { ref = {folder, match}; break; }
+        }
+    }
+
     if (ref.valid())
         if (auto data = read_file(ref.archive, ref.file))
             program = ScriptProgram::load(name, data->data(), data->size(), profile_.generation, profile_.engine_builtins);
