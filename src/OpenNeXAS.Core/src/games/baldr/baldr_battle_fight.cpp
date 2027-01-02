@@ -444,6 +444,21 @@ void BaldrBattle::step_fight() {
 }
 
 void BaldrBattle::explode(Object& o) { // 0x53c960: attack 102 of the effects
+    // Dive X: preserve the actor until control() observes its actual Down motion.
+    // Both terminal goals and callbacks can wait for Down. Do not resolve any
+    // goal here, or change the timing of a requested Destroyed event.
+    if (format_ == BaldrFormat::DiveX && fighting_ && o.hp <= 0 && !o.seen_down && goal_end_ < 0) {
+        bool pending = false;
+        for (const Goal& g : goals_) {
+            if (g.done || g.a != o.id) continue;
+            if (g.event == kDestroyed) { pending = false; break; }
+            if (g.event == kDowned) pending = true;
+        }
+        if (pending) {
+            o.dying_in = 1;
+            return;
+        }
+    }
     for (size_t row = 0; row < waz_files_.size(); ++row)
         if (waz_files_[row] && (*waz_files_[row])[2] == "Effect") {
             throw_attack({static_cast<int>(row), 102, px(o.x), px(o.y), px(o.z), 0, 0, 100, 0, 0});
