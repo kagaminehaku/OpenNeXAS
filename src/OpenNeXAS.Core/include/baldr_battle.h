@@ -112,6 +112,9 @@ public:
     // What the scene was made from, to make it again from a save.
     const std::vector<std::vector<int>>& commands() const { return commands_; }
     void replay(const std::vector<std::vector<int>>& commands);
+    struct Heat { int id, mech, value, limit; };
+    std::vector<Heat> residual_heat() const;
+    void restore_heat(Heat heat);
 
     bool shown() const { return arena_ != nullptr; }
     // Steps are only made for a player who watches; else 0x275 finishes everything.
