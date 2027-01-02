@@ -561,6 +561,24 @@ std::optional<int> BaldrBattle::command(uint32_t id, const std::vector<int>& arg
     return result;
 }
 
+// A story can still ask for a mech's heat (0x22f) after combat. Replaying
+// the scene restores position and HP but does not simulate the attacks.
+std::vector<BaldrBattle::Heat> BaldrBattle::residual_heat() const {
+    std::vector<Heat> heat;
+    if (!fighting_)
+        for (const auto& o : objects_)
+            if (o->kind == 0 && !o->gone && o->id >= 0)
+                heat.push_back({o->id, o->mech_row, o->heat, o->heat_max});
+    return heat;
+}
+
+void BaldrBattle::restore_heat(Heat heat) {
+    if (fighting_ || heat.value < 0) return;
+    Object* o = find(heat.id);
+    if (!o || o->kind != 0 || o->mech_row != heat.mech || o->heat_max != heat.limit) return;
+    if (heat.value <= 3LL * o->heat_max) o->heat = heat.value;
+}
+
 void BaldrBattle::replay(const std::vector<std::vector<int>>& commands) {
     commands_.clear();
     objects_.clear();

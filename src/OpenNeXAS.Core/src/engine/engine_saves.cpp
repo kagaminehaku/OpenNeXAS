@@ -261,6 +261,13 @@ Json Engine::capture(bool at_choice) {
             lines.push_back(std::move(one));
         }
         vm["Battle"] = std::move(lines);
+        Json heat = Json::array();
+        for (const auto& h : battle_->residual_heat()) {
+            Json row = Json::array();
+            for (int value : {h.id, h.mech, h.value, h.limit}) row.push_back(value);
+            heat.push_back(std::move(row));
+        }
+        if (!heat.items().empty()) vm["BattleHeatV1"] = std::move(heat);
     }
     if (net_) vm["Net"] = net_lines(), vm["Arms"] = arms_lines();
     if (gear_ && gear_->ready()) {
@@ -753,6 +760,10 @@ bool Engine::restore(const Json& save) {
             }
         if (gear_ && gear_->ready()) restore_gear(v);
         battle_->replay(lines);
+        if (v["BattleHeatV1"].is_array())
+            for (const auto& row : v["BattleHeatV1"].items())
+                if (row.is_array() && row.items().size() == 4)
+                    battle_->restore_heat({row[0].as_int(-1), row[1].as_int(-1), row[2].as_int(-1), row[3].as_int(-1)});
     }
     if (net_) replay_net(v), read_arms(v);
 
