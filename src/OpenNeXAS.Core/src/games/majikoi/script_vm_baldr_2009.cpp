@@ -124,6 +124,21 @@ std::optional<bool> ScriptVm::call_builtin_baldr_2009(const ScriptProgram& prog,
     }
     case 0x1a5: return false; // 0x412700: around a scene played again from the menu
     case 0x1a6: return false; // a table of the battles is read, which happens here when one begins
+    // Dive2's recollection states outlive individual save slots. As with
+    // SetGlobalList, the last argument requests persistence on change.
+    case 0x1a7: {
+        if (args.size() != 3 || I(0) < 0) return std::nullopt;
+        int& slot = global_.lists[0x1a7][I(0)];
+        if (slot != I(1)) {
+            slot = I(1);
+            if (I(2) != 0 && on_global_save) on_global_save();
+        }
+        return false;
+    }
+    case 0x1a8:
+        if (args.size() != 1 || I(0) < 0) return std::nullopt;
+        r_[0] = read_global_list(0x1a7, I(0));
+        return false;
     case 0x1aa: return false; // 0x4126a0: the marks of the chapters begun since the last clear, for the route map
     case 0x002: { // 0x606440 (Dive1 0x5ec720): OpenSaveMenu(variable)
         // The variable is 0 here and 1 in what is saved (Dive1 0x5b8625 / 0x5b8656): a save made after a route ends goes on
