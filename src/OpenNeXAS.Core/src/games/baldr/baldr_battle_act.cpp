@@ -442,6 +442,11 @@ int BaldrBattle::start_step(Object& o, int index) { // 0x529910, 0x787a98
 bool BaldrBattle::step_done(Object& o, Step& s) { // 0x53e370, 0x787b28
     switch (s.kind) {
     case kGo: case kGoBy:
+        // A downed actor outside combat and training does not get up
+        // automatically. End interrupted travel in place once it lies still.
+        if (!fighting_ && !counts_ && o.motion == 10 && o.motion_step == 11 &&
+            o.move.speed == 0 && o.knock.speed <= 0 && o.stun <= 0 && o.next_motion < 0)
+            return true;
         if (o.goes.distance > s.from[0]) return s.from[0] <= 0; // it never gets there
         put(o, o.goes.x, o.goes.y, px(o.z));
         o.move.speed = 0;
